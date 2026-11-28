@@ -5,6 +5,7 @@ import type { SimulatedImmunizationRepository } from './simulated-immunization-s
 
 export interface SimulationTransaction {
   execute(query: Prisma.Sql): Promise<number>;
+  queryPatient(query: Prisma.Sql): Promise<Array<{ isSimulated: boolean }>>;
 }
 export interface SimulatedImmunizationDatabase {
   query(query: Prisma.Sql): Promise<SimulatedImmunizationInput[]>;
@@ -24,7 +25,12 @@ export class SimulatedImmunizationPostgresRepository implements SimulatedImmuniz
         UPDATE "Patient" SET "isSimulated" = true
         WHERE "id" = ${patientId} AND "isSimulated" = false
       `);
-      if (updated === 0) return false;
+      if (updated === 0) {
+        const patients = await tx.queryPatient(Prisma.sql`
+          SELECT "isSimulated" FROM "Patient" WHERE "id" = ${patientId}
+        `);
+        return patients[0]?.isSimulated === true;
+      }
       await tx.execute(Prisma.sql`
         INSERT INTO "SimulationAuditEvent" ("id", "actorId", "patientId", "action")
         VALUES (${randomUUID()}, ${actorId}::uuid, ${patientId}, 'PATIENT_CLASSIFIED')

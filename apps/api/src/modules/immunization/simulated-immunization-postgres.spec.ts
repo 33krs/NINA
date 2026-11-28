@@ -17,7 +17,7 @@ describe('SimulatedImmunizationPostgresRepository', () => {
     });
     const transaction = async <T>(
       work: (tx: SimulationTransaction) => Promise<T>,
-    ): Promise<T> => work({ execute });
+    ): Promise<T> => work({ execute, queryPatient: async () => [] });
     const repository = new SimulatedImmunizationPostgresRepository({
       query,
       transaction,
@@ -46,7 +46,7 @@ describe('SimulatedImmunizationPostgresRepository', () => {
     });
     const transaction = async <T>(
       work: (tx: SimulationTransaction) => Promise<T>,
-    ): Promise<T> => work({ execute });
+    ): Promise<T> => work({ execute, queryPatient: async () => [] });
     const repository = new SimulatedImmunizationPostgresRepository({
       query,
       transaction,

@@ -23,8 +23,11 @@ describe('SimulatedImmunizationModule', () => {
       .useValue({
         $queryRaw: query,
         $transaction: async (
-          work: (tx: { $executeRaw: typeof execute }) => Promise<unknown>,
-        ) => work({ $executeRaw: execute }),
+          work: (tx: {
+            $executeRaw: typeof execute;
+            $queryRaw: typeof query;
+          }) => Promise<unknown>,
+        ) => work({ $executeRaw: execute, $queryRaw: query }),
       })
       .compile();
     const repository = module.get(SimulatedImmunizationPostgresRepository);

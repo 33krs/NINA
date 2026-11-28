@@ -395,7 +395,10 @@ postgres15(
           query: (query) => db.$queryRaw(query),
           transaction: (work) =>
             db.$transaction((tx) =>
-              work({ execute: (query) => tx.$executeRaw(query) }),
+              work({
+                execute: (query) => tx.$executeRaw(query),
+                queryPatient: (query) => tx.$queryRaw(query),
+              }),
             ),
         });
       const actorId = randomUUID();
@@ -425,7 +428,7 @@ postgres15(
         true,
       );
       expect(await repository.markPatientSimulated(patientId, actorId)).toBe(
-        false,
+        true,
       );
       await expect(store.create(record, randomUUID())).rejects.toThrow();
       expect(await store.findByPatient(patientId)).toEqual([]);
@@ -474,7 +477,7 @@ postgres15(
           actorId,
         ),
       ]);
-      expect(results.filter(Boolean)).toHaveLength(1);
+      expect(results.filter(Boolean)).toHaveLength(2);
       const events = await baselineDb.$queryRaw<
         Array<{ count: number }>
       >`SELECT count(*)::int AS count FROM "SimulationAuditEvent" WHERE "patientId" = ${concurrentPatient}`;

@@ -15,7 +15,10 @@ import { SimulatedImmunizationStore } from './simulated-immunization-store';
           query: (query) => prisma.$queryRaw(query),
           transaction: (work) =>
             prisma.$transaction((tx) =>
-              work({ execute: (query) => tx.$executeRaw(query) }),
+              work({
+                execute: (query) => tx.$executeRaw(query),
+                queryPatient: (query) => tx.$queryRaw(query),
+              }),
             ),
         }),
     },

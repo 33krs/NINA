@@ -20,7 +20,7 @@ describe('simulation audit', () => {
       work: (tx: SimulationTransaction) => Promise<T>,
     ): Promise<T> => {
       transactions++;
-      return work({ execute });
+      return work({ execute, queryPatient: async () => [] });
     };
     const repository = new SimulatedImmunizationPostgresRepository({
       query,
