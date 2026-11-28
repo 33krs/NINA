@@ -12,8 +12,11 @@ import { SimulatedImmunizationStore } from './simulated-immunization-store';
       inject: [PrismaService],
       useFactory: (prisma: PrismaService) =>
         new SimulatedImmunizationPostgresRepository({
-          execute: (query) => prisma.$executeRaw(query),
           query: (query) => prisma.$queryRaw(query),
+          transaction: (work) =>
+            prisma.$transaction((tx) =>
+              work({ execute: (query) => tx.$executeRaw(query) }),
+            ),
         }),
     },
     {
@@ -23,6 +26,9 @@ import { SimulatedImmunizationStore } from './simulated-immunization-store';
         new SimulatedImmunizationStore(repository),
     },
   ],
-  exports: [SimulatedImmunizationPostgresRepository, SimulatedImmunizationStore],
+  exports: [
+    SimulatedImmunizationPostgresRepository,
+    SimulatedImmunizationStore,
+  ],
 })
 export class SimulatedImmunizationModule {}

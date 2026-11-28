@@ -13,7 +13,7 @@ const migration = readFileSync(
 );
 
 describe('training account schema foundation', () => {
-  it('defines explicit account roles and only the auth-session account relation', () => {
+  it('defines explicit account roles and account relations', () => {
     expect(schema).toMatch(
       /enum UserRole\s*\{\s*ADMIN\s+INSTRUCTOR\s+STUDENT\s*\}/,
     );
@@ -42,6 +42,7 @@ describe('training account schema foundation', () => {
       'createdAt',
       'updatedAt',
       'sessions',
+      'simulationAuditEvents',
     ]);
   });
 
