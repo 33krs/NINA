@@ -114,6 +114,10 @@ describe('simulation HTTP admission', () => {
     ).toBe(204);
     expect(classify).toHaveBeenCalledWith(patientId, actorId);
     expect(
+      (await post('/classify', JSON.stringify({ patientId: patientId + '\n' })))
+        .status,
+    ).toBe(400);
+    expect(
       (
         await post(
           '/register',

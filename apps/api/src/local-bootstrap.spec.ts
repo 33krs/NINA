@@ -5,6 +5,9 @@ import type { Express } from 'express';
 import { PrismaService } from './prisma/prisma.service';
 import * as configModule from './modules/auth/local-auth-config';
 import * as mountModule from './modules/auth/browser-session-mount';
+import * as simulationMount from './modules/immunization/simulation-mount';
+import { SimulatedImmunizationStore } from './modules/immunization/simulated-immunization-store';
+import { SimulatedImmunizationPostgresRepository } from './modules/immunization/simulated-immunization-postgres';
 import { localStartupFailureMessage, startLocalApi } from './local-bootstrap';
 
 afterEach(() => jest.restoreAllMocks());
@@ -33,6 +36,11 @@ describe('local authentication API bootstrap', () => {
       .mockImplementation(() => {
         events.push('mount');
       });
+    const simulation = jest
+      .spyOn(simulationMount, 'mountSimulationRoutes')
+      .mockImplementation(() => {
+        events.push('simulation');
+      });
     const env = {};
 
     await expect(startLocalApi(env)).resolves.toBe(app);
@@ -45,7 +53,24 @@ describe('local authentication API bootstrap', () => {
     });
     expect(app.get).toHaveBeenCalledWith(PrismaService);
     expect(mount).toHaveBeenCalledWith(express, prisma, config.browser);
-    expect(events).toEqual(['mount', 'json', 'urlencoded', '127.0.0.1:3001']);
+    expect(app.get).toHaveBeenCalledWith(
+      SimulatedImmunizationPostgresRepository,
+    );
+    expect(app.get).toHaveBeenCalledWith(SimulatedImmunizationStore);
+    expect(simulation).toHaveBeenCalledWith(
+      express,
+      prisma,
+      config.browser,
+      prisma,
+      prisma,
+    );
+    expect(events).toEqual([
+      'mount',
+      'simulation',
+      'json',
+      'urlencoded',
+      '127.0.0.1:3001',
+    ]);
   });
 
   it('does not create or listen when configuration is invalid', async () => {

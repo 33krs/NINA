@@ -4,6 +4,9 @@ import { AppModule } from './app.module';
 import { PrismaService } from './prisma/prisma.service';
 import { loadLocalAuthConfig } from './modules/auth/local-auth-config';
 import { mountBrowserSessionRoutes } from './modules/auth/browser-session-mount';
+import { mountSimulationRoutes } from './modules/immunization/simulation-mount';
+import { SimulatedImmunizationPostgresRepository } from './modules/immunization/simulated-immunization-postgres';
+import { SimulatedImmunizationStore } from './modules/immunization/simulated-immunization-store';
 
 /** Classify common failures without exposing error text or configuration. */
 export function localStartupFailureMessage(error: unknown): string {
@@ -43,6 +46,13 @@ export async function startLocalApi(
       app.getHttpAdapter().getInstance(),
       prisma,
       config.browser,
+    );
+    mountSimulationRoutes(
+      app.getHttpAdapter().getInstance(),
+      prisma,
+      config.browser,
+      app.get(SimulatedImmunizationPostgresRepository),
+      app.get(SimulatedImmunizationStore),
     );
     app.useBodyParser('json');
     app.useBodyParser('urlencoded', { extended: true });

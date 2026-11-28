@@ -1,0 +1,18 @@
+# Simulation API
+
+The local HTTPS API exposes simulation-only POST operations. These are training records, not official immunization records; no RNI integration is performed. General clinical routes remain blocked by the existing access boundary.
+
+All operations require a valid NINA browser access session, the configured same origin, JSON content type, and the existing public CSRF-protection marker. The backend rechecks session validity and current account role on each operation. Responses are not cached. These Express routes are mounted before Nest’s global guard, so their own admission and authorization checks are mandatory.
+
+| Operation | Path | JSON body | Roles |
+| --- | --- | --- | --- |
+| List simulated patients | `/simulation/patients/list` | `{}` | Student, instructor, administrator |
+| Classify a patient as simulated | `/simulation/patients/classify` | `patientId` | Instructor, administrator |
+| List simulated immunizations | `/simulation/immunizations/list` | `patientId` | Student, instructor, administrator |
+| Register simulated immunization | `/simulation/immunizations/register` | `patientId`, `vaccineCode`, `dateAdministered` (`YYYY-MM-DD`) | Student, instructor, administrator |
+
+Patient identifiers must be UUIDs; vaccine codes must be nonblank, at most 120 characters, and contain no control characters.
+
+Read responses identify their content as `kind: simulation`; successful writes return no content. Unclassified patients are excluded from reads and simulated immunization writes. Classification and registration record the verified actor in append-only history in the same database transaction. Earlier changes do not acquire an invented actor or historical event.
+
+This is backend functionality only: no student-facing form is included. The HTTPS server remains bound to loopback.

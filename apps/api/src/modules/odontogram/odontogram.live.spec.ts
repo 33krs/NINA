@@ -1,4 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import express from 'express';
+import * as jwt from 'jsonwebtoken';
+import type { AddressInfo } from 'node:net';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,7 +14,12 @@ import { afterAll, describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@prisma/client', () => {
   if (process.env.NINA_ODONTOGRAM_PG15_TESTS !== '1') {
-    return { PrismaClient: class OptOutPrismaClient {} };
+    return {
+      PrismaClient: class OptOutPrismaClient {},
+      Prisma: {
+        TransactionIsolationLevel: { RepeatableRead: 'RepeatableRead' },
+      },
+    };
   }
   const isolatedClientPath = process.env.NINA_ODONTOGRAM_PG15_PRISMA_CLIENT;
   if (!isolatedClientPath)
@@ -27,6 +35,7 @@ import { OdontogramService } from './odontogram.service';
 import { SimulatedImmunizationPostgresRepository } from '../immunization/simulated-immunization-postgres';
 import { SimulatedImmunizationStore } from '../immunization/simulated-immunization-store';
 import { SimulatedPatientPostgresReader } from '../immunization/simulated-patient-reader';
+import { mountSimulationRoutes } from '../immunization/simulation-mount';
 
 const RUN_ID = 'NINA_ODONTOGRAM_PG15_RUN_ID';
 const PROOF_FILE = 'NINA_ODONTOGRAM_PG15_PROOF_FILE';
@@ -483,6 +492,108 @@ postgres15(
       expect(await freshStore.findByPatient(patientId)).toEqual([
         { ...record, kind: 'simulation' },
       ]);
+      // Exercise the mounted route with a real signed session and this isolated database.
+      const sessionId = randomUUID();
+      await baselineDb.$executeRaw`UPDATE "User" SET "role" = 'STUDENT' WHERE "id" = ${actorId}::uuid`;
+      await baselineDb.$executeRaw`INSERT INTO "AuthSession" ("id", "userId", "authVersion", "expiresAt") VALUES (${sessionId}::uuid, ${actorId}::uuid, 0, NOW() + INTERVAL '10 minutes')`;
+      const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
+      const origin = 'https://localhost:3001';
+      const application = express();
+      mountSimulationRoutes(
+        application,
+        baselineDb as unknown as PrismaService,
+        {
+          canonicalOrigin: origin,
+          jsonLimits: { maxBytes: 2048, readTimeoutMs: 1000 },
+          accessCredentialConfig: {
+            privateKey: keys.privateKey,
+            publicKey: keys.publicKey,
+            issuer: 'test-issuer',
+            audience: 'test-audience',
+            lifetimeSeconds: 60,
+          },
+        },
+        repository,
+        store,
+      );
+      const server = await new Promise<import('node:http').Server>(
+        (resolve) => {
+          const instance = application.listen(0, '127.0.0.1', () =>
+            resolve(instance),
+          );
+        },
+      );
+      try {
+        const token = jwt.sign(
+          { sub: actorId, sid: sessionId, authVersion: 0 },
+          keys.privateKey,
+          {
+            algorithm: 'RS256',
+            issuer: 'test-issuer',
+            audience: 'test-audience',
+            expiresIn: 60,
+            header: { alg: 'RS256', typ: 'nina-access+jwt' },
+          },
+        );
+        const { fetch } = globalThis;
+        const port = (server.address() as AddressInfo).port;
+        const post = (path: string, body: unknown) =>
+          fetch(`http://127.0.0.1:${port}${path}`, {
+            method: 'POST',
+            headers: {
+              origin,
+              'content-type': 'application/json',
+              'x-nina-csrf-protection': '1',
+              cookie: `__Host-nina-access=${token}`,
+            },
+            body: JSON.stringify(body),
+          });
+        const visible = await post('/simulation/patients/list', {});
+        expect(visible.status).toBe(200);
+        const payload = (await visible.json()) as {
+          kind: string;
+          patients: Array<{ id: string }>;
+        };
+        expect(payload.kind).toBe('simulation');
+        expect(payload.patients.map((patient) => patient.id)).toContain(
+          patientId,
+        );
+        expect(payload.patients.map((patient) => patient.id)).not.toContain(
+          otherPatientId,
+        );
+        expect(
+          (
+            await post('/simulation/patients/classify', {
+              patientId: otherPatientId,
+            })
+          ).status,
+        ).toBe(401);
+        expect(
+          (await post('/simulation/immunizations/register', record)).status,
+        ).toBe(204);
+        const webHistory = await baselineDb.$queryRaw<
+          Array<{ actorId: string }>
+        >`SELECT "actorId" FROM "SimulationAuditEvent" WHERE "patientId" = ${patientId} AND "action" = 'IMMUNIZATION_CREATED'`;
+        expect(webHistory).toHaveLength(2);
+        expect(webHistory.every((event) => event.actorId === actorId)).toBe(
+          true,
+        );
+        await baselineDb.$executeRaw`UPDATE "User" SET "role" = 'INSTRUCTOR' WHERE "id" = ${actorId}::uuid`;
+        expect(
+          (
+            await post('/simulation/patients/classify', {
+              patientId: otherPatientId,
+            })
+          ).status,
+        ).toBe(204);
+        await baselineDb.$executeRaw`UPDATE "AuthSession" SET "revokedAt" = NOW() WHERE "id" = ${sessionId}::uuid`;
+        expect((await post('/simulation/patients/list', {})).status).toBe(401);
+      } finally {
+        await new Promise<void>((resolve, reject) =>
+          server.close((error) => (error ? reject(error) : resolve())),
+        );
+      }
+
       const concurrentPatient = randomUUID();
       await createPatient(baselineDb, concurrentPatient);
       const results = await Promise.all([
