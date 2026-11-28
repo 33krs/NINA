@@ -1,0 +1,30 @@
+import { Prisma } from '@prisma/client';
+import type {
+  SimulatedPatient,
+  SimulatedPatientReader,
+} from './simulation-operations';
+
+export interface SimulatedPatientQueries {
+  list(query: Prisma.Sql): Promise<SimulatedPatient[]>;
+  find(query: Prisma.Sql): Promise<Array<{ id: string }>>;
+}
+
+/** Internal, simulated-only projection; never reuse the unfiltered patient service. */
+export class SimulatedPatientPostgresReader implements SimulatedPatientReader {
+  constructor(private readonly database: SimulatedPatientQueries) {}
+
+  async listSimulated(): Promise<SimulatedPatient[]> {
+    return this.database.list(Prisma.sql`
+      SELECT "id", "firstName", "lastName" FROM "Patient"
+      WHERE "isSimulated" = true ORDER BY "id"
+    `);
+  }
+
+  async isSimulated(patientId: string): Promise<boolean> {
+    const rows = await this.database.find(Prisma.sql`
+      SELECT "id" FROM "Patient"
+      WHERE "id" = ${patientId} AND "isSimulated" = true
+    `);
+    return rows.length === 1;
+  }
+}
