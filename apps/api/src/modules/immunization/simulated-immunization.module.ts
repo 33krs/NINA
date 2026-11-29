@@ -18,6 +18,7 @@ import { SimulatedImmunizationStore } from './simulated-immunization-store';
               work({
                 execute: (query) => tx.$executeRaw(query),
                 queryPatient: (query) => tx.$queryRaw(query),
+                queryRecord: (query) => tx.$queryRaw(query),
               }),
             ),
         }),

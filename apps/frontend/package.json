@@ -6,6 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "build:static": "node scripts/build-static.cjs",
+    "test": "node --test scripts/*.test.mjs",
+    "test:browser": "node scripts/simulation-browser.e2e.mjs",
     "start": "next start",
     "lint": "eslint ."
   },

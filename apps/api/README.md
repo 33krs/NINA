@@ -38,8 +38,8 @@ on Windows. NINA does not generate keys or install browser trust. A local
 administrator must provision and protect the files and certificate trust.
 The HTTPS tests require `openssl` to generate temporary test material.
 
-This backend change does **not** provide a login screen, account provisioning,
-same-origin frontend routing, or permission to access clinical data. Tests use
+The local practice interface does not provide account provisioning or
+permission to access clinical data. Tests use
 an ephemeral certificate and stub the database lifecycle; they do not prove a
 trusted Windows browser setup or real-database login.
 
@@ -47,6 +47,26 @@ The component descriptions below include historical notes from before startup
 integration. Statements there about routes being unregistered or inactive
 describe those earlier isolated components and are superseded by the local
 HTTPS startup described above. The clinical block remains active.
+
+### Practice browser verification
+
+To run the isolated browser test, first build the API and static frontend, then
+run `npm --workspace @nina/frontend run test:browser`. The test requires
+Chromium, OpenSSL and NSS `certutil`; it uses a temporary browser profile,
+temporary certificate, synthetic data and a mock API on localhost. It checks
+the browser flow, not a real database or production authentication backend.
+
+## Simulated immunization request identity
+
+`POST /simulation/immunizations/register` accepts an optional
+`x-nina-idempotency-key` UUID. The practice interface generates a fresh key for
+each intentional submission and reuses it if the same request is replayed.
+For the same authenticated account and key, an identical payload is recorded
+once, including its audit event; a changed payload is rejected with HTTP 409.
+Different keys represent separate submissions, even when their data match.
+Requests without this optional header retain their previous behavior and are
+not protected against duplicate replays. An uncertain response must not be
+assumed to have failed: consult the simulated records before trying again.
 
 ## Browser-auth route mounting
 

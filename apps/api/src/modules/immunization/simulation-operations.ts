@@ -23,7 +23,11 @@ export interface SimulatedPatientReader {
 }
 export interface SimulationRecordStore {
   findByPatient(patientId: string): Promise<SimulatedImmunization[]>;
-  create(input: SimulatedImmunizationInput, actorId: string): Promise<void>;
+  create(
+    input: SimulatedImmunizationInput,
+    actorId: string,
+    requestKey?: string,
+  ): Promise<void>;
 }
 export interface SimulationPatientClassifier {
   markPatientSimulated(patientId: string, actorId: string): Promise<boolean>;
@@ -65,18 +69,19 @@ export class SimulationOperations {
   async register(
     token: unknown,
     input: SimulatedImmunizationInput,
+    requestKey?: string,
   ): Promise<void> {
     const session = await this.authorize(token, SIMULATION_ACTION.REGISTER);
     if (!(await this.patients.isSimulated(input.patientId)))
       throw new NotFoundException();
-    await this.records.create(
-      {
-        patientId: input.patientId,
-        vaccineCode: input.vaccineCode,
-        dateAdministered: input.dateAdministered,
-      },
-      session.account.id,
-    );
+    const record = {
+      patientId: input.patientId,
+      vaccineCode: input.vaccineCode,
+      dateAdministered: input.dateAdministered,
+    };
+    if (requestKey === undefined)
+      await this.records.create(record, session.account.id);
+    else await this.records.create(record, session.account.id, requestKey);
   }
 
   async classify(token: unknown, patientId: string): Promise<void> {
