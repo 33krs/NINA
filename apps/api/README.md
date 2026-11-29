@@ -8,6 +8,10 @@ routes before the standard JSON and URL-encoded parsers. The browser origin is
 fails when required configuration is missing or invalid. The temporary
 clinical access block below remains in force after authentication.
 
+### Local practice interface
+
+Build the trusted frontend assets with `npm --workspace @nina/frontend run build:static` before starting the API. Open `https://localhost:3001/practice` in the same computer's browser after trusting the local certificate. The API serves only the fixed exported page and Next static assets; the health endpoint and protected API routes retain their existing behavior. If the frontend has not been built, the practice page responds with service unavailable and the API remains available. The regular frontend `build` and `start` commands retain their existing non-export behavior. This does not provide a Windows installer.
+
 Supply these values privately in the operator's environment before starting
 the API; do not commit secret material or share its files:
 
@@ -70,8 +74,7 @@ there are no default credentials, keys, environment lookups or database URLs.
 
 Construction does not create/connect/disconnect Prisma, run database operations,
 log, listen or register anything. Local startup invokes it through the mounting
-helper, with the Nest-owned Prisma lifecycle. Browser UI, same-origin frontend
-ingress, account provisioning, and clinical authorization remain separate work.
+helper, with the Nest-owned Prisma lifecycle. Browser UI, account provisioning, and additional clinical authorization remain separate work.
 Null backend session expiry and
 current-session-only voluntary logout are unchanged; no retry or recovery is
 added.

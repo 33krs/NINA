@@ -1,5 +1,8 @@
+/* global __dirname */
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { resolve } from 'node:path';
+import { mountFrontendStatic } from './frontend-static';
 import { AppModule } from './app.module';
 import { PrismaService } from './prisma/prisma.service';
 import { loadLocalAuthConfig } from './modules/auth/local-auth-config';
@@ -53,6 +56,10 @@ export async function startLocalApi(
       config.browser,
       app.get(SimulatedImmunizationPostgresRepository),
       app.get(SimulatedImmunizationStore),
+    );
+    mountFrontendStatic(
+      app.getHttpAdapter().getInstance(),
+      resolve(__dirname, '../../frontend/out'),
     );
     app.useBodyParser('json');
     app.useBodyParser('urlencoded', { extended: true });
