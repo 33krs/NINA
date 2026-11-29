@@ -137,6 +137,20 @@ describe('local HTTPS bootstrap', () => {
   it('mounts auth before default parsing while preserving the clinical guard', async () => {
     expect(await send('GET', '/')).toMatchObject({ status: 200 });
     expect(await send('GET', '/patients')).toMatchObject({ status: 401 });
+    for (const path of [
+      '/simulation/patients/list',
+      '/simulation/patients/classify',
+      '/simulation/immunizations/list',
+      '/simulation/immunizations/register',
+    ]) {
+      expect(await send('POST', path)).toMatchObject({
+        status: 401,
+        cache: 'no-store',
+      });
+    }
+    expect(await send('GET', '/simulation/patients/list')).toMatchObject({
+      status: 404,
+    });
     for (const [path, status] of [
       ['/auth/login', 400],
       ['/auth/refresh', 401],

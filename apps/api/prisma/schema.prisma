@@ -14,15 +14,16 @@ enum UserRole {
 }
 
 model User {
-  id           String        @id @default(uuid()) @db.Uuid
-  username     String        @unique @db.VarChar(32)
-  passwordHash String
-  role         UserRole
-  isActive     Boolean       @default(true)
-  authVersion  Int           @default(0)
-  createdAt    DateTime      @default(now()) @db.Timestamp(3)
-  updatedAt    DateTime      @updatedAt @db.Timestamp(3)
-  sessions     AuthSession[]
+  id                    String                 @id @default(uuid()) @db.Uuid
+  username              String                 @unique @db.VarChar(32)
+  passwordHash          String
+  role                  UserRole
+  isActive              Boolean                @default(true)
+  authVersion           Int                    @default(0)
+  createdAt             DateTime               @default(now()) @db.Timestamp(3)
+  updatedAt             DateTime               @updatedAt @db.Timestamp(3)
+  sessions              AuthSession[]
+  simulationAuditEvents SimulationAuditEvent[]
 }
 
 model AuthSession {
@@ -69,6 +70,7 @@ model Patient {
   immunizations          Immunization[]
   isSimulated            Boolean                 @default(false)
   simulatedImmunizations SimulatedImmunization[]
+  simulationAuditEvents  SimulationAuditEvent[]
   odontogram             Odontogram?
   createdAt              DateTime                @default(now())
   updatedAt              DateTime                @updatedAt
@@ -233,6 +235,22 @@ enum PrescriptionStatus {
 // ==========================================
 // Immunization Module
 // ==========================================
+
+model SimulationAuditEvent {
+  id               String   @id @default(uuid())
+  actorId          String   @db.Uuid
+  actor            User     @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  patientId        String
+  patient          Patient  @relation(fields: [patientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  action           String
+  immunizationId   String?
+  vaccineCode      String?
+  dateAdministered String?
+  occurredAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([patientId, occurredAt])
+  @@index([actorId])
+}
 
 model SimulatedImmunization {
   id               String  @id @default(uuid())

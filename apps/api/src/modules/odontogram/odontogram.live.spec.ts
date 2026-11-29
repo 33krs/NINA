@@ -1,4 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import express from 'express';
+import * as jwt from 'jsonwebtoken';
+import type { AddressInfo } from 'node:net';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,7 +14,12 @@ import { afterAll, describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@prisma/client', () => {
   if (process.env.NINA_ODONTOGRAM_PG15_TESTS !== '1') {
-    return { PrismaClient: class OptOutPrismaClient {} };
+    return {
+      PrismaClient: class OptOutPrismaClient {},
+      Prisma: {
+        TransactionIsolationLevel: { RepeatableRead: 'RepeatableRead' },
+      },
+    };
   }
   const isolatedClientPath = process.env.NINA_ODONTOGRAM_PG15_PRISMA_CLIENT;
   if (!isolatedClientPath)
@@ -26,6 +34,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { OdontogramService } from './odontogram.service';
 import { SimulatedImmunizationPostgresRepository } from '../immunization/simulated-immunization-postgres';
 import { SimulatedImmunizationStore } from '../immunization/simulated-immunization-store';
+import { SimulatedPatientPostgresReader } from '../immunization/simulated-patient-reader';
+import { mountSimulationRoutes } from '../immunization/simulation-mount';
 
 const RUN_ID = 'NINA_ODONTOGRAM_PG15_RUN_ID';
 const PROOF_FILE = 'NINA_ODONTOGRAM_PG15_PROOF_FILE';
@@ -392,9 +402,24 @@ postgres15(
       await createPatient(baselineDb, otherPatientId);
       const makeRepository = (db: PrismaClient) =>
         new SimulatedImmunizationPostgresRepository({
-          execute: (query) => db.$executeRaw(query),
           query: (query) => db.$queryRaw(query),
+          transaction: (work) =>
+            db.$transaction((tx) =>
+              work({
+                execute: (query) => tx.$executeRaw(query),
+                queryPatient: (query) => tx.$queryRaw(query),
+              }),
+            ),
         });
+      const actorId = randomUUID();
+      const username = `practice-${randomUUID().slice(0, 12)}`;
+      const syntheticHash = randomUUID();
+      await baselineDb.$executeRaw`INSERT INTO "User" ("id", "username", "passwordHash", "role", "updatedAt") VALUES (${actorId}::uuid, ${username}, ${syntheticHash}, 'INSTRUCTOR', NOW())`;
+      const patientReader = new SimulatedPatientPostgresReader({
+        list: (query) => baselineDb.$queryRaw(query),
+        find: (query) => baselineDb.$queryRaw(query),
+      });
+      expect(await patientReader.isSimulated(patientId)).toBe(false);
       const repository = makeRepository(baselineDb);
       const store = new SimulatedImmunizationStore(repository);
       const record = {
@@ -403,10 +428,63 @@ postgres15(
         dateAdministered: '2026-01-01',
       };
 
-      await expect(store.create(record)).rejects.toThrow();
-      expect(await repository.markPatientSimulated(randomUUID())).toBe(false);
-      expect(await repository.markPatientSimulated(patientId)).toBe(true);
-      await store.create(record);
+      await expect(store.create(record, actorId)).rejects.toThrow();
+      expect(await repository.markPatientSimulated(randomUUID(), actorId)).toBe(
+        false,
+      );
+      await expect(
+        repository.markPatientSimulated(patientId, randomUUID()),
+      ).rejects.toThrow();
+      const before = await baselineDb.$queryRaw<
+        Array<{ isSimulated: boolean }>
+      >`SELECT "isSimulated" FROM "Patient" WHERE "id" = ${patientId}`;
+      expect(before[0].isSimulated).toBe(false);
+      expect(await repository.markPatientSimulated(patientId, actorId)).toBe(
+        true,
+      );
+      expect(await repository.markPatientSimulated(patientId, actorId)).toBe(
+        true,
+      );
+      await expect(store.create(record, randomUUID())).rejects.toThrow();
+      expect(await store.findByPatient(patientId)).toEqual([]);
+      await store.create(record, actorId);
+      expect(await patientReader.isSimulated(patientId)).toBe(true);
+      expect(await patientReader.isSimulated(otherPatientId)).toBe(false);
+      const simulatedPatients = await patientReader.listSimulated();
+      expect(simulatedPatients.map((patient) => patient.id)).toContain(
+        patientId,
+      );
+      expect(simulatedPatients.map((patient) => patient.id)).not.toContain(
+        otherPatientId,
+      );
+      const history = await baselineDb.$queryRaw<
+        Array<{
+          actorId: string;
+          action: string;
+          vaccineCode: string | null;
+          dateAdministered: string | null;
+        }>
+      >`SELECT "actorId", "action", "vaccineCode", "dateAdministered" FROM "SimulationAuditEvent" WHERE "patientId" = ${patientId} ORDER BY "action"`;
+      expect(history).toEqual([
+        {
+          actorId,
+          action: 'IMMUNIZATION_CREATED',
+          vaccineCode: record.vaccineCode,
+          dateAdministered: record.dateAdministered,
+        },
+        {
+          actorId,
+          action: 'PATIENT_CLASSIFIED',
+          vaccineCode: null,
+          dateAdministered: null,
+        },
+      ]);
+      await expect(
+        baselineDb.$executeRaw`DELETE FROM "SimulationAuditEvent" WHERE "patientId" = ${patientId}`,
+      ).rejects.toThrow();
+      await expect(
+        baselineDb.$executeRaw`UPDATE "SimulationAuditEvent" SET "action" = 'PATIENT_CLASSIFIED' WHERE "patientId" = ${patientId}`,
+      ).rejects.toThrow();
       expect(await store.findByPatient(otherPatientId)).toEqual([]);
       const freshStore = new SimulatedImmunizationStore(
         makeRepository(client()),
@@ -414,6 +492,122 @@ postgres15(
       expect(await freshStore.findByPatient(patientId)).toEqual([
         { ...record, kind: 'simulation' },
       ]);
+      // Exercise the mounted route with a real signed session and this isolated database.
+      const sessionId = randomUUID();
+      await baselineDb.$executeRaw`UPDATE "User" SET "role" = 'STUDENT' WHERE "id" = ${actorId}::uuid`;
+      await baselineDb.$executeRaw`INSERT INTO "AuthSession" ("id", "userId", "authVersion", "expiresAt") VALUES (${sessionId}::uuid, ${actorId}::uuid, 0, NOW() + INTERVAL '10 minutes')`;
+      const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
+      const origin = 'https://localhost:3001';
+      const application = express();
+      mountSimulationRoutes(
+        application,
+        baselineDb as unknown as PrismaService,
+        {
+          canonicalOrigin: origin,
+          jsonLimits: { maxBytes: 2048, readTimeoutMs: 1000 },
+          accessCredentialConfig: {
+            privateKey: keys.privateKey,
+            publicKey: keys.publicKey,
+            issuer: 'test-issuer',
+            audience: 'test-audience',
+            lifetimeSeconds: 60,
+          },
+        },
+        repository,
+        store,
+      );
+      const server = await new Promise<import('node:http').Server>(
+        (resolve) => {
+          const instance = application.listen(0, '127.0.0.1', () =>
+            resolve(instance),
+          );
+        },
+      );
+      try {
+        const token = jwt.sign(
+          { sub: actorId, sid: sessionId, authVersion: 0 },
+          keys.privateKey,
+          {
+            algorithm: 'RS256',
+            issuer: 'test-issuer',
+            audience: 'test-audience',
+            expiresIn: 60,
+            header: { alg: 'RS256', typ: 'nina-access+jwt' },
+          },
+        );
+        const { fetch } = globalThis;
+        const port = (server.address() as AddressInfo).port;
+        const post = (path: string, body: unknown) =>
+          fetch(`http://127.0.0.1:${port}${path}`, {
+            method: 'POST',
+            headers: {
+              origin,
+              'content-type': 'application/json',
+              'x-nina-csrf-protection': '1',
+              cookie: `__Host-nina-access=${token}`,
+            },
+            body: JSON.stringify(body),
+          });
+        const visible = await post('/simulation/patients/list', {});
+        expect(visible.status).toBe(200);
+        const payload = (await visible.json()) as {
+          kind: string;
+          patients: Array<{ id: string }>;
+        };
+        expect(payload.kind).toBe('simulation');
+        expect(payload.patients.map((patient) => patient.id)).toContain(
+          patientId,
+        );
+        expect(payload.patients.map((patient) => patient.id)).not.toContain(
+          otherPatientId,
+        );
+        expect(
+          (
+            await post('/simulation/patients/classify', {
+              patientId: otherPatientId,
+            })
+          ).status,
+        ).toBe(401);
+        expect(
+          (await post('/simulation/immunizations/register', record)).status,
+        ).toBe(204);
+        const webHistory = await baselineDb.$queryRaw<
+          Array<{ actorId: string }>
+        >`SELECT "actorId" FROM "SimulationAuditEvent" WHERE "patientId" = ${patientId} AND "action" = 'IMMUNIZATION_CREATED'`;
+        expect(webHistory).toHaveLength(2);
+        expect(webHistory.every((event) => event.actorId === actorId)).toBe(
+          true,
+        );
+        await baselineDb.$executeRaw`UPDATE "User" SET "role" = 'INSTRUCTOR' WHERE "id" = ${actorId}::uuid`;
+        expect(
+          (
+            await post('/simulation/patients/classify', {
+              patientId: otherPatientId,
+            })
+          ).status,
+        ).toBe(204);
+        await baselineDb.$executeRaw`UPDATE "AuthSession" SET "revokedAt" = NOW() WHERE "id" = ${sessionId}::uuid`;
+        expect((await post('/simulation/patients/list', {})).status).toBe(401);
+      } finally {
+        await new Promise<void>((resolve, reject) =>
+          server.close((error) => (error ? reject(error) : resolve())),
+        );
+      }
+
+      const concurrentPatient = randomUUID();
+      await createPatient(baselineDb, concurrentPatient);
+      const results = await Promise.all([
+        repository.markPatientSimulated(concurrentPatient, actorId),
+        makeRepository(client()).markPatientSimulated(
+          concurrentPatient,
+          actorId,
+        ),
+      ]);
+      expect(results.filter(Boolean)).toHaveLength(2);
+      const events = await baselineDb.$queryRaw<
+        Array<{ count: number }>
+      >`SELECT count(*)::int AS count FROM "SimulationAuditEvent" WHERE "patientId" = ${concurrentPatient}`;
+      expect(events[0].count).toBe(1);
       await expect(
         baselineDb.$executeRaw`UPDATE "Patient" SET "isSimulated" = false WHERE "id" = ${patientId}`,
       ).rejects.toThrow();

@@ -1,0 +1,92 @@
+import { NotFoundException, UnauthorizedException } from '@nestjs/common';
+import type { VerifiedAccessSession } from '../auth/access-credential.service';
+import { SIMULATION_ACTION } from './simulation-access-policy';
+import type {
+  SimulatedImmunizationInput,
+  SimulatedImmunization,
+} from './simulated-immunization';
+
+export interface SimulatedPatient {
+  id: string;
+  firstName: string;
+  lastName: string;
+}
+export interface SimulationAuthorizer {
+  authorize(
+    token: unknown,
+    action: unknown,
+  ): Promise<VerifiedAccessSession | null>;
+}
+export interface SimulatedPatientReader {
+  listSimulated(): Promise<SimulatedPatient[]>;
+  isSimulated(patientId: string): Promise<boolean>;
+}
+export interface SimulationRecordStore {
+  findByPatient(patientId: string): Promise<SimulatedImmunization[]>;
+  create(input: SimulatedImmunizationInput, actorId: string): Promise<void>;
+}
+export interface SimulationPatientClassifier {
+  markPatientSimulated(patientId: string, actorId: string): Promise<boolean>;
+}
+
+/** Internal authorization boundary; it exposes no HTTP routes. */
+export class SimulationOperations {
+  constructor(
+    private readonly authorizer: SimulationAuthorizer,
+    private readonly patients: SimulatedPatientReader,
+    private readonly records: SimulationRecordStore,
+    private readonly classifier: SimulationPatientClassifier,
+  ) {}
+
+  private async authorize(
+    token: unknown,
+    action: unknown,
+  ): Promise<VerifiedAccessSession> {
+    const session = await this.authorizer.authorize(token, action);
+    if (!session) throw new UnauthorizedException();
+    return session;
+  }
+
+  async listPatients(token: unknown): Promise<SimulatedPatient[]> {
+    await this.authorize(token, SIMULATION_ACTION.READ);
+    return this.patients.listSimulated();
+  }
+
+  async listImmunizations(
+    token: unknown,
+    patientId: string,
+  ): Promise<SimulatedImmunization[]> {
+    await this.authorize(token, SIMULATION_ACTION.READ);
+    if (!(await this.patients.isSimulated(patientId)))
+      throw new NotFoundException();
+    return this.records.findByPatient(patientId);
+  }
+
+  async register(
+    token: unknown,
+    input: SimulatedImmunizationInput,
+  ): Promise<void> {
+    const session = await this.authorize(token, SIMULATION_ACTION.REGISTER);
+    if (!(await this.patients.isSimulated(input.patientId)))
+      throw new NotFoundException();
+    await this.records.create(
+      {
+        patientId: input.patientId,
+        vaccineCode: input.vaccineCode,
+        dateAdministered: input.dateAdministered,
+      },
+      session.account.id,
+    );
+  }
+
+  async classify(token: unknown, patientId: string): Promise<void> {
+    const session = await this.authorize(token, SIMULATION_ACTION.CLASSIFY);
+    if (
+      !(await this.classifier.markPatientSimulated(
+        patientId,
+        session.account.id,
+      ))
+    )
+      throw new NotFoundException();
+  }
+}
