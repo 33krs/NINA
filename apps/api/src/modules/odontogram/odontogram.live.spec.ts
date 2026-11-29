@@ -26,6 +26,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { OdontogramService } from './odontogram.service';
 import { SimulatedImmunizationPostgresRepository } from '../immunization/simulated-immunization-postgres';
 import { SimulatedImmunizationStore } from '../immunization/simulated-immunization-store';
+import { SimulatedPatientPostgresReader } from '../immunization/simulated-patient-reader';
 
 const RUN_ID = 'NINA_ODONTOGRAM_PG15_RUN_ID';
 const PROOF_FILE = 'NINA_ODONTOGRAM_PG15_PROOF_FILE';
@@ -405,6 +406,11 @@ postgres15(
       const username = `practice-${randomUUID().slice(0, 12)}`;
       const syntheticHash = randomUUID();
       await baselineDb.$executeRaw`INSERT INTO "User" ("id", "username", "passwordHash", "role", "updatedAt") VALUES (${actorId}::uuid, ${username}, ${syntheticHash}, 'INSTRUCTOR', NOW())`;
+      const patientReader = new SimulatedPatientPostgresReader({
+        list: (query) => baselineDb.$queryRaw(query),
+        find: (query) => baselineDb.$queryRaw(query),
+      });
+      expect(await patientReader.isSimulated(patientId)).toBe(false);
       const repository = makeRepository(baselineDb);
       const store = new SimulatedImmunizationStore(repository);
       const record = {
@@ -433,6 +439,15 @@ postgres15(
       await expect(store.create(record, randomUUID())).rejects.toThrow();
       expect(await store.findByPatient(patientId)).toEqual([]);
       await store.create(record, actorId);
+      expect(await patientReader.isSimulated(patientId)).toBe(true);
+      expect(await patientReader.isSimulated(otherPatientId)).toBe(false);
+      const simulatedPatients = await patientReader.listSimulated();
+      expect(simulatedPatients.map((patient) => patient.id)).toContain(
+        patientId,
+      );
+      expect(simulatedPatients.map((patient) => patient.id)).not.toContain(
+        otherPatientId,
+      );
       const history = await baselineDb.$queryRaw<
         Array<{
           actorId: string;
