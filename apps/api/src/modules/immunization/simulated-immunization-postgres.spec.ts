@@ -17,7 +17,12 @@ describe('SimulatedImmunizationPostgresRepository', () => {
     });
     const transaction = async <T>(
       work: (tx: SimulationTransaction) => Promise<T>,
-    ): Promise<T> => work({ execute, queryPatient: async () => [] });
+    ): Promise<T> =>
+      work({
+        execute,
+        queryPatient: async () => [],
+        queryRecord: async () => [],
+      });
     const repository = new SimulatedImmunizationPostgresRepository({
       query,
       transaction,
@@ -46,7 +51,12 @@ describe('SimulatedImmunizationPostgresRepository', () => {
     });
     const transaction = async <T>(
       work: (tx: SimulationTransaction) => Promise<T>,
-    ): Promise<T> => work({ execute, queryPatient: async () => [] });
+    ): Promise<T> =>
+      work({
+        execute,
+        queryPatient: async () => [],
+        queryRecord: async () => [],
+      });
     const repository = new SimulatedImmunizationPostgresRepository({
       query,
       transaction,
@@ -56,5 +66,62 @@ describe('SimulatedImmunizationPostgresRepository', () => {
     );
     expect(execute).toHaveBeenCalledTimes(1);
     expect(execute.mock.calls[0][0]).toMatchObject({ values: ['missing'] });
+  });
+});
+
+describe('registration replay identity', () => {
+  it('rejects every changed field, separates actors, and preserves legacy writes', async () => {
+    const rows = new Map<
+      string,
+      { patientId: string; vaccineCode: string; dateAdministered: string }
+    >();
+    const events: unknown[] = [];
+    const transaction = async <T>(
+      work: (tx: SimulationTransaction) => Promise<T>,
+    ): Promise<T> =>
+      work({
+        execute: async (query) => {
+          if (query.sql.includes('INSERT INTO "SimulatedImmunization"')) {
+            const [id, patientId, vaccineCode, dateAdministered] =
+              query.values as string[];
+            if (rows.has(id)) return 0;
+            rows.set(id, { patientId, vaccineCode, dateAdministered });
+          } else events.push(query.values);
+          return 1;
+        },
+        queryPatient: async () => [],
+        queryRecord: async (query) => {
+          const row = rows.get(query.values[0] as string);
+          return row ? [row] : [];
+        },
+      });
+    const repository = new SimulatedImmunizationPostgresRepository({
+      query: async () => [],
+      transaction,
+    });
+    const record = {
+      patientId: 'patient',
+      vaccineCode: 'practice',
+      dateAdministered: '2026-01-01',
+    };
+    const key = 'request-key';
+    await repository.insert(record, 'actor', key);
+    await repository.insert({ ...record }, 'actor', key);
+    for (const change of [
+      { patientId: 'other' },
+      { vaccineCode: 'other' },
+      { dateAdministered: '2026-01-02' },
+    ]) {
+      await expect(
+        repository.insert({ ...record, ...change }, 'actor', key),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(rows.size).toBe(1);
+      expect(events).toHaveLength(1);
+    }
+    await repository.insert(record, 'other-actor', key);
+    await repository.insert(record, 'actor');
+    await repository.insert(record, 'actor');
+    expect(rows.size).toBe(4);
+    expect(events).toHaveLength(4);
   });
 });

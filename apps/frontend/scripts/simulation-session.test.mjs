@@ -266,3 +266,24 @@ test('does not trust a supplied origin when the actual page is elsewhere', async
     else delete globalThis.location;
   }
 });
+
+test('uses one unique registration key across session renewal without attaching it to other actions', async () => {
+  const calls = [];
+  const client = new SimulationSessionClient(async (path, options) => {
+    calls.push({ path, headers: options.headers });
+    if (calls.length === 1) return response(401, '{}');
+    return response(204);
+  }, locks());
+  await client.request(SESSION_PATH.REGISTER, {});
+  await client.request(SESSION_PATH.REGISTER, {});
+  assert.match(calls[0].headers['x-nina-idempotency-key'], /^[0-9a-f-]{36}$/);
+  assert.equal(
+    calls[0].headers['x-nina-idempotency-key'],
+    calls[2].headers['x-nina-idempotency-key'],
+  );
+  assert.notEqual(
+    calls[2].headers['x-nina-idempotency-key'],
+    calls[3].headers['x-nina-idempotency-key'],
+  );
+  assert.equal(calls[1].headers['x-nina-idempotency-key'], undefined);
+});

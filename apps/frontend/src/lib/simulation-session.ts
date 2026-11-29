@@ -47,7 +47,11 @@ export class SimulationSessionClient {
     return this.locks.request(LOCK_NAME, work);
   }
 
-  private async post(path: string, body: unknown): Promise<HttpResponse> {
+  private async post(
+    path: string,
+    body: unknown,
+    requestKey?: string,
+  ): Promise<HttpResponse> {
     const controller = new globalThis.AbortController();
     const timeout = globalThis.setTimeout(
       () => controller.abort(),
@@ -63,6 +67,7 @@ export class SimulationSessionClient {
         headers: {
           'content-type': 'application/json',
           'x-nina-csrf-protection': '1',
+          ...(requestKey ? { 'x-nina-idempotency-key': requestKey } : {}),
         },
         body: JSON.stringify(body),
         signal: controller.signal,
@@ -103,9 +108,13 @@ export class SimulationSessionClient {
     if (!Object.values(SESSION_PATH).includes(path))
       throw new TypeError('Unsupported simulation operation');
     return this.locked(async () => {
+      const requestKey =
+        path === SESSION_PATH.REGISTER
+          ? globalThis.crypto.randomUUID()
+          : undefined;
       let result: HttpResponse;
       try {
-        result = await this.post(path, body);
+        result = await this.post(path, body, requestKey);
       } catch {
         if (path === SESSION_PATH.REGISTER)
           throw new SubmissionUnconfirmedError();
@@ -123,7 +132,7 @@ export class SimulationSessionClient {
       if (refreshed.status !== 204) throw new SessionUnavailableError();
 
       try {
-        result = await this.post(path, body);
+        result = await this.post(path, body, requestKey);
       } catch {
         if (path === SESSION_PATH.REGISTER)
           throw new SubmissionUnconfirmedError();

@@ -37,6 +37,7 @@ async function post(
   body: string,
   cookie = true,
   requestOrigin = origin,
+  idempotencyKey?: string,
 ) {
   return fetch(`${base}${path}`, {
     method: 'POST',
@@ -44,6 +45,7 @@ async function post(
       origin: requestOrigin,
       'content-type': 'application/json',
       'x-nina-csrf-protection': '1',
+      ...(idempotencyKey ? { 'x-nina-idempotency-key': idempotencyKey } : {}),
       ...(cookie ? { cookie: `__Host-nina-access=${token}` } : {}),
     },
     body,
@@ -106,6 +108,23 @@ describe('simulation HTTP admission', () => {
     ).toBe(400);
     expect((await post('/register', JSON.stringify(body))).status).toBe(204);
     expect(create).toHaveBeenCalledWith(body, actorId);
+  });
+  it('passes a valid request key alongside the verified actor', async () => {
+    role = 'STUDENT';
+    const key = randomUUID();
+    const body = {
+      patientId,
+      vaccineCode: 'practice',
+      dateAdministered: '2026-01-01',
+    };
+    expect(
+      (await post('/register', JSON.stringify(body), true, origin, key)).status,
+    ).toBe(204);
+    expect(create).toHaveBeenLastCalledWith(body, actorId, key);
+    expect(
+      (await post('/register', JSON.stringify(body), true, origin, 'invalid'))
+        .status,
+    ).toBe(400);
   });
   it('allows instructor classification and rejects invalid dates and duplicate keys', async () => {
     role = 'INSTRUCTOR';
