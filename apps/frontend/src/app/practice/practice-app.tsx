@@ -199,10 +199,12 @@ export function PracticeApp() {
       if (error instanceof SessionRequiredError) {
         clearData();
         setPhase('signed-out');
-      } else
+      } else {
         setMessage(
           'No se pudo confirmar el registro. Revisa los registros antes de volver a intentarlo.',
         );
+        await loadRecords(id, current);
+      }
     } finally {
       if (generation.current === current) setBusy(false);
     }
