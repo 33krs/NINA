@@ -408,6 +408,7 @@ postgres15(
               work({
                 execute: (query) => tx.$executeRaw(query),
                 queryPatient: (query) => tx.$queryRaw(query),
+                queryRecord: (query) => tx.$queryRaw(query),
               }),
             ),
         });
@@ -537,13 +538,14 @@ postgres15(
         );
         const { fetch } = globalThis;
         const port = (server.address() as AddressInfo).port;
-        const post = (path: string, body: unknown) =>
+        const post = (path: string, body: unknown, key?: string) =>
           fetch(`http://127.0.0.1:${port}${path}`, {
             method: 'POST',
             headers: {
               origin,
               'content-type': 'application/json',
               'x-nina-csrf-protection': '1',
+              ...(key ? { 'x-nina-idempotency-key': key } : {}),
               cookie: `__Host-nina-access=${token}`,
             },
             body: JSON.stringify(body),
@@ -578,6 +580,28 @@ postgres15(
         expect(webHistory.every((event) => event.actorId === actorId)).toBe(
           true,
         );
+        const httpKey = randomUUID();
+        const httpRecord = { ...record, vaccineCode: 'http-replay-vaccine' };
+        const replayResponses = await Promise.all([
+          post('/simulation/immunizations/register', httpRecord, httpKey),
+          post('/simulation/immunizations/register', httpRecord, httpKey),
+        ]);
+        expect(replayResponses.map((response) => response.status)).toEqual([
+          204, 204,
+        ]);
+        expect(
+          (
+            await post(
+              '/simulation/immunizations/register',
+              { ...httpRecord, vaccineCode: 'changed' },
+              httpKey,
+            )
+          ).status,
+        ).toBe(409);
+        const replayAuditEvents = await baselineDb.$queryRaw<
+          Array<{ count: number }>
+        >`SELECT count(*)::int AS count FROM "SimulationAuditEvent" WHERE "patientId" = ${patientId} AND "vaccineCode" = 'http-replay-vaccine' AND "action" = 'IMMUNIZATION_CREATED'`;
+        expect(replayAuditEvents[0].count).toBe(1);
         await baselineDb.$executeRaw`UPDATE "User" SET "role" = 'INSTRUCTOR' WHERE "id" = ${actorId}::uuid`;
         expect(
           (
@@ -593,6 +617,30 @@ postgres15(
           server.close((error) => (error ? reject(error) : resolve())),
         );
       }
+
+      const replayKey = randomUUID();
+      const replayRecord = { ...record, vaccineCode: 'replay-vaccine' };
+      await Promise.all([
+        repository.insert(replayRecord, actorId, replayKey),
+        makeRepository(client()).insert(replayRecord, actorId, replayKey),
+      ]);
+      await repository.insert(replayRecord, actorId, replayKey);
+      await expect(
+        repository.insert(
+          { ...replayRecord, vaccineCode: 'changed' },
+          actorId,
+          replayKey,
+        ),
+      ).rejects.toThrow();
+      await repository.insert(replayRecord, actorId, randomUUID());
+      const replayRows = await baselineDb.$queryRaw<
+        Array<{ count: number }>
+      >`SELECT count(*)::int AS count FROM "SimulatedImmunization" WHERE "patientId" = ${patientId} AND "vaccineCode" = 'replay-vaccine'`;
+      const replayAudit = await baselineDb.$queryRaw<
+        Array<{ count: number }>
+      >`SELECT count(*)::int AS count FROM "SimulationAuditEvent" WHERE "patientId" = ${patientId} AND "vaccineCode" = 'replay-vaccine' AND "action" = 'IMMUNIZATION_CREATED'`;
+      expect(replayRows[0].count).toBe(2);
+      expect(replayAudit[0].count).toBe(2);
 
       const concurrentPatient = randomUUID();
       await createPatient(baselineDb, concurrentPatient);

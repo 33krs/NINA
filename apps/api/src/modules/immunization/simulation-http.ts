@@ -1,4 +1,8 @@
-import { NotFoundException, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import type { Request, RequestHandler, Response } from 'express';
 import {
   createBrowserAuthJson,
@@ -100,7 +104,12 @@ export function createSimulationHttpHandlers(
           response.status(200).json({ kind: 'simulation', patients });
       } else if (action === 'register') {
         if (!registration(body)) return deny(response, 400);
-        await operations.register(token, body);
+        const key = request.headers['x-nina-idempotency-key'];
+        if (key !== undefined && (typeof key !== 'string' || !UUID.test(key)))
+          return deny(response, 400);
+        if (key === undefined) await operations.register(token, body);
+        else if (typeof key === 'string')
+          await operations.register(token, body, key.toLowerCase());
         if (available(response)) response.status(204).end();
       } else {
         if (!fields(body, ['patientId']) || !patientId(body.patientId))
@@ -119,6 +128,7 @@ export function createSimulationHttpHandlers(
       }
     } catch (error) {
       if (error instanceof UnauthorizedException) return deny(response, 401);
+      if (error instanceof ConflictException) return deny(response, 409);
       if (error instanceof NotFoundException) return deny(response, 404);
       deny(response, 500);
     }
