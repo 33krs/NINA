@@ -1,3 +1,4 @@
+import { DevTools } from './browser-devtools.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
@@ -39,6 +40,7 @@ const state = {
   registrations: 0,
   failNext: false,
   failLogout: false,
+  failNextRead: false,
   delayRead: false,
   readPending: false,
   records: [],
@@ -87,45 +89,6 @@ function admission(request, response, next) {
   return next();
 }
 
-class DevTools {
-  constructor(connection) {
-    this.socket = connection;
-    this.nextId = 0;
-    this.pending = new Map();
-    connection.addEventListener('message', (event) => {
-      const message = JSON.parse(event.data);
-      if (!message.id) return;
-      const pending = this.pending.get(message.id);
-      if (!pending) return;
-      this.pending.delete(message.id);
-      if (message.error) pending.reject(new Error('Browser protocol error'));
-      else pending.resolve(message.result);
-    });
-  }
-  call(method, params = {}, sessionId) {
-    const id = ++this.nextId;
-    return new Promise((resolveCall, reject) => {
-      this.pending.set(id, { resolve: resolveCall, reject });
-      this.socket.send(
-        JSON.stringify({
-          id,
-          method,
-          params,
-          ...(sessionId ? { sessionId } : {}),
-        }),
-      );
-    });
-  }
-  async evaluate(sessionId, expression) {
-    const result = await this.call(
-      'Runtime.evaluate',
-      { expression, returnByValue: true, awaitPromise: true },
-      sessionId,
-    );
-    if (result.exceptionDetails) throw new Error('Browser interaction failed');
-    return result.result.value;
-  }
-}
 async function until(check, label) {
   for (let attempt = 0; attempt < 160; attempt++) {
     if (await check()) return;
@@ -224,6 +187,10 @@ try {
       if (!authenticated(request)) return response.sendStatus(401);
       if (request.body?.patientId !== patientId)
         return response.sendStatus(404);
+      if (state.failNextRead) {
+        state.failNextRead = false;
+        return response.sendStatus(503);
+      }
       return response.json({
         kind: 'simulation',
         immunizations: state.records,
@@ -254,7 +221,7 @@ try {
       state.records.push({ ...request.body, kind: 'simulation' });
       if (state.failNext) {
         state.failNext = false;
-        response.destroy();
+        response.sendStatus(503);
         return;
       }
       return response.sendStatus(204);
@@ -377,10 +344,12 @@ try {
     'the second simulated registration',
   );
   await until(
-    async () =>
-      (await text('No se pudo confirmar el registro')) ||
-      (await text('PRACTICE-TWO')),
-    'registration outcome',
+    () => text('No se pudo confirmar el registro'),
+    'unconfirmed registration warning',
+  );
+  await until(
+    () => text('PRACTICE-TWO'),
+    'refreshed record after unconfirmed registration',
   );
   await delay(300);
   if (state.registrations !== 2)
@@ -391,6 +360,22 @@ try {
     )
   )
     throw new Error('Credentials were stored');
+  state.failNext = true;
+  state.failNextRead = true;
+  await fill('vaccineCode', 'PRACTICE-THREE');
+  await fill('dateAdministered', '2026-01-03');
+  await click('Guardar registro');
+  await until(() => state.registrations === 3, 'third simulated registration');
+  await until(
+    () => text('No se pudieron cargar los registros'),
+    'failed refresh warning',
+  );
+  if (await text('PRACTICE-ONE'))
+    throw new Error('Stale records remain after failed refresh');
+  if (state.registrations !== 3)
+    throw new Error('Failed refresh repeated a registration');
+  await click('Actualizar registros');
+  await until(() => text('PRACTICE-THREE'), 'manual refresh after failed read');
   state.delayRead = true;
   state.failLogout = true;
   await click('Actualizar registros');
