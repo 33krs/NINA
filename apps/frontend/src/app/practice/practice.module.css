@@ -1,0 +1,76 @@
+.main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+  color: #17243b;
+  font-family: system-ui, sans-serif;
+}
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.eyebrow {
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #31577d;
+}
+.banner {
+  background: #e5f2ff;
+  border-left: 4px solid #2463a2;
+  padding: 1rem;
+}
+.notice {
+  background: #fff6dd;
+  padding: 1rem;
+}
+.card {
+  background: #fff;
+  border: 1px solid #cad7e4;
+  border-radius: 0.6rem;
+  padding: 1.25rem;
+  margin: 1rem 0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 1rem;
+}
+.card label {
+  display: block;
+  margin: 1rem 0;
+  font-weight: 600;
+}
+.card input,
+.card select {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 0.4rem;
+  padding: 0.6rem;
+  border: 1px solid #6f8295;
+  border-radius: 0.3rem;
+  font: inherit;
+  background: white;
+  color: inherit;
+}
+.main button {
+  border: 0;
+  border-radius: 0.3rem;
+  background: #174f82;
+  color: white;
+  padding: 0.65rem 1rem;
+  font: inherit;
+  cursor: pointer;
+}
+.main button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.main :is(button, input, select):focus-visible {
+  outline: 3px solid #edaa21;
+  outline-offset: 2px;
+}
