@@ -1,3 +1,4 @@
+/* global __dirname */
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -8,6 +9,8 @@ import * as mountModule from './modules/auth/browser-session-mount';
 import * as simulationMount from './modules/immunization/simulation-mount';
 import { SimulatedImmunizationStore } from './modules/immunization/simulated-immunization-store';
 import { SimulatedImmunizationPostgresRepository } from './modules/immunization/simulated-immunization-postgres';
+import * as frontendStatic from './frontend-static';
+import { resolve } from 'node:path';
 import { localStartupFailureMessage, startLocalApi } from './local-bootstrap';
 
 afterEach(() => jest.restoreAllMocks());
@@ -41,6 +44,11 @@ describe('local authentication API bootstrap', () => {
       .mockImplementation(() => {
         events.push('simulation');
       });
+    const frontend = jest
+      .spyOn(frontendStatic, 'mountFrontendStatic')
+      .mockImplementation(() => {
+        events.push('frontend');
+      });
     const env = {};
 
     await expect(startLocalApi(env)).resolves.toBe(app);
@@ -64,9 +72,14 @@ describe('local authentication API bootstrap', () => {
       prisma,
       prisma,
     );
+    expect(frontend).toHaveBeenCalledWith(
+      express,
+      resolve(__dirname, '../../frontend/out'),
+    );
     expect(events).toEqual([
       'mount',
       'simulation',
+      'frontend',
       'json',
       'urlencoded',
       '127.0.0.1:3001',
