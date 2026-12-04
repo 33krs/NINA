@@ -1,0 +1,49 @@
+const { randomBytes, randomUUID } = require('node:crypto');
+
+// Generates data only; the isolated runner owns database writes and cleanup.
+async function createSimulationFixtures(hashPassword) {
+  const password = randomBytes(24).toString('base64url');
+  const username = `test-${randomBytes(12).toString('hex')}`;
+  return {
+    password,
+    user: {
+      id: randomUUID(),
+      username,
+      passwordHash: await hashPassword(password),
+      role: 'STUDENT',
+    },
+    patient: {
+      id: randomUUID(),
+      rut: `synthetic-${randomUUID()}`,
+      firstName: 'Synthetic',
+      lastName: 'Patient',
+      dateOfBirth: new Date('2000-01-01T00:00:00.000Z'),
+      isSimulated: true,
+    },
+  };
+}
+
+function fixtureSql({ user, patient }) {
+  const uuid =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const hash =
+    /^\$nina\$scrypt\$v=1\$N=131072,r=8,p=1\$[A-Za-z0-9_-]{22}\$[A-Za-z0-9_-]{86}$/;
+  if (
+    !uuid.test(user.id) ||
+    !uuid.test(patient.id) ||
+    !/^test-[0-9a-f]{24}$/.test(user.username) ||
+    !hash.test(user.passwordHash) ||
+    user.role !== 'STUDENT' ||
+    !/^synthetic-[0-9a-f-]{36}$/.test(patient.rut) ||
+    !uuid.test(patient.rut.slice(10)) ||
+    patient.isSimulated !== true ||
+    patient.firstName !== 'Synthetic' ||
+    patient.lastName !== 'Patient' ||
+    !(patient.dateOfBirth instanceof Date) ||
+    patient.dateOfBirth.toISOString() !== '2000-01-01T00:00:00.000Z'
+  )
+    throw new Error('Invalid synthetic fixtures');
+  return `BEGIN; INSERT INTO "User" ("id", "username", "passwordHash", "role", "updatedAt") VALUES ('${user.id}', '${user.username}', '${user.passwordHash}', 'STUDENT', NOW()); INSERT INTO "Patient" ("id", "rut", "firstName", "lastName", "dateOfBirth", "isSimulated", "updatedAt") VALUES ('${patient.id}', '${patient.rut}', 'Synthetic', 'Patient', '2000-01-01', true, NOW()); COMMIT;`;
+}
+
+module.exports = { createSimulationFixtures, fixtureSql };
