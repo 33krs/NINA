@@ -133,6 +133,7 @@ for (const [signal, phase, exitCode, options = {}] of [
   ['SIGTERM', 'start', 143, { suite: 'pharmacy-dispensing' }],
   ['SIGINT', 'create', 130, { suite: 'auth-session-revocation' }],
   ['SIGTERM', 'start', 143, { suite: 'auth-session-revocation' }],
+  ['SIGTERM', 'start', 143, { suite: 'simulation-real' }],
 ]) {
   const scenario = options.cleanup
     ? 'during cleanup preserves resource removal'
@@ -1286,6 +1287,44 @@ test('auth suite selects only its exact real-service proof and all migrations', 
     assert.deepEqual(
       migrationNames(path.join(root, 'prisma', 'migrations')),
       migrationNames(path.join(apiRoot, 'prisma', 'migrations')),
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('real simulation suite requires an explicit opt-in without changing existing selections', () => {
+  assert.equal(parseSuite(['--suite=simulation-real']), 'simulation-real');
+  assert.equal(parseSuite([]), 'odontogram');
+  assert.equal(
+    parseSuite(['--suite=auth-session-revocation']),
+    'auth-session-revocation',
+  );
+  assert.throws(
+    () => parseSuite(['--suite=simulation-real', '--extra']),
+    /Unsupported/,
+  );
+});
+
+test('simulation PostgreSQL fixture suite is explicit and includes all migrations', () => {
+  assert.equal(
+    parseSuite(['--suite=simulation-postgres']),
+    'simulation-postgres',
+  );
+  assert.equal(parseSuite([]), 'odontogram');
+  assert.throws(
+    () => parseSuite(['--suite=simulation-postgres', '--extra']),
+    /Unsupported/,
+  );
+  const root = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'nina-simulation-migrations-'),
+  );
+  try {
+    const apiRoot = path.resolve(__dirname, '..');
+    copyMigrationStage(apiRoot, root, false, 'simulation-postgres');
+    assert.deepEqual(
+      fs.readdirSync(path.join(root, 'prisma', 'migrations')).sort(),
+      fs.readdirSync(path.join(apiRoot, 'prisma', 'migrations')).sort(),
     );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

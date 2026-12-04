@@ -1097,6 +1097,35 @@ checks and the isolated PostgreSQL 15 regression suite in GitHub Actions. CI use
 a temporary hosted runner and pulls the test image there; the local suite below still
 requires `postgres:15-alpine` to be present before running.
 
+## Synthetic simulation PostgreSQL fixtures
+
+Build the API, then run the isolated fixture check:
+
+```sh
+npm --workspace @nina/api run build
+node apps/api/scripts/verify-odontogram-postgres.cjs --suite=simulation-postgres
+```
+
+The check requires the local `postgres:15-alpine` image and Docker. It creates a
+runner-owned temporary PostgreSQL container, applies migrations, inserts a
+synthetic student and simulated patient, verifies their persistence, and removes
+owned resources. It does not run the browser or the real API.
+
+### Real local browser integration
+
+Build the API and the static frontend, then run:
+
+```sh
+npm --workspace @nina/api run build
+npm --workspace @nina/frontend run build:static
+node apps/api/scripts/verify-odontogram-postgres.cjs --suite=simulation-real
+```
+
+This also requires Chromium, OpenSSL, `certutil`, and a free loopback port 3001.
+The runner starts the real HTTPS API with per-run TLS and signing keys, drives
+an isolated Chromium profile, verifies registration, audit and session state in
+PostgreSQL, and cleans up. It does not use your running app or personal browser profile.
+
 ## Odontogram PostgreSQL 15 regression
 
 Run `npm --workspace @nina/api run test:odontogram:postgres` to exercise the
