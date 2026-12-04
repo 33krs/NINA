@@ -197,6 +197,10 @@ async function assertMissing(inspect, message) {
 
 function parseSuite(args) {
   if (args.length === 0) return 'odontogram';
+  if (args.length === 1 && args[0] === '--suite=simulation-postgres')
+    return 'simulation-postgres';
+  if (args.length === 1 && args[0] === '--suite=simulation-real')
+    return 'simulation-real';
   if (args.length === 1 && args[0] === '--suite=pharmacy-ledger')
     return 'pharmacy-ledger';
   if (args.length === 1 && args[0] === '--suite=pharmacy-dispensing')
@@ -204,7 +208,7 @@ function parseSuite(args) {
   if (args.length === 1 && args[0] === '--suite=auth-session-revocation')
     return 'auth-session-revocation';
   throw new Error(
-    'Unsupported arguments: use no arguments, --suite=pharmacy-ledger, --suite=pharmacy-dispensing or --suite=auth-session-revocation',
+    'Unsupported arguments: use no arguments, --suite=pharmacy-ledger, --suite=pharmacy-dispensing, --suite=auth-session-revocation, --suite=simulation-postgres or --suite=simulation-real',
   );
 }
 
@@ -589,6 +593,8 @@ function copyMigrationStage(
         : '20261010130000_add_odontogram_history';
     if (
       suite !== 'auth-session-revocation' &&
+      suite !== 'simulation-postgres' &&
+      suite !== 'simulation-real' &&
       !includeHistory &&
       name === omitted
     )
@@ -631,9 +637,11 @@ function assertProof(proof) {
 
 async function main() {
   const suite = parseSuite(process.argv.slice(2));
+  const simulationReal = suite === 'simulation-real';
   const dispensing = suite === 'pharmacy-dispensing';
   const pharmacy = suite === 'pharmacy-ledger' || dispensing;
-  const auth = suite === 'auth-session-revocation';
+  const simulationPostgres = suite === 'simulation-postgres' || simulationReal;
+  const auth = suite === 'auth-session-revocation' || simulationPostgres;
   const scram = pharmacy || auth;
   const apiRoot = path.resolve(__dirname, '..');
   const runId = crypto.randomUUID();
@@ -966,6 +974,66 @@ async function main() {
         't',
         'all host authentication rules must use SCRAM',
       );
+    }
+    if (simulationPostgres) {
+      const {
+        createSimulationFixtures,
+        fixtureSql,
+      } = require('./simulation-real-fixtures.cjs');
+      const { hashPassword } = require('../dist/modules/auth/password-hash.js');
+      const fixtures = await createSimulationFixtures(hashPassword);
+      redactions.push(fixtures.password, fixtures.user.passwordHash);
+      await psql(fixtureSql(fixtures));
+      const verified = await psql(
+        `SELECT (SELECT count(*) FROM "User" WHERE "id" = '${fixtures.user.id}' AND "username" = '${fixtures.user.username}' AND "passwordHash" = '${fixtures.user.passwordHash}' AND "role" = 'STUDENT') = 1 AND (SELECT count(*) FROM "Patient" WHERE "id" = '${fixtures.patient.id}' AND "isSimulated" = true) = 1`,
+      );
+      assert.equal(
+        verified,
+        't',
+        'synthetic fixtures must persist in owned PostgreSQL',
+      );
+      console.log('SIMULATION_POSTGRES_FIXTURES_PASSED');
+      if (simulationReal) {
+        const output = await run(
+          process.execPath,
+          [
+            path.join(
+              apiRoot,
+              '../frontend/scripts/simulation-browser.e2e.mjs',
+            ),
+          ],
+          {
+            ...commandOptions,
+            cwd: tempRoot,
+            env: {
+              ...isolatedEnv,
+              NINA_SIMULATION_REAL_BROWSER: '1',
+              NINA_SIMULATION_USERNAME: fixtures.user.username,
+              NINA_SIMULATION_PASSWORD: fixtures.password,
+              NINA_SIMULATION_PATIENT_ID: fixtures.patient.id,
+            },
+            timeout: timeoutFor('jest'),
+          },
+        );
+        assert.equal(
+          output.split('\n').at(-1),
+          'SIMULATION_REAL_BROWSER_PASSED',
+        );
+        const proof = await psql(`SELECT
+          (SELECT count(*) FROM "SimulatedImmunization" WHERE "patientId" = '${fixtures.patient.id}' AND "vaccineCode" = 'PRACTICE-ONE' AND "dateAdministered" = '2026-01-01') = 1
+          AND (SELECT count(*) FROM "SimulationAuditEvent" a JOIN "SimulatedImmunization" i ON i.id = a."immunizationId" WHERE a."actorId" = '${fixtures.user.id}' AND a."patientId" = '${fixtures.patient.id}' AND a.action = 'IMMUNIZATION_CREATED' AND i."patientId" = a."patientId" AND i."vaccineCode" = 'PRACTICE-ONE') = 1
+          AND NOT EXISTS (SELECT 1 FROM "Immunization" WHERE "patientId" = '${fixtures.patient.id}')
+          AND (SELECT count(*) = 1 AND bool_and("revokedAt" IS NOT NULL) FROM "AuthSession" WHERE "userId" = '${fixtures.user.id}')
+          AND (SELECT count(*) FROM "RefreshToken" t JOIN "AuthSession" s ON s.id = t."sessionId" WHERE s."userId" = '${fixtures.user.id}') = 2`);
+        assert.equal(
+          proof,
+          't',
+          'Expected simulated record, audit, refresh and revoked session',
+        );
+        console.log('SIMULATION_REAL_BROWSER_PASSED');
+      }
+      passed = true;
+      return;
     }
     if (pharmacy) {
       if (dispensing) {

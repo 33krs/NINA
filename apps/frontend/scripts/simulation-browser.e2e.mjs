@@ -13,8 +13,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 const require = createRequire(import.meta.url);
 const express = require('express');
 const { mountFrontendStatic } = require('../../api/dist/frontend-static.js');
+const real = process.env.NINA_SIMULATION_REAL_BROWSER === '1';
 const origin = 'https://localhost:3001';
-const temp = await mkdtemp(join(tmpdir(), 'nina-simulation-browser-'));
+const temp = await mkdtemp(join(tmpdir(), 'nina-b-'));
 const home = join(temp, 'home');
 const nss = join(home, '.pki', 'nssdb');
 const cert = join(temp, 'certificate.pem');
@@ -27,9 +28,13 @@ const safeEnv = {
   TMPDIR: temp,
   LANG: 'C',
 };
-const username = `u${randomBytes(12).toString('hex')}`;
-const password = randomBytes(24).toString('base64url');
-const patientId = randomUUID();
+const username = real
+  ? process.env.NINA_SIMULATION_USERNAME
+  : `u${randomBytes(12).toString('hex')}`;
+const password = real
+  ? process.env.NINA_SIMULATION_PASSWORD
+  : randomBytes(24).toString('base64url');
+const patientId = real ? process.env.NINA_SIMULATION_PATIENT_ID : randomUUID();
 const token = () =>
   `${randomBytes(18).toString('base64url')}.${randomBytes(18).toString('base64url')}.${randomBytes(18).toString('base64url')}`;
 const state = {
@@ -48,6 +53,8 @@ const state = {
 };
 let browser;
 let server;
+let api;
+let browserClosed;
 let socket;
 
 function command(file, args) {
@@ -128,114 +135,125 @@ try {
     '-i',
     cert,
   ]);
-  const app = express();
-  app.use(express.json({ limit: '4kb' }));
-  app.post('/auth/login', admission, (request, response) => {
-    if (
-      request.body?.username !== username ||
-      request.body?.password !== password
-    )
-      return response.sendStatus(401);
-    issue(response);
-    return response.sendStatus(204);
-  });
-  app.post('/auth/refresh', admission, (request, response) => {
-    if (
-      state.revoked ||
-      cookieValue(request, '__Host-nina-refresh') !== state.refresh
-    )
-      return response.sendStatus(401);
-    state.refreshes++;
-    issue(response);
-    return response.sendStatus(204);
-  });
-  app.post('/auth/logout', admission, (request, response) => {
-    if (state.failLogout) {
-      state.failLogout = false;
-      return response.sendStatus(500);
-    }
-    if (
-      !authenticated(request) &&
-      cookieValue(request, '__Host-nina-refresh') !== state.refresh
-    )
-      return response.sendStatus(401);
-    state.revoked = true;
-    response.setHeader('Set-Cookie', [
-      '__Host-nina-access=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0',
-      '__Host-nina-refresh=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0',
-    ]);
-    return response.sendStatus(204);
-  });
-  app.post('/simulation/patients/list', admission, (request, response) => {
-    if (!authenticated(request)) return response.sendStatus(401);
-    return response.json({
-      kind: 'simulation',
-      patients: [
-        { id: patientId, firstName: 'Paciente', lastName: 'de prueba' },
-      ],
+  if (real) {
+    const {
+      startSimulationApi,
+    } = require('../../api/scripts/simulation-real-api.cjs');
+    api = await startSimulationApi({
+      key,
+      cert,
+      signingKey: join(temp, 'signing.pem'),
     });
-  });
-  app.post(
-    '/simulation/immunizations/list',
-    admission,
-    async (request, response) => {
-      if (state.delayRead) {
-        state.delayRead = false;
-        state.readPending = true;
-        await delay(1000);
+  } else {
+    const app = express();
+    app.use(express.json({ limit: '4kb' }));
+    app.post('/auth/login', admission, (request, response) => {
+      if (
+        request.body?.username !== username ||
+        request.body?.password !== password
+      )
+        return response.sendStatus(401);
+      issue(response);
+      return response.sendStatus(204);
+    });
+    app.post('/auth/refresh', admission, (request, response) => {
+      if (
+        state.revoked ||
+        cookieValue(request, '__Host-nina-refresh') !== state.refresh
+      )
+        return response.sendStatus(401);
+      state.refreshes++;
+      issue(response);
+      return response.sendStatus(204);
+    });
+    app.post('/auth/logout', admission, (request, response) => {
+      if (state.failLogout) {
+        state.failLogout = false;
+        return response.sendStatus(500);
       }
+      if (
+        !authenticated(request) &&
+        cookieValue(request, '__Host-nina-refresh') !== state.refresh
+      )
+        return response.sendStatus(401);
+      state.revoked = true;
+      response.setHeader('Set-Cookie', [
+        '__Host-nina-access=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0',
+        '__Host-nina-refresh=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0',
+      ]);
+      return response.sendStatus(204);
+    });
+    app.post('/simulation/patients/list', admission, (request, response) => {
       if (!authenticated(request)) return response.sendStatus(401);
-      if (request.body?.patientId !== patientId)
-        return response.sendStatus(404);
-      if (state.failNextRead) {
-        state.failNextRead = false;
-        return response.sendStatus(503);
-      }
       return response.json({
         kind: 'simulation',
-        immunizations: state.records,
+        patients: [
+          { id: patientId, firstName: 'Paciente', lastName: 'de prueba' },
+        ],
       });
-    },
-  );
-  app.post(
-    '/simulation/immunizations/register',
-    admission,
-    (request, response) => {
-      if (!authenticated(request)) return response.sendStatus(401);
-      if (request.body?.patientId !== patientId)
-        return response.sendStatus(404);
-      const requestKey = request.headers['x-nina-idempotency-key'];
-      if (
-        typeof requestKey !== 'string' ||
-        !/^[0-9a-f-]{36}$/i.test(requestKey)
-      )
-        return response.sendStatus(400);
-      const payload = JSON.stringify(request.body);
-      if (state.requestKeys.has(requestKey)) {
-        if (state.requestKeys.get(requestKey) !== payload)
-          return response.sendStatus(409);
+    });
+    app.post(
+      '/simulation/immunizations/list',
+      admission,
+      async (request, response) => {
+        if (state.delayRead) {
+          state.delayRead = false;
+          state.readPending = true;
+          await delay(1000);
+        }
+        if (!authenticated(request)) return response.sendStatus(401);
+        if (request.body?.patientId !== patientId)
+          return response.sendStatus(404);
+        if (state.failNextRead) {
+          state.failNextRead = false;
+          return response.sendStatus(503);
+        }
+        return response.json({
+          kind: 'simulation',
+          immunizations: state.records,
+        });
+      },
+    );
+    app.post(
+      '/simulation/immunizations/register',
+      admission,
+      (request, response) => {
+        if (!authenticated(request)) return response.sendStatus(401);
+        if (request.body?.patientId !== patientId)
+          return response.sendStatus(404);
+        const requestKey = request.headers['x-nina-idempotency-key'];
+        if (
+          typeof requestKey !== 'string' ||
+          !/^[0-9a-f-]{36}$/i.test(requestKey)
+        )
+          return response.sendStatus(400);
+        const payload = JSON.stringify(request.body);
+        if (state.requestKeys.has(requestKey)) {
+          if (state.requestKeys.get(requestKey) !== payload)
+            return response.sendStatus(409);
+          return response.sendStatus(204);
+        }
+        state.requestKeys.set(requestKey, payload);
+        state.registrations++;
+        state.records.push({ ...request.body, kind: 'simulation' });
+        if (state.failNext) {
+          state.failNext = false;
+          response.sendStatus(503);
+          return;
+        }
         return response.sendStatus(204);
-      }
-      state.requestKeys.set(requestKey, payload);
-      state.registrations++;
-      state.records.push({ ...request.body, kind: 'simulation' });
-      if (state.failNext) {
-        state.failNext = false;
-        response.sendStatus(503);
-        return;
-      }
-      return response.sendStatus(204);
-    },
-  );
-  mountFrontendStatic(app, resolve(import.meta.dirname, '../out'));
-  server = createServer(
-    { key: await readFile(key), cert: await readFile(cert) },
-    app,
-  );
-  await new Promise((resolveListen, reject) => {
-    server.once('error', reject);
-    server.listen(3001, '127.0.0.1', resolveListen);
-  });
+      },
+    );
+    mountFrontendStatic(app, resolve(import.meta.dirname, '../out'));
+    server = createServer(
+      { key: await readFile(key), cert: await readFile(cert) },
+      app,
+    );
+    await new Promise((resolveListen, reject) => {
+      server.once('error', reject);
+      server.listen(3001, '127.0.0.1', resolveListen);
+    });
+  }
   browser = spawn(
     'chromium',
     [
@@ -253,8 +271,18 @@ try {
     ],
     { env: safeEnv, stdio: 'ignore' },
   );
+  browserClosed = new Promise((resolve) => {
+    browser.once('close', resolve);
+    browser.once('error', resolve);
+  });
   let debug;
   await until(async () => {
+    if (
+      !browser.pid ||
+      browser.exitCode !== null ||
+      browser.signalCode !== null
+    )
+      throw new Error('Chromium exited before opening its DevTools endpoint');
     try {
       debug = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8'))
         .trim()
@@ -319,84 +347,126 @@ try {
   await click('Guardar registro');
   await until(() => text('Registro guardado'), 'registration confirmation');
   await until(() => text('PRACTICE-ONE'), 'the saved record');
-  if (state.registrations !== 1)
-    throw new Error('Unexpected registration count');
-  state.access = token();
-  await click('Actualizar registros');
-  await until(() => state.refreshes === 1, 'silent session renewal');
-  await until(
-    () =>
-      evalInPage(
-        "Boolean([...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Guardar registro' && !x.disabled))",
-      ),
-    'renewal to complete',
-  );
-  if (
-    await evalInPage("Boolean(document.querySelector('input[type=password]'))")
-  )
-    throw new Error('Renewal prompted for credentials');
-  state.failNext = true;
-  await fill('vaccineCode', 'PRACTICE-TWO');
-  await fill('dateAdministered', '2026-01-02');
-  await click('Guardar registro');
-  await until(
-    () => state.registrations === 2,
-    'the second simulated registration',
-  );
-  await until(
-    () => text('No se pudo confirmar el registro'),
-    'unconfirmed registration warning',
-  );
-  await until(
-    () => text('PRACTICE-TWO'),
-    'refreshed record after unconfirmed registration',
-  );
-  await delay(300);
-  if (state.registrations !== 2)
-    throw new Error('An unconfirmed registration was repeated');
-  if (
-    await evalInPage(
-      `JSON.stringify({...localStorage, ...sessionStorage}).includes(${JSON.stringify(password)})`,
+  if (real) {
+    await dev.call(
+      'Network.deleteCookies',
+      { name: '__Host-nina-access', url: origin },
+      id,
+    );
+    await click('Actualizar registros');
+    const cookies = () =>
+      dev.call('Network.getCookies', { urls: [origin] }, id);
+    await until(
+      async () =>
+        (await cookies()).cookies.some(
+          (cookie) =>
+            cookie.name === '__Host-nina-access' &&
+            cookie.httpOnly &&
+            cookie.secure,
+        ),
+      'real session renewal',
+    );
+    if (!(await text('PRACTICE-ONE')))
+      await until(() => text('PRACTICE-ONE'), 'record after renewal');
+    await click('Cerrar sesión');
+    await until(() => text('Iniciar sesión'), 'real logout');
+    if (
+      (await cookies()).cookies.some((cookie) =>
+        cookie.name.startsWith('__Host-nina-'),
+      )
     )
-  )
-    throw new Error('Credentials were stored');
-  state.failNext = true;
-  state.failNextRead = true;
-  await fill('vaccineCode', 'PRACTICE-THREE');
-  await fill('dateAdministered', '2026-01-03');
-  await click('Guardar registro');
-  await until(() => state.registrations === 3, 'third simulated registration');
-  await until(
-    () => text('No se pudieron cargar los registros'),
-    'failed refresh warning',
-  );
-  if (await text('PRACTICE-ONE'))
-    throw new Error('Stale records remain after failed refresh');
-  if (state.registrations !== 3)
-    throw new Error('Failed refresh repeated a registration');
-  await click('Actualizar registros');
-  await until(() => text('PRACTICE-THREE'), 'manual refresh after failed read');
-  state.delayRead = true;
-  state.failLogout = true;
-  await click('Actualizar registros');
-  await until(() => state.readPending, 'pending read');
-  await click('Cerrar sesión');
-  await until(
-    () => text('No se pudo confirmar el cierre de sesión'),
-    'failed logout warning',
-  );
-  if (await text('PRACTICE-ONE'))
-    throw new Error('Stale patient data remained after failed logout');
-  await click('Reintentar cierre de sesión');
-  await until(
-    () => text('Iniciar sesión'),
-    'the signed-out screen after logout',
-  );
-  if (await text('PRACTICE-ONE'))
-    throw new Error('Patient data remained visible after logout');
-  console.log(
-    'SIMULATION_BROWSER_E2E passed: sign-in, simulation, renewal, uncertainty, logout',
-  );
+      throw new Error('Session cookies remain after logout');
+    if (await text('PRACTICE-ONE'))
+      throw new Error('Patient data remains after logout');
+    console.log('SIMULATION_REAL_BROWSER_PASSED');
+  } else {
+    if (state.registrations !== 1)
+      throw new Error('Unexpected registration count');
+    state.access = token();
+    await click('Actualizar registros');
+    await until(() => state.refreshes === 1, 'silent session renewal');
+    await until(
+      () =>
+        evalInPage(
+          "Boolean([...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Guardar registro' && !x.disabled))",
+        ),
+      'renewal to complete',
+    );
+    if (
+      await evalInPage(
+        "Boolean(document.querySelector('input[type=password]'))",
+      )
+    )
+      throw new Error('Renewal prompted for credentials');
+    state.failNext = true;
+    await fill('vaccineCode', 'PRACTICE-TWO');
+    await fill('dateAdministered', '2026-01-02');
+    await click('Guardar registro');
+    await until(
+      () => state.registrations === 2,
+      'the second simulated registration',
+    );
+    await until(
+      () => text('No se pudo confirmar el registro'),
+      'unconfirmed registration warning',
+    );
+    await until(
+      () => text('PRACTICE-TWO'),
+      'refreshed record after unconfirmed registration',
+    );
+    await delay(300);
+    if (state.registrations !== 2)
+      throw new Error('An unconfirmed registration was repeated');
+    if (
+      await evalInPage(
+        `JSON.stringify({...localStorage, ...sessionStorage}).includes(${JSON.stringify(password)})`,
+      )
+    )
+      throw new Error('Credentials were stored');
+    state.failNext = true;
+    state.failNextRead = true;
+    await fill('vaccineCode', 'PRACTICE-THREE');
+    await fill('dateAdministered', '2026-01-03');
+    await click('Guardar registro');
+    await until(
+      () => state.registrations === 3,
+      'third simulated registration',
+    );
+    await until(
+      () => text('No se pudieron cargar los registros'),
+      'failed refresh warning',
+    );
+    if (await text('PRACTICE-ONE'))
+      throw new Error('Stale records remain after failed refresh');
+    if (state.registrations !== 3)
+      throw new Error('Failed refresh repeated a registration');
+    await click('Actualizar registros');
+    await until(
+      () => text('PRACTICE-THREE'),
+      'manual refresh after failed read',
+    );
+    state.delayRead = true;
+    state.failLogout = true;
+    await click('Actualizar registros');
+    await until(() => state.readPending, 'pending read');
+    await click('Cerrar sesión');
+    await until(
+      () => text('No se pudo confirmar el cierre de sesión'),
+      'failed logout warning',
+    );
+    if (await text('PRACTICE-ONE'))
+      throw new Error('Stale patient data remained after failed logout');
+    await click('Reintentar cierre de sesión');
+    await until(
+      () => text('Iniciar sesión'),
+      'the signed-out screen after logout',
+    );
+    if (await text('PRACTICE-ONE'))
+      throw new Error('Patient data remained visible after logout');
+    console.log(
+      'SIMULATION_BROWSER_E2E passed: sign-in, simulation, renewal, uncertainty, logout',
+    );
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'Browser test failed');
   process.exitCode = 1;
@@ -405,9 +475,16 @@ try {
   if (browser) {
     browser.kill('SIGTERM');
     await Promise.race([
-      new Promise((resolveExit) => browser.once('exit', resolveExit)),
-      delay(3000),
+      browserClosed,
+      delay(1500, undefined, { ref: false }).then(() =>
+        browser.kill('SIGKILL'),
+      ),
     ]);
+  }
+  if (browserClosed) await browserClosed;
+  if (api) {
+    api.getHttpServer().closeAllConnections();
+    await api.close();
   }
   if (server) {
     server.closeAllConnections();

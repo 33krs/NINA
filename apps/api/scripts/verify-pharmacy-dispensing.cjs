@@ -162,9 +162,11 @@ async function verifyReplayAndRollback(db, service, completed) {
   assert.equal(await db.prescriptionDispensingAllocation.count(), 4);
 }
 
-async function ownedConfig(env, inspect) {
+async function ownedConfig(env, inspect, suite = 'pharmacy-dispensing') {
   assert.ok(
-    env.NINA_PHARMACY_DISPENSING_PG15 === '1',
+    (suite === 'pharmacy-dispensing' &&
+      env.NINA_PHARMACY_DISPENSING_PG15 === '1') ||
+      (suite === 'simulation-real' && env.NINA_SIMULATION_REAL_BROWSER === '1'),
     'Runner opt-in required',
   );
   assert.ok(env.NINA_ODONTOGRAM_PG15_TESTS === '1', 'Runner opt-in required');
@@ -188,7 +190,7 @@ async function ownedConfig(env, inspect) {
   }
   const proof = JSON.parse(fs.readFileSync(proofFile, 'utf8'));
   const clientPath = env.NINA_ODONTOGRAM_PG15_PRISMA_CLIENT;
-  assert.equal(proof.suite, 'pharmacy-dispensing');
+  assert.equal(proof.suite, suite);
   assert.equal(proof.runId, env.NINA_ODONTOGRAM_PG15_RUN_ID);
   assert.match(
     proof.runId,
