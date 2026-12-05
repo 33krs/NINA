@@ -1,4 +1,5 @@
 import { DevTools } from './browser-devtools.mjs';
+import { captureProcessTree, profileProcessIds, survivingProcessIds } from './browser-profile-processes.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
@@ -472,6 +473,7 @@ try {
   process.exitCode = 1;
 } finally {
   if (socket) socket.close();
+  const browserTree = await captureProcessTree(browser?.pid).catch(() => null);
   if (browser) {
     browser.kill('SIGTERM');
     await Promise.race([
@@ -482,6 +484,7 @@ try {
     ]);
   }
   if (browserClosed) await browserClosed;
+  const survivingIds = await survivingProcessIds(browserTree).catch(() => null);
   if (api) {
     api.getHttpServer().closeAllConnections();
     await api.close();
@@ -490,5 +493,14 @@ try {
     server.closeAllConnections();
     await new Promise((resolveClose) => server.close(resolveClose));
   }
-  await rm(temp, { recursive: true, force: true });
+  try {
+    await rm(temp, { recursive: true, force: true });
+  } catch (error) {
+    if (error?.code === 'ENOTEMPTY') {
+      console.error(`Browser descendants before shutdown: ${browserTree === null ? 'unavailable' : browserTree.map(p => p.id).join(',') || 'none found'}; surviving after direct exit: ${survivingIds === null ? 'unavailable' : survivingIds.join(',') || 'none found'}`);
+      const ids = await profileProcessIds(profile).catch(() => null);
+      console.error(`Browser profile process IDs after cleanup failure: ${ids === null ? 'unavailable' : ids.join(',') || 'none found'}`);
+    }
+    throw error;
+  }
 }
