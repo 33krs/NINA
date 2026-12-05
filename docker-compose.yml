@@ -3,7 +3,7 @@ services:
     image: postgres:15-alpine
     environment:
       POSTGRES_USER: nina_admin
-      POSTGRES_PASSWORD:: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your local environment or ignored .env file}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your local environment or ignored .env file}"
       POSTGRES_DB: nina_db
     ports:
       - '5432:5432'
@@ -26,7 +26,7 @@ services:
     image: rabbitmq:3-management-alpine
     environment:
       RABBITMQ_DEFAULT_USER: admin
-      RABBITMQ_DEFAULT_PASS:: "${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in your local environment or ignored .env file}"
+      RABBITMQ_DEFAULT_PASS: "${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS in your local environment or ignored .env file}"
     ports:
       - '5672:5672'
       - '15672:15672'

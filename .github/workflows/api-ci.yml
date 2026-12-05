@@ -49,6 +49,9 @@ jobs:
       - name: Test PostgreSQL runner safety
         run: node --test apps/api/scripts/verify-odontogram-postgres.test.cjs
 
+      - name: Test Compose configuration
+        run: node --test apps/api/scripts/compose-config.test.cjs
+
       - name: Pull isolated PostgreSQL test image
         run: docker --host unix:///var/run/docker.sock pull postgres:15-alpine
 
