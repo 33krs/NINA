@@ -1,4 +1,5 @@
 import { DevTools } from './browser-devtools.mjs';
+import { profileProcessIds } from './browser-profile-processes.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
@@ -490,5 +491,13 @@ try {
     server.closeAllConnections();
     await new Promise((resolveClose) => server.close(resolveClose));
   }
-  await rm(temp, { recursive: true, force: true });
+  try {
+    await rm(temp, { recursive: true, force: true });
+  } catch (error) {
+    if (error?.code === 'ENOTEMPTY') {
+      const ids = await profileProcessIds(profile).catch(() => null);
+      console.error(`Browser profile process IDs after cleanup failure: ${ids === null ? 'unavailable' : ids.join(',') || 'none found'}`);
+    }
+    throw error;
+  }
 }
