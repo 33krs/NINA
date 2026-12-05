@@ -71,6 +71,12 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
+      - name: Use sandboxed Chrome for browser proof
+        run: |
+          mkdir -p "$RUNNER_TEMP/nina-browser-bin"
+          ln -s "$(command -v google-chrome)" "$RUNNER_TEMP/nina-browser-bin/chromium"
+          echo "$RUNNER_TEMP/nina-browser-bin" >> "$GITHUB_PATH"
+
       - name: Verify browser prerequisites
         run: |
           command -v chromium
