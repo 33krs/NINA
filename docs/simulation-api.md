@@ -15,4 +15,4 @@ Patient identifiers must be UUIDs; vaccine codes must be nonblank, at most 120 c
 
 Read responses identify their content as `kind: simulation`; successful writes return no content. Unclassified patients are excluded from reads and simulated immunization writes. Classification and registration record the verified actor in append-only history in the same database transaction. Earlier changes do not acquire an invented actor or historical event.
 
-This is backend functionality only: no student-facing form is included. The HTTPS server remains bound to loopback.
+The student-facing practice interface is available at `/practice` on the local HTTPS server. It supports signing in, selecting simulated patients, viewing and registering simulated immunizations, and signing out. The HTTPS server remains bound to loopback.
