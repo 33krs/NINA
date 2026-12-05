@@ -78,6 +78,19 @@ jobs:
           command -v openssl
           docker --host unix:///var/run/docker.sock info > /dev/null
 
+      - name: Diagnose Chromium startup
+        continue-on-error: true
+        run: |
+          temp=$(mktemp -d)
+          trap 'rm -rf "$temp"' EXIT
+          mkdir -p "$temp/home/.config"
+          env -i PATH="$PATH" HOME="$temp/home" TMPDIR="$temp" \
+            XDG_CONFIG_HOME="$temp/home/.config" LANG=C \
+            timeout 30s chromium --headless --disable-gpu \
+              --disable-background-networking --disable-component-update \
+              --disable-sync --no-first-run --no-default-browser-check \
+              --user-data-dir="$temp/profile" --dump-dom about:blank
+
       - name: Install dependencies
         run: npm ci
 
