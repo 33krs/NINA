@@ -59,7 +59,22 @@ export class DevTools {
       { expression, returnByValue: true, awaitPromise: true },
       sessionId,
     );
-    if (result.exceptionDetails) throw new Error('Browser interaction failed');
+    if (result.exceptionDetails) {
+      const name = result.exceptionDetails.exception?.className;
+      const allowed = [
+        'TypeError',
+        'ReferenceError',
+        'SyntaxError',
+        'RangeError',
+        'URIError',
+        'EvalError',
+      ];
+      const error = new Error('Browser interaction failed');
+      error.browserExceptionClass = allowed.includes(name)
+        ? name
+        : 'UnknownError';
+      throw error;
+    }
     return result.result.value;
   }
 }

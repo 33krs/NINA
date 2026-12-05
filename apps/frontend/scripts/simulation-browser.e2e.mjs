@@ -1,5 +1,11 @@
 import { DevTools } from './browser-devtools.mjs';
-import { captureProcessTree, profileProcessIds, survivingProcessIds } from './browser-profile-processes.mjs';
+import { stopBrowserGroup } from './browser-process-cleanup.mjs';
+import { fileURLToPath } from 'node:url';
+import {
+  captureProcessTree,
+  profileProcessIds,
+  survivingProcessIds,
+} from './browser-profile-processes.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
@@ -56,7 +62,9 @@ let browser;
 let server;
 let api;
 let browserClosed;
+let browserExited = false;
 let socket;
+let browserStage = 'startup';
 
 function command(file, args) {
   const result = spawnSync(file, args, {
@@ -255,9 +263,17 @@ try {
       server.listen(3001, '127.0.0.1', resolveListen);
     });
   }
+  const isolatedGroup = process.platform === 'linux';
   browser = spawn(
-    'chromium',
+    isolatedGroup ? process.execPath : 'chromium',
     [
+      ...(isolatedGroup
+        ? [
+            fileURLToPath(
+              new URL('./browser-process-supervisor.mjs', import.meta.url),
+            ),
+          ]
+        : []),
       '--headless',
       '--disable-gpu',
       '--disable-background-networking',
@@ -270,8 +286,16 @@ try {
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost',
       `--user-data-dir=${profile}`,
     ],
-    { env: safeEnv, stdio: 'ignore' },
+    {
+      env: safeEnv,
+      stdio: isolatedGroup ? ['ignore', 'ignore', 'ignore', 'ipc'] : 'ignore',
+      detached: isolatedGroup,
+    },
   );
+  if (isolatedGroup)
+    browser.on('message', (message) => {
+      if (message?.browserExited) browserExited = true;
+    });
   browserClosed = new Promise((resolve) => {
     browser.once('close', resolve);
     browser.once('error', resolve);
@@ -280,6 +304,7 @@ try {
   await until(async () => {
     if (
       !browser.pid ||
+      browserExited ||
       browser.exitCode !== null ||
       browser.signalCode !== null
     )
@@ -307,6 +332,7 @@ try {
   const id = attached.sessionId;
   await dev.call('Page.enable', {}, id);
   await dev.call('Runtime.enable', {}, id);
+  browserStage = 'navigation';
   await dev.call('Page.navigate', { url: `${origin}/practice` }, id);
   const evalInPage = (expression) => dev.evaluate(id, expression);
   const click = (text) =>
@@ -326,6 +352,7 @@ try {
     throw new Error('Credentials prompted without user action');
   if (!(await text('No es un registro oficial')))
     throw new Error('Simulation notice is missing');
+  browserStage = 'sign-in';
   await click('Iniciar sesión');
   await until(
     () => evalInPage("Boolean(document.querySelector('[name=username]'))"),
@@ -338,17 +365,20 @@ try {
     () => evalInPage("Boolean(document.querySelector('[name=patientId]'))"),
     'the patient selector',
   );
+  browserStage = 'patient-selection';
   await fill('patientId', patientId);
   await until(
     () => evalInPage("Boolean(document.querySelector('[name=vaccineCode]'))"),
     'the registration form',
   );
+  browserStage = 'registration';
   await fill('vaccineCode', 'PRACTICE-ONE');
   await fill('dateAdministered', '2026-01-01');
   await click('Guardar registro');
   await until(() => text('Registro guardado'), 'registration confirmation');
   await until(() => text('PRACTICE-ONE'), 'the saved record');
   if (real) {
+    browserStage = 'renewal';
     await dev.call(
       'Network.deleteCookies',
       { name: '__Host-nina-access', url: origin },
@@ -369,6 +399,7 @@ try {
     );
     if (!(await text('PRACTICE-ONE')))
       await until(() => text('PRACTICE-ONE'), 'record after renewal');
+    browserStage = 'logout';
     await click('Cerrar sesión');
     await until(() => text('Iniciar sesión'), 'real logout');
     if (
@@ -383,6 +414,7 @@ try {
   } else {
     if (state.registrations !== 1)
       throw new Error('Unexpected registration count');
+    browserStage = 'renewal';
     state.access = token();
     await click('Actualizar registros');
     await until(() => state.refreshes === 1, 'silent session renewal');
@@ -399,6 +431,7 @@ try {
       )
     )
       throw new Error('Renewal prompted for credentials');
+    browserStage = 'registration-uncertainty';
     state.failNext = true;
     await fill('vaccineCode', 'PRACTICE-TWO');
     await fill('dateAdministered', '2026-01-02');
@@ -446,6 +479,7 @@ try {
       () => text('PRACTICE-THREE'),
       'manual refresh after failed read',
     );
+    browserStage = 'logout';
     state.delayRead = true;
     state.failLogout = true;
     await click('Actualizar registros');
@@ -470,11 +504,35 @@ try {
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'Browser test failed');
+  if (
+    error instanceof Error &&
+    error.message === 'Browser interaction failed'
+  ) {
+    const name = error.browserExceptionClass;
+    const allowed = [
+      'TypeError',
+      'ReferenceError',
+      'SyntaxError',
+      'RangeError',
+      'URIError',
+      'EvalError',
+    ];
+    console.error(
+      `Browser diagnostic: stage=${browserStage} class=${allowed.includes(name) ? name : 'UnknownError'}`,
+    );
+  }
   process.exitCode = 1;
 } finally {
   if (socket) socket.close();
   const browserTree = await captureProcessTree(browser?.pid).catch(() => null);
-  if (browser) {
+  let browserCleanupError;
+  if (browser && process.platform === 'linux') {
+    try {
+      await stopBrowserGroup(browser, browserClosed);
+    } catch (error) {
+      browserCleanupError = error;
+    }
+  } else if (browser) {
     browser.kill('SIGTERM');
     await Promise.race([
       browserClosed,
@@ -482,8 +540,8 @@ try {
         browser.kill('SIGKILL'),
       ),
     ]);
+    await browserClosed;
   }
-  if (browserClosed) await browserClosed;
   const survivingIds = await survivingProcessIds(browserTree).catch(() => null);
   if (api) {
     api.getHttpServer().closeAllConnections();
@@ -493,13 +551,18 @@ try {
     server.closeAllConnections();
     await new Promise((resolveClose) => server.close(resolveClose));
   }
+  if (browserCleanupError) throw browserCleanupError;
   try {
     await rm(temp, { recursive: true, force: true });
   } catch (error) {
     if (error?.code === 'ENOTEMPTY') {
-      console.error(`Browser descendants before shutdown: ${browserTree === null ? 'unavailable' : browserTree.map(p => p.id).join(',') || 'none found'}; surviving after direct exit: ${survivingIds === null ? 'unavailable' : survivingIds.join(',') || 'none found'}`);
+      console.error(
+        `Browser descendants before shutdown: ${browserTree === null ? 'unavailable' : browserTree.map((p) => p.id).join(',') || 'none found'}; surviving after direct exit: ${survivingIds === null ? 'unavailable' : survivingIds.join(',') || 'none found'}`,
+      );
       const ids = await profileProcessIds(profile).catch(() => null);
-      console.error(`Browser profile process IDs after cleanup failure: ${ids === null ? 'unavailable' : ids.join(',') || 'none found'}`);
+      console.error(
+        `Browser profile process IDs after cleanup failure: ${ids === null ? 'unavailable' : ids.join(',') || 'none found'}`,
+      );
     }
     throw error;
   }
