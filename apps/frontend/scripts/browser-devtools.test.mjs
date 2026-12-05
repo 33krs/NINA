@@ -32,3 +32,35 @@ test('rejects all pending calls when the connection errors', async () => {
   );
   assert.equal(client.pending.size, 0);
 });
+
+test('reports only allowlisted browser exception classes', async () => {
+  for (const [name, expected] of [
+    ['TypeError', 'TypeError'],
+    ['secret-token', 'UnknownError'],
+  ]) {
+    const socket = new FakeSocket();
+    const client = new DevTools(socket, 200);
+    const pending = client.evaluate('session', 'secret expression');
+    socket.dispatchEvent(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          id: 1,
+          result: {
+            exceptionDetails: {
+              exception: {
+                className: name,
+                description: 'secret-patient-data',
+              },
+            },
+          },
+        }),
+      }),
+    );
+    await assert.rejects(
+      pending,
+      (error) =>
+        error.message === 'Browser interaction failed' &&
+        error.browserExceptionClass === expected,
+    );
+  }
+});
