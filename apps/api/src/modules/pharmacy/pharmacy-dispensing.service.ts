@@ -194,6 +194,11 @@ export class PharmacyDispensingService {
               : PrescriptionStatus.ISSUED,
           },
         });
+        if (complete) {
+          await tx.prescriptionDispensedOutbox.create({
+            data: { id: request.eventId, prescriptionId: prescription.id },
+          });
+        }
         return { eventId: request.eventId, allocations };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },

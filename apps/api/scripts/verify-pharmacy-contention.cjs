@@ -330,6 +330,10 @@ async function idempotencyState(db, requests, batchId) {
       include: { allocations: true },
       orderBy: { id: 'asc' },
     }),
+    outbox: await db.prescriptionDispensedOutbox.findMany({
+      where: { prescriptionId: { in: prescriptionIds } },
+      orderBy: { id: 'asc' },
+    }),
     allocations: await db.prescriptionDispensingAllocation.findMany({
       where: {
         prescriptionItemId: { in: requests.map(({ itemId }) => itemId) },
@@ -358,6 +362,9 @@ async function assertCommittedPortion(db, requests, name, before, winner) {
   assert.equal(after.events.length, 1);
   assert.equal(after.events[0].id, requests[winner].eventId);
   assert.equal(after.events[0].prescriptionId, requests[winner].prescriptionId);
+  assert.equal(after.outbox.length, 1);
+  assert.equal(after.outbox[0].id, requests[winner].eventId);
+  assert.equal(after.outbox[0].prescriptionId, requests[winner].prescriptionId);
   assert.equal(after.allocations.length, 1);
   assert.deepEqual(after.events[0].allocations, after.allocations);
   assert.equal(after.allocations[0].dispensingId, requests[winner].eventId);
