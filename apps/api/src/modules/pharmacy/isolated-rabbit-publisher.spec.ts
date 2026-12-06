@@ -17,11 +17,22 @@ describe('IsolatedRabbitPublisher', () => {
     await expect(
       new IsolatedRabbitPublisher('failure', fixture, 2000).publish(event),
     ).rejects.toThrow('RabbitMQ publication failed');
+    await expect(
+      new IsolatedRabbitPublisher('no-confirm', fixture, 2000).publish(event),
+    ).rejects.toThrow('RabbitMQ publication failed');
   });
 
   it('terminates an unresponsive child before rejecting', async () => {
     await expect(
       new IsolatedRabbitPublisher('hang', fixture, 200).publish(event),
     ).rejects.toThrow('RabbitMQ publication timed out');
+  });
+
+  it('preserves confirmation when cleanup stalls', async () => {
+    await expect(
+      new IsolatedRabbitPublisher('confirmed-hang', fixture, 2000).publish(
+        event,
+      ),
+    ).resolves.toBeUndefined();
   });
 });

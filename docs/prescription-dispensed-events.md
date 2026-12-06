@@ -8,7 +8,7 @@ When a prescription becomes fully dispensed, the API stores a pending event in t
 2. Set `DATABASE_URL` and `RABBITMQ_URL` explicitly in the environment. Use dedicated credentials. Plain AMQP is accepted only for loopback; remote brokers require AMQPS.
 3. Start `npm --workspace @nina/api run outbox:consumer` and `npm --workspace @nina/api run outbox:publisher` as separate processes. They are not started by the HTTPS API.
 
-The consumer declares the durable `nina.prescription-dispensed.v1` queue. Until a queue is bound, mandatory publication is rejected and the outbox row remains pending. The publisher retries pending events after broker errors and marks them published only after a broker confirmation with no unroutable return.
+The consumer declares the durable `nina.prescription-dispensed.v1` queue. The publisher targets that queue directly through RabbitMQ's default exchange; until that queue exists, mandatory publication is rejected and the outbox row remains pending, even if unrelated queues exist. The publisher retries pending events after broker errors and marks them published only after a broker confirmation with no unroutable return. The consumer requests a 10-second heartbeat by default and preserves an explicitly configured heartbeat.
 
 ## Delivery and operations
 

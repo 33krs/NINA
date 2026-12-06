@@ -23,19 +23,9 @@ describe('configureRabbitConsumer', () => {
       {} as ConsumerStore,
       () => {},
     );
-    expect(channel.assertExchange).toHaveBeenCalledWith(
-      'nina.pharmacy',
-      'direct',
-      { durable: true },
-    );
     expect(channel.assertQueue).toHaveBeenCalledWith(
       'nina.prescription-dispensed.v1',
       { durable: true },
-    );
-    expect(channel.bindQueue).toHaveBeenCalledWith(
-      'nina.prescription-dispensed.v1',
-      'nina.pharmacy',
-      'PrescriptionDispensed',
     );
     expect(channel.prefetch).toHaveBeenCalledWith(1);
     expect(channel.consume).toHaveBeenCalledWith(

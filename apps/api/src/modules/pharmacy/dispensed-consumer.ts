@@ -34,6 +34,7 @@ function parseMessage(message: ConsumeMessage): IncomingEvent {
     ) ||
     message.properties.messageId !== value.eventId ||
     typeof value.prescriptionId !== 'string' ||
+    value.prescriptionId.includes('\u0000') ||
     !value.prescriptionId.trim()
   )
     throw new InvalidEventError();

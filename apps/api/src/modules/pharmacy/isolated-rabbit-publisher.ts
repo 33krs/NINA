@@ -17,29 +17,34 @@ export class IsolatedRabbitPublisher implements EventPublisher {
     return new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [this.childPath], {
         env: { RABBITMQ_URL: this.url },
-        stdio: ['pipe', 'ignore', 'ignore'],
+        stdio: ['pipe', 'ignore', 'ignore', 'ipc'],
       });
-      let failed = false;
       let timedOut = false;
-      const timer = setTimeout(() => {
+      let confirmed = false;
+      let timer = setTimeout(() => {
         timedOut = true;
         child.kill('SIGKILL');
       }, this.timeoutMs);
-      child.once('error', () => {
-        failed = true;
+      child.on('message', (value: unknown) => {
+        if (value !== 'confirmed' || confirmed) return;
+        confirmed = true;
+        clearTimeout(timer);
+        timer = setTimeout(() => child.kill('SIGKILL'), 1000);
       });
-      child.stdin.on('error', () => {
-        failed = true;
+      child.once('error', () => undefined);
+      child.stdin?.on('error', () => {
         child.kill('SIGKILL');
       });
-      child.once('close', (code, signal) => {
+      child.once('close', () => {
         clearTimeout(timer);
-        if (timedOut) reject(new Error('RabbitMQ publication timed out'));
-        else if (failed || signal || code !== 0)
-          reject(new Error('RabbitMQ publication failed'));
-        else resolve();
+        if (confirmed) resolve();
+        else if (timedOut) reject(new Error('RabbitMQ publication timed out'));
+        else reject(new Error('RabbitMQ publication failed'));
       });
-      child.stdin.end(JSON.stringify(event));
+      if (child.stdin) child.stdin.end(JSON.stringify(event));
+      else {
+        child.kill('SIGKILL');
+      }
     });
   }
 }

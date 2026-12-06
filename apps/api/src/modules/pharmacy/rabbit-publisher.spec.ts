@@ -1,7 +1,12 @@
 import { EventEmitter } from 'node:events';
+import { URL } from 'node:url';
 import { describe, expect, it, jest } from '@jest/globals';
 import type { ConfirmChannel } from 'amqplib';
-import { publishConfirmed, validateRabbitUrl } from './rabbit-publisher';
+import {
+  publishConfirmed,
+  validateRabbitUrl,
+  consumerRabbitUrl,
+} from './rabbit-publisher';
 
 const event = { id: 'event-id', prescriptionId: 'prescription-id' };
 
@@ -17,8 +22,8 @@ describe('publishConfirmed', () => {
     const { channel, publish } = makeChannel();
     const pending = publishConfirmed(channel, event);
     const args = publish.mock.calls[0];
-    expect(args[0]).toBe('nina.pharmacy');
-    expect(args[1]).toBe('PrescriptionDispensed');
+    expect(args[0]).toBe('');
+    expect(args[1]).toBe('nina.prescription-dispensed.v1');
     expect(args[3]).toMatchObject({
       mandatory: true,
       persistent: true,
@@ -68,6 +73,18 @@ describe('publishConfirmed', () => {
 });
 
 describe('validateRabbitUrl', () => {
+  it('preserves an explicitly configured heartbeat and supplies a default only when absent', () => {
+    expect(
+      new URL(
+        consumerRabbitUrl('amqp://user:password@localhost?heartbeat=30'),
+      ).searchParams.get('heartbeat'),
+    ).toBe('30');
+    expect(
+      new URL(
+        consumerRabbitUrl('amqp://user:password@localhost'),
+      ).searchParams.get('heartbeat'),
+    ).toBe('10');
+  });
   it('requires credentials and TLS outside loopback', () => {
     expect(validateRabbitUrl('amqp://user:password@127.0.0.1:5672')).toBe(
       'amqp://user:password@127.0.0.1:5672',
