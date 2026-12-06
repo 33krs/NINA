@@ -1,0 +1,23 @@
+# Prescription dispensed events
+
+When a prescription becomes fully dispensed, the API stores a pending event in the same PostgreSQL transaction. Partial deliveries and exact replays do not create another event. Existing prescriptions are not backfilled.
+
+## Run locally
+
+1. Apply the API migrations to the intended PostgreSQL database and build the API.
+2. Set `DATABASE_URL` and `RABBITMQ_URL` explicitly in the environment. Use dedicated credentials. Plain AMQP is accepted only for loopback; remote brokers require AMQPS.
+3. Start `npm --workspace @nina/api run outbox:consumer` and `npm --workspace @nina/api run outbox:publisher` as separate processes. They are not started by the HTTPS API.
+
+The consumer declares the durable `nina.prescription-dispensed.v1` queue. Until a queue is bound, mandatory publication is rejected and the outbox row remains pending. The publisher retries pending events after broker errors and marks them published only after a broker confirmation with no unroutable return.
+
+## Delivery and operations
+
+- Each event carries a stable event ID, prescription ID, type and version. It does not carry patient or medication details.
+- The design retries for **at-least-once delivery** while PostgreSQL and the broker retain their durable state. A process can fail after the broker accepts a message but before PostgreSQL records publication. The inbox stores event IDs durably to avoid processing the same event twice; conflicting duplicates are rejected.
+- The consumer uses manual acknowledgements. Malformed messages are rejected without requeue; transient database failures are requeued and cause a consumer reconnect. The generic `PrescriptionDispensed received` log is best-effort, not a durable audit trail.
+- The publisher and consumer require a running PostgreSQL database. A broker outage leaves unsent outbox rows pending for retry. Monitor pending rows and process health; neither process is installed as a service by this project.
+- Broker credentials and database URLs are secrets. Keep them out of source control and logs. Loopback binding does not replace RabbitMQ authentication or protect against other local processes.
+
+## Verification
+
+Run API unit tests and `npm --workspace @nina/api run test:pharmacy:dispensing:postgres` for isolated PostgreSQL checks. RabbitMQ and full publisher/consumer recovery also require a real broker integration check; those checks are not yet part of CI.

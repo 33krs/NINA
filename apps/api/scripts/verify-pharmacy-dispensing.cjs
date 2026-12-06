@@ -11,6 +11,68 @@ const {
   validateIsolatedClient,
 } = require('./verify-odontogram-postgres.cjs');
 
+async function verifyConsumerIdempotency(db, writer) {
+  const {
+    consumeDispensedMessage,
+  } = require('../dist/modules/pharmacy/dispensed-consumer.js');
+  const eventId = crypto.randomUUID();
+  const message = {
+    content: Buffer.from(
+      JSON.stringify({
+        type: 'PrescriptionDispensed',
+        version: 1,
+        eventId,
+        prescriptionId: 'synthetic-prescription',
+      }),
+    ),
+    properties: { messageId: eventId },
+  };
+  let acknowledgements = 0;
+  let reports = 0;
+  let rejections = 0;
+  const channel = {
+    ack: () => {
+      acknowledgements++;
+    },
+    nack: () => {
+      throw new Error('Unexpected requeue');
+    },
+    reject: () => {
+      rejections++;
+    },
+  };
+  await Promise.all(
+    [db, writer].map((client) =>
+      consumeDispensedMessage(message, client, channel, () => {
+        reports++;
+      }),
+    ),
+  );
+  assert.equal(acknowledgements, 2);
+  assert.equal(reports, 1);
+  assert.equal(
+    await db.prescriptionDispensedInbox.count({ where: { eventId } }),
+    1,
+  );
+  const conflict = {
+    ...message,
+    content: Buffer.from(
+      JSON.stringify({
+        type: 'PrescriptionDispensed',
+        version: 1,
+        eventId,
+        prescriptionId: 'different',
+      }),
+    ),
+  };
+  await consumeDispensedMessage(conflict, db, channel, () => {
+    reports++;
+  });
+  assert.equal(rejections, 1);
+  assert.equal(acknowledgements, 2);
+  assert.equal(reports, 1);
+}
+
 function assertUnchanged(before, after) {
   assert.deepEqual(
     after,
@@ -506,6 +568,7 @@ async function main(
     assert.equal(await db.prescriptionDispensing.count(), 3);
     assert.equal(await db.prescriptionDispensingAllocation.count(), 3);
     await verifyReplayAndRollback(db, service, completed);
+    await verifyConsumerIdempotency(db, writer);
     // Derive pooling options only after the canonical private datasource passes its guard.
     const singleConnection = new URL(config.databaseUrl);
     singleConnection.searchParams.set('connection_limit', '1');
