@@ -45,6 +45,7 @@ test('Compose passes the configured passwords under the image environment keys',
     );
     for (const port of services[name].ports) {
       assert.equal(port.host_ip, '127.0.0.1');
+      assert.equal(String(port.target), port.published);
     }
   }
 });
