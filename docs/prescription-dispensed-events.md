@@ -10,6 +10,14 @@ When a prescription becomes fully dispensed, the API stores a pending event in t
 
 The consumer declares the durable `nina.prescription-dispensed.v1` queue. The publisher first targets that queue through RabbitMQ's default exchange; until the queue exists, mandatory publication is rejected and the outbox row remains pending, even if unrelated queues exist. After that confirmation it also publishes to the `nina.pharmacy` direct exchange with routing key `PrescriptionDispensed`, preserving delivery to other bound subscribers. The exchange publication is non-mandatory: subscribers must have their own queues bound before publication to receive a copy. The outbox row is marked published only after both broker confirmations; retries can duplicate either copy. The consumer requests a 10-second heartbeat by default and preserves an explicitly configured heartbeat.
 
+## Design decision: amqplib instead of NestJS Microservices
+
+The roadmap (step 9) suggests NestJS Microservices with RabbitMQ. The publisher uses `amqplib` directly instead, decided on 2026-12-11.
+
+- **Why:** an event may be marked published only after RabbitMQ confirms that it **accepted and routed** it. `amqplib` provides both: publisher confirms on a dedicated confirm channel, and a `mandatory` publication whose return reveals an unroutable message, which then stays pending in the outbox. The NestJS RabbitMQ client documents publisher confirms for `emit()`, but not `mandatory` publication or returned messages, so it could report success for an event that reached no queue.
+- **Trade-off:** the project owns the AMQP setup that the framework would otherwise hide: channels, confirmations, the child-process deadline and the consumer supervisor. Tests and the isolated broker proofs pin that behavior.
+- **Revisit when:** the NestJS RabbitMQ transport or the `@nestjs/outbox` package documents routing confirmation for unroutable messages. Evaluate that migration as a separate change that keeps the same guarantees.
+
 ## Delivery and operations
 
 - Each event carries a stable event ID, prescription ID, type and version. It does not carry patient or medication details.
