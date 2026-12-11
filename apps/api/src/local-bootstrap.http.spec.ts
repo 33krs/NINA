@@ -238,4 +238,157 @@ describe('local HTTPS bootstrap', () => {
       findAll.mockRestore();
     }
   });
+
+  it('applies parsers, admission, isSimulated rejection, HEAD and expiry on the real startup', async () => {
+    const https = await import('node:https');
+    const jwtLib = await import('jsonwebtoken');
+    const sessionId = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const ownerId = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    const validate = jest
+      .spyOn(SessionService.prototype, 'validate')
+      .mockResolvedValue({
+        id: ownerId,
+        username: 'practice-admin',
+        role: 'ADMIN' as const,
+        authVersion: 0,
+      });
+    const create = jest
+      .spyOn(PatientsService.prototype, 'create')
+      .mockResolvedValue({ id: 'x' } as never);
+    const findOne = jest
+      .spyOn(PatientsService.prototype, 'findOne')
+      .mockResolvedValue({ id: 'x' } as never);
+    const remove = jest
+      .spyOn(PatientsService.prototype, 'remove')
+      .mockResolvedValue({ id: 'x' } as never);
+    const go = (
+      method: string,
+      path: string,
+      headers: Record<string, string>,
+      body?: string,
+    ) =>
+      new Promise<number>((resolveGo, rejectGo) => {
+        const req = https.request(
+          {
+            host: '127.0.0.1',
+            port,
+            servername: 'localhost',
+            path,
+            method,
+            ca,
+            headers,
+          },
+          (res) => {
+            res.resume();
+            res.on('end', () => resolveGo(res.statusCode ?? 0));
+          },
+        );
+        req.on('error', rejectGo);
+        req.end(body);
+      });
+    try {
+      const token = await new AccessCredentialService(
+        new SessionService({} as never),
+        {
+          ...signer,
+          issuer: 'test-issuer',
+          audience: 'test-audience',
+          lifetimeSeconds: 60,
+        },
+      ).issue(sessionId, ownerId, 0);
+      const now = Math.floor(Date.now() / 1000);
+      const expired = jwtLib.sign(
+        {
+          sub: ownerId,
+          sid: sessionId,
+          authVersion: 0,
+          iat: now - 120,
+          exp: now - 60,
+        },
+        signer.privateKey,
+        {
+          algorithm: 'RS256',
+          issuer: 'test-issuer',
+          audience: 'test-audience',
+          header: { alg: 'RS256', typ: 'nina-access+jwt' },
+        },
+      );
+      const c = { Cookie: `__Host-nina-access=${token}` };
+      const adm = {
+        ...c,
+        Origin: 'https://localhost:3001',
+        'X-NINA-CSRF-Protection': '1',
+        'Content-Type': 'application/json',
+      };
+      const body = JSON.stringify({
+        rut: '1-9',
+        firstName: 'A',
+        lastName: 'B',
+        dateOfBirth: '1990-01-01',
+      });
+      const id = '3dfc6dbf-c6f9-478b-b7dc-ff6d9a622137';
+      const observed = {
+        expired: await go('GET', '/patients', {
+          Cookie: `__Host-nina-access=${expired}`,
+        }),
+        headReal: await go('HEAD', `/patients/${id}`, c),
+        headRoot: await go('HEAD', '/', {}),
+        urlencoded: await go(
+          'POST',
+          '/patients',
+          { ...adm, 'Content-Type': 'application/x-www-form-urlencoded' },
+          'rut=1-9&firstName=A&lastName=B&dateOfBirth=1990-01-01',
+        ),
+        noCsrf: await go(
+          'POST',
+          '/patients',
+          {
+            ...c,
+            Origin: 'https://localhost:3001',
+            'Content-Type': 'application/json',
+          },
+          body,
+        ),
+        crossSite: await go(
+          'POST',
+          '/patients',
+          { ...adm, 'Sec-Fetch-Site': 'cross-site' },
+          body,
+        ),
+        withFlag: await go(
+          'POST',
+          '/patients',
+          adm,
+          JSON.stringify({ ...JSON.parse(body), isSimulated: false }),
+        ),
+        ok: await go('POST', '/patients', adm, body),
+        deleteAdmitted: await go('DELETE', `/patients/${id}`, {
+          ...adm,
+          'Content-Type': 'application/json',
+        }),
+        families: await go('GET', '/families', c),
+      };
+      expect(observed).toEqual({
+        expired: 401,
+        headReal: 200,
+        headRoot: 401,
+        urlencoded: 403,
+        noCsrf: 403,
+        crossSite: 403,
+        withFlag: 400,
+        ok: 201,
+        deleteAdmitted: 403,
+        families: 403,
+      });
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(create.mock.calls[0][0]).not.toHaveProperty('isSimulated');
+      expect(findOne).toHaveBeenCalledTimes(1);
+      expect(remove).not.toHaveBeenCalled();
+    } finally {
+      validate.mockRestore();
+      create.mockRestore();
+      findOne.mockRestore();
+      remove.mockRestore();
+    }
+  });
 });
