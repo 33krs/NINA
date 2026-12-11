@@ -339,7 +339,16 @@ describe('BrowserRequestPolicy state-changing admission', () => {
     },
   );
 
-  it('admits a bodiless DELETE without a content type', () => {
+  it('admits a DELETE without a content type, even when it declares a body length', () => {
+    // Body parsers skip a body without a JSON type, so no handler reads it.
+    const request = stateChange('DELETE', {
+      ...withoutContentType(),
+      'Content-Length': '17',
+    });
+    expect(policy.allowsStateChange(request)).toBe(true);
+  });
+
+  it('admits a DELETE without a content type', () => {
     const headers = withoutContentType();
     expect(policy.allowsStateChange(stateChange('DELETE', headers))).toBe(true);
   });

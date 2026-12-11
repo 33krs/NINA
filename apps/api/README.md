@@ -144,8 +144,9 @@ clinical handler returned HTTP 401. Its removal conditions were that
 authentication, resource authorization, and negative HTTP tests be proven, the
 global guard be kept, and no logged-in role get unrestricted clinical access.
 
-**Current boundary.** The global `AccessBoundaryGuard` remains and evaluates, in
-order:
+**Current boundary.** This describes repository behavior, not proof of
+deployment to a running server. The global `AccessBoundaryGuard` remains and
+evaluates, in order:
 
 1. `GET` routes marked `@Public()` are open. Only the health `GET /` is public;
    automatic `HEAD` handling stays protected.
@@ -158,18 +159,26 @@ order:
 4. `POST`, `PUT`, `PATCH`, and `DELETE` must pass the same-origin browser
    admission (`BrowserRequestPolicy.allowsStateChange`): the canonical `Origin`,
    `X-NINA-CSRF-Protection: 1`, `Sec-Fetch-Site` absent or `same-origin`, and a
-   JSON content type (a bodiless `DELETE` may omit it). Otherwise **403**.
+   JSON content type (a `DELETE` may omit it). Otherwise **403**.
 
 Handlers read the verified session with `@CurrentAccount()`. Local startup binds
 the guard through `AppModule.withAccessBoundary(...)`; importing `AppModule`
-without it denies every non-public route.
+without it denies every non-public route. The guard has no automatic expiry and
+no environment bypass.
+
+**Standing rule.** Do not remove the global guard, and do not grant every
+logged-in role unrestricted access to real clinical data.
 
 **Resource policy (decision D1, 2026-12-11).** Every role (`ADMIN`, `INSTRUCTOR`,
 `STUDENT`) creates, reads, and edits **only simulated patients**. Patient
 creation always stores `isSimulated = true`, and a body that sends
 `isSimulated` is rejected with 400. Real patients answer 404 everywhere: patient
 reads and edits, encounter creation from their appointments, appointment
-reservations, and odontogram reads, writes, and history.
+reservations, and odontogram reads, writes, and history. The one path out of
+that state is `POST /simulation/patients/classify` (instructor or administrator):
+it irreversibly marks a real patient as simulated, after which every role can
+read and edit the full patient row. Whether that route stays is an open
+decision.
 
 Still denied for every role: `DELETE /patients/:id` (decision pending) and all
 `/families` routes (families have no simulated marker yet).
@@ -177,21 +186,27 @@ Still denied for every role: `DELETE /patients/:id` (decision pending) and all
 `access-boundary.http.spec.ts` proves the unbound module stays fail-closed;
 `access-boundary.authenticated.http.spec.ts` covers roles, admission, and
 negative cases with a session double; `local-bootstrap.http.spec.ts` proves the
-real HTTPS startup with an RS256 access token. Appointment and odontogram
-controller suites override the guard to test their own behavior; they are **not
-authorization proof**. Real appointment integration still requires explicit
-opt-in: supply its database URL privately through
-`NINA_APPOINTMENTS_TEST_DATABASE_URL`; no credential or default database URL is
-embedded. Only a PostgreSQL URL targeting `127.0.0.1` is accepted, and skipped
-collection creates no database/Redis client.
+real HTTPS startup with an RS256 access token.
+`access-boundary.verified-token.http.spec.ts` drives the real access-token
+verifier through the guard, and the isolated PostgreSQL 15 suite
+(`npm run test:odontogram:postgres`) proves the simulated-only rule end to end
+over HTTP. Appointment and odontogram controller HTTP suites and the opt-in
+appointment live persistence suite override the concrete guard to test their own
+behavior; they are **not authorization proof**. Real appointment integration
+still requires separate authorization and explicit opt-in: supply its database
+URL privately through `NINA_APPOINTMENTS_TEST_DATABASE_URL`; no credential or
+default database URL is embedded. Only a PostgreSQL URL targeting `127.0.0.1` is
+accepted, and skipped collection creates no database/Redis client. This removes
+a prior source literal, not credentials from Git history.
 
 ## Browser authentication POST admission (not registered or exposed)
 
 `BrowserRequestPolicy` defines admission for same-origin browser auth
 POSTs, including login. Its `allowsStateChange` method applies the same checks to
 state-changing clinical requests for the access boundary above; that method
-accepts `POST`, `PUT`, `PATCH`, and `DELETE`, and lets only a bodiless `DELETE`
-omit the JSON content type. The policy itself mounts no route. Local startup uses one canonical **HTTPS** browser origin and no HTTP
+accepts `POST`, `PUT`, `PATCH`, and `DELETE`, and lets a `DELETE` omit the JSON
+content type (body parsers ignore a body that does not declare JSON); any
+declared type must be JSON. The policy itself mounts no route. Local startup uses one canonical **HTTPS** browser origin and no HTTP
 exemption. The operator supplies certificate files and browser trust separately;
 the origin is not derived from request headers.
 

@@ -53,7 +53,8 @@ export class BrowserRequestPolicy {
     const admitted = this.admit(request, STATE_CHANGE_METHODS);
     if (admitted === null) return false;
     const contentType = admitted.headers.get('content-type');
-    // A bodiless DELETE may omit the content type; any declared type must be JSON.
+    // A DELETE may omit the content type: body parsers ignore a body that does
+    // not declare JSON. Any declared type must still be JSON.
     if (contentType === undefined) return admitted.method === 'DELETE';
     return isJson(contentType);
   }
