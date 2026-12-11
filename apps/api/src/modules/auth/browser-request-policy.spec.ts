@@ -316,3 +316,93 @@ describe('BrowserRequestPolicy (unregistered)', () => {
     expect(input.rawHeaders).toEqual(request().rawHeaders);
   });
 });
+
+describe('BrowserRequestPolicy state-changing admission', () => {
+  function stateChange(method: string, headers: Record<string, string>) {
+    return { method, rawHeaders: Object.entries(headers).flat() };
+  }
+  const admitted = {
+    Origin: ORIGIN,
+    'Content-Type': 'application/json',
+    'X-NINA-CSRF-Protection': '1',
+  };
+  function withoutContentType(): Record<string, string> {
+    return { Origin: ORIGIN, 'X-NINA-CSRF-Protection': '1' };
+  }
+
+  it.each(['POST', 'PUT', 'PATCH', 'DELETE'])(
+    'admits a same-origin JSON %s with the protection marker',
+    (method) => {
+      expect(policy.allowsStateChange(stateChange(method, admitted))).toBe(
+        true,
+      );
+    },
+  );
+
+  it('admits a bodiless DELETE without a content type', () => {
+    const headers = withoutContentType();
+    expect(policy.allowsStateChange(stateChange('DELETE', headers))).toBe(true);
+  });
+
+  it.each(['POST', 'PUT', 'PATCH'])(
+    'requires a JSON content type for %s',
+    (method) => {
+      const headers = withoutContentType();
+      expect(policy.allowsStateChange(stateChange(method, headers))).toBe(
+        false,
+      );
+      expect(
+        policy.allowsStateChange(
+          stateChange(method, {
+            ...admitted,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          }),
+        ),
+      ).toBe(false);
+    },
+  );
+
+  it('rejects a DELETE that declares a non-JSON content type', () => {
+    expect(
+      policy.allowsStateChange(
+        stateChange('DELETE', { ...admitted, 'Content-Type': 'text/plain' }),
+      ),
+    ).toBe(false);
+  });
+
+  it.each([
+    ['a missing protection marker', { 'X-NINA-CSRF-Protection': '' }],
+    ['another origin', { Origin: 'https://untrusted.invalid' }],
+    ['cross-site fetch metadata', { 'Sec-Fetch-Site': 'cross-site' }],
+  ])('rejects %s', (_label, override) => {
+    expect(
+      policy.allowsStateChange(
+        stateChange('PATCH', { ...admitted, ...override }),
+      ),
+    ).toBe(false);
+  });
+
+  it('rejects duplicated security headers', () => {
+    const request = stateChange('POST', admitted);
+    request.rawHeaders.push('origin', ORIGIN);
+    expect(policy.allowsStateChange(request)).toBe(false);
+  });
+
+  it.each(['GET', 'HEAD', 'OPTIONS', 'post', undefined])(
+    'does not admit %j as a state change',
+    (method) => {
+      expect(
+        policy.allowsStateChange({ ...stateChange('POST', admitted), method }),
+      ).toBe(false);
+    },
+  );
+
+  it('keeps authentication admission limited to POST', () => {
+    expect(policy.allowsAuthenticationPost(stateChange('PUT', admitted))).toBe(
+      false,
+    );
+    expect(policy.allowsAuthenticationPost(stateChange('POST', admitted))).toBe(
+      true,
+    );
+  });
+});

@@ -11,27 +11,32 @@ import {
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { PatientsService } from './patients.service';
+import { CLINICAL_ROLES, Roles } from '../modules/auth/access-boundary';
 
 @Controller('patients')
 export class PatientsController {
   constructor(private readonly patientsService: PatientsService) {}
 
   @Post()
+  @Roles(...CLINICAL_ROLES)
   create(@Body() input: CreatePatientDto) {
     return this.patientsService.create(input);
   }
 
   @Get()
+  @Roles(...CLINICAL_ROLES)
   findAll() {
     return this.patientsService.findAll();
   }
 
   @Get(':id')
+  @Roles(...CLINICAL_ROLES)
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.patientsService.findOne(id);
   }
 
   @Patch(':id')
+  @Roles(...CLINICAL_ROLES)
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() input: UpdatePatientDto,
@@ -39,6 +44,7 @@ export class PatientsController {
     return this.patientsService.update(id, input);
   }
 
+  // No roles: deleting simulated patients is undecided (D7), so it stays denied.
   @Delete(':id')
   remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.patientsService.remove(id);

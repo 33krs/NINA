@@ -6,6 +6,7 @@ import { mountFrontendStatic } from './frontend-static';
 import { AppModule } from './app.module';
 import { PrismaService } from './prisma/prisma.service';
 import { loadLocalAuthConfig } from './modules/auth/local-auth-config';
+import { createAccessBoundary } from './modules/auth/access-boundary-composition';
 import { mountBrowserSessionRoutes } from './modules/auth/browser-session-mount';
 import { mountSimulationRoutes } from './modules/immunization/simulation-mount';
 import { SimulatedImmunizationPostgresRepository } from './modules/immunization/simulated-immunization-postgres';
@@ -37,12 +38,17 @@ export async function startLocalApi(
   listenPort = 3001,
 ): Promise<NestExpressApplication> {
   const config = loadLocalAuthConfig(env);
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    bodyParser: false,
-    httpsOptions: config.https,
-    abortOnError: false,
-    logger: ['log'],
-  });
+  const app = await NestFactory.create<NestExpressApplication>(
+    AppModule.withAccessBoundary((prisma) =>
+      createAccessBoundary(prisma, config.browser),
+    ),
+    {
+      bodyParser: false,
+      httpsOptions: config.https,
+      abortOnError: false,
+      logger: ['log'],
+    },
+  );
   try {
     const prisma = app.get(PrismaService);
     mountBrowserSessionRoutes(
