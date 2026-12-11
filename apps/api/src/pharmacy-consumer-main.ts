@@ -3,6 +3,7 @@ import console from 'node:console';
 import { join } from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
+import { childEnvironment } from './modules/pharmacy/child-environment';
 import { runConsumerChild } from './modules/pharmacy/consumer-supervisor';
 import { validateRabbitUrl } from './modules/pharmacy/rabbit-publisher';
 
@@ -19,10 +20,15 @@ async function main(): Promise<void> {
       try {
         await runConsumerChild(
           join(__dirname, 'modules/pharmacy/rabbit-consumer-child.js'),
-          { DATABASE_URL: databaseUrl, RABBITMQ_URL: rabbitUrl },
+          childEnvironment(process.env, {
+            DATABASE_URL: databaseUrl,
+            RABBITMQ_URL: rabbitUrl,
+          }),
           controller.signal,
           15000,
           () => console.log('PrescriptionDispensed received'),
+          () => undefined,
+          () => console.error('PrescriptionDispensed rejected'),
         );
       } catch {
         if (!controller.signal.aborted)

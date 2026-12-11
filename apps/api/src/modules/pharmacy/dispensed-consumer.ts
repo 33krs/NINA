@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import type { Channel, ConsumeMessage } from 'amqplib';
+import { isValidDispensedEvent } from './dispensed-event';
 
 export type ConsumerStore = Pick<PrismaClient, '$transaction'>;
 export type ConsumerChannel = Pick<Channel, 'ack' | 'nack' | 'reject'>;
@@ -28,17 +29,14 @@ function parseMessage(message: ConsumeMessage): IncomingEvent {
     !('prescriptionId' in value) ||
     value.type !== 'PrescriptionDispensed' ||
     value.version !== 1 ||
-    typeof value.eventId !== 'string' ||
-    !/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(
-      value.eventId,
-    ) ||
-    message.properties.messageId !== value.eventId ||
-    typeof value.prescriptionId !== 'string' ||
-    value.prescriptionId.includes('\u0000') ||
-    !value.prescriptionId.trim()
+    !isValidDispensedEvent(value.eventId, value.prescriptionId) ||
+    message.properties.messageId !== value.eventId
   )
     throw new InvalidEventError();
-  return { eventId: value.eventId, prescriptionId: value.prescriptionId };
+  return {
+    eventId: value.eventId as string,
+    prescriptionId: value.prescriptionId as string,
+  };
 }
 
 export async function consumeDispensedMessage(
@@ -46,6 +44,7 @@ export async function consumeDispensedMessage(
   store: ConsumerStore,
   channel: ConsumerChannel,
   report: () => void,
+  reportRejected: () => void = () => undefined,
 ): Promise<boolean> {
   let created: boolean;
   try {
@@ -66,6 +65,11 @@ export async function consumeDispensedMessage(
   } catch (error) {
     if (error instanceof InvalidEventError) {
       channel.reject(message, false);
+      try {
+        reportRejected();
+      } catch {
+        /* A logging failure must not undo the rejection. */
+      }
       return false;
     }
     channel.nack(message, false, true);

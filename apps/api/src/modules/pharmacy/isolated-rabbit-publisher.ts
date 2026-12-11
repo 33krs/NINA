@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import process from 'node:process';
 import { clearTimeout, setTimeout } from 'node:timers';
+import { childEnvironment } from './child-environment';
 import type { DispensedEvent, EventPublisher } from './outbox-publisher';
 
 /** A disposable process bounds AMQP setup, confirmation, and cleanup together. */
@@ -11,12 +12,15 @@ export class IsolatedRabbitPublisher implements EventPublisher {
     private readonly url: string,
     private readonly childPath = join(__dirname, 'rabbit-publisher-child.js'),
     private readonly timeoutMs = 10000,
+    private readonly environment: Readonly<
+      Record<string, string | undefined>
+    > = process.env,
   ) {}
 
   publish(event: DispensedEvent): Promise<void> {
     return new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [this.childPath], {
-        env: { RABBITMQ_URL: this.url },
+        env: childEnvironment(this.environment, { RABBITMQ_URL: this.url }),
         stdio: ['pipe', 'ignore', 'ignore', 'ipc'],
       });
       let timedOut = false;

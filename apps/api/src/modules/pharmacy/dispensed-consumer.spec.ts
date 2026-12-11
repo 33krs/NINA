@@ -125,4 +125,54 @@ describe('consumeDispensedMessage', () => {
     expect(channel.reject).toHaveBeenCalledWith(invalid, false);
     expect(channel.nack).not.toHaveBeenCalled();
   });
+
+  it('reports malformed and conflicting events after rejecting them', async () => {
+    const { tx, store, channel, report } = setup(0);
+    const rejected = jest.fn(() => {
+      expect(channel.reject).toHaveBeenCalledTimes(rejected.mock.calls.length);
+    });
+    const invalid = {
+      ...message,
+      properties: { messageId: 'different' },
+    } as ConsumeMessage;
+    await expect(
+      consumeDispensedMessage(invalid, store, channel, report, rejected),
+    ).resolves.toBe(false);
+    tx.prescriptionDispensedInbox.findUniqueOrThrow.mockResolvedValue({
+      prescriptionId: 'other',
+    });
+    await expect(
+      consumeDispensedMessage(message, store, channel, report, rejected),
+    ).resolves.toBe(false);
+    expect(rejected).toHaveBeenCalledTimes(2);
+    expect(report).not.toHaveBeenCalled();
+    expect(channel.ack).not.toHaveBeenCalled();
+  });
+
+  it('keeps rejecting when the rejection report fails', async () => {
+    const { store, channel, report } = setup();
+    const invalid = {
+      ...message,
+      properties: { messageId: 'different' },
+    } as ConsumeMessage;
+    await expect(
+      consumeDispensedMessage(invalid, store, channel, report, () => {
+        throw new Error('logging unavailable');
+      }),
+    ).resolves.toBe(false);
+    expect(channel.reject).toHaveBeenCalledWith(invalid, false);
+  });
+
+  it('does not report rejection for accepted or requeued events', async () => {
+    const { tx, store, channel, report } = setup();
+    const rejected = jest.fn();
+    await consumeDispensedMessage(message, store, channel, report, rejected);
+    tx.prescriptionDispensedInbox.createMany.mockRejectedValue(
+      new Error('unavailable'),
+    );
+    await consumeDispensedMessage(message, store, channel, report, rejected);
+    expect(channel.ack).toHaveBeenCalledTimes(1);
+    expect(channel.nack).toHaveBeenCalledWith(message, false, true);
+    expect(rejected).not.toHaveBeenCalled();
+  });
 });

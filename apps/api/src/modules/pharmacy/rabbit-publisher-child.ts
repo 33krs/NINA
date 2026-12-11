@@ -1,6 +1,7 @@
 import process from 'node:process';
 import { Buffer } from 'node:buffer';
 import { clearTimeout, setTimeout } from 'node:timers';
+import { isValidDispensedEvent } from './dispensed-event';
 import { RabbitEventPublisher, validateRabbitUrl } from './rabbit-publisher';
 
 async function main(): Promise<void> {
@@ -20,8 +21,7 @@ async function main(): Promise<void> {
     !('prescriptionId' in value) ||
     typeof value.id !== 'string' ||
     typeof value.prescriptionId !== 'string' ||
-    !value.id ||
-    !value.prescriptionId
+    !isValidDispensedEvent(value.id, value.prescriptionId)
   )
     throw new Error('Invalid event');
   await new RabbitEventPublisher(url).publish(

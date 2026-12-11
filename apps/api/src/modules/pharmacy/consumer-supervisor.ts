@@ -10,6 +10,7 @@ export function runConsumerChild(
   startupTimeoutMs = 15000,
   report: () => void = () => undefined,
   onReady: () => void = () => undefined,
+  reportRejected: () => void = () => undefined,
 ): Promise<void> {
   if (signal.aborted) return Promise.resolve();
   return new Promise((resolve, reject) => {
@@ -33,9 +34,15 @@ export function runConsumerChild(
         clearTimeout(timer);
         onReady();
       }
-      if (value === 'processed') {
+      const notify =
+        value === 'processed'
+          ? report
+          : value === 'rejected'
+            ? reportRejected
+            : undefined;
+      if (notify) {
         try {
-          report();
+          notify();
         } catch {
           /* Logging must not stop the supervisor. */
         }
