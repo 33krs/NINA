@@ -15,9 +15,16 @@ async function main(): Promise<void> {
   const channel = await connection.createChannel();
   channel.on('error', () => undefined);
   channel.once('close', () => process.exit(1));
-  await configureRabbitConsumer(channel, db, () => {
-    process.send?.('processed');
-  });
+  await configureRabbitConsumer(
+    channel,
+    db,
+    () => {
+      process.send?.('processed');
+    },
+    () => {
+      process.send?.('rejected');
+    },
+  );
   process.send?.('ready');
 }
 

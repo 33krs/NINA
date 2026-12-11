@@ -9,6 +9,7 @@ export async function configureRabbitConsumer(
   channel: Channel,
   store: ConsumerStore,
   report: () => void,
+  reportRejected: () => void = () => undefined,
 ): Promise<void> {
   await channel.assertQueue(DISPENSED_QUEUE, { durable: true });
   await channel.prefetch(1);
@@ -19,7 +20,13 @@ export async function configureRabbitConsumer(
         void channel.close().catch(() => undefined);
         return;
       }
-      void consumeDispensedMessage(message, store, channel, report)
+      void consumeDispensedMessage(
+        message,
+        store,
+        channel,
+        report,
+        reportRejected,
+      )
         .then((retry) => {
           if (retry) void channel.close().catch(() => undefined);
         })

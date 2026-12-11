@@ -28,6 +28,15 @@ describe('IsolatedRabbitPublisher', () => {
     ).rejects.toThrow('RabbitMQ publication timed out');
   });
 
+  it('forwards TLS trust settings without other parent variables', async () => {
+    await expect(
+      new IsolatedRabbitPublisher('tls-environment', fixture, 2000, {
+        SSL_CERT_DIR: '/trusted/certs',
+        UNRELATED_SECRET: 'secret',
+      }).publish(event),
+    ).resolves.toBeUndefined();
+  });
+
   it('preserves confirmation when cleanup stalls', async () => {
     await expect(
       new IsolatedRabbitPublisher('confirmed-hang', fixture, 2000).publish(

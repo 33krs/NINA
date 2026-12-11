@@ -11,12 +11,14 @@ Runner: API Jest, focused script tests, and isolated PostgreSQL/RabbitMQ integra
 - S4: "El consumidor usa confirmación manual y procesa cada identificador de evento de forma idempotente. Podrían llegar duplicados".
 - S5: "cubrir entregas parciales, finalización, rollback, reintentos, caída del broker y duplicados."
 - S6: Preserve existing pharmacy idempotency and access boundaries; do not introduce a clinical HTTP route.
+- S7: "bien, vamos con esos fixes ahora": fix review follow-ups R3-001/R3-002 (child processes must keep the CA/TLS settings needed for private-CA AMQPS) and R3-003 (rejected events must not vanish without an observable signal; publisher and consumer must agree on what is valid).
 
 ## Tasks
 
 - [x] T1 (S1, S2, S5, S6): Persist the outbox atomically with completed dispensing; route inline; independently verified, native review approved and acknowledged; commit a3b26f5.
 - [x] T2 (S3, S5, S6): Implement reliable publisher and explicit runtime lifecycle; route inline; native review review-61d12b85f1151e52 approved and acknowledged; commits 7ebd6d1, d55b2c6, 41e1d79.
 - [x] T3 (S4, S5, S6): Implement idempotent consumer and end-to-end verification; route inline; native review review-61d12b85f1151e52 approved and acknowledged; commits 7ebd6d1, d55b2c6, 41e1d79.
+- [ ] T4 (S7, S5, S6): Forward TLS trust settings to child processes, report rejected events, and share the event identity check; route inline; work-unit commit pending.
 
 ## Log
 
@@ -42,3 +44,4 @@ Runner: API Jest, focused script tests, and isolated PostgreSQL/RabbitMQ integra
   - R3-003: rejected malformed or conflicting events are discarded silently with no dead-letter exchange, and the consumer validates more strictly than the publisher.
   - R3-004: the consumer-stopped and cancellation paths are untested.
   The roadmap asks for NestJS Microservices, but amqplib is used directly to get publisher confirms and mandatory returns. The amqplib dependency is recorded in apps/api/package.json, but this choice has not been explicitly confirmed by the user. Push and PR remain the user's decision.
+- L18: 2026-12-11. User: "bien, vamos con esos fixes ahora". The child-process environment now forwards NODE_EXTRA_CA_CERTS, SSL_CERT_FILE and SSL_CERT_DIR when set. NODE_OPTIONS and any other parent variable stay excluded. The consumer reports rejected events through IPC, and the supervisor logs `PrescriptionDispensed rejected`. Publisher and consumer now share isValidDispensedEvent. A dead-letter exchange was not added: it would change the queue declaration arguments, and the outbox row already keeps the event in PostgreSQL. Evidence: RED was observed for 6 focused suites. GREEN: focused 26/26, full API 1646 passed and 3 skipped, lint, build and prettier all passed. The real-broker proof was not rerun because routing and confirmations are unchanged.
