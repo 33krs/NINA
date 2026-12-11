@@ -211,6 +211,15 @@ model PrescriptionDispensing {
   @@index([prescriptionId, dispensedAt])
 }
 
+model PrescriptionDispensedOutbox {
+  id             String    @id
+  prescriptionId String
+  createdAt      DateTime  @default(now())
+  publishedAt    DateTime?
+
+  @@index([publishedAt, createdAt])
+}
+
 model PrescriptionDispensingAllocation {
   id                 String                 @id @default(uuid())
   dispensingId       String

@@ -28,12 +28,18 @@ async function databaseSnapshot(db) {
     'prescriptions', (SELECT jsonb_agg(t ORDER BY "id") FROM "Prescription" t),
     'items', (SELECT jsonb_agg(t ORDER BY "id") FROM "PrescriptionItem" t),
     'events', (SELECT jsonb_agg(t ORDER BY "id") FROM "PrescriptionDispensing" t),
-    'allocations', (SELECT jsonb_agg(t ORDER BY "id") FROM "PrescriptionDispensingAllocation" t)
+    'allocations', (SELECT jsonb_agg(t ORDER BY "id") FROM "PrescriptionDispensingAllocation" t),
+    'outbox', (SELECT jsonb_agg(t ORDER BY "id") FROM "PrescriptionDispensedOutbox" t)
   ) AS snapshot`;
   return rows[0].snapshot;
 }
 
 async function verifyReplayAndRollback(db, service, completed) {
+  const outbox = await db.prescriptionDispensedOutbox.findUniqueOrThrow({
+    where: { id: completed.request.eventId },
+  });
+  assert.equal(outbox.prescriptionId, completed.request.prescriptionId);
+  assert.equal(outbox.publishedAt, null);
   const replaySnapshot = await databaseSnapshot(db);
   assert.deepEqual(
     await service.dispenseItem(completed.request),
@@ -135,6 +141,28 @@ async function verifyReplayAndRollback(db, service, completed) {
     NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'pharmacy_proof_allocation_failure')
     AND NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'pharmacy_proof_allocation_failure') AS removed`;
   assert.equal(objects[0].removed, true);
+  await db.$executeRawUnsafe(`CREATE FUNCTION pharmacy_proof_outbox_failure()
+    RETURNS trigger LANGUAGE plpgsql AS $proof$
+    BEGIN
+      RAISE EXCEPTION 'PHARMACY_PROOF_OUTBOX_FAILURE';
+    END $proof$`);
+  try {
+    await db.$executeRawUnsafe(`CREATE TRIGGER pharmacy_proof_outbox_failure
+      BEFORE INSERT ON "PrescriptionDispensedOutbox"
+      FOR EACH ROW EXECUTE FUNCTION pharmacy_proof_outbox_failure()`);
+    await assert.rejects(
+      service.dispenseItem(request),
+      /PHARMACY_PROOF_OUTBOX_FAILURE/,
+    );
+    assertUnchanged(beforeFailure, await databaseSnapshot(db));
+  } finally {
+    await db.$executeRawUnsafe(
+      'DROP TRIGGER IF EXISTS pharmacy_proof_outbox_failure ON "PrescriptionDispensedOutbox"',
+    );
+    await db.$executeRawUnsafe(
+      'DROP FUNCTION IF EXISTS pharmacy_proof_outbox_failure()',
+    );
+  }
   const result = await service.dispenseItem(request);
   assert.deepEqual(result, {
     eventId: request.eventId,
@@ -435,6 +463,12 @@ async function main(
         include: { dispensings: { include: { allocations: true } } },
       });
       assert.equal(saved.status, status);
+      assert.equal(
+        await db.prescriptionDispensedOutbox.count({
+          where: { prescriptionId: request.prescriptionId },
+        }),
+        status === 'DISPENSED' ? 1 : 0,
+      );
       assert.equal(saved.dispensings.length, count);
       assert.equal(
         saved.dispensings

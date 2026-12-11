@@ -62,6 +62,7 @@ describe('PharmacyDispensingService', () => {
     prescriptionDispensingAllocation: {
       findMany: jest.fn<() => Promise<ReturnType<typeof allocation>[]>>(),
     },
+    prescriptionDispensedOutbox: { create: jest.fn<() => Promise<unknown>>() },
     batch: { updateMany: jest.fn<() => Promise<{ count: number }>>() },
   };
   const prisma = {
@@ -181,6 +182,24 @@ describe('PharmacyDispensingService', () => {
         data: { status: PrescriptionStatus.DISPENSED },
       }),
     );
+    expect(tx.prescriptionDispensedOutbox.create).toHaveBeenCalledWith({
+      data: { id: request.eventId, prescriptionId: request.prescriptionId },
+    });
+  });
+
+  it('does not queue an unfinished selected item', async () => {
+    await service.dispenseItem(request);
+    expect(tx.prescriptionDispensedOutbox.create).not.toHaveBeenCalled();
+  });
+
+  it('propagates an outbox insertion failure', async () => {
+    tx.prescription.findUniqueOrThrow.mockResolvedValue({
+      ...prescription,
+      items: [{ ...item, quantity: 2 }],
+    });
+    const failure = new Error('outbox insert failed');
+    tx.prescriptionDispensedOutbox.create.mockRejectedValueOnce(failure);
+    await expect(service.dispenseItem(request)).rejects.toBe(failure);
   });
 
   it('keeps ISSUED when the selected item completes but another remains pending', async () => {
@@ -195,6 +214,7 @@ describe('PharmacyDispensingService', () => {
     expect(tx.prescription.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: { status: PrescriptionStatus.ISSUED } }),
     );
+    expect(tx.prescriptionDispensedOutbox.create).not.toHaveBeenCalled();
   });
 
   it.each([PrescriptionStatus.DISPENSED, PrescriptionStatus.CANCELLED])(
@@ -232,6 +252,7 @@ describe('PharmacyDispensingService', () => {
       expect(tx.batch.updateMany).not.toHaveBeenCalled();
       expect(tx.prescriptionDispensing.create).not.toHaveBeenCalled();
       expect(tx.prescription.update).not.toHaveBeenCalled();
+      expect(tx.prescriptionDispensedOutbox.create).not.toHaveBeenCalled();
     },
   );
 
