@@ -28,6 +28,9 @@ describe('EncountersService', () => {
     appointment: {
       findUnique: jest.fn<() => Promise<typeof appointment | null>>(),
     },
+    patient: {
+      findUnique: jest.fn<() => Promise<{ id: string } | null>>(),
+    },
     encounter: {
       create: jest.fn<() => Promise<typeof encounter>>(),
     },
@@ -41,6 +44,7 @@ describe('EncountersService', () => {
 
   it('creates an encounter using its appointment details', async () => {
     prisma.appointment.findUnique.mockResolvedValue(appointment);
+    prisma.patient.findUnique.mockResolvedValue({ id: appointment.patientId });
     prisma.encounter.create.mockResolvedValue(encounter);
     const input: CreateEncounterDto = {
       appointmentId: appointment.id,
@@ -68,6 +72,35 @@ describe('EncountersService', () => {
         soapSubjective: 'Headache',
       },
     });
+  });
+
+  it('requires the appointment patient to be simulated', async () => {
+    prisma.appointment.findUnique.mockResolvedValue(appointment);
+    prisma.patient.findUnique.mockResolvedValue({ id: appointment.patientId });
+
+    await service.create({
+      appointmentId: appointment.id,
+      status: EncounterStatus.IN_PROGRESS,
+    });
+
+    expect(prisma.patient.findUnique).toHaveBeenCalledWith({
+      where: { id: appointment.patientId, isSimulated: true },
+      select: { id: true },
+    });
+  });
+
+  it('treats an appointment of a real patient as not found', async () => {
+    prisma.appointment.findUnique.mockResolvedValue(appointment);
+    prisma.patient.findUnique.mockResolvedValue(null);
+
+    const failure = service.create({
+      appointmentId: appointment.id,
+      status: EncounterStatus.IN_PROGRESS,
+    });
+
+    await expect(failure).rejects.toBeInstanceOf(NotFoundException);
+    await expect(failure).rejects.toThrow('Appointment not found');
+    expect(prisma.encounter.create).not.toHaveBeenCalled();
   });
 
   it('rejects an appointment that does not exist', async () => {

@@ -208,6 +208,7 @@ postgres15(
     async function createPatient(
       prisma: PrismaClient,
       id: string,
+      isSimulated = true,
     ): Promise<void> {
       await prisma.patient.create({
         data: {
@@ -216,6 +217,7 @@ postgres15(
           firstName: 'Synthetic',
           lastName: 'Verification',
           dateOfBirth: new Date('1990-01-01T00:00:00.000Z'),
+          isSimulated,
         },
       });
     }
@@ -398,8 +400,9 @@ postgres15(
     it('isolates and persists simulated immunizations for explicitly classified patients', async () => {
       const patientId = randomUUID();
       const otherPatientId = randomUUID();
-      await createPatient(baselineDb, patientId);
-      await createPatient(baselineDb, otherPatientId);
+      // Classification starts from real patients.
+      await createPatient(baselineDb, patientId, false);
+      await createPatient(baselineDb, otherPatientId, false);
       const makeRepository = (db: PrismaClient) =>
         new SimulatedImmunizationPostgresRepository({
           query: (query) => db.$queryRaw(query),
@@ -643,7 +646,7 @@ postgres15(
       expect(replayAudit[0].count).toBe(2);
 
       const concurrentPatient = randomUUID();
-      await createPatient(baselineDb, concurrentPatient);
+      await createPatient(baselineDb, concurrentPatient, false);
       const results = await Promise.all([
         repository.markPatientSimulated(concurrentPatient, actorId),
         makeRepository(client()).markPatientSimulated(
@@ -661,8 +664,30 @@ postgres15(
       ).rejects.toThrow();
     });
 
+    it('treats a real patient as not found for reads, locked writes, and history', async () => {
+      const realPatient = randomUUID();
+      await createPatient(baselineDb, realPatient, false);
+
+      await expect(services[0].getCurrent(realPatient)).rejects.toThrow(
+        'Patient not found',
+      );
+      await expect(
+        services[0].replaceCurrent(realPatient, { synthetic: 'denied' }),
+      ).rejects.toThrow('Patient not found');
+      await expect(services[0].getVersions(realPatient)).rejects.toThrow(
+        'Patient not found',
+      );
+      expect(
+        await baselineDb.odontogram.count({
+          where: { patientId: realPatient },
+        }),
+      ).toBe(0);
+    });
+
     it('paginates history descending with an exclusive cursor including baseline zero', async () => {
       const baselineId = config!.proof.baselinePatient;
+      // The baseline row predates the simulated marker; classify it (false -> true is allowed).
+      await baselineDb.$executeRaw`UPDATE "Patient" SET "isSimulated" = true WHERE "id" = ${baselineId}`;
       const firstPage = await services[0].getVersions(racePatient, {
         limit: 3,
       });

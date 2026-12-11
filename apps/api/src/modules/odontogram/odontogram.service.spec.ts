@@ -64,7 +64,7 @@ describe('OdontogramService', () => {
 
     await expect(service.getCurrent(patientId)).resolves.toBeNull();
     expect(tx.patient.findUnique).toHaveBeenCalledWith({
-      where: { id: patientId },
+      where: { id: patientId, isSimulated: true },
       select: { id: true },
     });
     expect(tx.odontogram.create).not.toHaveBeenCalled();
@@ -90,6 +90,7 @@ describe('OdontogramService', () => {
 
     const [lockQuery, lockedPatientId] = tx.$queryRaw.mock.calls[0];
     expect(lockQuery.join('')).toContain('FOR UPDATE');
+    expect(lockQuery.join('')).toContain('AND "isSimulated" = true');
     expect(lockedPatientId).toBe(patientId);
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
       tx.odontogram.findUnique.mock.invocationCallOrder[0],
