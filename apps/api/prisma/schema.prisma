@@ -220,6 +220,12 @@ model PrescriptionDispensedOutbox {
   @@index([publishedAt, createdAt])
 }
 
+model PrescriptionDispensedInbox {
+  eventId        String   @id
+  prescriptionId String
+  receivedAt     DateTime @default(now())
+}
+
 model PrescriptionDispensingAllocation {
   id                 String                 @id @default(uuid())
   dispensingId       String
