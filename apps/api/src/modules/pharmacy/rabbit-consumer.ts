@@ -3,22 +3,14 @@ import {
   consumeDispensedMessage,
   type ConsumerStore,
 } from './dispensed-consumer';
-import { DISPENSED_ROUTING_KEY, PHARMACY_EXCHANGE } from './rabbit-publisher';
-
-export const DISPENSED_QUEUE = 'nina.prescription-dispensed.v1';
+import { DISPENSED_QUEUE } from './rabbit-publisher';
 
 export async function configureRabbitConsumer(
   channel: Channel,
   store: ConsumerStore,
   report: () => void,
 ): Promise<void> {
-  await channel.assertExchange(PHARMACY_EXCHANGE, 'direct', { durable: true });
   await channel.assertQueue(DISPENSED_QUEUE, { durable: true });
-  await channel.bindQueue(
-    DISPENSED_QUEUE,
-    PHARMACY_EXCHANGE,
-    DISPENSED_ROUTING_KEY,
-  );
   await channel.prefetch(1);
   await channel.consume(
     DISPENSED_QUEUE,

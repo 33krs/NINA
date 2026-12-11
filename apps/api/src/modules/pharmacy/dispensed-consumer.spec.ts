@@ -111,4 +111,18 @@ describe('consumeDispensedMessage', () => {
     expect(channel.reject).toHaveBeenCalledWith(message, false);
     expect(channel.ack).not.toHaveBeenCalled();
   });
+
+  it('rejects a prescription ID containing a NUL before opening a transaction', async () => {
+    const { store, channel, report } = setup();
+    const invalid = {
+      ...message,
+      content: Buffer.from(
+        JSON.stringify({ ...event, prescriptionId: 'bad\u0000id' }),
+      ),
+    } as ConsumeMessage;
+    await consumeDispensedMessage(invalid, store, channel, report);
+    expect(store.$transaction).not.toHaveBeenCalled();
+    expect(channel.reject).toHaveBeenCalledWith(invalid, false);
+    expect(channel.nack).not.toHaveBeenCalled();
+  });
 });

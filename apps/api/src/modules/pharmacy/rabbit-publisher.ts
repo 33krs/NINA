@@ -6,6 +6,7 @@ import type { DispensedEvent, EventPublisher } from './outbox-publisher';
 
 export const PHARMACY_EXCHANGE = 'nina.pharmacy';
 export const DISPENSED_ROUTING_KEY = 'PrescriptionDispensed';
+export const DISPENSED_QUEUE = 'nina.prescription-dispensed.v1';
 
 export function validateRabbitUrl(value: string | undefined): string {
   if (!value) throw new Error('RabbitMQ URL is required');
@@ -29,11 +30,21 @@ export function validateRabbitUrl(value: string | undefined): string {
   return value;
 }
 
+export function consumerRabbitUrl(value: string | undefined): string {
+  const url = new URL(validateRabbitUrl(value));
+  if (!url.searchParams.has('heartbeat'))
+    url.searchParams.set('heartbeat', '10');
+  return url.toString();
+}
+
 /** Each event gets a dedicated connection and confirm channel. */
 export class RabbitEventPublisher implements EventPublisher {
   constructor(private readonly url: string) {}
 
-  async publish(event: DispensedEvent): Promise<void> {
+  async publish(
+    event: DispensedEvent,
+    onConfirmed: () => void = () => undefined,
+  ): Promise<void> {
     let connection: ChannelModel | undefined;
     let channel: ConfirmChannel | undefined;
     try {
@@ -44,7 +55,8 @@ export class RabbitEventPublisher implements EventPublisher {
       await channel.assertExchange(PHARMACY_EXCHANGE, 'direct', {
         durable: true,
       });
-      await publishConfirmed(channel, event);
+      await publishDispensedEvent(channel, event);
+      onConfirmed();
     } finally {
       if (channel) await channel.close().catch(() => undefined);
       if (connection) await connection.close().catch(() => undefined);
@@ -57,6 +69,32 @@ export function publishConfirmed(
   channel: ConfirmChannel,
   event: DispensedEvent,
   timeoutMs = 5000,
+): Promise<void> {
+  return publishTo(channel, event, '', DISPENSED_QUEUE, true, timeoutMs);
+}
+
+export async function publishDispensedEvent(
+  channel: ConfirmChannel,
+  event: DispensedEvent,
+): Promise<void> {
+  await publishConfirmed(channel, event);
+  await publishTo(
+    channel,
+    event,
+    PHARMACY_EXCHANGE,
+    DISPENSED_ROUTING_KEY,
+    false,
+    5000,
+  );
+}
+
+function publishTo(
+  channel: ConfirmChannel,
+  event: DispensedEvent,
+  exchange: string,
+  routingKey: string,
+  mandatory: boolean,
+  timeoutMs: number,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     let returned = false;
@@ -85,8 +123,8 @@ export function publishConfirmed(
     channel.on('error', onError);
     try {
       channel.publish(
-        PHARMACY_EXCHANGE,
-        DISPENSED_ROUTING_KEY,
+        exchange,
+        routingKey,
         Buffer.from(
           JSON.stringify({
             type: DISPENSED_ROUTING_KEY,
@@ -96,7 +134,7 @@ export function publishConfirmed(
           }),
         ),
         {
-          mandatory: true,
+          mandatory,
           persistent: true,
           contentType: 'application/json',
           messageId: event.id,

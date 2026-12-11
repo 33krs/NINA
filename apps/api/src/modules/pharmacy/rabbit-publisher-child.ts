@@ -24,10 +24,12 @@ async function main(): Promise<void> {
     !value.prescriptionId
   )
     throw new Error('Invalid event');
-  await new RabbitEventPublisher(url).publish({
-    id: value.id,
-    prescriptionId: value.prescriptionId,
-  });
+  await new RabbitEventPublisher(url).publish(
+    { id: value.id, prescriptionId: value.prescriptionId },
+    () => {
+      process.send?.('confirmed');
+    },
+  );
 }
 
 const deadline = setTimeout(() => process.exit(1), 12000);
