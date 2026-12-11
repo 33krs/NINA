@@ -77,6 +77,32 @@ describe('configureRabbitConsumer', () => {
     expect(channel.close).toHaveBeenCalledTimes(1);
   });
 
+  it('closes the channel when the broker cancels the consumer', async () => {
+    const channel = {
+      assertQueue: jest.fn<() => Promise<unknown>>().mockResolvedValue({}),
+      prefetch: jest.fn<() => Promise<unknown>>().mockResolvedValue({}),
+      consume: jest
+        .fn<(...args: unknown[]) => Promise<unknown>>()
+        .mockResolvedValue({}),
+      close: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
+      ack: jest.fn(),
+      nack: jest.fn(),
+      reject: jest.fn(),
+    };
+    const store = { $transaction: jest.fn() } as unknown as ConsumerStore;
+    await configureRabbitConsumer(
+      channel as unknown as Channel,
+      store,
+      () => {},
+    );
+    (channel.consume.mock.calls[0][1] as (message: unknown) => void)(null);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(channel.close).toHaveBeenCalledTimes(1);
+    expect(store.$transaction).not.toHaveBeenCalled();
+    expect(channel.ack).not.toHaveBeenCalled();
+    expect(channel.nack).not.toHaveBeenCalled();
+  });
+
   it('reports a malformed event after rejecting it and keeps consuming', async () => {
     const channel = {
       assertQueue: jest.fn<() => Promise<unknown>>().mockResolvedValue({}),

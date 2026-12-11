@@ -41,6 +41,22 @@ describe('runConsumerChild', () => {
     await expect(pending).resolves.toBeUndefined();
   });
 
+  it('rejects when a ready child stops unexpectedly so the caller reconnects', async () => {
+    const controller = new globalThis.AbortController();
+    const ready = jest.fn();
+    await expect(
+      runConsumerChild(
+        fixture,
+        { DATABASE_URL: 'stopped', RABBITMQ_URL: 'synthetic' },
+        controller.signal,
+        2000,
+        () => undefined,
+        ready,
+      ),
+    ).rejects.toThrow('Consumer stopped');
+    expect(ready).toHaveBeenCalledTimes(1);
+  });
+
   it('reports events the consumer child rejected', async () => {
     const controller = new globalThis.AbortController();
     const processed = jest.fn();
