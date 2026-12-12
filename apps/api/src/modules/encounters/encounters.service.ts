@@ -17,6 +17,12 @@ export class EncountersService {
       },
     });
     if (!appointment) throw new NotFoundException('Appointment not found');
+    // Appointment.patientId has no relation, so the simulated-only rule needs its own lookup.
+    const patient = await this.prisma.patient.findUnique({
+      where: { id: appointment.patientId, isSimulated: true },
+      select: { id: true },
+    });
+    if (!patient) throw new NotFoundException('Appointment not found');
 
     return this.prisma.encounter.create({
       data: {

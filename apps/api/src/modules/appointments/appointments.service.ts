@@ -60,7 +60,7 @@ export class AppointmentsService {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const patient = await tx.patient.findUnique({
-          where: { id: input.patientId },
+          where: { id: input.patientId, isSimulated: true },
           select: { id: true },
         });
         if (!patient) throw new NotFoundException('Patient not found');

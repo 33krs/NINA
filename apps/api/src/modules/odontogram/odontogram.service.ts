@@ -94,7 +94,7 @@ export class OdontogramService {
     patientId: string,
   ): Promise<void> {
     const patient = await tx.patient.findUnique({
-      where: { id: patientId },
+      where: { id: patientId, isSimulated: true },
       select: { id: true },
     });
     if (!patient) throw new NotFoundException('Patient not found');
@@ -106,7 +106,9 @@ export class OdontogramService {
   ): Promise<void> {
     // The patient row serializes first-time and subsequent writes for this patient.
     const patients = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT "id" FROM "Patient" WHERE "id" = ${patientId} FOR UPDATE
+      SELECT "id" FROM "Patient"
+      WHERE "id" = ${patientId} AND "isSimulated" = true
+      FOR UPDATE
     `;
     if (patients.length === 0) throw new NotFoundException('Patient not found');
   }

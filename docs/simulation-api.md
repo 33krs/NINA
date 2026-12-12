@@ -1,6 +1,6 @@
 # Simulation API
 
-The local HTTPS API exposes simulation-only POST operations. These are training records, not official immunization records; no RNI integration is performed. General clinical routes remain blocked by the existing access boundary.
+The local HTTPS API exposes simulation-only POST operations. These are training records, not official immunization records; no RNI integration is performed. General clinical routes are protected by the access boundary documented in `apps/api/README.md` ("Clinical API access boundary"); like these operations, they work only with simulated patients.
 
 All operations require a valid NINA browser access session, the configured same origin, JSON content type, and the existing public CSRF-protection marker. The backend rechecks session validity and current account role on each operation. Responses are not cached. These Express routes are mounted before Nest’s global guard, so their own admission and authorization checks are mandatory.
 

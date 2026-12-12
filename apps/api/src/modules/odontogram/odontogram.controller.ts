@@ -11,8 +11,10 @@ import {
 import { OdontogramHistoryQueryDto } from './dto/odontogram-history-query.dto';
 import { ReplaceOdontogramDto } from './dto/replace-odontogram.dto';
 import { OdontogramService } from './odontogram.service';
+import { CLINICAL_ROLES, Roles } from '../auth/access-boundary';
 
 @Controller('patients/:patientId/odontogram')
+@Roles(...CLINICAL_ROLES)
 export class OdontogramController {
   constructor(private readonly odontograms: OdontogramService) {}
 

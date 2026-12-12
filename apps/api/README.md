@@ -5,8 +5,8 @@
 The API starts on `127.0.0.1:3001` using HTTPS and mounts browser session
 routes before the standard JSON and URL-encoded parsers. The browser origin is
 `https://localhost:3001`. This replaces the previous HTTP listener: startup
-fails when required configuration is missing or invalid. The temporary
-clinical access block below remains in force after authentication.
+fails when required configuration is missing or invalid. Clinical routes are
+protected by the access boundary described below.
 
 ### Local practice interface
 
@@ -38,15 +38,15 @@ on Windows. NINA does not generate keys or install browser trust. A local
 administrator must provision and protect the files and certificate trust.
 The HTTPS tests require `openssl` to generate temporary test material.
 
-The local practice interface does not provide account provisioning or
-permission to access clinical data. Tests use
+The local practice interface does not provide account provisioning. Tests use
 an ephemeral certificate and stub the database lifecycle; they do not prove a
 trusted Windows browser setup or real-database login.
 
 The component descriptions below include historical notes from before startup
 integration. Statements there about routes being unregistered or inactive
 describe those earlier isolated components and are superseded by the local
-HTTPS startup described above. The clinical block remains active.
+HTTPS startup described above. Mentions of the former clinical block are
+superseded by "Clinical API access boundary".
 
 ### Practice browser verification
 
@@ -137,37 +137,76 @@ atomicity, rollback or concurrency. Owned loopback HTTP does not establish actua
 browser cookie storage/eviction, trusted Windows deployment, or clinical
 permission proof. The clinical block remains unchanged.
 
-## TEMPORARY CLINICAL API BLOCK
+## Clinical API access boundary
 
-**Decision: 2026-10-22, accepted by the user.** This source revision installs a
-global fail-closed access boundary: all clinical handlers return HTTP 401 before
-controller/service execution. Only the existing health `GET /` handler is allowed;
-automatic HEAD handling is denied. This describes repository behavior, not proof
-of deployment to a running server.
+**History.** On 2026-10-22 the user accepted a temporary fail-closed block: every
+clinical handler returned HTTP 401. Its removal conditions were that
+authentication, resource authorization, and negative HTTP tests be proven, the
+global guard be kept, and no logged-in role get unrestricted clinical access.
 
-The block is deliberate and **temporary**, pending verified identity and accepted
-clinical resource permissions; it is not a database outage. It has no automatic
-expiry or environment bypass. Evolve the narrow policy only after authentication,
-resource authorization, and negative HTTP tests are proven. Do not remove the
-global guard or grant every logged-in role unrestricted clinical access. The
-local HTTPS API mounts login, refresh and logout routes, but does not change the
-clinical guard or provide a browser login interface.
+**Current boundary.** This describes repository behavior, not proof of
+deployment to a running server. The global `AccessBoundaryGuard` remains and
+evaluates, in order:
 
-`access-boundary.http.spec.ts` exercises AppModule without overriding the guard.
-Appointment/odontogram controller HTTP suites and the opt-in appointment live
-persistence suite explicitly override the concrete guard to test their isolated
-behavior; they are **not authorization proof**. Real appointment integration still
-requires separate authorization and explicit opt-in. Supply its database URL
-privately through `NINA_APPOINTMENTS_TEST_DATABASE_URL`; no credential or default
-database URL is embedded. Only a PostgreSQL URL targeting `127.0.0.1` is accepted,
-and skipped collection creates no database/Redis client. This removes a prior
-source literal, not credentials from Git history.
+1. `GET` routes marked `@Public()` are open. Only the health `GET /` is public;
+   automatic `HEAD` handling stays protected.
+2. A valid browser access session is required: the `__Host-nina-access` cookie,
+   verified online by `AccessCredentialService.verifySession`. A missing,
+   malformed, forged, revoked, or expired session gets **401**. Bearer headers
+   and identity set by earlier middleware are ignored.
+3. The route must name the account's role with `@Roles(...)`. A route without
+   roles is denied with **403** (fail-closed).
+4. `POST`, `PUT`, `PATCH`, and `DELETE` must pass the same-origin browser
+   admission (`BrowserRequestPolicy.allowsStateChange`): the canonical `Origin`,
+   `X-NINA-CSRF-Protection: 1`, `Sec-Fetch-Site` absent or `same-origin`, and a
+   JSON content type (a `DELETE` may omit it). Otherwise **403**.
+
+Handlers read the verified session with `@CurrentAccount()`. Local startup binds
+the guard through `AppModule.withAccessBoundary(...)`; importing `AppModule`
+without it denies every non-public route. The guard has no automatic expiry and
+no environment bypass.
+
+**Standing rule.** Do not remove the global guard, and do not grant every
+logged-in role unrestricted access to real clinical data.
+
+**Resource policy (decision D1, 2026-12-11).** Every role (`ADMIN`, `INSTRUCTOR`,
+`STUDENT`) creates, reads, and edits **only simulated patients**. Patient
+creation always stores `isSimulated = true`, and a body that sends
+`isSimulated` is rejected with 400. Real patients answer 404 everywhere: patient
+reads and edits, encounter creation from their appointments, appointment
+reservations, and odontogram reads, writes, and history. The one path out of
+that state is `POST /simulation/patients/classify` (instructor or administrator):
+it irreversibly marks a real patient as simulated, after which every role can
+read and edit the full patient row. Whether that route stays is an open
+decision.
+
+Still denied for every role: `DELETE /patients/:id` (decision pending) and all
+`/families` routes (families have no simulated marker yet).
+
+`access-boundary.http.spec.ts` proves the unbound module stays fail-closed;
+`access-boundary.authenticated.http.spec.ts` covers roles, admission, and
+negative cases with a session double; `local-bootstrap.http.spec.ts` proves the
+real HTTPS startup with an RS256 access token.
+`access-boundary.verified-token.http.spec.ts` drives the real access-token
+verifier through the guard, and the isolated PostgreSQL 15 suite
+(`npm run test:odontogram:postgres`) proves the simulated-only rule end to end
+over HTTP. Appointment and odontogram controller HTTP suites and the opt-in
+appointment live persistence suite override the concrete guard to test their own
+behavior; they are **not authorization proof**. Real appointment integration
+still requires separate authorization and explicit opt-in: supply its database
+URL privately through `NINA_APPOINTMENTS_TEST_DATABASE_URL`; no credential or
+default database URL is embedded. Only a PostgreSQL URL targeting `127.0.0.1` is
+accepted, and skipped collection creates no database/Redis client. This removes
+a prior source literal, not credentials from Git history.
 
 ## Browser authentication POST admission (not registered or exposed)
 
 `BrowserRequestPolicy` defines admission for same-origin browser auth
-POSTs, including login. It mounts no route and leaves the clinical block above
-unchanged. Local startup uses one canonical **HTTPS** browser origin and no HTTP
+POSTs, including login. Its `allowsStateChange` method applies the same checks to
+state-changing clinical requests for the access boundary above; that method
+accepts `POST`, `PUT`, `PATCH`, and `DELETE`, and lets a `DELETE` omit the JSON
+content type (body parsers ignore a body that does not declare JSON); any
+declared type must be JSON. The policy itself mounts no route. Local startup uses one canonical **HTTPS** browser origin and no HTTP
 exemption. The operator supplies certificate files and browser trust separately;
 the origin is not derived from request headers.
 

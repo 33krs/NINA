@@ -29,7 +29,7 @@ class HealthLookalikeController {
   }
 }
 
-describe('temporary global access boundary over HTTP (no guard override)', () => {
+describe('access boundary without bound dependencies (fail-closed, no guard override)', () => {
   const id = '3dfc6dbf-c6f9-478b-b7dc-ff6d9a622137';
   const clinical = {
     create: jest.fn(async () => []),

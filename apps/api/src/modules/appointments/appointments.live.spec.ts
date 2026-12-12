@@ -247,6 +247,7 @@ live('live appointment persistence (access boundary overridden)', () => {
         firstName: 'Acceptance',
         lastName: 'Fixture',
         dateOfBirth: new Date('1990-01-01T00:00:00Z'),
+        isSimulated: true,
       },
     });
     created = true;

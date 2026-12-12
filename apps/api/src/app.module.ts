@@ -1,15 +1,20 @@
-import { Module, ValidationPipe } from '@nestjs/common';
+import { Module, ValidationPipe, type DynamicModule } from '@nestjs/common';
 import { APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { FamiliesModule } from './families/families.module';
 import { PatientsModule } from './patients/patients.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { PrismaService } from './prisma/prisma.service';
 import { AppointmentsModule } from './modules/appointments/appointments.module';
 import { EncountersModule } from './modules/encounters/encounters.module';
 import { OdontogramModule } from './modules/odontogram/odontogram.module';
 import { SimulatedImmunizationModule } from './modules/immunization/simulated-immunization.module';
 import { AccessBoundaryGuard } from './modules/auth/access-boundary.guard';
+import {
+  ACCESS_BOUNDARY,
+  type AccessBoundaryDependencies,
+} from './modules/auth/access-boundary';
 
 @Module({
   imports: [
@@ -36,4 +41,23 @@ import { AccessBoundaryGuard } from './modules/auth/access-boundary.guard';
     },
   ],
 })
-export class AppModule {}
+export class AppModule {
+  /**
+   * Binds verified identity to the global guard. Importing AppModule without
+   * this keeps every non-public route denied.
+   */
+  static withAccessBoundary(
+    factory: (prisma: PrismaService) => AccessBoundaryDependencies,
+  ): DynamicModule {
+    return {
+      module: AppModule,
+      providers: [
+        {
+          provide: ACCESS_BOUNDARY,
+          useFactory: factory,
+          inject: [PrismaService],
+        },
+      ],
+    };
+  }
+}

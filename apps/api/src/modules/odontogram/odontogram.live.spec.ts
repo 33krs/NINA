@@ -30,6 +30,11 @@ jest.mock('@prisma/client', () => {
 });
 
 import { PrismaClient } from '@prisma/client';
+import { Test } from '@nestjs/testing';
+import { request as verifyHttpRequest } from 'node:http';
+import type { AddressInfo as VerifyAddressInfo } from 'node:net';
+import { BrowserRequestPolicy } from '../auth/browser-request-policy';
+import { AppointmentLockService } from '../appointments/appointment-lock.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OdontogramService } from './odontogram.service';
 import { SimulatedImmunizationPostgresRepository } from '../immunization/simulated-immunization-postgres';
@@ -208,6 +213,7 @@ postgres15(
     async function createPatient(
       prisma: PrismaClient,
       id: string,
+      isSimulated = true,
     ): Promise<void> {
       await prisma.patient.create({
         data: {
@@ -216,6 +222,7 @@ postgres15(
           firstName: 'Synthetic',
           lastName: 'Verification',
           dateOfBirth: new Date('1990-01-01T00:00:00.000Z'),
+          isSimulated,
         },
       });
     }
@@ -398,8 +405,9 @@ postgres15(
     it('isolates and persists simulated immunizations for explicitly classified patients', async () => {
       const patientId = randomUUID();
       const otherPatientId = randomUUID();
-      await createPatient(baselineDb, patientId);
-      await createPatient(baselineDb, otherPatientId);
+      // Classification starts from real patients.
+      await createPatient(baselineDb, patientId, false);
+      await createPatient(baselineDb, otherPatientId, false);
       const makeRepository = (db: PrismaClient) =>
         new SimulatedImmunizationPostgresRepository({
           query: (query) => db.$queryRaw(query),
@@ -643,7 +651,7 @@ postgres15(
       expect(replayAudit[0].count).toBe(2);
 
       const concurrentPatient = randomUUID();
-      await createPatient(baselineDb, concurrentPatient);
+      await createPatient(baselineDb, concurrentPatient, false);
       const results = await Promise.all([
         repository.markPatientSimulated(concurrentPatient, actorId),
         makeRepository(client()).markPatientSimulated(
@@ -661,8 +669,30 @@ postgres15(
       ).rejects.toThrow();
     });
 
+    it('treats a real patient as not found for reads, locked writes, and history', async () => {
+      const realPatient = randomUUID();
+      await createPatient(baselineDb, realPatient, false);
+
+      await expect(services[0].getCurrent(realPatient)).rejects.toThrow(
+        'Patient not found',
+      );
+      await expect(
+        services[0].replaceCurrent(realPatient, { synthetic: 'denied' }),
+      ).rejects.toThrow('Patient not found');
+      await expect(services[0].getVersions(realPatient)).rejects.toThrow(
+        'Patient not found',
+      );
+      expect(
+        await baselineDb.odontogram.count({
+          where: { patientId: realPatient },
+        }),
+      ).toBe(0);
+    });
+
     it('paginates history descending with an exclusive cursor including baseline zero', async () => {
       const baselineId = config!.proof.baselinePatient;
+      // The baseline row predates the simulated marker; classify it (false -> true is allowed).
+      await baselineDb.$executeRaw`UPDATE "Patient" SET "isSimulated" = true WHERE "id" = ${baselineId}`;
       const firstPage = await services[0].getVersions(racePatient, {
         limit: 3,
       });
@@ -680,6 +710,275 @@ postgres15(
       expect(
         await services[0].getVersions(baselineId, { beforeVersion: 0 }),
       ).toEqual([]);
+    });
+
+    it('applies the simulated-only rule end to end over HTTP', async () => {
+      const ORIGIN = 'https://localhost:3001';
+      const account = (role: 'ADMIN' | 'STUDENT') => ({
+        sessionId: randomUUID(),
+        account: {
+          id: randomUUID(),
+          username: `${role.toLowerCase()}-verify`,
+          role,
+          authVersion: 0,
+        },
+      });
+      // Loaded lazily: the opt-out mock of @prisma/client has no enums, which
+      // the application DTOs need at import time.
+      const { AppModule } = await import('../../app.module');
+      const prisma = client();
+      const moduleRef = await Test.createTestingModule({
+        imports: [
+          AppModule.withAccessBoundary(() => ({
+            verifier: {
+              verifySession: async (token: unknown) =>
+                token === 'student.access.token'
+                  ? account('STUDENT')
+                  : token === 'admin.access.token'
+                    ? account('ADMIN')
+                    : null,
+            },
+            admission: new BrowserRequestPolicy(ORIGIN),
+          })),
+        ],
+      })
+        .overrideProvider(PrismaService)
+        .useValue(prisma)
+        .overrideProvider('APPOINTMENT_REDIS')
+        .useValue({ isOpen: false })
+        .overrideProvider(AppointmentLockService)
+        .useValue({ acquire: async () => true, release: async () => undefined })
+        .compile();
+      const app = moduleRef.createNestApplication({ logger: false });
+      await app.listen(0, '127.0.0.1');
+      const port = (app.getHttpServer().address() as VerifyAddressInfo).port;
+      const call = (
+        method: string,
+        path: string,
+        token?: string,
+        body?: unknown,
+      ) =>
+        new Promise<{ status: number; body: string }>(
+          (resolveCall, rejectCall) => {
+            const payload =
+              body === undefined ? undefined : JSON.stringify(body);
+            const req = verifyHttpRequest(
+              {
+                host: '127.0.0.1',
+                port,
+                method,
+                path,
+                headers: {
+                  ...(token ? { Cookie: `__Host-nina-access=${token}` } : {}),
+                  ...(method === 'GET'
+                    ? {}
+                    : { Origin: ORIGIN, 'X-NINA-CSRF-Protection': '1' }),
+                  ...(payload === undefined
+                    ? {}
+                    : { 'Content-Type': 'application/json' }),
+                },
+              },
+              (res) => {
+                let data = '';
+                res.setEncoding('utf8');
+                res.on('data', (c: string) => (data += c));
+                res.on('end', () =>
+                  resolveCall({ status: res.statusCode ?? 0, body: data }),
+                );
+              },
+            );
+            req.on('error', rejectCall);
+            req.end(payload);
+          },
+        );
+      const S = 'student.access.token';
+      const A = 'admin.access.token';
+      try {
+        const real = randomUUID();
+        const sim = randomUUID();
+        await createPatient(baselineDb, real, false);
+        await createPatient(baselineDb, sim, true);
+        const realAppt = await baselineDb.appointment.create({
+          data: {
+            patientId: real,
+            professionalId: `pro-${real}`,
+            startTime: new Date('2031-01-01T10:00:00Z'),
+            endTime: new Date('2031-01-01T10:30:00Z'),
+            status: 'PENDING',
+          },
+        });
+        const simAppt = await baselineDb.appointment.create({
+          data: {
+            patientId: sim,
+            professionalId: `pro-${sim}`,
+            startTime: new Date('2031-01-01T10:00:00Z'),
+            endTime: new Date('2031-01-01T10:30:00Z'),
+            status: 'PENDING',
+          },
+        });
+        const realBefore = await baselineDb.patient.findUniqueOrThrow({
+          where: { id: real },
+        });
+        const newPatient = {
+          rut: `verify-new-${sim}`,
+          firstName: 'New',
+          lastName: 'Sim',
+          dateOfBirth: '1990-01-01',
+        };
+        const slot = (patientId: string) => ({
+          patientId,
+          professionalId: `pro2-${patientId}`,
+          startTime: '2032-01-01T10:00:00Z',
+          endTime: '2032-01-01T10:30:00Z',
+          status: 'PENDING',
+        });
+        const missing = randomUUID();
+
+        const observed = {
+          anonList: (await call('GET', '/patients')).status,
+          getReal: (await call('GET', `/patients/${real}`, S)).status,
+          getSim: (await call('GET', `/patients/${sim}`, S)).status,
+          patchReal: (
+            await call('PATCH', `/patients/${real}`, S, {
+              firstName: 'Changed',
+            })
+          ).status,
+          patchSimFlag: (
+            await call('PATCH', `/patients/${sim}`, S, { isSimulated: false })
+          ).status,
+          createWithFlag: (
+            await call('POST', '/patients', S, {
+              ...newPatient,
+              rut: `verify-flag-${sim}`,
+              isSimulated: false,
+            })
+          ).status,
+          createWithFlagTrue: (
+            await call('POST', '/patients', S, {
+              ...newPatient,
+              rut: `verify-flag2-${sim}`,
+              isSimulated: true,
+            })
+          ).status,
+          create: (await call('POST', '/patients', S, newPatient)).status,
+          deleteSim: (await call('DELETE', `/patients/${sim}`, A)).status,
+          odoGetReal: (await call('GET', `/patients/${real}/odontogram`, S))
+            .status,
+          odoPutReal: (
+            await call('PUT', `/patients/${real}/odontogram`, S, {
+              teethStates: { verify: 'denied' },
+            })
+          ).status,
+          odoHistReal: (
+            await call('GET', `/patients/${real}/odontogram/history`, S)
+          ).status,
+          odoPutSim: (
+            await call('PUT', `/patients/${sim}/odontogram`, S, {
+              teethStates: { verify: 'ok' },
+            })
+          ).status,
+          apptReal: (await call('POST', '/appointments', S, slot(real))).status,
+          apptSim: (await call('POST', '/appointments', S, slot(sim))).status,
+          encReal: (
+            await call('POST', '/encounters', S, {
+              appointmentId: realAppt.id,
+              status: 'IN_PROGRESS',
+            })
+          ).status,
+          encSim: (
+            await call('POST', '/encounters', S, {
+              appointmentId: simAppt.id,
+              status: 'IN_PROGRESS',
+            })
+          ).status,
+          families: (await call('GET', '/families', A)).status,
+        };
+        expect(observed).toEqual({
+          anonList: 401,
+          getReal: 404,
+          getSim: 200,
+          patchReal: 404,
+          patchSimFlag: 400,
+          createWithFlag: 400,
+          createWithFlagTrue: 400,
+          create: 201,
+          deleteSim: 403,
+          odoGetReal: 404,
+          odoPutReal: 404,
+          odoHistReal: 404,
+          odoPutSim: 200,
+          apptReal: 404,
+          apptSim: 201,
+          encReal: 404,
+          encSim: 201,
+          families: 403,
+        });
+        // Not-found bodies for real and missing patients differ only by the id.
+        const realBody = (
+          await call('GET', `/patients/${real}`, S)
+        ).body.replace(real, 'ID');
+        const missingBody = (
+          await call('GET', `/patients/${missing}`, S)
+        ).body.replace(missing, 'ID');
+        expect(realBody).toBe(missingBody);
+        expect(
+          (
+            await call('POST', '/encounters', S, {
+              appointmentId: realAppt.id,
+              status: 'IN_PROGRESS',
+            })
+          ).body,
+        ).toBe(
+          (
+            await call('POST', '/encounters', S, {
+              appointmentId: missing,
+              status: 'IN_PROGRESS',
+            })
+          ).body,
+        );
+
+        const list = JSON.parse(
+          (await call('GET', '/patients', S)).body,
+        ) as Array<{ id: string; isSimulated: boolean }>;
+        expect(list.some((p) => p.id === sim)).toBe(true);
+        expect(list.some((p) => p.id === real)).toBe(false);
+        expect(list.every((p) => p.isSimulated === true)).toBe(true);
+        const realCount = await baselineDb.patient.count({
+          where: { isSimulated: false },
+        });
+        expect(realCount).toBeGreaterThan(0);
+
+        expect(
+          await baselineDb.patient.findUniqueOrThrow({ where: { id: real } }),
+        ).toEqual(realBefore);
+        expect(
+          (
+            await baselineDb.patient.findUniqueOrThrow({
+              where: { rut: newPatient.rut },
+            })
+          ).isSimulated,
+        ).toBe(true);
+        expect(
+          await baselineDb.patient.count({
+            where: { rut: { startsWith: `verify-flag` } },
+          }),
+        ).toBe(0);
+        expect(await baselineDb.patient.count({ where: { id: sim } })).toBe(1);
+        expect(
+          await baselineDb.odontogram.count({ where: { patientId: real } }),
+        ).toBe(0);
+        expect(
+          await baselineDb.appointment.count({ where: { patientId: real } }),
+        ).toBe(1);
+        expect(
+          await baselineDb.encounter.count({ where: { patientId: real } }),
+        ).toBe(0);
+        expect(
+          await baselineDb.encounter.count({ where: { patientId: sim } }),
+        ).toBe(1);
+      } finally {
+        await app.close();
+      }
     });
   },
 );

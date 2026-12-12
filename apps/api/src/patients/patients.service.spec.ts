@@ -48,6 +48,7 @@ describe('PatientsService', () => {
         firstName: patient.firstName,
         lastName: patient.lastName,
         dateOfBirth: new Date('1990-01-01T00:00:00.000Z'),
+        isSimulated: true,
       },
     });
   });
@@ -57,9 +58,30 @@ describe('PatientsService', () => {
     prisma.patient.findUnique.mockResolvedValue(null);
 
     await expect(service.findAll()).resolves.toEqual([patient]);
+    expect(prisma.patient.findMany).toHaveBeenCalledWith({
+      where: { isSimulated: true },
+    });
     await expect(service.findOne('missing')).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  it('treats a real patient as not found for every by-id operation', async () => {
+    // A real patient never matches the simulated-only lookup, so Prisma returns null.
+    prisma.patient.findUnique.mockResolvedValue(null);
+
+    for (const operation of [
+      () => service.findOne('real-patient-id'),
+      () => service.update('real-patient-id', { firstName: 'Augusta' }),
+      () => service.remove('real-patient-id'),
+    ]) {
+      await expect(operation()).rejects.toBeInstanceOf(NotFoundException);
+    }
+    expect(prisma.patient.findUnique).toHaveBeenCalledWith({
+      where: { id: 'real-patient-id', isSimulated: true },
+    });
+    expect(prisma.patient.update).not.toHaveBeenCalled();
+    expect(prisma.patient.delete).not.toHaveBeenCalled();
   });
 
   it('updates and deletes a patient by id', async () => {
@@ -71,9 +93,12 @@ describe('PatientsService', () => {
       service.update('patient-id', { firstName: 'Augusta' }),
     ).resolves.toEqual(patient);
     expect(prisma.patient.update).toHaveBeenCalledWith({
-      where: { id: 'patient-id' },
+      where: { id: 'patient-id', isSimulated: true },
       data: { firstName: 'Augusta' },
     });
     await expect(service.remove('patient-id')).resolves.toEqual(patient);
+    expect(prisma.patient.delete).toHaveBeenCalledWith({
+      where: { id: 'patient-id', isSimulated: true },
+    });
   });
 });

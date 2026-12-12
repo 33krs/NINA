@@ -3,6 +3,9 @@ import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { PrismaService } from '../prisma/prisma.service';
 
+// Every role works only with simulated patients; real patients behave as absent.
+const SIMULATED = { isSimulated: true } as const;
+
 @Injectable()
 export class PatientsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -10,16 +13,22 @@ export class PatientsService {
   create(input: CreatePatientDto) {
     const { dateOfBirth, ...patientData } = input;
     return this.prisma.patient.create({
-      data: { ...patientData, dateOfBirth: new Date(dateOfBirth) },
+      data: {
+        ...patientData,
+        dateOfBirth: new Date(dateOfBirth),
+        ...SIMULATED,
+      },
     });
   }
 
   findAll() {
-    return this.prisma.patient.findMany();
+    return this.prisma.patient.findMany({ where: SIMULATED });
   }
 
   async findOne(id: string) {
-    const patient = await this.prisma.patient.findUnique({ where: { id } });
+    const patient = await this.prisma.patient.findUnique({
+      where: { id, ...SIMULATED },
+    });
     if (!patient) {
       throw new NotFoundException(`Patient with id ${id} was not found`);
     }
@@ -30,7 +39,7 @@ export class PatientsService {
     await this.findOne(id);
     const { dateOfBirth, ...patientData } = input;
     return this.prisma.patient.update({
-      where: { id },
+      where: { id, ...SIMULATED },
       data: {
         ...patientData,
         ...(dateOfBirth === undefined
@@ -42,6 +51,6 @@ export class PatientsService {
 
   async remove(id: string) {
     await this.findOne(id);
-    return this.prisma.patient.delete({ where: { id } });
+    return this.prisma.patient.delete({ where: { id, ...SIMULATED } });
   }
 }

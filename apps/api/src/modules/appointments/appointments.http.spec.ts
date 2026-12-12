@@ -122,6 +122,10 @@ describe('appointment HTTP behavior (dependency doubles; access boundary overrid
     expect(redis.set.mock.invocationCallOrder[0]).toBeLessThan(
       prisma.$transaction.mock.invocationCallOrder[0],
     );
+    expect(transaction.patient.findUnique).toHaveBeenCalledWith({
+      where: { id: input.patientId, isSimulated: true },
+      select: { id: true },
+    });
     expect(transaction.appointment.create).toHaveBeenCalledWith({
       data: {
         ...input,

@@ -617,7 +617,7 @@ function jestScenario(suite) {
   if (suite === 'odontogram')
     return {
       testPath: 'src/modules/odontogram/odontogram.live.spec.ts',
-      expectedTests: 5,
+      expectedTests: 7,
     };
   throw new Error('Unsupported Jest suite');
 }
