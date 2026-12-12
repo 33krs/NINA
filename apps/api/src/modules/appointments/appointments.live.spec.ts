@@ -300,6 +300,56 @@ live('live appointment persistence (access boundary overridden)', () => {
     expect((await post()).status).toBe(409);
   });
 
+  it('frees the exact slot when its appointment is cancelled (decision D9)', async () => {
+    const slot = {
+      ...input,
+      startTime: '2035-01-02T10:00:00Z',
+      endTime: '2035-01-02T10:30:00Z',
+    };
+    const json = { 'content-type': 'application/json' };
+    const post = () =>
+      fetch(`${url}/appointments`, {
+        method: 'POST',
+        headers: json,
+        body: JSON.stringify(slot),
+      });
+    const cancel = (id: string) =>
+      fetch(`${url}/appointments/${id}/cancel`, {
+        method: 'PATCH',
+        headers: json,
+      });
+    const created = async (response: Awaited<ReturnType<typeof post>>) =>
+      ((await response.json()) as { data: { id: string } }).data.id;
+
+    const first = await post();
+    expect(first.status).toBe(201);
+    const firstId = await created(first);
+    // A live appointment holds the exact slot.
+    expect((await post()).status).toBe(409);
+
+    expect((await cancel(firstId)).status).toBe(200);
+    // The cancelled row stays, but it no longer holds the slot.
+    const second = await post();
+    expect(second.status).toBe(201);
+    const secondId = await created(second);
+    expect((await post()).status).toBe(409);
+    const rows = await prisma.appointment.findMany({
+      where: { patientId: fixture, startTime: new Date(slot.startTime) },
+      select: { status: true },
+    });
+    expect(rows.map((row) => row.status).sort()).toEqual([
+      'CANCELLED',
+      'PENDING',
+    ]);
+
+    // A freed slot is still reserved by exactly one of two concurrent requests.
+    expect((await cancel(secondId)).status).toBe(200);
+    const responses = await Promise.all([post(), post()]);
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      201, 409,
+    ]);
+  });
+
   it('sets a real lease TTL and prevents an expired owner deleting the successor', async () => {
     const locks = app!.get(AppointmentLockService);
     expect(await locks.acquire(key, 'first-owner')).toBe(true);
