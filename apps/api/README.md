@@ -208,7 +208,9 @@ deploy again.
 
 **Patient list.** `GET /patients?search=&page=` returns one page of simulated
 patients as `{ "data": [...], "meta": { "total", "page", "pageSize" } }`. The
-page size is fixed at 20, `page` starts at 1 and is capped at 100000, and the
+page size is fixed at 20, `page` starts at 1 and is capped at 100000, and it
+must be written as plain digits (`1e2`, `0x10`, `+5` and a space-padded page answer
+400 instead of being read as 100, 16 and 5). The
 order is last name, first name, then `id`, so pages do not shift. `search` is
 split on whitespace and every term must appear, ignoring case, in the RUT, the
 first name, or the last name, with `%`, `_`, and `\` taken literally (the RUT
@@ -366,6 +368,13 @@ the field. Nested fields use dotted paths (`tooth.state`). No other error has
   }
 }
 ```
+
+A NUL character (`\u0000`) in any string of a body, a query or a path
+parameter, object keys included, answers the same 400 `VALIDATION_FAILED`, with
+`<field> must not contain a NUL character` in `message` and one `details` entry
+per field: PostgreSQL text cannot hold it, so it used to reach the database and
+answer 500. The check runs before the `ValidationPipe`, and only the Nest routes
+use it, not `/auth/*` or `/simulation/*`.
 
 An oversized body answers 413 `PAYLOAD_TOO_LARGE`; malformed
 JSON answers 400 `BAD_REQUEST` with the parser's own description of the body.

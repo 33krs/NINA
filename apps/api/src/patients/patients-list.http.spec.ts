@@ -103,6 +103,29 @@ describe('patient list and search over HTTP', () => {
     expect(prisma.patient.findMany).not.toHaveBeenCalled();
   });
 
+  it('keeps reading a zero-padded page as the same number', async () => {
+    const result = await list('?page=007', 'ADMIN');
+
+    expect(result.status).toBe(200);
+    expect(result.body.meta).toMatchObject({ page: 7 });
+    expect(prisma.patient.findMany.mock.calls[0][0].skip).toBe(6 * 20);
+  });
+
+  it('answers a field-level 400 for a NUL character in the search and never queries', async () => {
+    const result = await list('?search=ada%00', 'ADMIN');
+
+    expect(result.status).toBe(400);
+    expect(result.body.error).toEqual({
+      statusCode: 400,
+      code: 'VALIDATION_FAILED',
+      message: 'search must not contain a NUL character',
+      details: [
+        { field: 'search', message: 'search must not contain a NUL character' },
+      ],
+    });
+    expect(prisma.patient.findMany).not.toHaveBeenCalled();
+  });
+
   it.each(ROLES)('lets %s list one page inside the envelope', async (role) => {
     const result = await list('?page=2', role);
 
@@ -120,25 +143,36 @@ describe('patient list and search over HTTP', () => {
     expect(JSON.stringify(query.where)).toContain('"contains":"ada"');
   });
 
-  it.each(['0', '-1', '1.5', 'abc', '2147483648'])(
-    'refuses page=%s with a field-level 400',
-    async (page) => {
-      const result = await list(`?page=${page}`, 'ADMIN');
+  it.each([
+    '0',
+    '-1',
+    '1.5',
+    'abc',
+    '2147483648',
+    // Read as 100, 16, 5 and 5 by `Number`, never canonical page numbers.
+    '1e2',
+    '0x10',
+    '%2B5',
+    '%205',
+    '5%20',
+    // A repeated parameter arrives as an array.
+    '1&page=2',
+  ])('refuses page=%s with a field-level 400', async (page) => {
+    const result = await list(`?page=${page}`, 'ADMIN');
 
-      expect(result.status).toBe(400);
-      expect(result.body.error).toMatchObject({
-        statusCode: 400,
-        code: 'VALIDATION_FAILED',
-      });
-      // One entry per violated rule, all on the offending field.
-      const { details } = result.body.error as {
-        details: { field: string }[];
-      };
-      expect(details.length).toBeGreaterThan(0);
-      expect(details.every((detail) => detail.field === 'page')).toBe(true);
-      expect(prisma.patient.findMany).not.toHaveBeenCalled();
-    },
-  );
+    expect(result.status).toBe(400);
+    expect(result.body.error).toMatchObject({
+      statusCode: 400,
+      code: 'VALIDATION_FAILED',
+    });
+    // One entry per violated rule, all on the offending field.
+    const { details } = result.body.error as {
+      details: { field: string }[];
+    };
+    expect(details.length).toBeGreaterThan(0);
+    expect(details.every((detail) => detail.field === 'page')).toBe(true);
+    expect(prisma.patient.findMany).not.toHaveBeenCalled();
+  });
 
   it.each(['isSimulated=false', 'pageSize=500', 'familyId=x'])(
     'refuses the unknown query parameter %s',

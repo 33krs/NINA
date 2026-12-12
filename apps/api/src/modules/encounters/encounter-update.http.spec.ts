@@ -197,6 +197,28 @@ describe('encounter update over HTTP', () => {
     expect(prisma.encounter.update).not.toHaveBeenCalled();
   });
 
+  it('answers a field-level 400 for a NUL character in a SOAP field and never writes', async () => {
+    const result = await patch(
+      OPEN,
+      { soapSubjective: `pain${String.fromCharCode(0)}` },
+      'ADMIN',
+    );
+
+    expect(result.status).toBe(400);
+    expect(result.body.error).toEqual({
+      statusCode: 400,
+      code: 'VALIDATION_FAILED',
+      message: 'soapSubjective must not contain a NUL character',
+      details: [
+        {
+          field: 'soapSubjective',
+          message: 'soapSubjective must not contain a NUL character',
+        },
+      ],
+    });
+    expect(prisma.encounter.update).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['the Origin header', { 'x-nina-csrf-protection': '1' }],
     ['the CSRF marker', { origin: ORIGIN }],
