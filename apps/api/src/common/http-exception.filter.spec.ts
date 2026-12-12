@@ -135,6 +135,51 @@ describe('HttpExceptionFilter', () => {
     });
   });
 
+  it('adds per-field details to a validation failure', () => {
+    const details = [
+      { field: 'rut', message: 'rut must be a string' },
+      {
+        field: 'isSimulated',
+        message: 'property isSimulated should not exist',
+      },
+    ];
+    const exception = new BadRequestException({
+      message: details.map((detail) => detail.message),
+      details,
+    });
+    expect(sent(catchWith(exception)).body).toEqual({
+      error: {
+        statusCode: 400,
+        code: 'VALIDATION_FAILED',
+        message: 'rut must be a string; property isSimulated should not exist',
+        details,
+      },
+    });
+  });
+
+  it.each([
+    'rut',
+    [{ field: 'rut' }],
+    [{ field: 1, message: 'x' }],
+    [{ field: 'rut', message: 'x' }, null],
+    [],
+  ])('drops malformed or empty details %j', (details) => {
+    const exception = new BadRequestException({ message: ['x'], details });
+    expect(sent(catchWith(exception)).body).toEqual({
+      error: { statusCode: 400, code: 'VALIDATION_FAILED', message: 'x' },
+    });
+  });
+
+  it('never adds details outside a validation failure', () => {
+    const exception = new ConflictException({
+      message: 'Clash',
+      details: [{ field: 'rut', message: 'x' }],
+    });
+    expect(sent(catchWith(exception)).body).toEqual({
+      error: { statusCode: 409, code: 'CONFLICT', message: 'Clash' },
+    });
+  });
+
   it('keeps a plain 400 as BAD_REQUEST', () => {
     expect(
       sent(

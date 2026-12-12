@@ -335,11 +335,19 @@ describe('local HTTPS bootstrap', () => {
         ),
       ).toEqual({
         status: 400,
-        body: error(
-          400,
-          'VALIDATION_FAILED',
-          'property isSimulated should not exist',
-        ),
+        body: JSON.stringify({
+          error: {
+            statusCode: 400,
+            code: 'VALIDATION_FAILED',
+            message: 'property isSimulated should not exist',
+            details: [
+              {
+                field: 'isSimulated',
+                message: 'property isSimulated should not exist',
+              },
+            ],
+          },
+        }),
       });
       expect(await call('POST', '/patients', adm, '{"rut":')).toMatchObject({
         status: 400,

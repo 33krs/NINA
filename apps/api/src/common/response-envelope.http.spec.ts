@@ -255,16 +255,46 @@ describe('response envelope over the real application module', () => {
       expect(clinical.remove).not.toHaveBeenCalled();
     });
 
-    it('wraps ValidationPipe failures as VALIDATION_FAILED', async () => {
+    it('wraps ValidationPipe failures with per-field details', async () => {
       const response = await call('POST', '/patients', {
         token: ADMIN,
         body: JSON.stringify({ ...patient, isSimulated: false }),
       });
-      await expectError(
-        response,
-        400,
-        'VALIDATION_FAILED',
-        /property isSimulated should not exist/,
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({
+        error: {
+          statusCode: 400,
+          code: 'VALIDATION_FAILED',
+          message: 'property isSimulated should not exist',
+          details: [
+            {
+              field: 'isSimulated',
+              message: 'property isSimulated should not exist',
+            },
+          ],
+        },
+      });
+      expect(clinical.create).not.toHaveBeenCalled();
+    });
+
+    it('lists one detail per violation, matching the joined message', async () => {
+      const response = await call('POST', '/patients', {
+        token: ADMIN,
+        body: JSON.stringify({ firstName: 7 }),
+      });
+      const { error } = (await response.json()) as {
+        error: {
+          message: string;
+          details: Array<{ field: string; message: string }>;
+        };
+      };
+      expect(response.status).toBe(400);
+      expect(error.details.length).toBeGreaterThan(1);
+      expect(new Set(error.details.map((detail) => detail.field))).toEqual(
+        new Set(['rut', 'firstName', 'lastName', 'dateOfBirth']),
+      );
+      expect(error.message).toBe(
+        error.details.map((detail) => detail.message).join('; '),
       );
       expect(clinical.create).not.toHaveBeenCalled();
     });

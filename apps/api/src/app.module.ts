@@ -10,6 +10,7 @@ import { AppointmentsModule } from './modules/appointments/appointments.module';
 import { EncountersModule } from './modules/encounters/encounters.module';
 import { OdontogramModule } from './modules/odontogram/odontogram.module';
 import { SimulatedImmunizationModule } from './modules/immunization/simulated-immunization.module';
+import { validationException } from './common/validation-exception';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 import { ResponseEnvelopeInterceptor } from './common/response-envelope.interceptor';
 import { AccessBoundaryGuard } from './modules/auth/access-boundary.guard';
@@ -41,6 +42,7 @@ import {
         whitelist: true,
         forbidNonWhitelisted: true,
         transform: true,
+        exceptionFactory: validationException,
       }),
     },
   ],

@@ -8,12 +8,17 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { API_ERROR_CODE_FORMAT } from './api-error';
+import type { ValidationDetail } from './validation-exception';
 
 export interface ApiErrorBody {
   statusCode: number;
   code: string;
   message: string;
+  /** Only on `VALIDATION_FAILED`: one entry per violated field. */
+  details?: ValidationDetail[];
 }
+
+const VALIDATION_FAILED = 'VALIDATION_FAILED';
 
 const UNEXPECTED_STATUS = 500;
 
@@ -31,6 +36,21 @@ function codeFromStatus(statusCode: number): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
+}
+
+function validationDetails(value: unknown): ValidationDetail[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const wellFormed = value.every(
+    (entry) =>
+      isRecord(entry) &&
+      typeof entry.field === 'string' &&
+      typeof entry.message === 'string',
+  );
+  if (!wellFormed) return undefined;
+  return (value as ValidationDetail[]).map(({ field, message }) => ({
+    field,
+    message,
+  }));
 }
 
 function describeHttpException(exception: HttpException): ApiErrorBody {
@@ -51,16 +71,21 @@ function describeHttpException(exception: HttpException): ApiErrorBody {
     : typeof message === 'string'
       ? message
       : '';
-  return {
+  const described: ApiErrorBody = {
     statusCode,
     code:
       typeof code === 'string' && API_ERROR_CODE_FORMAT.test(code)
         ? code
         : violations && statusCode === 400
-          ? 'VALIDATION_FAILED'
+          ? VALIDATION_FAILED
           : fallback.code,
     message: text || fallback.message,
   };
+  const details =
+    described.code === VALIDATION_FAILED
+      ? validationDetails(response.details)
+      : undefined;
+  return details ? { ...described, details } : described;
 }
 
 /**

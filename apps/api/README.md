@@ -243,7 +243,28 @@ path parameter (`ParseUUIDPipe`) answers 400 `BAD_REQUEST`. An explicit code is
 accepted only when it is 1 to 64 characters of `A-Z`, `0-9`, and `_`, starting
 with a letter.
 `ValidationPipe` failures use `VALIDATION_FAILED` with every violation joined by
-`; ` in `message`. An oversized body answers 413 `PAYLOAD_TOO_LARGE`; malformed
+`; ` in `message`, plus `details`, one entry per violation, so a form can mark
+the field. Nested fields use dotted paths (`tooth.state`). No other error has
+`details`:
+
+```json
+{
+  "error": {
+    "statusCode": 400,
+    "code": "VALIDATION_FAILED",
+    "message": "rut must be a string; property isSimulated should not exist",
+    "details": [
+      { "field": "rut", "message": "rut must be a string" },
+      {
+        "field": "isSimulated",
+        "message": "property isSimulated should not exist"
+      }
+    ]
+  }
+}
+```
+
+An oversized body answers 413 `PAYLOAD_TOO_LARGE`; malformed
 JSON answers 400 `BAD_REQUEST` with the parser's own description of the body.
 An unexpected failure answers 500 `INTERNAL_SERVER_ERROR` with the fixed message
 `Internal server error`; the cause is logged on the server and never returned.
