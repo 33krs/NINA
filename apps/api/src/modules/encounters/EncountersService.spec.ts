@@ -3,7 +3,8 @@ import { EncounterStatus, Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateEncounterDto } from './create-encounter.dto';
-import { EncountersService } from './encounters.service';
+import { paginated } from '../../common/paginated';
+import { ENCOUNTERS_PAGE_SIZE, EncountersService } from './encounters.service';
 
 describe('EncountersService', () => {
   const appointment = {
@@ -34,14 +35,26 @@ describe('EncountersService', () => {
     encounter: {
       create: jest.fn<() => Promise<typeof encounter>>(),
       findMany: jest.fn<() => Promise<(typeof encounter)[]>>(),
+      count: jest.fn<() => Promise<number>>(),
       findUnique: jest.fn<() => Promise<{ status: EncounterStatus } | null>>(),
       update: jest.fn<() => Promise<Record<string, unknown>>>(),
     },
+    $transaction:
+      jest.fn<
+        (
+          operations: Promise<unknown>[],
+          options?: unknown,
+        ) => Promise<unknown[]>
+      >(),
   };
   let service: EncountersService;
 
   beforeEach(() => {
     jest.resetAllMocks();
+    // The array form only awaits its operations, like the real client.
+    prisma.$transaction.mockImplementation(async (operations) =>
+      Promise.all(operations),
+    );
     service = new EncountersService(prisma as unknown as PrismaService);
   });
 
@@ -126,13 +139,18 @@ describe('EncountersService', () => {
   });
 
   describe('listForPatient', () => {
-    it('lists the encounters of a simulated patient, newest first', async () => {
+    it('lists the first page of a simulated patient, newest first', async () => {
       prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
       prisma.encounter.findMany.mockResolvedValue([encounter]);
+      prisma.encounter.count.mockResolvedValue(45);
 
-      await expect(service.listForPatient('patient-1')).resolves.toEqual([
-        encounter,
-      ]);
+      await expect(service.listForPatient('patient-1')).resolves.toEqual(
+        paginated([encounter], {
+          total: 45,
+          page: 1,
+          pageSize: ENCOUNTERS_PAGE_SIZE,
+        }),
+      );
       expect(prisma.patient.findUnique).toHaveBeenCalledWith({
         where: { id: 'patient-1', isSimulated: true },
         select: { id: true },
@@ -140,14 +158,56 @@ describe('EncountersService', () => {
       expect(prisma.encounter.findMany).toHaveBeenCalledWith({
         where: { patientId: 'patient-1' },
         orderBy: [{ date: 'desc' }, { id: 'desc' }],
+        skip: 0,
+        take: ENCOUNTERS_PAGE_SIZE,
+      });
+      expect(prisma.encounter.count).toHaveBeenCalledWith({
+        where: { patientId: 'patient-1' },
       });
     });
 
-    it('answers an empty list for a simulated patient without encounters', async () => {
+    it('skips the earlier pages', async () => {
       prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
       prisma.encounter.findMany.mockResolvedValue([]);
+      prisma.encounter.count.mockResolvedValue(45);
 
-      await expect(service.listForPatient('patient-1')).resolves.toEqual([]);
+      const result = await service.listForPatient('patient-1', 3);
+
+      expect(result.meta).toEqual({
+        total: 45,
+        page: 3,
+        pageSize: ENCOUNTERS_PAGE_SIZE,
+      });
+      expect(prisma.encounter.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          skip: 2 * ENCOUNTERS_PAGE_SIZE,
+          take: ENCOUNTERS_PAGE_SIZE,
+        }),
+      );
+    });
+
+    it('reads the page and its total in one repeatable-read transaction', async () => {
+      prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
+      prisma.encounter.findMany.mockResolvedValue([]);
+      prisma.encounter.count.mockResolvedValue(0);
+
+      await service.listForPatient('patient-1', 2);
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.$transaction).toHaveBeenCalledWith(
+        [expect.anything(), expect.anything()],
+        { isolationLevel: 'RepeatableRead' },
+      );
+    });
+
+    it('answers an empty page for a simulated patient without encounters', async () => {
+      prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
+      prisma.encounter.findMany.mockResolvedValue([]);
+      prisma.encounter.count.mockResolvedValue(0);
+
+      await expect(service.listForPatient('patient-1')).resolves.toEqual(
+        paginated([], { total: 0, page: 1, pageSize: ENCOUNTERS_PAGE_SIZE }),
+      );
     });
 
     it('treats a real or missing patient as not found without reading encounters', async () => {
@@ -160,6 +220,7 @@ describe('EncountersService', () => {
         response: { code: 'PATIENT_NOT_FOUND' },
       });
       expect(prisma.encounter.findMany).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
     });
   });
 

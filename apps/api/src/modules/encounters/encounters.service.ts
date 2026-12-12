@@ -6,8 +6,11 @@ import {
 import { EncounterStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ApiErrorCode, apiError } from '../../common/api-error';
+import { paginated } from '../../common/paginated';
 import { CreateEncounterDto } from './create-encounter.dto';
 import { UpdateEncounterDto } from './update-encounter.dto';
+
+export const ENCOUNTERS_PAGE_SIZE = 20;
 
 @Injectable()
 export class EncountersService {
@@ -52,9 +55,10 @@ export class EncountersService {
     });
   }
 
-  // A real patient behaves as absent. The two reads need no transaction: no
-  // code path turns a simulated patient back into a real one.
-  async listForPatient(patientId: string) {
+  // A real patient behaves as absent. The patient lookup needs no transaction:
+  // no code path turns a simulated patient back into a real one. The page and
+  // its total do share one, so a concurrent write cannot make them disagree.
+  async listForPatient(patientId: string, page = 1) {
     const patient = await this.prisma.patient.findUnique({
       where: { id: patientId, isSimulated: true },
       select: { id: true },
@@ -63,10 +67,20 @@ export class EncountersService {
       throw new NotFoundException(
         apiError(ApiErrorCode.PATIENT_NOT_FOUND, 'Patient not found'),
       );
-    return this.prisma.encounter.findMany({
-      where: { patientId },
-      orderBy: [{ date: 'desc' }, { id: 'desc' }],
-    });
+    const where = { patientId };
+    const [items, total] = await this.prisma.$transaction(
+      [
+        this.prisma.encounter.findMany({
+          where,
+          orderBy: [{ date: 'desc' }, { id: 'desc' }],
+          skip: (page - 1) * ENCOUNTERS_PAGE_SIZE,
+          take: ENCOUNTERS_PAGE_SIZE,
+        }),
+        this.prisma.encounter.count({ where }),
+      ],
+      { isolationLevel: 'RepeatableRead' },
+    );
+    return paginated(items, { total, page, pageSize: ENCOUNTERS_PAGE_SIZE });
   }
 
   // One guarded write: the filter admits only a non-completed encounter of a

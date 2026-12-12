@@ -220,11 +220,18 @@ is matched as stored, so `12345678` does not find `12.345.678-9`). An invalid `p
 any other query parameter answers 400 `VALIDATION_FAILED`. Before this change
 the route returned every simulated patient in `data`, with no `meta`.
 
-**Encounter history.** `GET /patients/:id/encounters` returns every encounter of
-a simulated patient as `{ "data": [...] }`, newest `date` first (ties broken by
-`id`, descending). It is not paginated. A patient without encounters answers an
-empty list; a real or missing patient answers 404 `PATIENT_NOT_FOUND`, and an
-`id` that is not a UUID answers 400.
+**Encounter history.** `GET /patients/:id/encounters?page=` returns one page of
+the encounters of a simulated patient as
+`{ "data": [...], "meta": { "total", "page", "pageSize" } }`, newest `date`
+first (ties broken by `id`, descending, so pages do not shift). The page size is
+fixed at 20, and `page` follows the same rule as the patient list: plain digits,
+from 1 to 100000. The page and `meta.total` are read in one repeatable-read
+transaction. A page past the last answers an empty `data` with the total. A
+patient without encounters answers an empty page; a real or missing patient
+answers 404 `PATIENT_NOT_FOUND`, an `id` that is not a UUID or an invalid `page`
+answers 400, and any other query parameter answers 400 `VALIDATION_FAILED`.
+Before this change the route returned every encounter in `data`, with no `meta`
+and no query validation.
 
 **Encounter edit.** `PATCH /encounters/:id` edits the four SOAP fields and moves
 `status` to any `EncounterStatus` (an explicit `null` status is rejected with 400). Nothing else is editable: `patientId`, `appointmentId`,
@@ -301,12 +308,14 @@ still requires separate authorization and explicit opt-in: supply its database
 URL privately through `NINA_APPOINTMENTS_TEST_DATABASE_URL`; no credential or
 default database URL is embedded. Only a PostgreSQL URL targeting `127.0.0.1` is
 accepted, and skipped collection creates no database/Redis client. The opt-in
-database specs `appointment-slot-index.db.spec.ts` and
-`encounter-update.db.spec.ts` read the same two variables
-(`NINA_APPOINTMENTS_LIVE_TESTS=1` and the URL) and need a database that already
-ran `prisma migrate deploy`; the second one proves the guarded encounter edit
-(409 for a completed encounter, the same 404 for a real patient's, and no edit
-after a concurrent completion). This removes
+database specs `appointment-slot-index.db.spec.ts`,
+`encounter-update.db.spec.ts` and `encounter-history.db.spec.ts` read the same
+two variables (`NINA_APPOINTMENTS_LIVE_TESTS=1` and the URL) and need a database
+that already ran `prisma migrate deploy`. `encounter-update.db.spec.ts` proves
+the guarded encounter edit (409 for a completed encounter, the same 404 for a
+real patient's, and no edit after a concurrent completion), and
+`encounter-history.db.spec.ts` proves that the history pages cover every
+encounter exactly once in a stable order. This removes
 a prior source literal, not credentials from Git history.
 
 ## API response contract
