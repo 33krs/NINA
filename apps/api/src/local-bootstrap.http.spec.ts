@@ -12,6 +12,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { PrismaService } from './prisma/prisma.service';
 import { startLocalApi } from './local-bootstrap';
 import { PatientsService } from './patients/patients.service';
+import { paginated } from './common/paginated';
 import { AccessCredentialService } from './modules/auth/access-credential.service';
 import { SessionService } from './modules/auth/session.service';
 
@@ -194,7 +195,7 @@ describe('local HTTPS bootstrap', () => {
       .mockResolvedValue(account);
     const findAll = jest
       .spyOn(PatientsService.prototype, 'findAll')
-      .mockResolvedValue([]);
+      .mockResolvedValue(paginated([], { total: 0, page: 1, pageSize: 20 }));
     const credentials = (keys: {
       privateKey: KeyObject;
       publicKey: KeyObject;
@@ -212,7 +213,7 @@ describe('local HTTPS bootstrap', () => {
 
       expect(await send('GET', '/patients', undefined, cookie)).toMatchObject({
         status: 200,
-        body: '{"data":[]}',
+        body: '{"data":[],"meta":{"total":0,"page":1,"pageSize":20}}',
       });
       expect(findAll).toHaveBeenCalledTimes(1);
       expect(

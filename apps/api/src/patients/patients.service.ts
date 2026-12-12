@@ -3,13 +3,18 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { CreatePatientDto } from './dto/create-patient.dto';
+import { ListPatientsQueryDto } from './dto/list-patients-query.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiErrorCode, apiError } from '../common/api-error';
+import { paginated } from '../common/paginated';
 
 // Every role works only with simulated patients; real patients behave as absent.
 const SIMULATED = { isSimulated: true } as const;
+
+export const PATIENTS_PAGE_SIZE = 20;
 
 @Injectable()
 export class PatientsService {
@@ -47,8 +52,34 @@ export class PatientsService {
     });
   }
 
-  findAll() {
-    return this.prisma.patient.findMany({ where: SIMULATED });
+  // Every whitespace-separated term must match the RUT or a name, so a full
+  // name finds its patient. The order ends in `id`, which keeps pages stable.
+  async findAll({ search, page = 1 }: ListPatientsQueryDto) {
+    const terms = search?.trim().split(/\s+/).filter(Boolean) ?? [];
+    const where: Prisma.PatientWhereInput = {
+      ...SIMULATED,
+      ...(terms.length === 0
+        ? {}
+        : {
+            AND: terms.map((term) => ({
+              OR: [
+                { rut: { contains: term, mode: 'insensitive' as const } },
+                { firstName: { contains: term, mode: 'insensitive' as const } },
+                { lastName: { contains: term, mode: 'insensitive' as const } },
+              ],
+            })),
+          }),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.patient.findMany({
+        where,
+        orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }],
+        skip: (page - 1) * PATIENTS_PAGE_SIZE,
+        take: PATIENTS_PAGE_SIZE,
+      }),
+      this.prisma.patient.count({ where }),
+    ]);
+    return paginated(items, { total, page, pageSize: PATIENTS_PAGE_SIZE });
   }
 
   async findOne(id: string) {

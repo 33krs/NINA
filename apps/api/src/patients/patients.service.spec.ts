@@ -1,6 +1,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { PatientsService } from './patients.service';
+import { PATIENTS_PAGE_SIZE, PatientsService } from './patients.service';
+import { paginated } from '../common/paginated';
 
 describe('PatientsService', () => {
   const patient = {
@@ -18,6 +19,7 @@ describe('PatientsService', () => {
     patient: {
       create: jest.fn<() => Promise<unknown>>(),
       findMany: jest.fn<() => Promise<unknown>>(),
+      count: jest.fn<() => Promise<unknown>>(),
       findUnique: jest.fn<() => Promise<unknown>>(),
       update: jest.fn<() => Promise<unknown>>(),
       delete: jest.fn<() => Promise<unknown>>(),
@@ -161,14 +163,83 @@ describe('PatientsService', () => {
     });
   });
 
-  it('lists patients and returns a not-found error for an unknown id', async () => {
-    prisma.patient.findMany.mockResolvedValue([patient]);
+  describe('list and search', () => {
+    const ORDER = [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }];
+
+    beforeEach(() => {
+      prisma.patient.findMany.mockResolvedValue([patient]);
+      prisma.patient.count.mockResolvedValue(45);
+    });
+
+    it('returns the first page of simulated patients in a stable order', async () => {
+      const result = await service.findAll({});
+
+      expect(result).toEqual(
+        paginated([patient], {
+          total: 45,
+          page: 1,
+          pageSize: PATIENTS_PAGE_SIZE,
+        }),
+      );
+      expect(prisma.patient.findMany).toHaveBeenCalledWith({
+        where: { isSimulated: true },
+        orderBy: ORDER,
+        skip: 0,
+        take: PATIENTS_PAGE_SIZE,
+      });
+      expect(prisma.patient.count).toHaveBeenCalledWith({
+        where: { isSimulated: true },
+      });
+    });
+
+    it('skips the earlier pages', async () => {
+      const result = await service.findAll({ page: 3 });
+
+      expect(result.meta).toEqual({
+        total: 45,
+        page: 3,
+        pageSize: PATIENTS_PAGE_SIZE,
+      });
+      expect(prisma.patient.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          skip: 2 * PATIENTS_PAGE_SIZE,
+          take: PATIENTS_PAGE_SIZE,
+        }),
+      );
+    });
+
+    it('matches every search term against the RUT or a name, ignoring case', async () => {
+      await service.findAll({ search: '  ada   Lovelace ' });
+
+      const term = (value: string) => ({
+        OR: [
+          { rut: { contains: value, mode: 'insensitive' } },
+          { firstName: { contains: value, mode: 'insensitive' } },
+          { lastName: { contains: value, mode: 'insensitive' } },
+        ],
+      });
+      const where = {
+        isSimulated: true,
+        AND: [term('ada'), term('Lovelace')],
+      };
+      expect(prisma.patient.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where }),
+      );
+      expect(prisma.patient.count).toHaveBeenCalledWith({ where });
+    });
+
+    it('ignores a blank search and never drops the simulated filter', async () => {
+      await service.findAll({ search: '   ' });
+
+      expect(prisma.patient.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { isSimulated: true } }),
+      );
+    });
+  });
+
+  it('returns a not-found error for an unknown id', async () => {
     prisma.patient.findUnique.mockResolvedValue(null);
 
-    await expect(service.findAll()).resolves.toEqual([patient]);
-    expect(prisma.patient.findMany).toHaveBeenCalledWith({
-      where: { isSimulated: true },
-    });
     await expect(service.findOne('missing')).rejects.toBeInstanceOf(
       NotFoundException,
     );
