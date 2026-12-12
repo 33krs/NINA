@@ -945,9 +945,11 @@ postgres15(
           ).body,
         );
 
-        const list = JSON.parse(
-          (await call('GET', '/patients', S)).body,
-        ) as Array<{ id: string; isSimulated: boolean }>;
+        const list = (
+          JSON.parse((await call('GET', '/patients', S)).body) as {
+            data: Array<{ id: string; isSimulated: boolean }>;
+          }
+        ).data;
         expect(list.some((p) => p.id === sim)).toBe(true);
         expect(list.some((p) => p.id === real)).toBe(false);
         expect(list.every((p) => p.isSimulated === true)).toBe(true);

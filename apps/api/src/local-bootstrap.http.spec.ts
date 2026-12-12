@@ -151,8 +151,10 @@ describe('local HTTPS bootstrap', () => {
       '/simulation/immunizations/list',
       '/simulation/immunizations/register',
     ]) {
+      // Express routes keep their own body format (decision D5): no envelope.
       expect(await send('POST', path)).toMatchObject({
         status: 401,
+        body: '{"message":"Request could not be completed"}',
         cache: 'no-store',
       });
     }
