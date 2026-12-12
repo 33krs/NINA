@@ -228,6 +228,37 @@ describe('PatientsService', () => {
       expect(prisma.patient.count).toHaveBeenCalledWith({ where });
     });
 
+    it('searches wildcard characters literally by escaping them', async () => {
+      await service.findAll({ search: '50%_\\x' });
+
+      expect(prisma.patient.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            isSimulated: true,
+            AND: [
+              {
+                OR: [
+                  { rut: { contains: '50\\%\\_\\\\x', mode: 'insensitive' } },
+                  {
+                    firstName: {
+                      contains: '50\\%\\_\\\\x',
+                      mode: 'insensitive',
+                    },
+                  },
+                  {
+                    lastName: {
+                      contains: '50\\%\\_\\\\x',
+                      mode: 'insensitive',
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      );
+    });
+
     it('ignores a blank search and never drops the simulated filter', async () => {
       await service.findAll({ search: '   ' });
 

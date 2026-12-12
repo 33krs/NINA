@@ -211,8 +211,8 @@ patients as `{ "data": [...], "meta": { "total", "page", "pageSize" } }`. The
 page size is fixed at 20, `page` starts at 1 and is capped at 100000, and the
 order is last name, first name, then `id`, so pages do not shift. `search` is
 split on whitespace and every term must appear, ignoring case, in the RUT, the
-first name, or the last name (the RUT is matched as stored, so `12345678` does
-not find `12.345.678-9`). An invalid `page`, a `search` over 100 characters, or
+first name, or the last name, with `%`, `_`, and `\` taken literally (the RUT
+is matched as stored, so `12345678` does not find `12.345.678-9`). An invalid `page`, a `search` over 100 characters, or
 any other query parameter answers 400 `VALIDATION_FAILED`. Before this change
 the route returned every simulated patient in `data`, with no `meta`.
 

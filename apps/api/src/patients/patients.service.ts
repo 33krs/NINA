@@ -16,6 +16,10 @@ const SIMULATED = { isSimulated: true } as const;
 
 export const PATIENTS_PAGE_SIZE = 20;
 
+// Prisma's `contains` hands the text to LIKE unescaped, so `%` and `_` would act
+// as wildcards. Escaping them (and the escape character) makes a term literal.
+const escapeLike = (term: string) => term.replace(/[\\%_]/g, '\\$&');
+
 @Injectable()
 export class PatientsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -55,7 +59,8 @@ export class PatientsService {
   // Every whitespace-separated term must match the RUT or a name, so a full
   // name finds its patient. The order ends in `id`, which keeps pages stable.
   async findAll({ search, page = 1 }: ListPatientsQueryDto) {
-    const terms = search?.trim().split(/\s+/).filter(Boolean) ?? [];
+    const terms =
+      search?.trim().split(/\s+/).filter(Boolean).map(escapeLike) ?? [];
     const where: Prisma.PatientWhereInput = {
       ...SIMULATED,
       ...(terms.length === 0
