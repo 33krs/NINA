@@ -188,6 +188,7 @@ describe('encounter update over HTTP', () => {
     { professionalId: 'x' },
     { date: '2026-01-01T00:00:00.000Z' },
     { status: 'DONE' },
+    { status: null },
     { soapPlan: 5 },
   ])('refuses the body %j without writing', async (body) => {
     const result = await patch(OPEN, body, 'ADMIN');

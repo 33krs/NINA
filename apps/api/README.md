@@ -223,7 +223,7 @@ empty list; a real or missing patient answers 404 `PATIENT_NOT_FOUND`, and an
 `id` that is not a UUID answers 400.
 
 **Encounter edit.** `PATCH /encounters/:id` edits the four SOAP fields and moves
-`status` to any value. Nothing else is editable: `patientId`, `appointmentId`,
+`status` to any `EncounterStatus` (an explicit `null` status is rejected with 400). Nothing else is editable: `patientId`, `appointmentId`,
 `professionalId`, and `date` are fixed at creation, and a body that sends them
 is rejected with 400 `VALIDATION_FAILED`. A `COMPLETED` encounter cannot be
 edited at all, `status` included, and answers 409 `ENCOUNTER_COMPLETED`; the
