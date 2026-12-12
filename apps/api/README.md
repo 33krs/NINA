@@ -179,7 +179,13 @@ that state is `POST /simulation/patients/classify` (administrator only,
 decision D6, 2026-12-12): it irreversibly marks a real patient as simulated,
 after which every role can read and edit the full patient row. Instructors and
 students receive 401, and each classification is recorded in the audit history
-with the acting administrator.
+with the acting administrator. A real patient that is linked to a family
+cannot be classified on its own (decision D8): the request answers 409 with the
+generic `Request could not be completed` body, nothing changes, and no audit
+event is written, because the patient and its family must keep the same kind.
+There is no API operation that unlinks a real patient yet (`PATCH
+/patients/:id` only sees simulated patients), so such a patient has to be
+unlinked in the database before it can be classified.
 
 **Families (decision D8, 2026-12-12).** `Family` carries the same `isSimulated`
 marker. Existing families stay unclassified (`false`), the service stores every

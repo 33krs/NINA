@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import express from 'express';
+import { ConflictException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -133,6 +134,17 @@ describe('simulation HTTP admission', () => {
       (await post('/classify', JSON.stringify({ patientId }))).status,
     ).toBe(401);
     expect(classify).not.toHaveBeenCalled();
+  });
+  it('answers a classification blocked by a family link with the generic 409', async () => {
+    role = 'ADMIN';
+    classify.mockClear();
+    classify.mockRejectedValueOnce(new ConflictException());
+    const response = await post('/classify', JSON.stringify({ patientId }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      message: 'Request could not be completed',
+    });
+    expect(classify).toHaveBeenCalledWith(patientId, actorId);
   });
   it('allows administrator classification and rejects invalid dates and duplicate keys', async () => {
     role = 'ADMIN';

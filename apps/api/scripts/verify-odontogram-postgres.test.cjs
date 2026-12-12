@@ -1272,7 +1272,7 @@ test('auth suite selects only its exact real-service proof and all migrations', 
   });
   assert.deepEqual(jestScenario('odontogram'), {
     testPath: 'src/modules/odontogram/odontogram.live.spec.ts',
-    expectedTests: 8,
+    expectedTests: 9,
   });
   assert.throws(
     () => jestScenario('pharmacy-ledger'),

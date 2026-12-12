@@ -9,6 +9,7 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 import process from 'node:process';
 import { setTimeout } from 'node:timers/promises';
 import { URL } from 'node:url';
+import { ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { afterAll, describe, expect, it, jest } from '@jest/globals';
 
@@ -695,6 +696,64 @@ postgres15(
           where: { patientId: realPatient },
         }),
       ).toBe(0);
+    });
+
+    it('refuses to classify a real patient linked to a real family and leaves no trace', async () => {
+      const actorId = randomUUID();
+      await baselineDb.$executeRaw`INSERT INTO "User" ("id", "username", "passwordHash", "role", "updatedAt") VALUES (${actorId}::uuid, ${`admin-${actorId.slice(0, 12)}`}, ${randomUUID()}, 'ADMIN', NOW())`;
+      const family = await baselineDb.family.create({
+        data: {
+          code: `fam-${randomUUID()}`,
+          address: 'Synthetic address',
+          socialRiskLevel: 1,
+        },
+      });
+      const patientId = randomUUID();
+      await baselineDb.patient.create({
+        data: {
+          id: patientId,
+          rut: `synthetic-${patientId}`,
+          firstName: 'Synthetic',
+          lastName: 'Linked',
+          dateOfBirth: new Date('1990-01-01T00:00:00.000Z'),
+          isSimulated: false,
+          familyId: family.id,
+        },
+      });
+      const repository = new SimulatedImmunizationPostgresRepository({
+        query: (query) => baselineDb.$queryRaw(query),
+        transaction: (work) =>
+          baselineDb.$transaction((tx) =>
+            work({
+              execute: (query) => tx.$executeRaw(query),
+              queryPatient: (query) => tx.$queryRaw(query),
+              queryRecord: (query) => tx.$queryRaw(query),
+            }),
+          ),
+      });
+      const audited = () =>
+        baselineDb.$queryRaw<
+          Array<{ count: number }>
+        >`SELECT COUNT(*)::int AS count FROM "SimulationAuditEvent" WHERE "patientId" = ${patientId}`;
+
+      await expect(
+        repository.markPatientSimulated(patientId, actorId),
+      ).rejects.toThrow(ConflictException);
+      expect(
+        (
+          await baselineDb.patient.findUniqueOrThrow({
+            where: { id: patientId },
+          })
+        ).isSimulated,
+      ).toBe(false);
+      expect((await audited())[0].count).toBe(0);
+
+      // Once the link is gone, classification works as before.
+      await baselineDb.$executeRaw`UPDATE "Patient" SET "familyId" = NULL WHERE "id" = ${patientId}`;
+      expect(await repository.markPatientSimulated(patientId, actorId)).toBe(
+        true,
+      );
+      expect((await audited())[0].count).toBe(1);
     });
 
     it('keeps a patient and its family of the same kind at the database level', async () => {

@@ -11,6 +11,8 @@ All operations require a valid NINA browser access session, the configured same 
 | List simulated immunizations | `/simulation/immunizations/list` | `patientId` | Student, instructor, administrator |
 | Register simulated immunization | `/simulation/immunizations/register` | `patientId`, `vaccineCode`, `dateAdministered` (`YYYY-MM-DD`) | Student, instructor, administrator |
 
+Classification answers HTTP 409 when the patient is linked to a family of a different kind (decision D8); the patient stays unchanged and no audit event is written.
+
 Patient identifiers must be UUIDs; vaccine codes must be nonblank, at most 120 characters, and contain no control characters.
 
 Read responses identify their content as `kind: simulation`; successful writes return no content. Unclassified patients are excluded from reads and simulated immunization writes. Classification and registration record the verified actor in append-only history in the same database transaction. Earlier changes do not acquire an invented actor or historical event.
