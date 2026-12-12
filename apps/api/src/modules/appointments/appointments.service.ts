@@ -16,6 +16,8 @@ import { ApiErrorCode, apiError } from '../../common/api-error';
 
 /** The widest window a calendar read may span. */
 const MAX_RANGE_MS = 31 * 24 * 60 * 60 * 1000;
+// A calendar window is not paginated, so its size is bounded instead.
+const MAX_CALENDAR_APPOINTMENTS = 1000;
 
 function isExactSlotCollision(error: unknown): boolean {
   if (
@@ -168,7 +170,18 @@ export class AppointmentsService {
         endTime: { gt: start },
       },
       orderBy: [{ startTime: 'asc' }, { id: 'asc' }],
+      // One more than the cap tells a full calendar from an overfull one.
+      take: MAX_CALENDAR_APPOINTMENTS + 1,
     });
+    // Nothing is cut silently: an overfull window must be shortened.
+    if (appointments.length > MAX_CALENDAR_APPOINTMENTS) {
+      throw new BadRequestException(
+        apiError(
+          ApiErrorCode.INVALID_APPOINTMENT_RANGE,
+          `The range holds more than ${MAX_CALENDAR_APPOINTMENTS} appointments; shorten it`,
+        ),
+      );
+    }
     if (appointments.length === 0) return [];
     const simulated = await this.prisma.patient.findMany({
       where: {
