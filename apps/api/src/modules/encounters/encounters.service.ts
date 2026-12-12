@@ -52,8 +52,8 @@ export class EncountersService {
     });
   }
 
-  // A real patient behaves as absent. The two reads need no transaction: the
-  // database rejects flipping a patient from simulated to real.
+  // A real patient behaves as absent. The two reads need no transaction: no
+  // code path turns a simulated patient back into a real one.
   async listForPatient(patientId: string) {
     const patient = await this.prisma.patient.findUnique({
       where: { id: patientId, isSimulated: true },
@@ -92,9 +92,11 @@ export class EncountersService {
     }
     const encounter = await this.prisma.encounter.findUnique({
       where: { id, patient: { isSimulated: true } },
-      select: { id: true },
+      select: { status: true },
     });
-    if (!encounter)
+    // Only a completed encounter explains the rejected write. An open one means
+    // its patient was real when the write ran and was reclassified since.
+    if (encounter?.status !== EncounterStatus.COMPLETED)
       throw new NotFoundException(
         apiError(ApiErrorCode.ENCOUNTER_NOT_FOUND, 'Encounter not found'),
       );

@@ -34,7 +34,7 @@ describe('EncountersService', () => {
     encounter: {
       create: jest.fn<() => Promise<typeof encounter>>(),
       findMany: jest.fn<() => Promise<(typeof encounter)[]>>(),
-      findUnique: jest.fn<() => Promise<{ id: string } | null>>(),
+      findUnique: jest.fn<() => Promise<{ status: EncounterStatus } | null>>(),
       update: jest.fn<() => Promise<Record<string, unknown>>>(),
     },
   };
@@ -194,7 +194,9 @@ describe('EncountersService', () => {
 
     it('answers 409 when the encounter is already completed', async () => {
       prisma.encounter.update.mockRejectedValue(noRow());
-      prisma.encounter.findUnique.mockResolvedValue({ id: 'encounter-1' });
+      prisma.encounter.findUnique.mockResolvedValue({
+        status: EncounterStatus.COMPLETED,
+      });
 
       const failure = service.update('encounter-1', { soapPlan: 'Rest' });
 
@@ -216,7 +218,24 @@ describe('EncountersService', () => {
       });
       expect(prisma.encounter.findUnique).toHaveBeenCalledWith({
         where: { id: 'encounter-1', patient: { isSimulated: true } },
-        select: { id: true },
+        select: { status: true },
+      });
+    });
+
+    it('answers 404, not 409, when the encounter is open but its patient was real at the write', async () => {
+      // The guarded write matched nothing because the patient was real; the
+      // patient was reclassified before the fallback read, so only the status
+      // tells that this is not a completed encounter.
+      prisma.encounter.update.mockRejectedValue(noRow());
+      prisma.encounter.findUnique.mockResolvedValue({
+        status: EncounterStatus.IN_PROGRESS,
+      });
+
+      const failure = service.update('encounter-1', { soapPlan: 'Rest' });
+
+      await expect(failure).rejects.toBeInstanceOf(NotFoundException);
+      await expect(failure).rejects.toMatchObject({
+        response: { code: 'ENCOUNTER_NOT_FOUND' },
       });
     });
 

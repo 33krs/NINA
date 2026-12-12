@@ -197,6 +197,24 @@ describe('encounter update over HTTP', () => {
     expect(prisma.encounter.update).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['the Origin header', { 'x-nina-csrf-protection': '1' }],
+    ['the CSRF marker', { origin: ORIGIN }],
+  ])('answers 403 without %s and never writes', async (_, headers) => {
+    const response = await fetch(`${url}/encounters/${OPEN}`, {
+      method: 'PATCH',
+      headers: {
+        cookie: `__Host-nina-access=${token('ADMIN')}`,
+        'content-type': 'application/json',
+        ...headers,
+      },
+      body: JSON.stringify({ soapPlan: 'Rest' }),
+    });
+
+    expect(response.status).toBe(403);
+    expect(prisma.encounter.update).not.toHaveBeenCalled();
+  });
+
   it('refuses an id that is not a UUID', async () => {
     const result = await patch('not-a-uuid', { soapPlan: 'Rest' }, 'ADMIN');
 

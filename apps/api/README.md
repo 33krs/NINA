@@ -241,14 +241,16 @@ are ISO 8601 instants with an explicit zone, the same format as a reservation.
 An appointment is returned when it overlaps the window (`startTime < to` and
 `endTime > from`), so one that straddles a boundary shows up. The range may be at
 most 31 × 24 hours; a `to` that is not after `from`, or a longer range, answers
-400 `INVALID_APPOINTMENT_RANGE`. The route is not paginated. Appointments of real
+400 `INVALID_APPOINTMENT_RANGE`. The route is not paginated and lists cancelled appointments too. Appointments of real
 patients are left out, because `Appointment.patientId` has no relation and the
 list would otherwise expose their patient ids. Any other query parameter answers
 400 `VALIDATION_FAILED`.
 
 **Appointment cancellation.** `PATCH /appointments/:id/cancel` sets the status to
-`CANCELLED` and returns the appointment. It takes no body and is idempotent: a
-cancelled appointment is returned unchanged. A missing appointment and one that
+`CANCELLED` and returns the appointment. It takes no body, yet like every
+state-changing route it needs the browser admission headers and a JSON
+`Content-Type`, or it answers 403. It is idempotent: a cancelled appointment is
+returned unchanged. A missing appointment and one that
 belongs to a real patient answer the same 404 `APPOINTMENT_NOT_FOUND`. Open
 limit: the row stays, and `(professionalId, startTime, endTime)` is unique, so a
 cancelled appointment still holds its exact slot and a new reservation for that

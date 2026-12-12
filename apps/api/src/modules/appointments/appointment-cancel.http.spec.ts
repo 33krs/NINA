@@ -161,6 +161,20 @@ describe('appointment cancellation over HTTP', () => {
     expect(prisma.appointment.update).not.toHaveBeenCalled();
   });
 
+  it('answers 403 without a JSON content type, even with no body', async () => {
+    const response = await fetch(`${url}/appointments/${MINE}/cancel`, {
+      method: 'PATCH',
+      headers: {
+        cookie: `__Host-nina-access=${token('ADMIN')}`,
+        origin: ORIGIN,
+        'x-nina-csrf-protection': '1',
+      },
+    });
+
+    expect(response.status).toBe(403);
+    expect(prisma.appointment.update).not.toHaveBeenCalled();
+  });
+
   it('refuses an id that is not a UUID', async () => {
     const result = await cancel('not-a-uuid', 'ADMIN');
 
