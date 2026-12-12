@@ -33,10 +33,20 @@ describe('appointment slot uniqueness', () => {
     expect(model).not.toMatch(/^\s*@@unique\(/m);
   });
 
-  it('never drops the partial index in a later migration', () => {
-    expect(sql.lastIndexOf(`DROP INDEX "${ACTIVE}"`)).toBeLessThan(
-      sql.lastIndexOf(`CREATE UNIQUE INDEX "${ACTIVE}"`),
+  it('never drops or renames the partial index in a later migration', () => {
+    const touch = (verb: string) =>
+      new RegExp(
+        `${verb}\\s+(?:CONCURRENTLY\\s+)?(?:IF\\s+EXISTS\\s+)?(?:"?public"?\\.)?"${ACTIVE}"`,
+        'gi',
+      );
+    const lastAt = (re: RegExp) =>
+      Math.max(-1, ...[...sql.matchAll(re)].map((match) => match.index));
+    const created = lastAt(
+      new RegExp(`CREATE\\s+UNIQUE\\s+INDEX\\s+"${ACTIVE}"`, 'gi'),
     );
+
+    expect(lastAt(touch('DROP\\s+INDEX'))).toBeLessThan(created);
+    expect(lastAt(touch('ALTER\\s+INDEX'))).toBe(-1);
   });
 
   it('ends with the full index dropped and a partial one that skips CANCELLED', () => {

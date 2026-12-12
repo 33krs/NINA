@@ -241,7 +241,10 @@ are ISO 8601 instants with an explicit zone, the same format as a reservation.
 An appointment is returned when it overlaps the window (`startTime < to` and
 `endTime > from`), so one that straddles a boundary shows up. The range may be at
 most 31 × 24 hours; a `to` that is not after `from`, or a longer range, answers
-400 `INVALID_APPOINTMENT_RANGE`. The route is not paginated and lists cancelled appointments too. Appointments of real
+400 `INVALID_APPOINTMENT_RANGE`. The route is not paginated and lists cancelled appointments too, so once a
+cancelled slot is reserved again the list holds two rows with the same slot, one
+`CANCELLED` and one live: a client that keys the calendar by slot must skip the
+cancelled one. Appointments of real
 patients are left out, because `Appointment.patientId` has no relation and the
 list would otherwise expose their patient ids. Any other query parameter answers
 400 `VALIDATION_FAILED`.
@@ -258,14 +261,20 @@ longer holds its slot (decision D9, 2026-12-12): the exact
 are not `CANCELLED`, through a partial unique index created by the migration
 `20261212180000_appointment_slot_release`. A new reservation for a cancelled slot
 succeeds, while a second one for a live slot still answers 409
-`APPOINTMENT_SLOT_TAKEN`, concurrent requests included. `schema.prisma` cannot
+`APPOINTMENT_SLOT_TAKEN`, concurrent requests included (while the Redis lock
+is held, a concurrent loser may answer `APPOINTMENT_SLOT_BEING_RESERVED`
+instead). `schema.prisma` cannot
 express that index, so the `Appointment` model declares no `@@unique`; declaring
 it again would make Prisma recreate the full index.
 `appointment-slot-index.spec.ts` guards this, and `appointments.live.spec.ts`
 proves it against a real database. Rolling the migration back fails as soon as
 any two appointments share an exact slot, cancelled ones included: resolve every
 duplicate group first (moving or deleting rows is a data decision), then swap the
-indexes in one transaction (the steps are in the migration file).
+indexes in one transaction (the steps are in the migration file). A manual
+rollback also needs `@@unique([professionalId, startTime, endTime])` back in
+`schema.prisma` and `prisma migrate resolve --rolled-back
+20261212180000_appointment_slot_release`, or Prisma keeps treating the migration
+as applied.
 
 Still denied for every role: `DELETE /patients/:id` (decision D7, 2026-12-12: no
 delete, a logical deactivation is reconsidered only if needed) and all
