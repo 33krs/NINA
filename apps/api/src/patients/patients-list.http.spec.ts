@@ -35,6 +35,9 @@ describe('patient list and search over HTTP', () => {
       ]),
       count: jest.fn<(query: unknown) => Promise<number>>(async () => 41),
     },
+    $transaction: jest.fn(async (operations: Promise<unknown>[]) =>
+      Promise.all(operations),
+    ),
   };
   let app: INestApplication;
   let url: string;

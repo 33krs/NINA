@@ -75,15 +75,20 @@ export class PatientsService {
             })),
           }),
     };
-    const [items, total] = await Promise.all([
-      this.prisma.patient.findMany({
-        where,
-        orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }],
-        skip: (page - 1) * PATIENTS_PAGE_SIZE,
-        take: PATIENTS_PAGE_SIZE,
-      }),
-      this.prisma.patient.count({ where }),
-    ]);
+    // One snapshot, so a concurrent write cannot make the page and its total
+    // disagree.
+    const [items, total] = await this.prisma.$transaction(
+      [
+        this.prisma.patient.findMany({
+          where,
+          orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }],
+          skip: (page - 1) * PATIENTS_PAGE_SIZE,
+          take: PATIENTS_PAGE_SIZE,
+        }),
+        this.prisma.patient.count({ where }),
+      ],
+      { isolationLevel: 'RepeatableRead' },
+    );
     return paginated(items, { total, page, pageSize: PATIENTS_PAGE_SIZE });
   }
 

@@ -210,7 +210,9 @@ deploy again.
 patients as `{ "data": [...], "meta": { "total", "page", "pageSize" } }`. The
 page size is fixed at 20, `page` starts at 1 and is capped at 100000, and it
 must be written as plain digits (`1e2`, `0x10`, `+5` and a space-padded page answer
-400 instead of being read as 100, 16 and 5). The
+400 instead of being read as 100, 16 and 5). The page and `meta.total` are read
+in one repeatable-read transaction, so a concurrent write cannot make them
+disagree. The
 order is last name, first name, then `id`, so pages do not shift. `search` is
 split on whitespace and every term must appear, ignoring case, in the RUT, the
 first name, or the last name, with `%`, `_`, and `\` taken literally (the RUT
