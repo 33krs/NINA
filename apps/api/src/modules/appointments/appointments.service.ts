@@ -6,7 +6,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { AppointmentStatus, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AppointmentLockService } from './appointment-lock.service';
@@ -105,5 +105,29 @@ export class AppointmentsService {
     } finally {
       await this.locks.release(key, owner);
     }
+  }
+
+  // Cancelling is idempotent: a cancelled appointment is returned unchanged.
+  // Appointment.patientId has no relation, so the simulated-only rule needs its
+  // own lookup, and a real patient's appointment answers like a missing one.
+  async cancel(id: string) {
+    const appointment = await this.prisma.appointment.findUnique({
+      where: { id },
+    });
+    const patient = appointment
+      ? await this.prisma.patient.findUnique({
+          where: { id: appointment.patientId, isSimulated: true },
+          select: { id: true },
+        })
+      : null;
+    if (!appointment || !patient)
+      throw new NotFoundException(
+        apiError(ApiErrorCode.APPOINTMENT_NOT_FOUND, 'Appointment not found'),
+      );
+    if (appointment.status === AppointmentStatus.CANCELLED) return appointment;
+    return this.prisma.appointment.update({
+      where: { id },
+      data: { status: AppointmentStatus.CANCELLED },
+    });
   }
 }

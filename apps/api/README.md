@@ -233,6 +233,14 @@ answer the same 404 `ENCOUNTER_NOT_FOUND`. The plan names no transition table, s
 only `COMPLETED` is locked (for example `CANCELLED` can still move back to
 `IN_PROGRESS`).
 
+**Appointment cancellation.** `PATCH /appointments/:id/cancel` sets the status to
+`CANCELLED` and returns the appointment. It takes no body and is idempotent: a
+cancelled appointment is returned unchanged. A missing appointment and one that
+belongs to a real patient answer the same 404 `APPOINTMENT_NOT_FOUND`. Open
+limit: the row stays, and `(professionalId, startTime, endTime)` is unique, so a
+cancelled appointment still holds its exact slot and a new reservation for that
+slot answers 409 `APPOINTMENT_SLOT_TAKEN`.
+
 Still denied for every role: `DELETE /patients/:id` (decision D7, 2026-12-12: no
 delete, a logical deactivation is reconsidered only if needed) and all
 `/families` routes (opening them is a separate access decision).
