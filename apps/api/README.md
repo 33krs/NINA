@@ -222,6 +222,17 @@ a simulated patient as `{ "data": [...] }`, newest `date` first (ties broken by
 empty list; a real or missing patient answers 404 `PATIENT_NOT_FOUND`, and an
 `id` that is not a UUID answers 400.
 
+**Encounter edit.** `PATCH /encounters/:id` edits the four SOAP fields and moves
+`status` to any value. Nothing else is editable: `patientId`, `appointmentId`,
+`professionalId`, and `date` are fixed at creation, and a body that sends them
+is rejected with 400 `VALIDATION_FAILED`. A `COMPLETED` encounter cannot be
+edited at all, `status` included, and answers 409 `ENCOUNTER_COMPLETED`; the
+check and the write are one conditional update, so an edit cannot slip in after a
+concurrent completion. A missing encounter and one that belongs to a real patient
+answer the same 404 `ENCOUNTER_NOT_FOUND`. The plan names no transition table, so
+only `COMPLETED` is locked (for example `CANCELLED` can still move back to
+`IN_PROGRESS`).
+
 Still denied for every role: `DELETE /patients/:id` (decision D7, 2026-12-12: no
 delete, a logical deactivation is reconsidered only if needed) and all
 `/families` routes (opening them is a separate access decision).
@@ -265,6 +276,8 @@ code through `apiError(ApiErrorCode.X, message)` from `src/common/api-error.ts`:
 | `FAMILY_NOT_FOUND`                | 404    | The family does not exist or is not simulated               |
 | `INVALID_FAMILY_REFERENCE`        | 400    | A patient's `familyId` is missing or not simulated          |
 | `APPOINTMENT_NOT_FOUND`           | 404    | The appointment does not exist or belongs to a real patient |
+| `ENCOUNTER_NOT_FOUND`             | 404    | The encounter does not exist or belongs to a real patient   |
+| `ENCOUNTER_COMPLETED`             | 409    | The encounter is `COMPLETED`, so it can no longer be edited |
 | `ODONTOGRAM_NOT_FOUND`            | 404    | The patient has no odontogram yet                           |
 | `INVALID_TIME_RANGE`              | 400    | `endTime` is not after `startTime`                          |
 | `INVALID_TEETH_STATES`            | 400    | `teethStates` is `null`                                     |

@@ -1,7 +1,13 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { EncounterStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ApiErrorCode, apiError } from '../../common/api-error';
 import { CreateEncounterDto } from './create-encounter.dto';
+import { UpdateEncounterDto } from './update-encounter.dto';
 
 @Injectable()
 export class EncountersService {
@@ -61,5 +67,42 @@ export class EncountersService {
       where: { patientId },
       orderBy: [{ date: 'desc' }, { id: 'desc' }],
     });
+  }
+
+  // One guarded write: the filter admits only a non-completed encounter of a
+  // simulated patient, so a concurrent completion cannot slip an edit in
+  // between a check and the write. Only when no row matches does a read tell a
+  // missing or real-patient encounter (404) from a completed one (409).
+  async update(id: string, input: UpdateEncounterDto) {
+    try {
+      return await this.prisma.encounter.update({
+        where: {
+          id,
+          status: { not: EncounterStatus.COMPLETED },
+          patient: { isSimulated: true },
+        },
+        data: input,
+      });
+    } catch (error) {
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        error.code !== 'P2025'
+      )
+        throw error;
+    }
+    const encounter = await this.prisma.encounter.findUnique({
+      where: { id, patient: { isSimulated: true } },
+      select: { id: true },
+    });
+    if (!encounter)
+      throw new NotFoundException(
+        apiError(ApiErrorCode.ENCOUNTER_NOT_FOUND, 'Encounter not found'),
+      );
+    throw new ConflictException(
+      apiError(
+        ApiErrorCode.ENCOUNTER_COMPLETED,
+        'A completed encounter cannot be edited',
+      ),
+    );
   }
 }

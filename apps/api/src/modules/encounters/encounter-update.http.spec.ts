@@ -1,0 +1,205 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from '@jest/globals';
+import { Test } from '@nestjs/testing';
+import type { INestApplication } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import type { AddressInfo } from 'node:net';
+import { AppModule } from '../../app.module';
+import { PrismaService } from '../../prisma/prisma.service';
+import { BrowserRequestPolicy } from '../auth/browser-request-policy';
+
+const { fetch } = globalThis;
+const ORIGIN = 'https://localhost:3001';
+const ROLES = ['ADMIN', 'INSTRUCTOR', 'STUDENT'] as const;
+const token = (role: string) => `${role.toLowerCase()}.access.token`;
+const OPEN = '11111111-1111-4111-8111-111111111111';
+const DONE = '22222222-2222-4222-8222-222222222222';
+const REAL = '33333333-3333-4333-8333-333333333333';
+const MISSING = '44444444-4444-4444-8444-444444444444';
+
+type Where = {
+  id: string;
+  status?: { not: string };
+  patient?: { isSimulated: boolean };
+};
+type Row = { id: string; status: string; simulated: boolean };
+
+/**
+ * The real application module and the real service over a database double
+ * that honors the filters in `where`: a write whose filter would exclude the
+ * row matches nothing and raises Prisma's "record not found" error.
+ */
+describe('encounter update over HTTP', () => {
+  const rows: Row[] = [
+    { id: OPEN, status: 'IN_PROGRESS', simulated: true },
+    { id: DONE, status: 'COMPLETED', simulated: true },
+    { id: REAL, status: 'IN_PROGRESS', simulated: false },
+  ];
+  const matches = (row: Row, where: Where) =>
+    row.id === where.id &&
+    (where.status?.not === undefined || row.status !== where.status.not) &&
+    (where.patient?.isSimulated === undefined ||
+      row.simulated === where.patient.isSimulated);
+  const prisma = {
+    encounter: {
+      findUnique: jest.fn(
+        async ({ where }: { where: Where }) =>
+          rows.find((row) => matches(row, where)) ?? null,
+      ),
+      update: jest.fn(
+        async ({ where, data }: { where: Where; data: object }) => {
+          const row = rows.find((candidate) => matches(candidate, where));
+          if (!row)
+            throw new Prisma.PrismaClientKnownRequestError('No record', {
+              code: 'P2025',
+              clientVersion: 'test',
+            });
+          return { id: row.id, ...data };
+        },
+      ),
+    },
+  };
+  let app: INestApplication;
+  let url: string;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        AppModule.withAccessBoundary(() => ({
+          verifier: {
+            verifySession: async (value: unknown) => {
+              const role = ROLES.find(
+                (candidate) => token(candidate) === value,
+              );
+              return role
+                ? {
+                    sessionId: '0f8fad5b-d9cb-469f-a165-70867728950e',
+                    account: {
+                      id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+                      username: role.toLowerCase(),
+                      role,
+                      authVersion: 0,
+                    },
+                  }
+                : null;
+            },
+          },
+          admission: new BrowserRequestPolicy(ORIGIN),
+        })),
+      ],
+    })
+      .overrideProvider(PrismaService)
+      .useValue(prisma)
+      .overrideProvider('APPOINTMENT_REDIS')
+      .useValue({ isOpen: false })
+      .compile();
+    app = moduleRef.createNestApplication({ logger: false });
+    await app.listen(0, '127.0.0.1');
+    url = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
+  });
+
+  beforeEach(() => {
+    prisma.encounter.update.mockClear();
+    prisma.encounter.findUnique.mockClear();
+  });
+
+  afterAll(async () => app?.close());
+
+  const patch = async (id: string, body: unknown, role?: string) => {
+    const response = await fetch(`${url}/encounters/${id}`, {
+      method: 'PATCH',
+      headers: {
+        ...(role ? { cookie: `__Host-nina-access=${token(role)}` } : {}),
+        origin: ORIGIN,
+        'x-nina-csrf-protection': '1',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+    return {
+      status: response.status,
+      body: (await response.json()) as { data?: unknown; error?: unknown },
+    };
+  };
+
+  it('answers 401 without a session and never reaches the database', async () => {
+    const result = await patch(OPEN, { soapPlan: 'Rest' });
+
+    expect(result.status).toBe(401);
+    expect(prisma.encounter.update).not.toHaveBeenCalled();
+  });
+
+  it.each(ROLES)('lets %s edit an open encounter', async (role) => {
+    const result = await patch(
+      OPEN,
+      { status: 'COMPLETED', soapPlan: 'Rest' },
+      role,
+    );
+
+    expect(result).toEqual({
+      status: 200,
+      body: { data: { id: OPEN, status: 'COMPLETED', soapPlan: 'Rest' } },
+    });
+  });
+
+  it('refuses to edit a completed encounter, status included', async () => {
+    const result = await patch(DONE, { status: 'IN_PROGRESS' }, 'ADMIN');
+
+    expect(result).toEqual({
+      status: 409,
+      body: {
+        error: {
+          statusCode: 409,
+          code: 'ENCOUNTER_COMPLETED',
+          message: 'A completed encounter cannot be edited',
+        },
+      },
+    });
+  });
+
+  it.each([
+    ['a real patient', REAL],
+    ['a missing encounter', MISSING],
+  ])('answers the same 404 for %s', async (_, id) => {
+    const result = await patch(id, { soapPlan: 'Rest' }, 'STUDENT');
+
+    expect(result).toEqual({
+      status: 404,
+      body: {
+        error: {
+          statusCode: 404,
+          code: 'ENCOUNTER_NOT_FOUND',
+          message: 'Encounter not found',
+        },
+      },
+    });
+  });
+
+  it.each([
+    { patientId: MISSING },
+    { appointmentId: MISSING },
+    { professionalId: 'x' },
+    { date: '2026-01-01T00:00:00.000Z' },
+    { status: 'DONE' },
+    { soapPlan: 5 },
+  ])('refuses the body %j without writing', async (body) => {
+    const result = await patch(OPEN, body, 'ADMIN');
+
+    expect(result.status).toBe(400);
+    expect(prisma.encounter.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses an id that is not a UUID', async () => {
+    const result = await patch('not-a-uuid', { soapPlan: 'Rest' }, 'ADMIN');
+
+    expect(result.status).toBe(400);
+    expect(prisma.encounter.update).not.toHaveBeenCalled();
+  });
+});
