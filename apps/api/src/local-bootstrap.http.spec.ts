@@ -7,6 +7,7 @@ import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
+import { Logger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { PrismaService } from './prisma/prisma.service';
 import { startLocalApi } from './local-bootstrap';
@@ -151,8 +152,10 @@ describe('local HTTPS bootstrap', () => {
       '/simulation/immunizations/list',
       '/simulation/immunizations/register',
     ]) {
+      // Express routes keep their own body format (decision D5): no envelope.
       expect(await send('POST', path)).toMatchObject({
         status: 401,
+        body: '{"message":"Request could not be completed"}',
         cache: 'no-store',
       });
     }
@@ -209,7 +212,7 @@ describe('local HTTPS bootstrap', () => {
 
       expect(await send('GET', '/patients', undefined, cookie)).toMatchObject({
         status: 200,
-        body: '[]',
+        body: '{"data":[]}',
       });
       expect(findAll).toHaveBeenCalledTimes(1);
       expect(
@@ -236,6 +239,158 @@ describe('local HTTPS bootstrap', () => {
     } finally {
       validate.mockRestore();
       findAll.mockRestore();
+    }
+  });
+
+  it('answers every Nest error with the envelope on the real startup, and keeps Express bodies', async () => {
+    const sessionId = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const ownerId = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    const validate = jest
+      .spyOn(SessionService.prototype, 'validate')
+      .mockResolvedValue({
+        id: ownerId,
+        username: 'practice-admin',
+        role: 'ADMIN' as const,
+        authVersion: 0,
+      });
+    const create = jest
+      .spyOn(PatientsService.prototype, 'create')
+      .mockResolvedValue({ id: 'x' } as never);
+    const findAll = jest
+      .spyOn(PatientsService.prototype, 'findAll')
+      .mockRejectedValue(new Error('secret SELECT detail'));
+    const log = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const call = (
+      method: string,
+      path: string,
+      headers: Record<string, string>,
+      body?: string,
+    ) =>
+      new Promise<{ status: number | undefined; body: string }>(
+        (resolveCall, rejectCall) => {
+          const req = request(
+            {
+              host: '127.0.0.1',
+              port,
+              servername: 'localhost',
+              path,
+              method,
+              ca,
+              headers,
+            },
+            (res) => {
+              let text = '';
+              res.setEncoding('utf8');
+              res.on('data', (chunk: string) => (text += chunk));
+              res.on('end', () =>
+                resolveCall({ status: res.statusCode, body: text }),
+              );
+            },
+          );
+          req.on('error', rejectCall);
+          req.end(body);
+        },
+      );
+    const error = (statusCode: number, code: string, message: string) =>
+      JSON.stringify({ error: { statusCode, code, message } });
+    try {
+      const token = await new AccessCredentialService(
+        new SessionService({} as never),
+        {
+          ...signer,
+          issuer: 'test-issuer',
+          audience: 'test-audience',
+          lifetimeSeconds: 60,
+        },
+      ).issue(sessionId, ownerId, 0);
+      const adm = {
+        Cookie: `__Host-nina-access=${token}`,
+        Origin: 'https://localhost:3001',
+        'X-NINA-CSRF-Protection': '1',
+        'Content-Type': 'application/json',
+      };
+      const patient = {
+        rut: '1-9',
+        firstName: 'A',
+        lastName: 'B',
+        dateOfBirth: '1990-01-01',
+      };
+
+      expect(await call('GET', '/patients', {})).toEqual({
+        status: 401,
+        body: error(401, 'UNAUTHORIZED', 'Unauthorized'),
+      });
+      expect(await call('GET', '/no-such-route', {})).toEqual({
+        status: 404,
+        body: error(404, 'NOT_FOUND', 'Cannot GET /no-such-route'),
+      });
+      expect(
+        await call(
+          'POST',
+          '/patients',
+          adm,
+          JSON.stringify({ ...patient, isSimulated: false }),
+        ),
+      ).toEqual({
+        status: 400,
+        body: JSON.stringify({
+          error: {
+            statusCode: 400,
+            code: 'VALIDATION_FAILED',
+            message: 'property isSimulated should not exist',
+            details: [
+              {
+                field: 'isSimulated',
+                message: 'property isSimulated should not exist',
+              },
+            ],
+          },
+        }),
+      });
+      expect(await call('POST', '/patients', adm, '{"rut":')).toMatchObject({
+        status: 400,
+        body: expect.stringMatching(
+          /^\{"error":\{"statusCode":400,"code":"BAD_REQUEST","message":".*JSON.*"\}\}$/,
+        ),
+      });
+      expect(
+        await call(
+          'POST',
+          '/patients',
+          adm,
+          JSON.stringify({ ...patient, firstName: 'x'.repeat(300_000) }),
+        ),
+      ).toEqual({
+        status: 413,
+        body: error(413, 'PAYLOAD_TOO_LARGE', 'Payload Too Large'),
+      });
+      expect(await call('GET', '/patients', { Cookie: adm.Cookie })).toEqual({
+        status: 500,
+        body: error(500, 'INTERNAL_SERVER_ERROR', 'Internal server error'),
+      });
+      expect(
+        await call('POST', '/patients', adm, JSON.stringify(patient)),
+      ).toEqual({
+        status: 201,
+        body: '{"data":{"id":"x"}}',
+      });
+      // Express routes keep their own bodies on the same listener.
+      expect(
+        await call('POST', '/simulation/patients/list', adm, '{"a":'),
+      ).toMatchObject({
+        status: expect.any(Number),
+        body: expect.not.stringContaining('"error"'),
+      });
+      expect(findAll).toHaveBeenCalledTimes(1);
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledTimes(1);
+    } finally {
+      validate.mockRestore();
+      create.mockRestore();
+      findAll.mockRestore();
+      log.mockRestore();
     }
   });
 

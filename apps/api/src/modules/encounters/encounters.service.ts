@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { ApiErrorCode, apiError } from '../../common/api-error';
 import { CreateEncounterDto } from './create-encounter.dto';
 
 @Injectable()
@@ -16,13 +17,19 @@ export class EncountersService {
         startTime: true,
       },
     });
-    if (!appointment) throw new NotFoundException('Appointment not found');
+    if (!appointment)
+      throw new NotFoundException(
+        apiError(ApiErrorCode.APPOINTMENT_NOT_FOUND, 'Appointment not found'),
+      );
     // Appointment.patientId has no relation, so the simulated-only rule needs its own lookup.
     const patient = await this.prisma.patient.findUnique({
       where: { id: appointment.patientId, isSimulated: true },
       select: { id: true },
     });
-    if (!patient) throw new NotFoundException('Appointment not found');
+    if (!patient)
+      throw new NotFoundException(
+        apiError(ApiErrorCode.APPOINTMENT_NOT_FOUND, 'Appointment not found'),
+      );
 
     return this.prisma.encounter.create({
       data: {

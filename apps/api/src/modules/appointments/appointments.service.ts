@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AppointmentLockService } from './appointment-lock.service';
 import { ReserveAppointmentDto } from './reserve-appointment.dto';
+import { ApiErrorCode, apiError } from '../../common/api-error';
 
 function isExactSlotCollision(error: unknown): boolean {
   if (
@@ -45,7 +46,12 @@ export class AppointmentsService {
       !Number.isFinite(endTime.getTime()) ||
       endTime <= startTime
     ) {
-      throw new BadRequestException('endTime must be after startTime');
+      throw new BadRequestException(
+        apiError(
+          ApiErrorCode.INVALID_TIME_RANGE,
+          'endTime must be after startTime',
+        ),
+      );
     }
     const key = `appointment:slot:${JSON.stringify([input.professionalId, startTime.toISOString(), endTime.toISOString()])}`;
     const owner = randomUUID();
@@ -53,26 +59,49 @@ export class AppointmentsService {
     try {
       acquired = await this.locks.acquire(key, owner);
     } catch {
-      throw new ServiceUnavailableException('Reservation service unavailable');
+      throw new ServiceUnavailableException(
+        apiError(
+          ApiErrorCode.RESERVATION_SERVICE_UNAVAILABLE,
+          'Reservation service unavailable',
+        ),
+      );
     }
     if (!acquired)
-      throw new ConflictException('Exact slot is already being reserved');
+      throw new ConflictException(
+        apiError(
+          ApiErrorCode.APPOINTMENT_SLOT_BEING_RESERVED,
+          'Exact slot is already being reserved',
+        ),
+      );
     try {
       return await this.prisma.$transaction(async (tx) => {
         const patient = await tx.patient.findUnique({
           where: { id: input.patientId, isSimulated: true },
           select: { id: true },
         });
-        if (!patient) throw new NotFoundException('Patient not found');
+        if (!patient)
+          throw new NotFoundException(
+            apiError(ApiErrorCode.PATIENT_NOT_FOUND, 'Patient not found'),
+          );
         return tx.appointment.create({
           data: { ...input, startTime, endTime },
         });
       });
     } catch (error: unknown) {
       if (isExactSlotCollision(error))
-        throw new ConflictException('Exact slot is already reserved');
+        throw new ConflictException(
+          apiError(
+            ApiErrorCode.APPOINTMENT_SLOT_TAKEN,
+            'Exact slot is already reserved',
+          ),
+        );
       if (error instanceof NotFoundException) throw error;
-      throw new InternalServerErrorException('Unable to reserve appointment');
+      throw new InternalServerErrorException(
+        apiError(
+          ApiErrorCode.APPOINTMENT_RESERVATION_FAILED,
+          'Unable to reserve appointment',
+        ),
+      );
     } finally {
       await this.locks.release(key, owner);
     }

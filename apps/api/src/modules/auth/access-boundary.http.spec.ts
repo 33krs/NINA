@@ -106,8 +106,7 @@ describe('access boundary without bound dependencies (fail-closed, no guard over
     });
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({
-      statusCode: 401,
-      message: 'Unauthorized',
+      error: { statusCode: 401, code: 'UNAUTHORIZED', message: 'Unauthorized' },
     });
     for (const operation of Object.values(clinical)) {
       expect(operation).not.toHaveBeenCalled();
@@ -131,7 +130,9 @@ describe('access boundary without bound dependencies (fail-closed, no guard over
   it('allows the existing GET health handler', async () => {
     const response = await fetch(`${url}/`);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: 'ok', name: 'NINA API' });
+    expect(await response.json()).toEqual({
+      data: { status: 'ok', name: 'NINA API' },
+    });
   });
 
   it('denies automatic HEAD handling of the health route', async () => {

@@ -1,5 +1,5 @@
 import { Module, ValidationPipe, type DynamicModule } from '@nestjs/common';
-import { APP_GUARD, APP_PIPE } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { FamiliesModule } from './families/families.module';
@@ -10,6 +10,9 @@ import { AppointmentsModule } from './modules/appointments/appointments.module';
 import { EncountersModule } from './modules/encounters/encounters.module';
 import { OdontogramModule } from './modules/odontogram/odontogram.module';
 import { SimulatedImmunizationModule } from './modules/immunization/simulated-immunization.module';
+import { validationException } from './common/validation-exception';
+import { HttpExceptionFilter } from './common/http-exception.filter';
+import { ResponseEnvelopeInterceptor } from './common/response-envelope.interceptor';
 import { AccessBoundaryGuard } from './modules/auth/access-boundary.guard';
 import {
   ACCESS_BOUNDARY,
@@ -31,12 +34,15 @@ import {
     AppService,
     AccessBoundaryGuard,
     { provide: APP_GUARD, useExisting: AccessBoundaryGuard },
+    { provide: APP_INTERCEPTOR, useClass: ResponseEnvelopeInterceptor },
+    { provide: APP_FILTER, useClass: HttpExceptionFilter },
     {
       provide: APP_PIPE,
       useValue: new ValidationPipe({
         whitelist: true,
         forbidNonWhitelisted: true,
         transform: true,
+        exceptionFactory: validationException,
       }),
     },
   ],

@@ -42,6 +42,9 @@ describe('FamiliesService', () => {
     await expect(service.findOne('missing')).rejects.toBeInstanceOf(
       NotFoundException,
     );
+    await expect(service.findOne('missing')).rejects.toMatchObject({
+      response: { code: 'FAMILY_NOT_FOUND' },
+    });
   });
 
   it('updates and deletes a family by id', async () => {

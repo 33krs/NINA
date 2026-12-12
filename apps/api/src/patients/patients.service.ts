@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { PrismaService } from '../prisma/prisma.service';
+import { ApiErrorCode, apiError } from '../common/api-error';
 
 // Every role works only with simulated patients; real patients behave as absent.
 const SIMULATED = { isSimulated: true } as const;
@@ -30,7 +31,12 @@ export class PatientsService {
       where: { id, ...SIMULATED },
     });
     if (!patient) {
-      throw new NotFoundException(`Patient with id ${id} was not found`);
+      throw new NotFoundException(
+        apiError(
+          ApiErrorCode.PATIENT_NOT_FOUND,
+          `Patient with id ${id} was not found`,
+        ),
+      );
     }
     return patient;
   }

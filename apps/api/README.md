@@ -200,6 +200,83 @@ default database URL is embedded. Only a PostgreSQL URL targeting `127.0.0.1` is
 accepted, and skipped collection creates no database/Redis client. This removes
 a prior source literal, not credentials from Git history.
 
+## API response contract
+
+Every route served by Nest answers with one of two bodies (decision D3). The
+global `ResponseEnvelopeInterceptor` and `HttpExceptionFilter` produce them, so
+a handler returns its plain result and throws ordinary Nest exceptions.
+
+- **Success:** `{ "data": <result> }`. A handler that returns nothing answers
+  `{ "data": null }`. A handler that returns `paginated(items, { total, page,
+pageSize })` answers `{ "data": [...], "meta": { "total", "page",
+"pageSize" } }`; a plain array carries no `meta` until an endpoint paginates.
+- **Error:** `{ "error": { "statusCode", "code", "message" } }`. This covers
+  the guard's 401 and 403, `ValidationPipe` failures, unknown routes, and domain
+  errors. Status codes, headers, and the data inside `data` are unchanged.
+
+`code` is stable, so clients may branch on it. A domain error declares its own
+code through `apiError(ApiErrorCode.X, message)` from `src/common/api-error.ts`:
+
+| Code                              | Status | Raised when                                                 |
+| --------------------------------- | ------ | ----------------------------------------------------------- |
+| `PATIENT_NOT_FOUND`               | 404    | The patient does not exist or is not simulated              |
+| `FAMILY_NOT_FOUND`                | 404    | The family does not exist                                   |
+| `APPOINTMENT_NOT_FOUND`           | 404    | The appointment does not exist or belongs to a real patient |
+| `ODONTOGRAM_NOT_FOUND`            | 404    | The patient has no odontogram yet                           |
+| `INVALID_TIME_RANGE`              | 400    | `endTime` is not after `startTime`                          |
+| `INVALID_TEETH_STATES`            | 400    | `teethStates` is `null`                                     |
+| `INVALID_HISTORY_LIMIT`           | 400    | `limit` is outside 1 to 100                                 |
+| `INVALID_BEFORE_VERSION`          | 400    | `beforeVersion` is negative or not an integer               |
+| `APPOINTMENT_SLOT_BEING_RESERVED` | 409    | Another request holds the lock for the exact slot           |
+| `APPOINTMENT_SLOT_TAKEN`          | 409    | The exact slot is already reserved                          |
+| `APPOINTMENT_RESERVATION_FAILED`  | 500    | The reservation failed for an unconfirmed reason            |
+| `RESERVATION_SERVICE_UNAVAILABLE` | 503    | The slot lock service is unavailable                        |
+
+Some of these codes cannot be reached over HTTP today and exist as defense in
+depth: every `/families` route and `DELETE /patients/:id` are denied to all
+roles, and DTO validation answers first, with `VALIDATION_FAILED`, for a `null`
+`teethStates`, a bad `limit`, or a bad `beforeVersion`.
+
+Every other error gets a code derived from its status (`UNAUTHORIZED`,
+`FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `BAD_REQUEST`, and so on). A malformed
+path parameter (`ParseUUIDPipe`) answers 400 `BAD_REQUEST`. An explicit code is
+accepted only when it is 1 to 64 characters of `A-Z`, `0-9`, and `_`, starting
+with a letter.
+`ValidationPipe` failures use `VALIDATION_FAILED` with every violation joined by
+`; ` in `message`, plus `details`, one entry per violation, so a form can mark
+the field. Nested fields use dotted paths (`tooth.state`). No other error has
+`details`:
+
+```json
+{
+  "error": {
+    "statusCode": 400,
+    "code": "VALIDATION_FAILED",
+    "message": "rut must be a string; property isSimulated should not exist",
+    "details": [
+      { "field": "rut", "message": "rut must be a string" },
+      {
+        "field": "isSimulated",
+        "message": "property isSimulated should not exist"
+      }
+    ]
+  }
+}
+```
+
+An oversized body answers 413 `PAYLOAD_TOO_LARGE`; malformed
+JSON answers 400 `BAD_REQUEST` with the parser's own description of the body.
+An unexpected failure answers 500 `INTERNAL_SERVER_ERROR` with the fixed message
+`Internal server error`; the cause is logged on the server and never returned.
+
+**Exception (decision D5).** Nest does not serve the Express routes mounted
+before it, `/auth/*` and `/simulation/*`, nor the static frontend (`/practice`,
+`/_next/static/*`). They keep their own formats because the `/practice` app
+already consumes them: errors are `{ "message": ... }`, the two `/simulation/*`
+list operations answer `{ "kind": "simulation", ... }`, successful `/auth/*`,
+`classify`, and `register` calls answer an empty 204, and static files answer
+as plain files. `local-bootstrap.http.spec.ts` pins the error bodies.
+
 ## Browser authentication POST admission (not registered or exposed)
 
 `BrowserRequestPolicy` defines admission for same-origin browser auth
