@@ -1,5 +1,8 @@
+/* global __dirname */
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
+import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
 import { env } from 'node:process';
 import { URL } from 'node:url';
 import { PrismaService } from '../prisma/prisma.service';
@@ -50,7 +53,7 @@ suite('patient search against a real database', () => {
     await create('a', 'José', `Muñoz${tag}`);
     await create('b', 'Jose', `Munoz${tag}`);
     await create('c', 'Ana', `Núñez${tag}`);
-    await create('d', 'Bruno', `Peña${tag}`);
+    await create('D', 'Bruno', `Peña${tag}`);
     await create('e', 'Ñandú', `Rojas${tag}`);
     await create('f', 'Carla', `Cien%${tag}`);
     await create('g', 'Diego', `Cienx${tag}`);
@@ -99,12 +102,65 @@ suite('patient search against a real database', () => {
 
   it('still matches the RUT', async () => {
     expect(await names(`srch-${run}-d`)).toEqual([`Bruno Peña${tag}`]);
+    expect(await names(`SRCH-${run}-D`)).toEqual([`Bruno Peña${tag}`]);
   });
 
   it('reads a percent sign, an underscore and a backslash literally', async () => {
     expect(await names(`cien%${tag}`)).toEqual([`Carla Cien%${tag}`]);
     expect(await names(`cien_${tag}`)).toEqual([]);
     expect(await names(`back\\slash${tag}`)).toEqual([`Eva Back\\slash${tag}`]);
+  });
+
+  it('keeps a full-width percent sign, underscore and backslash literal after folding', async () => {
+    // unaccent() maps these to the ASCII wildcard characters, so folding must
+    // never feed a LIKE pattern: they only find the characters they fold to.
+    const found = async (search: string) =>
+      (await names(search)).filter((name) => name.includes(tag));
+
+    expect(await found(`％${tag}`)).toEqual([`Carla Cien%${tag}`]);
+    expect(await found(`＿${tag}`)).toEqual([]);
+    expect(await found(`＼${tag}`)).toEqual([]);
+    expect(await found('％')).toEqual([`Carla Cien%${tag}`]);
+  });
+
+  it('treats a term of only combining marks like a blank search', async () => {
+    const blank = await service.findAll({});
+
+    expect((await service.findAll({ search: '\u0301' })).meta.total).toBe(
+      blank.meta.total,
+    );
+  });
+
+  describe('the migration', () => {
+    // The extension may already exist outside the search_path, and CREATE
+    // EXTENSION IF NOT EXISTS would then skip it and report success.
+    const migration = readFileSync(
+      resolve(
+        __dirname,
+        '../../prisma/migrations/20261212200000_patient_search_unaccent/migration.sql',
+      ),
+      'utf8',
+    );
+    const check = migration.match(/DO \$\$[\s\S]*?\$\$;/)?.[0];
+
+    it('has a check that unaccent folds accents', () => {
+      expect(check).toBeDefined();
+    });
+
+    it('passes where unaccent is visible', async () => {
+      await expect(prisma.$executeRawUnsafe(check!)).resolves.toBeDefined();
+    });
+
+    it('fails with a clear error where unaccent is not on the search_path', async () => {
+      const run = prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe('SET LOCAL search_path = pg_catalog');
+        await tx.$executeRawUnsafe(check!);
+      });
+
+      await expect(run).rejects.toThrow(
+        /unaccent\(\) is not on the search_path/,
+      );
+    });
   });
 
   it('answers the same page, total and order as the plain search for plain text', async () => {

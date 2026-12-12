@@ -158,7 +158,7 @@ describe('patient list and search over HTTP', () => {
       .find((query) => !query.sql.includes('count(*)'))!;
     expect(page.sql).toContain('unaccent(');
     expect(page.sql).toContain('"isSimulated"');
-    expect(page.values).toContain('%muñoz%');
+    expect(page.values).toContain('muñoz');
     expect(prisma.patient.findMany).toHaveBeenCalledWith({
       where: { id: { in: ['p1'] } },
     });

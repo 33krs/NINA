@@ -275,16 +275,16 @@ describe('PatientsService', () => {
 
         const { sql, values } = pageQuery();
         expect(sql.match(/unaccent\(/g)).toHaveLength(8);
-        expect(sql).toContain('ILIKE');
+        expect(sql.match(/strpos\(/g)).toHaveLength(6);
         expect(sql).toContain('"isSimulated"');
-        // Per term: the RUT, then the first name and the last name twice over.
+        // Per term: the RUT, then the first name and the last name.
         expect(values.slice(0, 6)).toEqual([
-          '%muñoz%',
-          '%muñoz%',
-          '%muñoz%',
-          '%José%',
-          '%José%',
-          '%José%',
+          'muñoz',
+          'muñoz',
+          'muñoz',
+          'José',
+          'José',
+          'José',
         ]);
         expect(sql.match(/\bAND\b/g)).toHaveLength(2);
       });
@@ -306,14 +306,14 @@ describe('PatientsService', () => {
         expect(total.sql).not.toContain('LIMIT');
       });
 
-      it('searches wildcard characters literally by escaping them', async () => {
+      it('reads wildcard characters as plain text because it never builds a pattern', async () => {
         await service.findAll({ search: '50%_\\x' });
 
-        expect(pageQuery().values.slice(0, 3)).toEqual([
-          '%50\\%\\_\\\\x%',
-          '%50\\%\\_\\\\x%',
-          '%50\\%\\_\\\\x%',
-        ]);
+        const { sql, values } = pageQuery();
+        // `unaccent` turns a full-width percent sign into a real one, so a LIKE
+        // pattern built from folded text would turn into a wildcard.
+        expect(sql).not.toMatch(/LIKE/i);
+        expect(values.slice(0, 3)).toEqual(['50%_\\x', '50%_\\x', '50%_\\x']);
       });
 
       it('never puts the search text in the SQL, only in parameters', async () => {

@@ -226,18 +226,32 @@ _Accent-insensitive search needs the PostgreSQL `unaccent` extension._ Prisma's
 `contains` cannot call it, so a search resolves its page of ids and its total
 with a parameterised raw query (the text only travels as a parameter) and then
 reads the rows through Prisma, all in the same repeatable-read transaction; a
-list without a search never touches the extension. Migration
-`20261212200000_patient_search_unaccent` runs `CREATE EXTENSION IF NOT EXISTS
-unaccent`. The extension is _trusted_ from PostgreSQL 13, so the database owner
-can create it without a superuser, and `postgres:15-alpine` ships it; a managed
-database must allow it, otherwise the migration fails and a search answers 500
-(`function unaccent(text) does not exist`) while the plain list keeps working.
-`schema.prisma` does not declare it and `prisma migrate diff` reports no drift.
-Nothing else depends on it, so `DROP EXTENSION unaccent` rolls the migration
-back (then `prisma migrate resolve --rolled-back
-20261212200000_patient_search_unaccent`, and revert the service). Searching does
-a sequential scan with or without it, as `ILIKE '%term%'` cannot use a plain
-index.
+list without a search never touches the extension. A term is matched as a plain
+substring of the folded, lower-cased text and never as a `LIKE` pattern, so `%`,
+`_` and `\` are ordinary characters, and so are their full-width forms (which
+`unaccent` folds into the ASCII ones: `％` finds a name with a `%`). A term made
+only of combining marks folds to nothing and, like a blank search, matches every
+patient.
+
+Migration `20261212200000_patient_search_unaccent` runs `CREATE EXTENSION IF NOT
+EXISTS unaccent`, then checks that `unaccent()` is callable on the migration
+connection's `search_path`: a database that already has the extension in a
+schema outside it fails the deploy with `unaccent() is not on the search_path`
+instead of failing every search later, so install it in `public` or a schema on
+the role's path. The extension is _trusted_ from PostgreSQL 13, so the database
+owner can create it without a superuser, and `postgres:15-alpine` ships it; a
+managed database must allow it. If the migration did not run, a search answers
+500 (`function unaccent(text) does not exist`) while the plain list keeps
+working. `schema.prisma` does not declare it and `prisma migrate diff` reports
+no drift. Searching does a sequential scan with or without it, as a substring
+test cannot use a plain index.
+
+_Rolling back._ Deploy the revert of the service first; the extension can stay,
+since nothing else uses it and an unused extension is harmless. To remove it,
+add a new forward migration with `DROP EXTENSION IF EXISTS unaccent` once the
+revert is live. Do not use `prisma migrate resolve --rolled-back` for this:
+Prisma only accepts it for a migration in a failed state and answers `P3012`
+for one that was applied.
 
 **Encounter history.** `GET /patients/:id/encounters?page=` returns one page of
 the encounters of a simulated patient as

@@ -16,10 +16,6 @@ const SIMULATED = { isSimulated: true } as const;
 
 export const PATIENTS_PAGE_SIZE = 20;
 
-// Prisma's `contains` hands the text to LIKE unescaped, so `%` and `_` would act
-// as wildcards. Escaping them (and the escape character) makes a term literal.
-const escapeLike = (term: string) => term.replace(/[\\%_]/g, '\\$&');
-
 @Injectable()
 export class PatientsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -59,8 +55,7 @@ export class PatientsService {
   // Every whitespace-separated term must match the RUT or a name, so a full
   // name finds its patient. The order ends in `id`, which keeps pages stable.
   async findAll({ search, page = 1 }: ListPatientsQueryDto) {
-    const terms =
-      search?.trim().split(/\s+/).filter(Boolean).map(escapeLike) ?? [];
+    const terms = search?.trim().split(/\s+/).filter(Boolean) ?? [];
     const skip = (page - 1) * PATIENTS_PAGE_SIZE;
     const { items, total } =
       terms.length === 0
@@ -90,15 +85,18 @@ export class PatientsService {
   // Prisma's `contains` cannot call `unaccent`, so a search resolves its page
   // of ids and its total in SQL and then reads the rows through Prisma, which
   // keeps the response shape of the plain list. The search text only ever
-  // travels as a parameter. All three reads share one snapshot.
+  // travels as a parameter, and all three reads share one snapshot.
+  //
+  // A term is matched with a plain substring test on folded, lower-cased text,
+  // never with a LIKE pattern: `unaccent` turns a full-width `％` into a real
+  // `%`, so a pattern built from folded text would become a wildcard.
   private searchPage(terms: string[], skip: number) {
     const matches = Prisma.join(
-      terms.map((term) => {
-        const pattern = `%${term}%`;
-        return Prisma.sql`(p."rut" ILIKE ${pattern}
-          OR unaccent(p."firstName") ILIKE unaccent(${pattern})
-          OR unaccent(p."lastName") ILIKE unaccent(${pattern}))`;
-      }),
+      terms.map(
+        (term) => Prisma.sql`(strpos(lower(p."rut"), lower(${term})) > 0
+          OR strpos(lower(unaccent(p."firstName")), lower(unaccent(${term}))) > 0
+          OR strpos(lower(unaccent(p."lastName")), lower(unaccent(${term}))) > 0)`,
+      ),
       ' AND ',
     );
     const filter = Prisma.sql`FROM "Patient" p WHERE p."isSimulated" AND ${matches}`;
