@@ -13,11 +13,19 @@
 -- longer declares @@unique; declaring it again would make Prisma recreate the
 -- full index. appointment-slot-index.spec.ts guards that.
 --
--- Rollback caveat: restoring the full index fails once a cancelled and a live
--- appointment share a slot. Delete or move the cancelled duplicates first:
---   DROP INDEX "Appointment_professionalId_startTime_endTime_active_key";
+-- Rollback caveat: restoring the full index fails as soon as ANY two rows share
+-- an exact slot, whatever their status (two cancelled ones are enough). Decide
+-- what to do with each duplicate group first (move or delete rows: that is a
+-- data decision, and deleting loses cancellation history), then swap inside one
+-- transaction, creating the full index before dropping the partial one so a
+-- failure leaves the partial index in place:
+--   BEGIN;
 --   CREATE UNIQUE INDEX "Appointment_professionalId_startTime_endTime_key"
 --     ON "Appointment"("professionalId", "startTime", "endTime");
+--   DROP INDEX "Appointment_professionalId_startTime_endTime_active_key";
+--   COMMIT;
+-- Applying this migration is atomic: Prisma runs the file as one unit, so if
+-- creating the partial index fails, the full index is still there.
 
 DROP INDEX "Appointment_professionalId_startTime_endTime_key";
 

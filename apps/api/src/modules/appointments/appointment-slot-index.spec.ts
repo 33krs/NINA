@@ -20,7 +20,9 @@ describe('appointment slot uniqueness', () => {
     .map((name) =>
       readFileSync(join(PRISMA, 'migrations', name, 'migration.sql'), 'utf8'),
     )
-    .join('\n');
+    .join('\n')
+    // Comments (the rollback steps, for one) are not part of what runs.
+    .replace(/^\s*--.*$/gm, '');
 
   it('declares no unique on the Appointment model in the Prisma schema', () => {
     const schema = readFileSync(join(PRISMA, 'schema.prisma'), 'utf8');
@@ -29,6 +31,12 @@ describe('appointment slot uniqueness', () => {
     expect(model).toContain('professionalId');
     // A declaration, not a comment that explains why there is none.
     expect(model).not.toMatch(/^\s*@@unique\(/m);
+  });
+
+  it('never drops the partial index in a later migration', () => {
+    expect(sql.lastIndexOf(`DROP INDEX "${ACTIVE}"`)).toBeLessThan(
+      sql.lastIndexOf(`CREATE UNIQUE INDEX "${ACTIVE}"`),
+    );
   });
 
   it('ends with the full index dropped and a partial one that skips CANCELLED', () => {

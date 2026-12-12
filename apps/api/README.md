@@ -262,10 +262,10 @@ succeeds, while a second one for a live slot still answers 409
 express that index, so the `Appointment` model declares no `@@unique`; declaring
 it again would make Prisma recreate the full index.
 `appointment-slot-index.spec.ts` guards this, and `appointments.live.spec.ts`
-proves it against a real database. Rolling the migration back fails once a
-cancelled and a live appointment share a slot: delete or move the cancelled
-duplicates first, then recreate the full index (the steps are in the migration
-file).
+proves it against a real database. Rolling the migration back fails as soon as
+any two appointments share an exact slot, cancelled ones included: resolve every
+duplicate group first (moving or deleting rows is a data decision), then swap the
+indexes in one transaction (the steps are in the migration file).
 
 Still denied for every role: `DELETE /patients/:id` (decision D7, 2026-12-12: no
 delete, a logical deactivation is reconsidered only if needed) and all
