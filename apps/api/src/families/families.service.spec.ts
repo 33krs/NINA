@@ -75,7 +75,14 @@ describe('FamiliesService', () => {
     ).resolves.toEqual(family);
     expect(prisma.family.update).toHaveBeenCalledWith({
       where: { id: 'family-id', isSimulated: true },
-      data: { address: '2 Main Street' },
+      data: { address: '2 Main Street', isSimulated: true },
+    });
+
+    // An update can never change the marker, even if a payload slips it in.
+    await service.update('family-id', { isSimulated: false } as never);
+    expect(prisma.family.update).toHaveBeenLastCalledWith({
+      where: { id: 'family-id', isSimulated: true },
+      data: { isSimulated: true },
     });
     await expect(service.remove('family-id')).resolves.toEqual(family);
     expect(prisma.family.delete).toHaveBeenCalledWith({

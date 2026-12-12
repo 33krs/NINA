@@ -17,7 +17,8 @@ export class PatientsService {
 
   // A patient links only to a family of the same kind. The database enforces it
   // too; this check answers with a clear 400 instead of a constraint failure.
-  // A real family gets the same answer as a missing one.
+  // A real family gets the same answer as a missing one. An explicit null is not
+  // a link, so it is stored as before (it unlinks the patient on update).
   private async assertSimulatedFamily(familyId: string) {
     const family = await this.prisma.family.findUnique({
       where: { id: familyId, ...SIMULATED },
@@ -35,7 +36,7 @@ export class PatientsService {
 
   async create(input: CreatePatientDto) {
     const { dateOfBirth, ...patientData } = input;
-    if (patientData.familyId !== undefined)
+    if (patientData.familyId != null)
       await this.assertSimulatedFamily(patientData.familyId);
     return this.prisma.patient.create({
       data: {
@@ -68,7 +69,7 @@ export class PatientsService {
   async update(id: string, input: UpdatePatientDto) {
     await this.findOne(id);
     const { dateOfBirth, ...patientData } = input;
-    if (patientData.familyId !== undefined)
+    if (patientData.familyId != null)
       await this.assertSimulatedFamily(patientData.familyId);
     return this.prisma.patient.update({
       where: { id, ...SIMULATED },

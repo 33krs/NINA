@@ -722,9 +722,16 @@ postgres15(
         });
       };
 
-      // A family is unclassified until someone decides otherwise.
+      // A family is unclassified until someone decides otherwise, also when it
+      // is inserted without going through the client.
       const unclassified = await family();
       expect(unclassified.isSimulated).toBe(false);
+      const rawId = randomUUID();
+      await baselineDb.$executeRaw`INSERT INTO "Family" ("id", "code", "address", "socialRiskLevel") VALUES (${rawId}, ${`fam-${rawId}`}, 'Synthetic address', 1)`;
+      expect(
+        (await baselineDb.family.findUniqueOrThrow({ where: { id: rawId } }))
+          .isSimulated,
+      ).toBe(false);
       const simulated = await family(true);
 
       // Same kind links; no family is allowed.
@@ -750,6 +757,17 @@ postgres15(
         baselineDb.patient.update({
           where: { id: linked.id },
           data: { isSimulated: false },
+        }),
+      ).rejects.toThrow();
+
+      // A linked family can be neither deleted nor re-keyed.
+      await expect(
+        baselineDb.family.delete({ where: { id: simulated.id } }),
+      ).rejects.toThrow();
+      await expect(
+        baselineDb.family.update({
+          where: { id: simulated.id },
+          data: { id: randomUUID() },
         }),
       ).rejects.toThrow();
     });

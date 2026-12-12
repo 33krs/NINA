@@ -38,7 +38,7 @@ export class FamiliesService {
     await this.findOne(id);
     return this.prisma.family.update({
       where: { id, ...SIMULATED },
-      data: input,
+      data: { ...input, ...SIMULATED },
     });
   }
 

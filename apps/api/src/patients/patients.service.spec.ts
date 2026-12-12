@@ -108,6 +108,24 @@ describe('PatientsService', () => {
       expect(prisma.family.findUnique).not.toHaveBeenCalled();
     });
 
+    it('keeps an explicit null familyId as before, without a lookup', async () => {
+      prisma.patient.create.mockResolvedValue(patient);
+      prisma.patient.findUnique.mockResolvedValue(patient);
+      prisma.patient.update.mockResolvedValue(patient);
+
+      await service.create({ ...newPatient, familyId: null } as never);
+      await service.update('patient-id', { familyId: null } as never);
+
+      expect(prisma.family.findUnique).not.toHaveBeenCalled();
+      expect(prisma.patient.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ familyId: null }),
+      });
+      expect(prisma.patient.update).toHaveBeenCalledWith({
+        where: { id: 'patient-id', isSimulated: true },
+        data: { familyId: null },
+      });
+    });
+
     it('links an existing patient to a simulated family', async () => {
       prisma.patient.findUnique.mockResolvedValue(patient);
       prisma.family.findUnique.mockResolvedValue({ id: FAMILY_ID });
