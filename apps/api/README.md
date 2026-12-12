@@ -181,8 +181,19 @@ after which every role can read and edit the full patient row. Instructors and
 students receive 401, and each classification is recorded in the audit history
 with the acting administrator.
 
-Still denied for every role: `DELETE /patients/:id` (decision pending) and all
-`/families` routes (families have no simulated marker yet).
+**Families (decision D8, 2026-12-12).** `Family` carries the same `isSimulated`
+marker. Existing families stay unclassified (`false`), the service stores every
+new family as simulated, and real families behave as absent. A patient links
+only to a family of the same kind: the database enforces it with a composite
+foreign key `("familyId", "isSimulated")`, and `POST /patients` or
+`PATCH /patients/:id` with a `familyId` that is missing or not simulated answers
+400 `INVALID_FAMILY_REFERENCE`, with the same message for both cases. The
+migration fails if a simulated patient is already linked to an unclassified
+family; classify one side explicitly and rerun it.
+
+Still denied for every role: `DELETE /patients/:id` (decision D7, 2026-12-12: no
+delete, a logical deactivation is reconsidered only if needed) and all
+`/families` routes (opening them is a separate access decision).
 
 `access-boundary.http.spec.ts` proves the unbound module stays fail-closed;
 `access-boundary.authenticated.http.spec.ts` covers roles, admission, and
@@ -220,7 +231,8 @@ code through `apiError(ApiErrorCode.X, message)` from `src/common/api-error.ts`:
 | Code                              | Status | Raised when                                                 |
 | --------------------------------- | ------ | ----------------------------------------------------------- |
 | `PATIENT_NOT_FOUND`               | 404    | The patient does not exist or is not simulated              |
-| `FAMILY_NOT_FOUND`                | 404    | The family does not exist                                   |
+| `FAMILY_NOT_FOUND`                | 404    | The family does not exist or is not simulated               |
+| `INVALID_FAMILY_REFERENCE`        | 400    | A patient's `familyId` is missing or not simulated          |
 | `APPOINTMENT_NOT_FOUND`           | 404    | The appointment does not exist or belongs to a real patient |
 | `ODONTOGRAM_NOT_FOUND`            | 404    | The patient has no odontogram yet                           |
 | `INVALID_TIME_RANGE`              | 400    | `endTime` is not after `startTime`                          |

@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -11,8 +15,28 @@ const SIMULATED = { isSimulated: true } as const;
 export class PatientsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  create(input: CreatePatientDto) {
+  // A patient links only to a family of the same kind. The database enforces it
+  // too; this check answers with a clear 400 instead of a constraint failure.
+  // A real family gets the same answer as a missing one.
+  private async assertSimulatedFamily(familyId: string) {
+    const family = await this.prisma.family.findUnique({
+      where: { id: familyId, ...SIMULATED },
+      select: { id: true },
+    });
+    if (!family) {
+      throw new BadRequestException(
+        apiError(
+          ApiErrorCode.INVALID_FAMILY_REFERENCE,
+          `Family with id ${familyId} was not found`,
+        ),
+      );
+    }
+  }
+
+  async create(input: CreatePatientDto) {
     const { dateOfBirth, ...patientData } = input;
+    if (patientData.familyId !== undefined)
+      await this.assertSimulatedFamily(patientData.familyId);
     return this.prisma.patient.create({
       data: {
         ...patientData,
@@ -44,6 +68,8 @@ export class PatientsService {
   async update(id: string, input: UpdatePatientDto) {
     await this.findOne(id);
     const { dateOfBirth, ...patientData } = input;
+    if (patientData.familyId !== undefined)
+      await this.assertSimulatedFamily(patientData.familyId);
     return this.prisma.patient.update({
       where: { id, ...SIMULATED },
       data: {

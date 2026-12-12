@@ -4,20 +4,25 @@ import { ApiErrorCode, apiError } from '../common/api-error';
 import { CreateFamilyDto } from './dto/create-family.dto';
 import { UpdateFamilyDto } from './dto/update-family.dto';
 
+// Every role works only with simulated families; real families behave as absent.
+const SIMULATED = { isSimulated: true } as const;
+
 @Injectable()
 export class FamiliesService {
   constructor(private readonly prisma: PrismaService) {}
 
   create(input: CreateFamilyDto) {
-    return this.prisma.family.create({ data: input });
+    return this.prisma.family.create({ data: { ...input, ...SIMULATED } });
   }
 
   findAll() {
-    return this.prisma.family.findMany();
+    return this.prisma.family.findMany({ where: SIMULATED });
   }
 
   async findOne(id: string) {
-    const family = await this.prisma.family.findUnique({ where: { id } });
+    const family = await this.prisma.family.findUnique({
+      where: { id, ...SIMULATED },
+    });
     if (!family) {
       throw new NotFoundException(
         apiError(
@@ -31,11 +36,14 @@ export class FamiliesService {
 
   async update(id: string, input: UpdateFamilyDto) {
     await this.findOne(id);
-    return this.prisma.family.update({ where: { id }, data: input });
+    return this.prisma.family.update({
+      where: { id, ...SIMULATED },
+      data: input,
+    });
   }
 
   async remove(id: string) {
     await this.findOne(id);
-    return this.prisma.family.delete({ where: { id } });
+    return this.prisma.family.delete({ where: { id, ...SIMULATED } });
   }
 }
