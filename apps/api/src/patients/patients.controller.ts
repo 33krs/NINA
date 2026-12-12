@@ -7,8 +7,10 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { CreatePatientDto } from './dto/create-patient.dto';
+import { ListPatientsQueryDto } from './dto/list-patients-query.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { PatientsService } from './patients.service';
 import { CLINICAL_ROLES, Roles } from '../modules/auth/access-boundary';
@@ -25,8 +27,8 @@ export class PatientsController {
 
   @Get()
   @Roles(...CLINICAL_ROLES)
-  findAll() {
-    return this.patientsService.findAll();
+  findAll(@Query() query: ListPatientsQueryDto) {
+    return this.patientsService.findAll(query);
   }
 
   @Get(':id')

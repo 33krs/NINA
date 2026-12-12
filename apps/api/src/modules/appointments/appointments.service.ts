@@ -6,12 +6,16 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { AppointmentStatus, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AppointmentLockService } from './appointment-lock.service';
+import { ListAppointmentsQueryDto } from './list-appointments-query.dto';
 import { ReserveAppointmentDto } from './reserve-appointment.dto';
 import { ApiErrorCode, apiError } from '../../common/api-error';
+
+/** The widest window a calendar read may span. */
+const MAX_RANGE_MS = 31 * 24 * 60 * 60 * 1000;
 
 function isExactSlotCollision(error: unknown): boolean {
   if (
@@ -105,5 +109,75 @@ export class AppointmentsService {
     } finally {
       await this.locks.release(key, owner);
     }
+  }
+
+  // Cancelling is idempotent: a cancelled appointment is returned unchanged.
+  // Appointment.patientId has no relation, so the simulated-only rule needs its
+  // own lookup, and a real patient's appointment answers like a missing one.
+  async cancel(id: string) {
+    const appointment = await this.prisma.appointment.findUnique({
+      where: { id },
+    });
+    const patient = appointment
+      ? await this.prisma.patient.findUnique({
+          where: { id: appointment.patientId, isSimulated: true },
+          select: { id: true },
+        })
+      : null;
+    if (!appointment || !patient)
+      throw new NotFoundException(
+        apiError(ApiErrorCode.APPOINTMENT_NOT_FOUND, 'Appointment not found'),
+      );
+    if (appointment.status === AppointmentStatus.CANCELLED) return appointment;
+    return this.prisma.appointment.update({
+      where: { id },
+      data: { status: AppointmentStatus.CANCELLED },
+    });
+  }
+
+  // Appointments that overlap [from, to), earliest first. Appointment.patientId
+  // has no relation, so appointments of real patients are filtered out with a
+  // second lookup: they behave as absent and must not surface their patient id.
+  async list({ professionalId, from, to }: ListAppointmentsQueryDto) {
+    const start = new Date(from);
+    const end = new Date(to);
+    if (
+      !Number.isFinite(start.getTime()) ||
+      !Number.isFinite(end.getTime()) ||
+      end <= start
+    ) {
+      throw new BadRequestException(
+        apiError(
+          ApiErrorCode.INVALID_APPOINTMENT_RANGE,
+          'to must be after from',
+        ),
+      );
+    }
+    if (end.getTime() - start.getTime() > MAX_RANGE_MS) {
+      throw new BadRequestException(
+        apiError(
+          ApiErrorCode.INVALID_APPOINTMENT_RANGE,
+          'The range must not exceed 31 days',
+        ),
+      );
+    }
+    const appointments = await this.prisma.appointment.findMany({
+      where: {
+        professionalId,
+        startTime: { lt: end },
+        endTime: { gt: start },
+      },
+      orderBy: [{ startTime: 'asc' }, { id: 'asc' }],
+    });
+    if (appointments.length === 0) return [];
+    const simulated = await this.prisma.patient.findMany({
+      where: {
+        id: { in: [...new Set(appointments.map((a) => a.patientId))] },
+        isSimulated: true,
+      },
+      select: { id: true },
+    });
+    const visible = new Set(simulated.map((patient) => patient.id));
+    return appointments.filter((a) => visible.has(a.patientId));
   }
 }

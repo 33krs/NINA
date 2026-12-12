@@ -1,5 +1,5 @@
-import { NotFoundException } from '@nestjs/common';
-import { EncounterStatus } from '@prisma/client';
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { EncounterStatus, Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateEncounterDto } from './create-encounter.dto';
@@ -33,6 +33,9 @@ describe('EncountersService', () => {
     },
     encounter: {
       create: jest.fn<() => Promise<typeof encounter>>(),
+      findMany: jest.fn<() => Promise<(typeof encounter)[]>>(),
+      findUnique: jest.fn<() => Promise<{ status: EncounterStatus } | null>>(),
+      update: jest.fn<() => Promise<Record<string, unknown>>>(),
     },
   };
   let service: EncountersService;
@@ -120,5 +123,128 @@ describe('EncountersService', () => {
       response: { code: 'APPOINTMENT_NOT_FOUND' },
     });
     expect(prisma.encounter.create).not.toHaveBeenCalled();
+  });
+
+  describe('listForPatient', () => {
+    it('lists the encounters of a simulated patient, newest first', async () => {
+      prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
+      prisma.encounter.findMany.mockResolvedValue([encounter]);
+
+      await expect(service.listForPatient('patient-1')).resolves.toEqual([
+        encounter,
+      ]);
+      expect(prisma.patient.findUnique).toHaveBeenCalledWith({
+        where: { id: 'patient-1', isSimulated: true },
+        select: { id: true },
+      });
+      expect(prisma.encounter.findMany).toHaveBeenCalledWith({
+        where: { patientId: 'patient-1' },
+        orderBy: [{ date: 'desc' }, { id: 'desc' }],
+      });
+    });
+
+    it('answers an empty list for a simulated patient without encounters', async () => {
+      prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
+      prisma.encounter.findMany.mockResolvedValue([]);
+
+      await expect(service.listForPatient('patient-1')).resolves.toEqual([]);
+    });
+
+    it('treats a real or missing patient as not found without reading encounters', async () => {
+      prisma.patient.findUnique.mockResolvedValue(null);
+
+      const failure = service.listForPatient('real-patient');
+
+      await expect(failure).rejects.toBeInstanceOf(NotFoundException);
+      await expect(failure).rejects.toMatchObject({
+        response: { code: 'PATIENT_NOT_FOUND' },
+      });
+      expect(prisma.encounter.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('update', () => {
+    const noRow = () =>
+      new Prisma.PrismaClientKnownRequestError('No record was found', {
+        code: 'P2025',
+        clientVersion: 'test',
+      });
+    const open = {
+      id: 'encounter-1',
+      patient: { isSimulated: true },
+      status: { not: EncounterStatus.COMPLETED },
+    };
+
+    it('edits the SOAP note and moves the status in one guarded write', async () => {
+      const saved = { ...encounter, status: EncounterStatus.COMPLETED };
+      prisma.encounter.update.mockResolvedValue(saved);
+
+      await expect(
+        service.update('encounter-1', {
+          status: EncounterStatus.COMPLETED,
+          soapPlan: 'Rest',
+        }),
+      ).resolves.toEqual(saved);
+      expect(prisma.encounter.update).toHaveBeenCalledWith({
+        where: open,
+        data: { status: EncounterStatus.COMPLETED, soapPlan: 'Rest' },
+      });
+      expect(prisma.encounter.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 when the encounter is already completed', async () => {
+      prisma.encounter.update.mockRejectedValue(noRow());
+      prisma.encounter.findUnique.mockResolvedValue({
+        status: EncounterStatus.COMPLETED,
+      });
+
+      const failure = service.update('encounter-1', { soapPlan: 'Rest' });
+
+      await expect(failure).rejects.toBeInstanceOf(ConflictException);
+      await expect(failure).rejects.toMatchObject({
+        response: { code: 'ENCOUNTER_COMPLETED' },
+      });
+    });
+
+    it('answers 404 for a missing encounter or one of a real patient', async () => {
+      prisma.encounter.update.mockRejectedValue(noRow());
+      prisma.encounter.findUnique.mockResolvedValue(null);
+
+      const failure = service.update('encounter-1', { soapPlan: 'Rest' });
+
+      await expect(failure).rejects.toBeInstanceOf(NotFoundException);
+      await expect(failure).rejects.toMatchObject({
+        response: { code: 'ENCOUNTER_NOT_FOUND' },
+      });
+      expect(prisma.encounter.findUnique).toHaveBeenCalledWith({
+        where: { id: 'encounter-1', patient: { isSimulated: true } },
+        select: { status: true },
+      });
+    });
+
+    it('answers 404, not 409, when the encounter is open but its patient was real at the write', async () => {
+      // The guarded write matched nothing because the patient was real; the
+      // patient was reclassified before the fallback read, so only the status
+      // tells that this is not a completed encounter.
+      prisma.encounter.update.mockRejectedValue(noRow());
+      prisma.encounter.findUnique.mockResolvedValue({
+        status: EncounterStatus.IN_PROGRESS,
+      });
+
+      const failure = service.update('encounter-1', { soapPlan: 'Rest' });
+
+      await expect(failure).rejects.toBeInstanceOf(NotFoundException);
+      await expect(failure).rejects.toMatchObject({
+        response: { code: 'ENCOUNTER_NOT_FOUND' },
+      });
+    });
+
+    it('does not hide an unexpected database failure', async () => {
+      const failure = new Error('connection lost');
+      prisma.encounter.update.mockRejectedValue(failure);
+
+      await expect(service.update('encounter-1', {})).rejects.toBe(failure);
+      expect(prisma.encounter.findUnique).not.toHaveBeenCalled();
+    });
   });
 });

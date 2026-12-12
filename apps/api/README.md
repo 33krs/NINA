@@ -206,6 +206,56 @@ family. To recover, unlink that patient or set its `isSimulated` to `false`
 `prisma migrate resolve --rolled-back 20261212120000_family_simulated`, and
 deploy again.
 
+**Patient list.** `GET /patients?search=&page=` returns one page of simulated
+patients as `{ "data": [...], "meta": { "total", "page", "pageSize" } }`. The
+page size is fixed at 20, `page` starts at 1 and is capped at 100000, and the
+order is last name, first name, then `id`, so pages do not shift. `search` is
+split on whitespace and every term must appear, ignoring case, in the RUT, the
+first name, or the last name, with `%`, `_`, and `\` taken literally (the RUT
+is matched as stored, so `12345678` does not find `12.345.678-9`). An invalid `page`, a `search` over 100 characters, or
+any other query parameter answers 400 `VALIDATION_FAILED`. Before this change
+the route returned every simulated patient in `data`, with no `meta`.
+
+**Encounter history.** `GET /patients/:id/encounters` returns every encounter of
+a simulated patient as `{ "data": [...] }`, newest `date` first (ties broken by
+`id`, descending). It is not paginated. A patient without encounters answers an
+empty list; a real or missing patient answers 404 `PATIENT_NOT_FOUND`, and an
+`id` that is not a UUID answers 400.
+
+**Encounter edit.** `PATCH /encounters/:id` edits the four SOAP fields and moves
+`status` to any `EncounterStatus` (an explicit `null` status is rejected with 400). Nothing else is editable: `patientId`, `appointmentId`,
+`professionalId`, and `date` are fixed at creation, and a body that sends them
+is rejected with 400 `VALIDATION_FAILED`. A `COMPLETED` encounter cannot be
+edited at all, `status` included, and answers 409 `ENCOUNTER_COMPLETED`; the
+check and the write are one conditional update, so an edit cannot slip in after a
+concurrent completion. A missing encounter and one that belongs to a real patient
+answer the same 404 `ENCOUNTER_NOT_FOUND`. The plan names no transition table, so
+only `COMPLETED` is locked (for example `CANCELLED` can still move back to
+`IN_PROGRESS`).
+
+**Appointment calendar.** `GET /appointments?professionalId=&from=&to=` returns the
+appointments of one professional as `{ "data": [...] }`, earliest `startTime`
+first (ties on `id`). All three parameters are required: `professionalId` is
+matched exactly as stored (it is free text, decision D2), and `from` and `to`
+are ISO 8601 instants with an explicit zone, the same format as a reservation.
+An appointment is returned when it overlaps the window (`startTime < to` and
+`endTime > from`), so one that straddles a boundary shows up. The range may be at
+most 31 × 24 hours; a `to` that is not after `from`, or a longer range, answers
+400 `INVALID_APPOINTMENT_RANGE`. The route is not paginated and lists cancelled appointments too. Appointments of real
+patients are left out, because `Appointment.patientId` has no relation and the
+list would otherwise expose their patient ids. Any other query parameter answers
+400 `VALIDATION_FAILED`.
+
+**Appointment cancellation.** `PATCH /appointments/:id/cancel` sets the status to
+`CANCELLED` and returns the appointment. It takes no body, yet like every
+state-changing route it needs the browser admission headers and a JSON
+`Content-Type`, or it answers 403. It is idempotent: a cancelled appointment is
+returned unchanged. A missing appointment and one that
+belongs to a real patient answer the same 404 `APPOINTMENT_NOT_FOUND`. Open
+limit: the row stays, and `(professionalId, startTime, endTime)` is unique, so a
+cancelled appointment still holds its exact slot and a new reservation for that
+slot answers 409 `APPOINTMENT_SLOT_TAKEN`.
+
 Still denied for every role: `DELETE /patients/:id` (decision D7, 2026-12-12: no
 delete, a logical deactivation is reconsidered only if needed) and all
 `/families` routes (opening them is a separate access decision).
@@ -249,8 +299,11 @@ code through `apiError(ApiErrorCode.X, message)` from `src/common/api-error.ts`:
 | `FAMILY_NOT_FOUND`                | 404    | The family does not exist or is not simulated               |
 | `INVALID_FAMILY_REFERENCE`        | 400    | A patient's `familyId` is missing or not simulated          |
 | `APPOINTMENT_NOT_FOUND`           | 404    | The appointment does not exist or belongs to a real patient |
+| `ENCOUNTER_NOT_FOUND`             | 404    | The encounter does not exist or belongs to a real patient   |
+| `ENCOUNTER_COMPLETED`             | 409    | The encounter is `COMPLETED`, so it can no longer be edited |
 | `ODONTOGRAM_NOT_FOUND`            | 404    | The patient has no odontogram yet                           |
 | `INVALID_TIME_RANGE`              | 400    | `endTime` is not after `startTime`                          |
+| `INVALID_APPOINTMENT_RANGE`       | 400    | `to` is not after `from`, or the range exceeds 31 days      |
 | `INVALID_TEETH_STATES`            | 400    | `teethStates` is `null`                                     |
 | `INVALID_HISTORY_LIMIT`           | 400    | `limit` is outside 1 to 100                                 |
 | `INVALID_BEFORE_VERSION`          | 400    | `beforeVersion` is negative or not an integer               |

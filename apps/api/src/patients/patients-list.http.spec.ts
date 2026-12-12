@@ -1,0 +1,152 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from '@jest/globals';
+import { Test } from '@nestjs/testing';
+import type { INestApplication } from '@nestjs/common';
+import type { AddressInfo } from 'node:net';
+import { AppModule } from '../app.module';
+import { PrismaService } from '../prisma/prisma.service';
+import { BrowserRequestPolicy } from '../modules/auth/browser-request-policy';
+
+const { fetch } = globalThis;
+const ORIGIN = 'https://localhost:3001';
+const ROLES = ['ADMIN', 'INSTRUCTOR', 'STUDENT'] as const;
+const token = (role: string) => `${role.toLowerCase()}.access.token`;
+
+type ListQuery = { where: Record<string, unknown>; skip: number; take: number };
+
+/**
+ * The real application module and the real service over an in-memory database
+ * double, so the role guard, the query validation, and the response envelope
+ * are all exercised.
+ */
+describe('patient list and search over HTTP', () => {
+  const row = { id: 'p1', firstName: 'Ada', lastName: 'Lovelace' };
+  const prisma = {
+    patient: {
+      findMany: jest.fn<(query: ListQuery) => Promise<unknown[]>>(async () => [
+        row,
+      ]),
+      count: jest.fn<(query: unknown) => Promise<number>>(async () => 41),
+    },
+  };
+  let app: INestApplication;
+  let url: string;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        AppModule.withAccessBoundary(() => ({
+          verifier: {
+            verifySession: async (value: unknown) => {
+              const role = ROLES.find(
+                (candidate) => token(candidate) === value,
+              );
+              return role
+                ? {
+                    sessionId: '0f8fad5b-d9cb-469f-a165-70867728950e',
+                    account: {
+                      id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+                      username: role.toLowerCase(),
+                      role,
+                      authVersion: 0,
+                    },
+                  }
+                : null;
+            },
+          },
+          admission: new BrowserRequestPolicy(ORIGIN),
+        })),
+      ],
+    })
+      .overrideProvider(PrismaService)
+      .useValue(prisma)
+      .overrideProvider('APPOINTMENT_REDIS')
+      .useValue({ isOpen: false })
+      .compile();
+    app = moduleRef.createNestApplication({ logger: false });
+    await app.listen(0, '127.0.0.1');
+    url = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
+  });
+
+  beforeEach(() => {
+    prisma.patient.findMany.mockClear();
+    prisma.patient.count.mockClear();
+  });
+
+  afterAll(async () => app?.close());
+
+  const list = async (query: string, role?: string) => {
+    const response = await fetch(`${url}/patients${query}`, {
+      headers: role ? { cookie: `__Host-nina-access=${token(role)}` } : {},
+    });
+    return {
+      status: response.status,
+      body: (await response.json()) as {
+        data?: unknown;
+        meta?: unknown;
+        error?: unknown;
+      },
+    };
+  };
+
+  it('answers 401 without a session and never reaches the database', async () => {
+    const result = await list('');
+
+    expect(result.status).toBe(401);
+    expect(prisma.patient.findMany).not.toHaveBeenCalled();
+  });
+
+  it.each(ROLES)('lets %s list one page inside the envelope', async (role) => {
+    const result = await list('?page=2', role);
+
+    expect(result).toEqual({
+      status: 200,
+      body: { data: [row], meta: { total: 41, page: 2, pageSize: 20 } },
+    });
+  });
+
+  it('filters by the search text and keeps only simulated patients', async () => {
+    await list('?search=ada', 'STUDENT');
+
+    const query = prisma.patient.findMany.mock.calls[0][0];
+    expect(query.where).toMatchObject({ isSimulated: true });
+    expect(JSON.stringify(query.where)).toContain('"contains":"ada"');
+  });
+
+  it.each(['0', '-1', '1.5', 'abc', '2147483648'])(
+    'refuses page=%s with a field-level 400',
+    async (page) => {
+      const result = await list(`?page=${page}`, 'ADMIN');
+
+      expect(result.status).toBe(400);
+      expect(result.body.error).toMatchObject({
+        statusCode: 400,
+        code: 'VALIDATION_FAILED',
+      });
+      // One entry per violated rule, all on the offending field.
+      const { details } = result.body.error as {
+        details: { field: string }[];
+      };
+      expect(details.length).toBeGreaterThan(0);
+      expect(details.every((detail) => detail.field === 'page')).toBe(true);
+      expect(prisma.patient.findMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['isSimulated=false', 'pageSize=500', 'familyId=x'])(
+    'refuses the unknown query parameter %s',
+    async (query) => {
+      const result = await list(`?${query}`, 'ADMIN');
+
+      expect(result.status).toBe(400);
+      expect(prisma.patient.findMany).not.toHaveBeenCalled();
+    },
+  );
+});
