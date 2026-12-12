@@ -216,6 +216,12 @@ not find `12.345.678-9`). An invalid `page`, a `search` over 100 characters, or
 any other query parameter answers 400 `VALIDATION_FAILED`. Before this change
 the route returned every simulated patient in `data`, with no `meta`.
 
+**Encounter history.** `GET /patients/:id/encounters` returns every encounter of
+a simulated patient as `{ "data": [...] }`, newest `date` first (ties broken by
+`id`, descending). It is not paginated. A patient without encounters answers an
+empty list; a real or missing patient answers 404 `PATIENT_NOT_FOUND`, and an
+`id` that is not a UUID answers 400.
+
 Still denied for every role: `DELETE /patients/:id` (decision D7, 2026-12-12: no
 delete, a logical deactivation is reconsidered only if needed) and all
 `/families` routes (opening them is a separate access decision).

@@ -33,6 +33,7 @@ describe('EncountersService', () => {
     },
     encounter: {
       create: jest.fn<() => Promise<typeof encounter>>(),
+      findMany: jest.fn<() => Promise<(typeof encounter)[]>>(),
     },
   };
   let service: EncountersService;
@@ -120,5 +121,43 @@ describe('EncountersService', () => {
       response: { code: 'APPOINTMENT_NOT_FOUND' },
     });
     expect(prisma.encounter.create).not.toHaveBeenCalled();
+  });
+
+  describe('listForPatient', () => {
+    it('lists the encounters of a simulated patient, newest first', async () => {
+      prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
+      prisma.encounter.findMany.mockResolvedValue([encounter]);
+
+      await expect(service.listForPatient('patient-1')).resolves.toEqual([
+        encounter,
+      ]);
+      expect(prisma.patient.findUnique).toHaveBeenCalledWith({
+        where: { id: 'patient-1', isSimulated: true },
+        select: { id: true },
+      });
+      expect(prisma.encounter.findMany).toHaveBeenCalledWith({
+        where: { patientId: 'patient-1' },
+        orderBy: [{ date: 'desc' }, { id: 'desc' }],
+      });
+    });
+
+    it('answers an empty list for a simulated patient without encounters', async () => {
+      prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
+      prisma.encounter.findMany.mockResolvedValue([]);
+
+      await expect(service.listForPatient('patient-1')).resolves.toEqual([]);
+    });
+
+    it('treats a real or missing patient as not found without reading encounters', async () => {
+      prisma.patient.findUnique.mockResolvedValue(null);
+
+      const failure = service.listForPatient('real-patient');
+
+      await expect(failure).rejects.toBeInstanceOf(NotFoundException);
+      await expect(failure).rejects.toMatchObject({
+        response: { code: 'PATIENT_NOT_FOUND' },
+      });
+      expect(prisma.encounter.findMany).not.toHaveBeenCalled();
+    });
   });
 });

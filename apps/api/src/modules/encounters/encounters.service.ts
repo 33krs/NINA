@@ -45,4 +45,21 @@ export class EncountersService {
       },
     });
   }
+
+  // A real patient behaves as absent. The two reads need no transaction: the
+  // database rejects flipping a patient from simulated to real.
+  async listForPatient(patientId: string) {
+    const patient = await this.prisma.patient.findUnique({
+      where: { id: patientId, isSimulated: true },
+      select: { id: true },
+    });
+    if (!patient)
+      throw new NotFoundException(
+        apiError(ApiErrorCode.PATIENT_NOT_FOUND, 'Patient not found'),
+      );
+    return this.prisma.encounter.findMany({
+      where: { patientId },
+      orderBy: [{ date: 'desc' }, { id: 'desc' }],
+    });
+  }
 }
