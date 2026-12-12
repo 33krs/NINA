@@ -1,12 +1,15 @@
 import {
   Body,
   Controller,
+  Get,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { AppointmentsService } from './appointments.service';
+import { ListAppointmentsQueryDto } from './list-appointments-query.dto';
 import { CLINICAL_ROLES, Roles } from '../auth/access-boundary';
 import { ReserveAppointmentDto } from './reserve-appointment.dto';
 
@@ -18,6 +21,11 @@ export class AppointmentsController {
   @Post()
   reserve(@Body() input: ReserveAppointmentDto) {
     return this.appointments.reserve(input);
+  }
+
+  @Get()
+  list(@Query() query: ListAppointmentsQueryDto) {
+    return this.appointments.list(query);
   }
 
   @Patch(':id/cancel')

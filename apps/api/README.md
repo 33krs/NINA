@@ -233,6 +233,19 @@ answer the same 404 `ENCOUNTER_NOT_FOUND`. The plan names no transition table, s
 only `COMPLETED` is locked (for example `CANCELLED` can still move back to
 `IN_PROGRESS`).
 
+**Appointment calendar.** `GET /appointments?professionalId=&from=&to=` returns the
+appointments of one professional as `{ "data": [...] }`, earliest `startTime`
+first (ties on `id`). All three parameters are required: `professionalId` is
+matched exactly as stored (it is free text, decision D2), and `from` and `to`
+are ISO 8601 instants with an explicit zone, the same format as a reservation.
+An appointment is returned when it overlaps the window (`startTime < to` and
+`endTime > from`), so one that straddles a boundary shows up. The range may be at
+most 31 × 24 hours; a `to` that is not after `from`, or a longer range, answers
+400 `INVALID_APPOINTMENT_RANGE`. The route is not paginated. Appointments of real
+patients are left out, because `Appointment.patientId` has no relation and the
+list would otherwise expose their patient ids. Any other query parameter answers
+400 `VALIDATION_FAILED`.
+
 **Appointment cancellation.** `PATCH /appointments/:id/cancel` sets the status to
 `CANCELLED` and returns the appointment. It takes no body and is idempotent: a
 cancelled appointment is returned unchanged. A missing appointment and one that
@@ -288,6 +301,7 @@ code through `apiError(ApiErrorCode.X, message)` from `src/common/api-error.ts`:
 | `ENCOUNTER_COMPLETED`             | 409    | The encounter is `COMPLETED`, so it can no longer be edited |
 | `ODONTOGRAM_NOT_FOUND`            | 404    | The patient has no odontogram yet                           |
 | `INVALID_TIME_RANGE`              | 400    | `endTime` is not after `startTime`                          |
+| `INVALID_APPOINTMENT_RANGE`       | 400    | `to` is not after `from`, or the range exceeds 31 days      |
 | `INVALID_TEETH_STATES`            | 400    | `teethStates` is `null`                                     |
 | `INVALID_HISTORY_LIMIT`           | 400    | `limit` is outside 1 to 100                                 |
 | `INVALID_BEFORE_VERSION`          | 400    | `beforeVersion` is negative or not an integer               |

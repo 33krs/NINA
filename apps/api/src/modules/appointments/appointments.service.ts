@@ -10,8 +10,12 @@ import { AppointmentStatus, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AppointmentLockService } from './appointment-lock.service';
+import { ListAppointmentsQueryDto } from './list-appointments-query.dto';
 import { ReserveAppointmentDto } from './reserve-appointment.dto';
 import { ApiErrorCode, apiError } from '../../common/api-error';
+
+/** The widest window a calendar read may span. */
+const MAX_RANGE_MS = 31 * 24 * 60 * 60 * 1000;
 
 function isExactSlotCollision(error: unknown): boolean {
   if (
@@ -129,5 +133,51 @@ export class AppointmentsService {
       where: { id },
       data: { status: AppointmentStatus.CANCELLED },
     });
+  }
+
+  // Appointments that overlap [from, to), earliest first. Appointment.patientId
+  // has no relation, so appointments of real patients are filtered out with a
+  // second lookup: they behave as absent and must not surface their patient id.
+  async list({ professionalId, from, to }: ListAppointmentsQueryDto) {
+    const start = new Date(from);
+    const end = new Date(to);
+    if (
+      !Number.isFinite(start.getTime()) ||
+      !Number.isFinite(end.getTime()) ||
+      end <= start
+    ) {
+      throw new BadRequestException(
+        apiError(
+          ApiErrorCode.INVALID_APPOINTMENT_RANGE,
+          'to must be after from',
+        ),
+      );
+    }
+    if (end.getTime() - start.getTime() > MAX_RANGE_MS) {
+      throw new BadRequestException(
+        apiError(
+          ApiErrorCode.INVALID_APPOINTMENT_RANGE,
+          'The range must not exceed 31 days',
+        ),
+      );
+    }
+    const appointments = await this.prisma.appointment.findMany({
+      where: {
+        professionalId,
+        startTime: { lt: end },
+        endTime: { gt: start },
+      },
+      orderBy: [{ startTime: 'asc' }, { id: 'asc' }],
+    });
+    if (appointments.length === 0) return [];
+    const simulated = await this.prisma.patient.findMany({
+      where: {
+        id: { in: [...new Set(appointments.map((a) => a.patientId))] },
+        isSimulated: true,
+      },
+      select: { id: true },
+    });
+    const visible = new Set(simulated.map((patient) => patient.id));
+    return appointments.filter((a) => visible.has(a.patientId));
   }
 }
