@@ -144,6 +144,8 @@ suite('appointment slot index against a real database (decision D9)', () => {
     const a = await reserve(prof, slot('12:00', '12:30'), 'CANCELLED');
     const b = await reserve(prof, slot('12:00', '12:30'), 'CANCELLED');
     const live = await reserve(prof, slot('12:00', '12:30'), 'PENDING');
+    // A row created as CANCELLED never holds the slot, even beside a live one.
+    await reserve(prof, slot('12:00', '12:30'), 'CANCELLED');
 
     const blocked = await failure(() =>
       prisma.appointment.update({

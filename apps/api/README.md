@@ -263,7 +263,10 @@ are not `CANCELLED`, through a partial unique index created by the migration
 succeeds, while a second one for a live slot still answers 409
 `APPOINTMENT_SLOT_TAKEN`, concurrent requests included (while the Redis lock
 is held, a concurrent loser may answer `APPOINTMENT_SLOT_BEING_RESERVED`
-instead). `schema.prisma` cannot
+instead). A reservation that sends `status: "CANCELLED"` is still accepted and
+answers 201 even when a live appointment holds the slot, because a cancelled row
+never holds one (before D9 it answered 409); the status stays an accepted input
+and is not restricted. `schema.prisma` cannot
 express that index, so the `Appointment` model declares no `@@unique`; declaring
 it again would make Prisma recreate the full index.
 `appointment-slot-index.spec.ts` guards this, and `appointments.live.spec.ts`
