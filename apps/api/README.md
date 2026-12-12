@@ -232,18 +232,29 @@ code through `apiError(ApiErrorCode.X, message)` from `src/common/api-error.ts`:
 | `APPOINTMENT_RESERVATION_FAILED`  | 500    | The reservation failed for an unconfirmed reason            |
 | `RESERVATION_SERVICE_UNAVAILABLE` | 503    | The slot lock service is unavailable                        |
 
+Some of these codes cannot be reached over HTTP today and exist as defense in
+depth: every `/families` route and `DELETE /patients/:id` are denied to all
+roles, and DTO validation answers first, with `VALIDATION_FAILED`, for a `null`
+`teethStates`, a bad `limit`, or a bad `beforeVersion`.
+
 Every other error gets a code derived from its status (`UNAUTHORIZED`,
-`FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `BAD_REQUEST`, and so on).
+`FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `BAD_REQUEST`, and so on). A malformed
+path parameter (`ParseUUIDPipe`) answers 400 `BAD_REQUEST`. An explicit code is
+accepted only when it is 1 to 64 characters of `A-Z`, `0-9`, and `_`, starting
+with a letter.
 `ValidationPipe` failures use `VALIDATION_FAILED` with every violation joined by
 `; ` in `message`. An oversized body answers 413 `PAYLOAD_TOO_LARGE`; malformed
 JSON answers 400 `BAD_REQUEST` with the parser's own description of the body.
 An unexpected failure answers 500 `INTERNAL_SERVER_ERROR` with the fixed message
 `Internal server error`; the cause is logged on the server and never returned.
 
-**Exception (decision D5).** The Express routes mounted before Nest, `/auth/*`
-and `/simulation/*`, keep their own formats (`{ "message": ... }` on error,
-`{ "kind": "simulation", ... }` on success) because the `/practice` app already
-consumes them. `local-bootstrap.http.spec.ts` pins both bodies.
+**Exception (decision D5).** Nest does not serve the Express routes mounted
+before it, `/auth/*` and `/simulation/*`, nor the static frontend (`/practice`,
+`/_next/static/*`). They keep their own formats because the `/practice` app
+already consumes them: errors are `{ "message": ... }`, the two `/simulation/*`
+list operations answer `{ "kind": "simulation", ... }`, successful `/auth/*`,
+`classify`, and `register` calls answer an empty 204, and static files answer
+as plain files. `local-bootstrap.http.spec.ts` pins the error bodies.
 
 ## Browser authentication POST admission (not registered or exposed)
 

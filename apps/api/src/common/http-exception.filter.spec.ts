@@ -100,6 +100,23 @@ describe('HttpExceptionFilter', () => {
     },
   );
 
+  it('ignores an explicit code longer than 64 characters', () => {
+    const exception = new ConflictException({
+      code: 'A'.repeat(65),
+      message: 'Clash',
+    });
+    expect(sent(catchWith(exception)).body).toEqual({
+      error: { statusCode: 409, code: 'CONFLICT', message: 'Clash' },
+    });
+    const longest = new ConflictException({
+      code: 'A'.repeat(64),
+      message: 'Clash',
+    });
+    expect(sent(catchWith(longest)).body).toEqual({
+      error: { statusCode: 409, code: 'A'.repeat(64), message: 'Clash' },
+    });
+  });
+
   it('reports every validation violation under VALIDATION_FAILED', () => {
     const exception = new BadRequestException([
       'rut must be a string',

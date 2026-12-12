@@ -2,7 +2,7 @@
 
 The local HTTPS API exposes simulation-only POST operations. These are training records, not official immunization records; no RNI integration is performed. General clinical routes are protected by the access boundary documented in `apps/api/README.md` ("Clinical API access boundary"); like these operations, they work only with simulated patients.
 
-All operations require a valid NINA browser access session, the configured same origin, JSON content type, and the existing public CSRF-protection marker. The backend rechecks session validity and current account role on each operation. Responses are not cached. These Express routes are mounted before Nest’s global guard, so their own admission and authorization checks are mandatory. They also keep their own response format (`{ "message": … }` on error, `{ "kind": "simulation", … }` on success) and do not use the `{ data }` / `{ error }` envelope of the Nest routes (see "API response contract" in `apps/api/README.md`).
+All operations require a valid NINA browser access session, the configured same origin, JSON content type, and the existing public CSRF-protection marker. The backend rechecks session validity and current account role on each operation. Responses are not cached. These Express routes are mounted before Nest’s global guard, so their own admission and authorization checks are mandatory. They also keep their own response format (`{ "message": … }` on error, `{ "kind": "simulation", … }` for the two list operations, and an empty 204 for the writes) and do not use the `{ data }` / `{ error }` envelope of the Nest routes (see "API response contract" in `apps/api/README.md`).
 
 | Operation | Path | JSON body | Roles |
 | --- | --- | --- | --- |

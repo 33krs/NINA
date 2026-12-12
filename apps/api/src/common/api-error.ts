@@ -21,8 +21,8 @@ export const ApiErrorCode = {
 export type ApiErrorCodeValue =
   (typeof ApiErrorCode)[keyof typeof ApiErrorCode];
 
-/** The shape the error filter accepts for an explicit code. */
-export const API_ERROR_CODE_FORMAT = /^[A-Z][A-Z0-9_]*$/;
+/** The shape the error filter accepts for an explicit code: at most 64 characters. */
+export const API_ERROR_CODE_FORMAT = /^[A-Z][A-Z0-9_]{0,63}$/;
 
 /** Body for a Nest `HttpException` that declares its own stable code. */
 export function apiError(
