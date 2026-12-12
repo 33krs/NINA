@@ -251,10 +251,21 @@ list would otherwise expose their patient ids. Any other query parameter answers
 state-changing route it needs the browser admission headers and a JSON
 `Content-Type`, or it answers 403. It is idempotent: a cancelled appointment is
 returned unchanged. A missing appointment and one that
-belongs to a real patient answer the same 404 `APPOINTMENT_NOT_FOUND`. Open
-limit: the row stays, and `(professionalId, startTime, endTime)` is unique, so a
-cancelled appointment still holds its exact slot and a new reservation for that
-slot answers 409 `APPOINTMENT_SLOT_TAKEN`.
+belongs to a real patient answer the same 404 `APPOINTMENT_NOT_FOUND`. The row
+stays (it is the source of the future `AppointmentCancelled` rule) but it no
+longer holds its slot (decision D9, 2026-12-12): the exact
+`(professionalId, startTime, endTime)` is unique only among appointments that
+are not `CANCELLED`, through a partial unique index created by the migration
+`20261212180000_appointment_slot_release`. A new reservation for a cancelled slot
+succeeds, while a second one for a live slot still answers 409
+`APPOINTMENT_SLOT_TAKEN`, concurrent requests included. `schema.prisma` cannot
+express that index, so the `Appointment` model declares no `@@unique`; declaring
+it again would make Prisma recreate the full index.
+`appointment-slot-index.spec.ts` guards this, and `appointments.live.spec.ts`
+proves it against a real database. Rolling the migration back fails once a
+cancelled and a live appointment share a slot: delete or move the cancelled
+duplicates first, then recreate the full index (the steps are in the migration
+file).
 
 Still denied for every role: `DELETE /patients/:id` (decision D7, 2026-12-12: no
 delete, a logical deactivation is reconsidered only if needed) and all
@@ -308,7 +319,7 @@ code through `apiError(ApiErrorCode.X, message)` from `src/common/api-error.ts`:
 | `INVALID_HISTORY_LIMIT`           | 400    | `limit` is outside 1 to 100                                 |
 | `INVALID_BEFORE_VERSION`          | 400    | `beforeVersion` is negative or not an integer               |
 | `APPOINTMENT_SLOT_BEING_RESERVED` | 409    | Another request holds the lock for the exact slot           |
-| `APPOINTMENT_SLOT_TAKEN`          | 409    | The exact slot is already reserved                          |
+| `APPOINTMENT_SLOT_TAKEN`          | 409    | A non-cancelled appointment already holds the exact slot    |
 | `APPOINTMENT_RESERVATION_FAILED`  | 500    | The reservation failed for an unconfirmed reason            |
 | `RESERVATION_SERVICE_UNAVAILABLE` | 503    | The slot lock service is unavailable                        |
 

@@ -151,7 +151,11 @@ model Appointment {
   status         AppointmentStatus
   encounters     Encounter[]
 
-  @@unique([professionalId, startTime, endTime])
+  // The exact slot is unique among appointments that are not CANCELLED. Prisma
+  // cannot express that partial index, so it lives in the migration
+  // 20261212180000_appointment_slot_release. Do not declare @@unique here: Prisma
+  // would recreate the full index and a cancelled appointment would hold its
+  // slot again.
 }
 
 enum AppointmentStatus {
