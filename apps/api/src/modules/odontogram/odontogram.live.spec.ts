@@ -697,6 +697,63 @@ postgres15(
       ).toBe(0);
     });
 
+    it('keeps a patient and its family of the same kind at the database level', async () => {
+      const family = (isSimulated?: boolean) =>
+        baselineDb.family.create({
+          data: {
+            code: `fam-${randomUUID()}`,
+            address: 'Synthetic address',
+            socialRiskLevel: 1,
+            ...(isSimulated === undefined ? {} : { isSimulated }),
+          },
+        });
+      const patient = (isSimulated: boolean, familyId?: string) => {
+        const id = randomUUID();
+        return baselineDb.patient.create({
+          data: {
+            id,
+            rut: `synthetic-${id}`,
+            firstName: 'Synthetic',
+            lastName: 'Family',
+            dateOfBirth: new Date('1990-01-01T00:00:00.000Z'),
+            isSimulated,
+            familyId,
+          },
+        });
+      };
+
+      // A family is unclassified until someone decides otherwise.
+      const unclassified = await family();
+      expect(unclassified.isSimulated).toBe(false);
+      const simulated = await family(true);
+
+      // Same kind links; no family is allowed.
+      expect((await patient(true, simulated.id)).familyId).toBe(simulated.id);
+      expect((await patient(false, unclassified.id)).familyId).toBe(
+        unclassified.id,
+      );
+      expect((await patient(true)).familyId).toBeNull();
+
+      // Mixing is refused in both directions.
+      await expect(patient(true, unclassified.id)).rejects.toThrow();
+      await expect(patient(false, simulated.id)).rejects.toThrow();
+
+      // Re-classifying either side while linked is refused too.
+      const linked = await patient(true, simulated.id);
+      await expect(
+        baselineDb.family.update({
+          where: { id: simulated.id },
+          data: { isSimulated: false },
+        }),
+      ).rejects.toThrow();
+      await expect(
+        baselineDb.patient.update({
+          where: { id: linked.id },
+          data: { isSimulated: false },
+        }),
+      ).rejects.toThrow();
+    });
+
     it('paginates history descending with an exclusive cursor including baseline zero', async () => {
       const baselineId = config!.proof.baselinePatient;
       // The baseline row predates the simulated marker; classify it (false -> true is allowed).

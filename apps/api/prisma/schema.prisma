@@ -64,7 +64,7 @@ model Patient {
   lastName               String
   dateOfBirth            DateTime
   familyId               String?
-  family                 Family?                 @relation(fields: [familyId], references: [id])
+  family                 Family?                 @relation(fields: [familyId, isSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
   encounters             Encounter[]
   prescriptions          Prescription[]
   immunizations          Immunization[]
@@ -84,6 +84,9 @@ model Family {
   address         String
   members         Patient[]
   socialRiskLevel Int
+  isSimulated     Boolean   @default(false)
+
+  @@unique([id, isSimulated])
 }
 
 model Encounter {
