@@ -300,7 +300,13 @@ behavior; they are **not authorization proof**. Real appointment integration
 still requires separate authorization and explicit opt-in: supply its database
 URL privately through `NINA_APPOINTMENTS_TEST_DATABASE_URL`; no credential or
 default database URL is embedded. Only a PostgreSQL URL targeting `127.0.0.1` is
-accepted, and skipped collection creates no database/Redis client. This removes
+accepted, and skipped collection creates no database/Redis client. The opt-in
+database specs `appointment-slot-index.db.spec.ts` and
+`encounter-update.db.spec.ts` read the same two variables
+(`NINA_APPOINTMENTS_LIVE_TESTS=1` and the URL) and need a database that already
+ran `prisma migrate deploy`; the second one proves the guarded encounter edit
+(409 for a completed encounter, the same 404 for a real patient's, and no edit
+after a concurrent completion). This removes
 a prior source literal, not credentials from Git history.
 
 ## API response contract
