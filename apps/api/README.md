@@ -238,9 +238,12 @@ EXISTS unaccent`, then checks that `unaccent()` is callable on the migration
 connection's `search_path`: a database that already has the extension in a
 schema outside it fails the deploy with `unaccent() is not on the search_path`
 instead of failing every search later, so install it in `public` or a schema on
-the role's path. The extension is _trusted_ from PostgreSQL 13, so the database
-owner can create it without a superuser, and `postgres:15-alpine` ships it; a
-managed database must allow it. If the migration did not run, a search answers
+the role's path. The check covers the connection that migrates, and the API must
+see the extension too: that holds because both read the same `DATABASE_URL`, the
+only connection setting `schema.prisma` has. Migrating with a different URL or
+`search_path` than the API is not supported. The extension is _trusted_ from
+PostgreSQL 13, so the database owner can create it without a superuser, and
+`postgres:15-alpine` ships it; a managed database must allow it. If the migration did not run, a search answers
 500 (`function unaccent(text) does not exist`) while the plain list keeps
 working. `schema.prisma` does not declare it and `prisma migrate diff` reports
 no drift. Searching does a sequential scan with or without it, as a substring
