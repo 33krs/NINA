@@ -5,6 +5,7 @@ import {
   type Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { ApiErrorCode, apiError } from '../../common/api-error';
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
@@ -30,7 +31,12 @@ export class OdontogramService {
     teethStates: Prisma.InputJsonValue,
   ): Promise<Odontogram> {
     if (teethStates === null) {
-      throw new BadRequestException('teethStates must not be null');
+      throw new BadRequestException(
+        apiError(
+          ApiErrorCode.INVALID_TEETH_STATES,
+          'teethStates must not be null',
+        ),
+      );
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -61,14 +67,22 @@ export class OdontogramService {
     const { beforeVersion } = options;
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
       throw new BadRequestException(
-        `limit must be an integer between 1 and ${MAX_PAGE_SIZE}`,
+        apiError(
+          ApiErrorCode.INVALID_HISTORY_LIMIT,
+          `limit must be an integer between 1 and ${MAX_PAGE_SIZE}`,
+        ),
       );
     }
     if (
       beforeVersion !== undefined &&
       (!Number.isInteger(beforeVersion) || beforeVersion < 0)
     ) {
-      throw new BadRequestException('beforeVersion must be a non-negative integer');
+      throw new BadRequestException(
+        apiError(
+          ApiErrorCode.INVALID_BEFORE_VERSION,
+          'beforeVersion must be a non-negative integer',
+        ),
+      );
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -97,7 +111,10 @@ export class OdontogramService {
       where: { id: patientId, isSimulated: true },
       select: { id: true },
     });
-    if (!patient) throw new NotFoundException('Patient not found');
+    if (!patient)
+      throw new NotFoundException(
+        apiError(ApiErrorCode.PATIENT_NOT_FOUND, 'Patient not found'),
+      );
   }
 
   private async lockPatient(
@@ -110,6 +127,9 @@ export class OdontogramService {
       WHERE "id" = ${patientId} AND "isSimulated" = true
       FOR UPDATE
     `;
-    if (patients.length === 0) throw new NotFoundException('Patient not found');
+    if (patients.length === 0)
+      throw new NotFoundException(
+        apiError(ApiErrorCode.PATIENT_NOT_FOUND, 'Patient not found'),
+      );
   }
 }

@@ -80,6 +80,7 @@ describe('OdontogramService', () => {
     await expect(service.getCurrent(patientId)).rejects.toBeInstanceOf(
       NotFoundException,
     );
+    await expect(service.getCurrent(patientId)).rejects.toMatchObject({ response: { code: 'PATIENT_NOT_FOUND' } });
     expect(tx.odontogram.findUnique).not.toHaveBeenCalled();
   });
 
@@ -156,6 +157,9 @@ describe('OdontogramService', () => {
     await expect(
       service.replaceCurrent(patientId, { tooth: 'filled' }),
     ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.replaceCurrent(patientId, { tooth: 'filled' }),
+    ).rejects.toMatchObject({ response: { code: 'PATIENT_NOT_FOUND' } });
     expect(tx.odontogram.update).not.toHaveBeenCalled();
     expect(tx.odontogram.create).not.toHaveBeenCalled();
     expect(tx.odontogramRevision.create).not.toHaveBeenCalled();
@@ -175,6 +179,9 @@ describe('OdontogramService', () => {
     await expect(
       service.replaceCurrent(patientId, null as unknown as never),
     ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.replaceCurrent(patientId, null as unknown as never),
+    ).rejects.toMatchObject({ response: { code: 'INVALID_TEETH_STATES' } });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
@@ -202,6 +209,8 @@ describe('OdontogramService', () => {
     await expect(service.getVersions(patientId, { limit: 101 })).rejects.toBeInstanceOf(
       BadRequestException,
     );
+    await expect(service.getVersions(patientId, { limit: 101 })).rejects.toMatchObject({ response: { code: 'INVALID_HISTORY_LIMIT' } });
+    await expect(service.getVersions(patientId, { beforeVersion: -1 })).rejects.toMatchObject({ response: { code: 'INVALID_BEFORE_VERSION' } });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });

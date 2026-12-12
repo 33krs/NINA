@@ -11,6 +11,7 @@ import {
 import { OdontogramHistoryQueryDto } from './dto/odontogram-history-query.dto';
 import { ReplaceOdontogramDto } from './dto/replace-odontogram.dto';
 import { OdontogramService } from './odontogram.service';
+import { ApiErrorCode, apiError } from '../../common/api-error';
 import { CLINICAL_ROLES, Roles } from '../auth/access-boundary';
 
 @Controller('patients/:patientId/odontogram')
@@ -21,7 +22,10 @@ export class OdontogramController {
   @Get()
   async getCurrent(@Param('patientId', ParseUUIDPipe) patientId: string) {
     const current = await this.odontograms.getCurrent(patientId);
-    if (!current) throw new NotFoundException('Odontogram not found');
+    if (!current)
+      throw new NotFoundException(
+        apiError(ApiErrorCode.ODONTOGRAM_NOT_FOUND, 'Odontogram not found'),
+      );
     return current;
   }
 

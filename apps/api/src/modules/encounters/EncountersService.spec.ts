@@ -100,6 +100,9 @@ describe('EncountersService', () => {
 
     await expect(failure).rejects.toBeInstanceOf(NotFoundException);
     await expect(failure).rejects.toThrow('Appointment not found');
+    await expect(failure).rejects.toMatchObject({
+      response: { code: 'APPOINTMENT_NOT_FOUND' },
+    });
     expect(prisma.encounter.create).not.toHaveBeenCalled();
   });
 
@@ -113,6 +116,9 @@ describe('EncountersService', () => {
     await expect(service.create(input)).rejects.toBeInstanceOf(
       NotFoundException,
     );
+    await expect(service.create(input)).rejects.toMatchObject({
+      response: { code: 'APPOINTMENT_NOT_FOUND' },
+    });
     expect(prisma.encounter.create).not.toHaveBeenCalled();
   });
 });

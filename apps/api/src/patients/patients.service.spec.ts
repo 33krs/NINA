@@ -64,6 +64,9 @@ describe('PatientsService', () => {
     await expect(service.findOne('missing')).rejects.toBeInstanceOf(
       NotFoundException,
     );
+    await expect(service.findOne('missing')).rejects.toMatchObject({
+      response: { code: 'PATIENT_NOT_FOUND' },
+    });
   });
 
   it('treats a real patient as not found for every by-id operation', async () => {

@@ -16,6 +16,10 @@ import { AccessBoundaryGuard } from '../auth/access-boundary.guard';
 
 const { fetch } = globalThis;
 
+async function errorCode(response: Awaited<ReturnType<typeof fetch>>) {
+  return ((await response.json()) as { error: { code: string } }).error.code;
+}
+
 describe('appointment HTTP behavior (dependency doubles; access boundary overridden)', () => {
   const input = {
     patientId: '3dfc6dbf-c6f9-478b-b7dc-ff6d9a622137',
@@ -153,9 +157,20 @@ describe('appointment HTTP behavior (dependency doubles; access boundary overrid
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it.each([{ endTime: input.startTime }, { endTime: '2030-01-01T09:00:00Z' }])(
+    'names an inverted time range: %j',
+    async (patch) => {
+      const response = await post({ ...input, ...patch });
+      expect(response.status).toBe(400);
+      expect(await errorCode(response)).toBe('INVALID_TIME_RANGE');
+    },
+  );
+
   it('returns 404 for a missing patient without creating an appointment', async () => {
     transaction.patient.findUnique.mockResolvedValue(null);
-    expect((await post()).status).toBe(404);
+    const response = await post();
+    expect(response.status).toBe(404);
+    expect(await errorCode(response)).toBe('PATIENT_NOT_FOUND');
     expect(transaction.appointment.create).not.toHaveBeenCalled();
     expect(owners.size).toBe(0);
   });
@@ -164,6 +179,9 @@ describe('appointment HTTP behavior (dependency doubles; access boundary overrid
     redis.set.mockRejectedValue(new Error('private Redis details'));
     const response = await post();
     expect(response.status).toBe(503);
+    expect(await errorCode(response.clone())).toBe(
+      'RESERVATION_SERVICE_UNAVAILABLE',
+    );
     expect(await response.text()).not.toContain('private Redis details');
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
@@ -184,6 +202,11 @@ describe('appointment HTTP behavior (dependency doubles; access boundary overrid
       );
       const response = await post();
       expect(response.status).toBe(status);
+      expect(await errorCode(response.clone())).toBe(
+        status === 409
+          ? 'APPOINTMENT_SLOT_TAKEN'
+          : 'APPOINTMENT_RESERVATION_FAILED',
+      );
       expect(await response.text()).not.toContain('private DB details');
       expect(owners.size).toBe(0);
     },
@@ -226,7 +249,9 @@ describe('appointment HTTP behavior (dependency doubles; access boundary overrid
     const first = post();
     try {
       await started;
-      expect((await post()).status).toBe(409);
+      const clash = await post();
+      expect(clash.status).toBe(409);
+      expect(await errorCode(clash)).toBe('APPOINTMENT_SLOT_BEING_RESERVED');
       expect(
         (
           await post({

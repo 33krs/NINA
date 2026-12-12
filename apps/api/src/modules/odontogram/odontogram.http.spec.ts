@@ -82,6 +82,13 @@ describe('odontogram HTTP behavior (dependency doubles; access boundary overridd
     const response = await get(`/patients/${patientId}/odontogram`);
 
     expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({
+      error: {
+        statusCode: 404,
+        code: 'ODONTOGRAM_NOT_FOUND',
+        message: 'Odontogram not found',
+      },
+    });
     expect(service.getCurrent).toHaveBeenCalledWith(patientId);
     expect(service.replaceCurrent).not.toHaveBeenCalled();
   });

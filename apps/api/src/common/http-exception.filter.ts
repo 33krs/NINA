@@ -7,6 +7,7 @@ import {
   type ExceptionFilter,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { API_ERROR_CODE_FORMAT } from './api-error';
 
 export interface ApiErrorBody {
   statusCode: number;
@@ -14,7 +15,6 @@ export interface ApiErrorBody {
   message: string;
 }
 
-const CODE_FORMAT = /^[A-Z][A-Z0-9_]*$/;
 const UNEXPECTED_STATUS = 500;
 
 function statusText(statusCode: number): string {
@@ -54,7 +54,7 @@ function describeHttpException(exception: HttpException): ApiErrorBody {
   return {
     statusCode,
     code:
-      typeof code === 'string' && CODE_FORMAT.test(code)
+      typeof code === 'string' && API_ERROR_CODE_FORMAT.test(code)
         ? code
         : violations && statusCode === 400
           ? 'VALIDATION_FAILED'
