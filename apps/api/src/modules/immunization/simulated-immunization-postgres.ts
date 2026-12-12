@@ -14,6 +14,18 @@ export interface SimulatedImmunizationDatabase {
   transaction<T>(work: (tx: SimulationTransaction) => Promise<T>): Promise<T>;
 }
 
+const FAMILY_LINK_CONSTRAINT = 'Patient_familyId_isSimulated_fkey';
+
+/**
+ * A patient linked to a family can only change its simulated marker together
+ * with that family. Classification never touches the link, so it is refused.
+ */
+function blockedByFamilyLink(error: unknown): boolean {
+  return (
+    error instanceof Error && error.message.includes(FAMILY_LINK_CONSTRAINT)
+  );
+}
+
 /** Internal adapter; callers must supply an authenticated actor. */
 export class SimulatedImmunizationPostgresRepository implements SimulatedImmunizationRepository {
   constructor(private readonly database: SimulatedImmunizationDatabase) {}
@@ -23,10 +35,16 @@ export class SimulatedImmunizationPostgresRepository implements SimulatedImmuniz
     actorId: string,
   ): Promise<boolean> {
     return this.database.transaction(async (tx) => {
-      const updated = await tx.execute(Prisma.sql`
+      const updated = await tx
+        .execute(
+          Prisma.sql`
         UPDATE "Patient" SET "isSimulated" = true
         WHERE "id" = ${patientId} AND "isSimulated" = false
-      `);
+      `,
+        )
+        .catch((error: unknown) => {
+          throw blockedByFamilyLink(error) ? new ConflictException() : error;
+        });
       if (updated === 0) {
         const patients = await tx.queryPatient(Prisma.sql`
           SELECT "isSimulated" FROM "Patient" WHERE "id" = ${patientId}

@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { PatientsService } from './patients.service';
 
@@ -21,6 +21,9 @@ describe('PatientsService', () => {
       findUnique: jest.fn<() => Promise<unknown>>(),
       update: jest.fn<() => Promise<unknown>>(),
       delete: jest.fn<() => Promise<unknown>>(),
+    },
+    family: {
+      findUnique: jest.fn<() => Promise<unknown>>(),
     },
   };
 
@@ -50,6 +53,111 @@ describe('PatientsService', () => {
         dateOfBirth: new Date('1990-01-01T00:00:00.000Z'),
         isSimulated: true,
       },
+    });
+  });
+
+  describe('family link', () => {
+    const FAMILY_ID = '11111111-1111-4111-8111-111111111111';
+    const newPatient = {
+      rut: patient.rut,
+      firstName: patient.firstName,
+      lastName: patient.lastName,
+      dateOfBirth: '1990-01-01T00:00:00.000Z',
+    };
+
+    it('links a new patient to a simulated family', async () => {
+      prisma.family.findUnique.mockResolvedValue({ id: FAMILY_ID });
+      prisma.patient.create.mockResolvedValue(patient);
+
+      await service.create({ ...newPatient, familyId: FAMILY_ID });
+
+      expect(prisma.family.findUnique).toHaveBeenCalledWith({
+        where: { id: FAMILY_ID, isSimulated: true },
+        select: { id: true },
+      });
+      expect(prisma.patient.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          familyId: FAMILY_ID,
+          isSimulated: true,
+        }),
+      });
+    });
+
+    it('refuses a missing or real family on create and creates nothing', async () => {
+      prisma.family.findUnique.mockResolvedValue(null);
+
+      const attempt = service.create({ ...newPatient, familyId: FAMILY_ID });
+      await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+      await expect(attempt).rejects.toMatchObject({
+        response: {
+          code: 'INVALID_FAMILY_REFERENCE',
+          message: `Family with id ${FAMILY_ID} was not found`,
+        },
+      });
+      expect(prisma.patient.create).not.toHaveBeenCalled();
+    });
+
+    it('does not look up a family when none is given', async () => {
+      prisma.patient.create.mockResolvedValue(patient);
+      prisma.patient.findUnique.mockResolvedValue(patient);
+      prisma.patient.update.mockResolvedValue(patient);
+
+      await service.create(newPatient);
+      await service.update('patient-id', { firstName: 'Grace' });
+
+      expect(prisma.family.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('keeps an explicit null familyId as before, without a lookup', async () => {
+      prisma.patient.create.mockResolvedValue(patient);
+      prisma.patient.findUnique.mockResolvedValue(patient);
+      prisma.patient.update.mockResolvedValue(patient);
+
+      await service.create({ ...newPatient, familyId: null } as never);
+      await service.update('patient-id', { familyId: null } as never);
+
+      expect(prisma.family.findUnique).not.toHaveBeenCalled();
+      expect(prisma.patient.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ familyId: null }),
+      });
+      expect(prisma.patient.update).toHaveBeenCalledWith({
+        where: { id: 'patient-id', isSimulated: true },
+        data: { familyId: null },
+      });
+    });
+
+    it('links an existing patient to a simulated family', async () => {
+      prisma.patient.findUnique.mockResolvedValue(patient);
+      prisma.family.findUnique.mockResolvedValue({ id: FAMILY_ID });
+      prisma.patient.update.mockResolvedValue(patient);
+
+      await service.update('patient-id', { familyId: FAMILY_ID });
+
+      expect(prisma.patient.update).toHaveBeenCalledWith({
+        where: { id: 'patient-id', isSimulated: true },
+        data: { familyId: FAMILY_ID },
+      });
+    });
+
+    it('refuses a missing or real family on update and changes nothing', async () => {
+      prisma.patient.findUnique.mockResolvedValue(patient);
+      prisma.family.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.update('patient-id', { familyId: FAMILY_ID }),
+      ).rejects.toMatchObject({
+        response: { code: 'INVALID_FAMILY_REFERENCE' },
+      });
+      expect(prisma.patient.update).not.toHaveBeenCalled();
+    });
+
+    it('reports a missing patient before judging the family', async () => {
+      prisma.patient.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.update('missing', { familyId: FAMILY_ID }),
+      ).rejects.toMatchObject({ response: { code: 'PATIENT_NOT_FOUND' } });
+      expect(prisma.family.findUnique).not.toHaveBeenCalled();
     });
   });
 

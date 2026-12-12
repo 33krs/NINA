@@ -1,4 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
+import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   SimulatedImmunizationPostgresRepository,
@@ -39,6 +40,51 @@ describe('SimulatedImmunizationPostgresRepository', () => {
     expect(query.mock.calls[0][0]).toMatchObject({
       values: [record.patientId],
     });
+  });
+  it('turns the family link constraint into a conflict and writes no event', async () => {
+    const execute = jest.fn(async (query: Prisma.Sql) => {
+      void query;
+      throw Object.assign(
+        new Error(
+          'violates foreign key constraint "Patient_familyId_isSimulated_fkey"',
+        ),
+        { code: 'P2010', meta: { code: '23503' } },
+      );
+    });
+    const repository = new SimulatedImmunizationPostgresRepository({
+      query: async () => [],
+      transaction: async (work) =>
+        work({
+          execute,
+          queryPatient: async () => [],
+          queryRecord: async () => [],
+        }),
+    });
+
+    await expect(
+      repository.markPatientSimulated('patient-1', 'actor'),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+  it('lets any other database failure through unchanged', async () => {
+    const failure = Object.assign(new Error('connection lost'), {
+      code: 'P1001',
+    });
+    const repository = new SimulatedImmunizationPostgresRepository({
+      query: async () => [],
+      transaction: async (work) =>
+        work({
+          execute: async () => {
+            throw failure;
+          },
+          queryPatient: async () => [],
+          queryRecord: async () => [],
+        }),
+    });
+
+    await expect(
+      repository.markPatientSimulated('patient-1', 'actor'),
+    ).rejects.toBe(failure);
   });
   it('does not write an event when classification changes nothing', async () => {
     const execute = jest.fn(async (query: Prisma.Sql) => {
