@@ -209,7 +209,7 @@ describe('local HTTPS bootstrap', () => {
 
       expect(await send('GET', '/patients', undefined, cookie)).toMatchObject({
         status: 200,
-        body: '[]',
+        body: '{"data":[]}',
       });
       expect(findAll).toHaveBeenCalledTimes(1);
       expect(

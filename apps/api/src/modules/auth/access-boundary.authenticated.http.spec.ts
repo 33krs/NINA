@@ -191,8 +191,11 @@ describe('access boundary with verified browser sessions', () => {
       const response = await call('GET', '/patients');
       expect(response.status).toBe(401);
       expect(await response.json()).toEqual({
-        statusCode: 401,
-        message: 'Unauthorized',
+        error: {
+          statusCode: 401,
+          code: 'UNAUTHORIZED',
+          message: 'Unauthorized',
+        },
       });
       expect(verifier.verifySession).not.toHaveBeenCalled();
       expect(clinical.findAll).not.toHaveBeenCalled();
@@ -282,7 +285,7 @@ describe('access boundary with verified browser sessions', () => {
         token: TOKENS.instructor,
       });
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual(session('INSTRUCTOR'));
+      expect(await response.json()).toEqual({ data: session('INSTRUCTOR') });
     });
   });
 

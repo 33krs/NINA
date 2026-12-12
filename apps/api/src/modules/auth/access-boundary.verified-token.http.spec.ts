@@ -606,7 +606,7 @@ describe('access boundary with real RS256 access tokens (service doubles)', () =
       cookie(tokens.INSTRUCTOR),
     );
     expect(r.status).toBe(200);
-    const body = JSON.parse(r.body) as VerifiedAccessSession;
+    const body = (JSON.parse(r.body) as { data: VerifiedAccessSession }).data;
     expect(body.account.role).toBe('INSTRUCTOR');
     expect(typeof body.sessionId).toBe('string');
     expect(Object.keys(body).sort()).toEqual(['account', 'sessionId']);

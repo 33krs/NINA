@@ -111,8 +111,7 @@ describe('appointment HTTP behavior (dependency doubles; access boundary overrid
     const response = await post();
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({
-      patientId: input.patientId,
-      status: 'PENDING',
+      data: { patientId: input.patientId, status: 'PENDING' },
     });
     expect(redis.set).toHaveBeenCalledWith(
       expect.any(String),
