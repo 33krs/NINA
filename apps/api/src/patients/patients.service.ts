@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { CreatePatientDto } from './dto/create-patient.dto';
 import { ListPatientsQueryDto } from './dto/list-patients-query.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
@@ -61,35 +61,69 @@ export class PatientsService {
   async findAll({ search, page = 1 }: ListPatientsQueryDto) {
     const terms =
       search?.trim().split(/\s+/).filter(Boolean).map(escapeLike) ?? [];
-    const where: Prisma.PatientWhereInput = {
-      ...SIMULATED,
-      ...(terms.length === 0
-        ? {}
-        : {
-            AND: terms.map((term) => ({
-              OR: [
-                { rut: { contains: term, mode: 'insensitive' as const } },
-                { firstName: { contains: term, mode: 'insensitive' as const } },
-                { lastName: { contains: term, mode: 'insensitive' as const } },
-              ],
-            })),
-          }),
-    };
-    // One snapshot, so a concurrent write cannot make the page and its total
-    // disagree.
+    const skip = (page - 1) * PATIENTS_PAGE_SIZE;
+    const { items, total } =
+      terms.length === 0
+        ? await this.listPage(skip)
+        : await this.searchPage(terms, skip);
+    return paginated(items, { total, page, pageSize: PATIENTS_PAGE_SIZE });
+  }
+
+  // One snapshot, so a concurrent write cannot make the page and its total
+  // disagree.
+  private async listPage(skip: number) {
     const [items, total] = await this.prisma.$transaction(
       [
         this.prisma.patient.findMany({
-          where,
+          where: SIMULATED,
           orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }],
-          skip: (page - 1) * PATIENTS_PAGE_SIZE,
+          skip,
           take: PATIENTS_PAGE_SIZE,
         }),
-        this.prisma.patient.count({ where }),
+        this.prisma.patient.count({ where: SIMULATED }),
       ],
       { isolationLevel: 'RepeatableRead' },
     );
-    return paginated(items, { total, page, pageSize: PATIENTS_PAGE_SIZE });
+    return { items, total };
+  }
+
+  // Prisma's `contains` cannot call `unaccent`, so a search resolves its page
+  // of ids and its total in SQL and then reads the rows through Prisma, which
+  // keeps the response shape of the plain list. The search text only ever
+  // travels as a parameter. All three reads share one snapshot.
+  private searchPage(terms: string[], skip: number) {
+    const matches = Prisma.join(
+      terms.map((term) => {
+        const pattern = `%${term}%`;
+        return Prisma.sql`(p."rut" ILIKE ${pattern}
+          OR unaccent(p."firstName") ILIKE unaccent(${pattern})
+          OR unaccent(p."lastName") ILIKE unaccent(${pattern}))`;
+      }),
+      ' AND ',
+    );
+    const filter = Prisma.sql`FROM "Patient" p WHERE p."isSimulated" AND ${matches}`;
+    return this.prisma.$transaction(
+      async (tx) => {
+        const [{ total }] = await tx.$queryRaw<{ total: number }[]>(
+          Prisma.sql`SELECT count(*)::int AS total ${filter}`,
+        );
+        const ids = (
+          await tx.$queryRaw<{ id: string }[]>(
+            Prisma.sql`SELECT p."id" ${filter}
+              ORDER BY p."lastName" ASC, p."firstName" ASC, p."id" ASC
+              LIMIT ${PATIENTS_PAGE_SIZE} OFFSET ${skip}`,
+          )
+        ).map(({ id }) => id);
+        if (ids.length === 0) return { items: [], total };
+        const rows = await tx.patient.findMany({ where: { id: { in: ids } } });
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        return {
+          items: ids.flatMap((id) => byId.get(id) ?? []),
+          total,
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
 
   async findOne(id: string) {
