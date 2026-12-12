@@ -126,8 +126,16 @@ describe('simulation HTTP admission', () => {
         .status,
     ).toBe(400);
   });
-  it('allows instructor classification and rejects invalid dates and duplicate keys', async () => {
+  it('rejects instructor classification', async () => {
+    classify.mockClear();
     role = 'INSTRUCTOR';
+    expect(
+      (await post('/classify', JSON.stringify({ patientId }))).status,
+    ).toBe(401);
+    expect(classify).not.toHaveBeenCalled();
+  });
+  it('allows administrator classification and rejects invalid dates and duplicate keys', async () => {
+    role = 'ADMIN';
     expect(
       (await post('/classify', JSON.stringify({ patientId }))).status,
     ).toBe(204);

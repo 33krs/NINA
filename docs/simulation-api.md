@@ -7,7 +7,7 @@ All operations require a valid NINA browser access session, the configured same 
 | Operation | Path | JSON body | Roles |
 | --- | --- | --- | --- |
 | List simulated patients | `/simulation/patients/list` | `{}` | Student, instructor, administrator |
-| Classify a patient as simulated | `/simulation/patients/classify` | `patientId` | Instructor, administrator |
+| Classify a patient as simulated | `/simulation/patients/classify` | `patientId` | Administrator |
 | List simulated immunizations | `/simulation/immunizations/list` | `patientId` | Student, instructor, administrator |
 | Register simulated immunization | `/simulation/immunizations/register` | `patientId`, `vaccineCode`, `dateAdministered` (`YYYY-MM-DD`) | Student, instructor, administrator |
 

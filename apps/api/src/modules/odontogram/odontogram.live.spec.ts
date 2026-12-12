@@ -617,6 +617,14 @@ postgres15(
               patientId: otherPatientId,
             })
           ).status,
+        ).toBe(401);
+        await baselineDb.$executeRaw`UPDATE "User" SET "role" = 'ADMIN' WHERE "id" = ${actorId}::uuid`;
+        expect(
+          (
+            await post('/simulation/patients/classify', {
+              patientId: otherPatientId,
+            })
+          ).status,
         ).toBe(204);
         await baselineDb.$executeRaw`UPDATE "AuthSession" SET "revokedAt" = NOW() WHERE "id" = ${sessionId}::uuid`;
         expect((await post('/simulation/patients/list', {})).status).toBe(401);

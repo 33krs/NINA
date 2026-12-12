@@ -32,15 +32,23 @@ describe('SimulationAccessPolicy', () => {
       expect(verifySession).toHaveBeenCalledTimes(2);
     },
   );
-  it.each(['INSTRUCTOR', 'ADMIN'] as const)(
-    '%s can classify patients',
+  it('lets only an administrator classify patients', async () => {
+    const policy = new SimulationAccessPolicy({
+      verifySession: async () => session('ADMIN'),
+    });
+    expect(await policy.authorize('token', SIMULATION_ACTION.CLASSIFY)).toEqual(
+      session('ADMIN'),
+    );
+  });
+  it.each(['STUDENT', 'INSTRUCTOR'] as const)(
+    '%s cannot classify patients',
     async (role) => {
       const policy = new SimulationAccessPolicy({
         verifySession: async () => session(role),
       });
       expect(
         await policy.authorize('token', SIMULATION_ACTION.CLASSIFY),
-      ).toEqual(session(role));
+      ).toBeNull();
     },
   );
   it('rechecks the current role instead of caching prior authorization', async () => {
@@ -55,6 +63,26 @@ describe('SimulationAccessPolicy', () => {
     expect(
       await policy.authorize('token', SIMULATION_ACTION.CLASSIFY),
     ).toBeNull();
+  });
+  it.each([
+    'admin',
+    'ADMIN ',
+    ' ADMIN',
+    'Admin',
+    '',
+    null,
+    undefined,
+    ['ADMIN'],
+  ])('denies every action for the invalid role %j', async (role) => {
+    const policy = new SimulationAccessPolicy({
+      verifySession: async () =>
+        ({
+          sessionId: 'session',
+          account: { id: 'account', username: 'user', role, authVersion: 0 },
+        }) as unknown as VerifiedAccessSession,
+    });
+    for (const action of Object.values(SIMULATION_ACTION))
+      expect(await policy.authorize('token', action)).toBeNull();
   });
   it('rejects student classification, missing sessions, unknown actions and verification failures', async () => {
     const verifySession = jest
