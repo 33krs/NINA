@@ -127,6 +127,7 @@ describe('simulation HTTP admission', () => {
     ).toBe(400);
   });
   it('rejects instructor classification', async () => {
+    classify.mockClear();
     role = 'INSTRUCTOR';
     expect(
       (await post('/classify', JSON.stringify({ patientId }))).status,
