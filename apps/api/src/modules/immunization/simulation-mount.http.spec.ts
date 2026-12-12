@@ -114,13 +114,14 @@ describe('mounted simulation routes', () => {
     expect(
       (await post('/simulation/patients/classify', token, { patientId }))
         .status,
-    ).toBe(204);
-    expect(markPatientSimulated).toHaveBeenCalledWith(patientId, owner);
+    ).toBe(401);
+    expect(markPatientSimulated).not.toHaveBeenCalled();
     role = 'ADMIN';
     expect(
       (await post('/simulation/patients/classify', token, { patientId }))
         .status,
     ).toBe(204);
+    expect(markPatientSimulated).toHaveBeenCalledWith(patientId, owner);
     revoked = true;
     expect((await post('/simulation/patients/list', token, {})).status).toBe(
       401,

@@ -29,10 +29,9 @@ export class SimulationAccessPolicy {
         action === SIMULATION_ACTION.REGISTER
       )
         return session;
-      if (
-        action === SIMULATION_ACTION.CLASSIFY &&
-        (role === 'INSTRUCTOR' || role === 'ADMIN')
-      )
+      // Classification irreversibly opens a real patient row to every role
+      // (decision D6), so only an administrator may do it.
+      if (action === SIMULATION_ACTION.CLASSIFY && role === 'ADMIN')
         return session;
       return null;
     } catch {

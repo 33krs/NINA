@@ -32,15 +32,23 @@ describe('SimulationAccessPolicy', () => {
       expect(verifySession).toHaveBeenCalledTimes(2);
     },
   );
-  it.each(['INSTRUCTOR', 'ADMIN'] as const)(
-    '%s can classify patients',
+  it('lets only an administrator classify patients', async () => {
+    const policy = new SimulationAccessPolicy({
+      verifySession: async () => session('ADMIN'),
+    });
+    expect(await policy.authorize('token', SIMULATION_ACTION.CLASSIFY)).toEqual(
+      session('ADMIN'),
+    );
+  });
+  it.each(['STUDENT', 'INSTRUCTOR'] as const)(
+    '%s cannot classify patients',
     async (role) => {
       const policy = new SimulationAccessPolicy({
         verifySession: async () => session(role),
       });
       expect(
         await policy.authorize('token', SIMULATION_ACTION.CLASSIFY),
-      ).toEqual(session(role));
+      ).toBeNull();
     },
   );
   it('rechecks the current role instead of caching prior authorization', async () => {

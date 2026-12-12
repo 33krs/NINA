@@ -175,10 +175,11 @@ creation always stores `isSimulated = true`, and a body that sends
 `isSimulated` is rejected with 400. Real patients answer 404 everywhere: patient
 reads and edits, encounter creation from their appointments, appointment
 reservations, and odontogram reads, writes, and history. The one path out of
-that state is `POST /simulation/patients/classify` (instructor or administrator):
-it irreversibly marks a real patient as simulated, after which every role can
-read and edit the full patient row. Whether that route stays is an open
-decision.
+that state is `POST /simulation/patients/classify` (administrator only,
+decision D6, 2026-12-12): it irreversibly marks a real patient as simulated,
+after which every role can read and edit the full patient row. Instructors and
+students receive 401, and each classification is recorded in the audit history
+with the acting administrator.
 
 Still denied for every role: `DELETE /patients/:id` (decision pending) and all
 `/families` routes (families have no simulated marker yet).
