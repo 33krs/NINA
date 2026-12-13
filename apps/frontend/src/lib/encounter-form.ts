@@ -20,6 +20,7 @@ const SOAP_FIELDS = [
   'soapAssessment',
   'soapPlan',
 ] as const;
+type SoapField = (typeof SOAP_FIELDS)[number];
 
 /** What the encounter form collects: the status and the four SOAP sections as text. */
 export interface EncounterFormValues {
@@ -65,8 +66,11 @@ export type CreateEncounterInput = {
   status: EncounterStatus;
 } & Partial<Record<(typeof SOAP_FIELDS)[number], string>>;
 
-/** The body of PATCH /encounters/:id: the status and every section, so a section can be emptied. */
-export type UpdateEncounterInput = EncounterFormValues;
+/**
+ * The body of PATCH /encounters/:id: only what the user changed. An emptied
+ * section is sent as empty text, so it can still be emptied.
+ */
+export type UpdateEncounterInput = Partial<EncounterFormValues>;
 
 export type EncounterResult<Input> =
   { ok: true; input: Input } | { ok: false; errors: EncounterFormErrors };
@@ -95,24 +99,31 @@ export function createEncounterInput(
   return { ok: true, input };
 }
 
-/** The body that edits an encounter, checked the way UpdateEncounterDto does. */
+/**
+ * The body that edits an encounter, checked the way UpdateEncounterDto does:
+ * only the status and the sections that differ from `initial`, the values the
+ * form was opened with. A section saved from another tab since then is not
+ * written back with the text this form saw, as sending all of them would; the
+ * API leaves out of the write whatever the body leaves out. When both tabs
+ * change the same section the last save wins: the API has no version to check.
+ * The text is sent as written, never trimmed (it is clinical), and a section
+ * with no text counts as empty whichever way it was left. The body is empty when
+ * nothing changed.
+ */
 export function updateEncounterInput(
   values: EncounterFormValues,
+  initial: EncounterFormValues,
 ): EncounterResult<UpdateEncounterInput> {
   if (!knownStatus(values.status))
     return { ok: false, errors: { status: 'Elige un estado válido.' } };
-  const text = (field: (typeof SOAP_FIELDS)[number]) =>
-    hasText(values[field]) ? values[field] : '';
-  return {
-    ok: true,
-    input: {
-      status: values.status,
-      soapSubjective: text('soapSubjective'),
-      soapObjective: text('soapObjective'),
-      soapAssessment: text('soapAssessment'),
-      soapPlan: text('soapPlan'),
-    },
-  };
+  const text = (form: EncounterFormValues, field: SoapField) =>
+    hasText(form[field]) ? form[field] : '';
+  const input: UpdateEncounterInput = {};
+  if (values.status !== initial.status) input.status = values.status;
+  for (const field of SOAP_FIELDS)
+    if (text(values, field) !== text(initial, field))
+      input[field] = text(values, field);
+  return { ok: true, input };
 }
 
 /** Whether the API still lets the encounter be edited: only a completed one is locked. */

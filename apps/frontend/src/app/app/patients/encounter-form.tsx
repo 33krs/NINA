@@ -40,9 +40,11 @@ export function EncounterForm({
   ...target
 }: Readonly<{ patientId: string; onDone: () => void } & Target>) {
   const queryClient = useQueryClient();
-  const [values, setValues] = useState<EncounterFormValues>(() =>
+  // What the form was opened with: an edit sends only what differs from it.
+  const [initial] = useState<EncounterFormValues>(() =>
     target.encounter ? encounterFormOf(target.encounter) : newEncounterForm(),
   );
+  const [values, setValues] = useState<EncounterFormValues>(initial);
   const [errors, setErrors] = useState<EncounterFormErrors>({});
   // A save can finish after its form is gone: another appointment's form was
   // opened meanwhile, or this one was closed and opened again. The callbacks of
@@ -96,10 +98,14 @@ export function EncounterForm({
       onSubmit={(event) => {
         event.preventDefault();
         const result = target.encounter
-          ? updateEncounterInput(values)
+          ? updateEncounterInput(values, initial)
           : createEncounterInput(target.appointmentId, values);
         setErrors(result.ok ? {} : result.errors);
-        if (result.ok) save.mutate(result.input);
+        if (!result.ok) return;
+        // Nothing changed, so there is nothing to save: the form just closes.
+        if (target.encounter && Object.keys(result.input).length === 0)
+          onDone();
+        else save.mutate(result.input);
       }}
     >
       <label className="flex flex-col gap-1">

@@ -113,53 +113,100 @@ test('an appointment that is not a UUID or a status the API does not know is ref
   });
 });
 
-test('an edit sends the status and all four sections, so a section can be emptied', () => {
-  const result = updateEncounterInput({
-    ...filled,
-    soapObjective: '',
-    soapAssessment: '  ',
-  });
-  assert.deepEqual(result, {
+test('an edit that changes nothing sends nothing', () => {
+  assert.deepEqual(updateEncounterInput(filled, filled), {
     ok: true,
-    input: {
-      status: 'IN_PROGRESS',
-      soapSubjective: 'Dolor al masticar',
-      soapObjective: '',
-      soapAssessment: '',
-      soapPlan: 'Obturación',
-    },
+    input: {},
   });
 });
 
-test('an edit also sends the text as written, not trimmed', () => {
-  const result = updateEncounterInput({
-    ...filled,
-    soapPlan: '  Control\n  en 7 días ',
+test('an edit sends only what changed, so a section edited elsewhere is not written back', () => {
+  assert.deepEqual(
+    updateEncounterInput(
+      { ...filled, soapObjective: 'Caries en 36 y 37' },
+      filled,
+    ),
+    { ok: true, input: { soapObjective: 'Caries en 36 y 37' } },
+  );
+  assert.deepEqual(
+    updateEncounterInput({ ...filled, status: 'COMPLETED' }, filled),
+    { ok: true, input: { status: 'COMPLETED' } },
+  );
+});
+
+test('an edit sends every section that changed, and only those', () => {
+  const result = updateEncounterInput(
+    { ...filled, soapSubjective: 'Sin dolor', soapPlan: 'Control' },
+    filled,
+  );
+  assert.deepEqual(result, {
+    ok: true,
+    input: { soapSubjective: 'Sin dolor', soapPlan: 'Control' },
   });
+});
+
+test('an edit sends an emptied section as empty text, so a section can be emptied', () => {
+  const result = updateEncounterInput(
+    { ...filled, soapObjective: '', soapAssessment: '  ' },
+    filled,
+  );
+  assert.deepEqual(result, {
+    ok: true,
+    input: { soapObjective: '', soapAssessment: '' },
+  });
+});
+
+test('an edit sends the text as written, not trimmed', () => {
+  const result = updateEncounterInput(
+    { ...filled, soapPlan: '  Control\n  en 7 días ' },
+    filled,
+  );
   assert.equal(result.input.soapPlan, '  Control\n  en 7 días ');
 });
 
-test('an edit never carries the fields that are fixed when the encounter is created', () => {
-  const result = updateEncounterInput({
-    ...filled,
-    patientId: 'p',
-    appointmentId: APPOINTMENT,
-    date: '2026-01-01',
-  });
-  assert.deepEqual(Object.keys(result.input).sort(), [
-    'soapAssessment',
-    'soapObjective',
-    'soapPlan',
-    'soapSubjective',
-    'status',
-  ]);
+test('a change in the spaces of a section counts as a change, because the text is clinical', () => {
+  assert.deepEqual(
+    updateEncounterInput({ ...filled, soapPlan: 'Obturación ' }, filled),
+    { ok: true, input: { soapPlan: 'Obturación ' } },
+  );
 });
 
-test('an edit with an unknown status is refused', () => {
-  assert.deepEqual(updateEncounterInput({ ...filled, status: 'DONE' }), {
-    ok: false,
-    errors: { status: 'Elige un estado válido.' },
+test('a section that had no text and still has none is not sent, however it was left', () => {
+  const empty = { ...filled, soapPlan: '' };
+  assert.deepEqual(updateEncounterInput({ ...empty, soapPlan: '   ' }, empty), {
+    ok: true,
+    input: {},
   });
+});
+
+test('an edit never carries the fields that are fixed when the encounter is created', () => {
+  const result = updateEncounterInput(
+    {
+      ...filled,
+      status: 'COMPLETED',
+      soapPlan: 'Control',
+      patientId: 'p',
+      appointmentId: APPOINTMENT,
+      date: '2026-01-01',
+    },
+    filled,
+  );
+  assert.deepEqual(Object.keys(result.input).sort(), ['soapPlan', 'status']);
+});
+
+test('an edit with an unknown status is refused, changed or not', () => {
+  const refused = { ok: false, errors: { status: 'Elige un estado válido.' } };
+  assert.deepEqual(
+    updateEncounterInput({ ...filled, status: 'DONE' }, filled),
+    refused,
+  );
+  assert.deepEqual(
+    updateEncounterInput(
+      { ...filled, status: 'DONE' },
+      { ...filled, status: 'DONE' },
+    ),
+    refused,
+  );
 });
 
 test('every status is accepted by both bodies', () => {
@@ -168,7 +215,7 @@ test('every status is accepted by both bodies', () => {
       createEncounterInput(APPOINTMENT, { ...filled, status }).ok,
       true,
     );
-    assert.equal(updateEncounterInput({ ...filled, status }).ok, true);
+    assert.equal(updateEncounterInput({ ...filled, status }, filled).ok, true);
   }
 });
 

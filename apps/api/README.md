@@ -351,7 +351,11 @@ that is not a UUID answers 400. No data is sent to the real RNI. The unused
 `Immunization` model is left untouched.
 
 **Encounter edit.** `PATCH /encounters/:id` edits the four SOAP fields and moves
-`status` to any `EncounterStatus` (an explicit `null` status is rejected with 400). Nothing else is editable: `patientId`, `appointmentId`,
+`status` to any `EncounterStatus` (an explicit `null` status is rejected with 400).
+A body may carry any of them: what it leaves out stays as it was, and a section is
+emptied by sending it as empty text. The frontend sends only what the user
+changed, so a section saved from another tab is not written back. There is no
+version check: when two tabs change the same section the last save wins. Nothing else is editable: `patientId`, `appointmentId`,
 `professionalId`, and `date` are fixed at creation, and a body that sends them
 is rejected with 400 `VALIDATION_FAILED`. A `COMPLETED` encounter cannot be
 edited at all, `status` included, and answers 409 `ENCOUNTER_COMPLETED`; the
