@@ -19,7 +19,7 @@ export class CreatePatientDto {
   @IsNotEmpty()
   lastName!: string;
 
-  @IsDateString()
+  @IsDateString({ strict: true })
   dateOfBirth!: string;
 
   @IsOptional()
