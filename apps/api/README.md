@@ -269,6 +269,25 @@ answers 400, and any other query parameter answers 400 `VALIDATION_FAILED`.
 Before this change the route returned every encounter in `data`, with no `meta`
 and no query validation.
 
+**Immunizations.** `GET /patients/:id/immunizations?page=` and
+`POST /patients/:id/immunizations` are open to every clinical role and work only
+with simulated patients. They use the same store as
+`/simulation/immunizations/*` and `/practice`, so a record registered through
+one entry point is listed by the other. `POST` takes
+`{ "vaccineCode", "dateAdministered" }` under the same rules as the simulation
+route (vaccine code nonblank, at most 120 characters, no control characters;
+`dateAdministered` a real date as `YYYY-MM-DD`; any other field answers 400
+`VALIDATION_FAILED`). It answers 201 with
+`{ "data": { "id", "patientId", "vaccineCode", "dateAdministered", "payloadRNI" } }`.
+The record, its simulated RNI payload (`docs/rni-payload.md`) and the audit
+event with the verified actor are written in one transaction. `GET` pages like
+the encounter history (20 per page, the same `page` rule, one repeatable-read
+transaction), newest `dateAdministered` first with ties broken by `id`,
+descending. Records registered before the payload existed list `payloadRNI` as
+`null`. A real or missing patient answers 404 `PATIENT_NOT_FOUND`, and an `id`
+that is not a UUID answers 400. No data is sent to the real RNI. The unused
+`Immunization` model is left untouched.
+
 **Encounter edit.** `PATCH /encounters/:id` edits the four SOAP fields and moves
 `status` to any `EncounterStatus` (an explicit `null` status is rejected with 400). Nothing else is editable: `patientId`, `appointmentId`,
 `professionalId`, and `date` are fixed at creation, and a body that sends them

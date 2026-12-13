@@ -9,6 +9,7 @@ import { PrismaService } from './prisma/prisma.service';
 import { AppointmentsModule } from './modules/appointments/appointments.module';
 import { EncountersModule } from './modules/encounters/encounters.module';
 import { OdontogramModule } from './modules/odontogram/odontogram.module';
+import { ImmunizationModule } from './modules/immunization/immunization.module';
 import { SimulatedImmunizationModule } from './modules/immunization/simulated-immunization.module';
 import { validationException } from './common/validation-exception';
 import { RejectNullBytesPipe } from './common/reject-null-bytes.pipe';
@@ -29,6 +30,7 @@ import {
     EncountersModule,
     OdontogramModule,
     SimulatedImmunizationModule,
+    ImmunizationModule,
   ],
   controllers: [AppController],
   providers: [
