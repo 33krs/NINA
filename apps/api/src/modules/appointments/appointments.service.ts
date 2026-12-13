@@ -13,11 +13,15 @@ import { AppointmentLockService } from './appointment-lock.service';
 import { ListAppointmentsQueryDto } from './list-appointments-query.dto';
 import { ReserveAppointmentDto } from './reserve-appointment.dto';
 import { ApiErrorCode, apiError } from '../../common/api-error';
+import { paginated } from '../../common/paginated';
 
 /** The widest window a calendar read may span. */
 const MAX_RANGE_MS = 31 * 24 * 60 * 60 * 1000;
 // A calendar window is not paginated, so its size is bounded instead.
 const MAX_CALENDAR_APPOINTMENTS = 1000;
+
+/** The fixed page size of the appointments of one patient. */
+export const APPOINTMENTS_PAGE_SIZE = 20;
 
 function isExactSlotCollision(error: unknown): boolean {
   if (
@@ -140,6 +144,39 @@ export class AppointmentsService {
   // Appointments that overlap [from, to), earliest first. Appointment.patientId
   // has no relation, so appointments of real patients are filtered out with a
   // second lookup: they behave as absent and must not surface their patient id.
+  // A real patient behaves as absent. Appointment.patientId has no relation, so
+  // the simulated-only rule needs its own lookup, which needs no transaction: no
+  // code path turns a simulated patient back into a real one. The page and its
+  // total do share one, so a concurrent write cannot make them disagree.
+  async listForPatient(patientId: string, page = 1) {
+    const patient = await this.prisma.patient.findUnique({
+      where: { id: patientId, isSimulated: true },
+      select: { id: true },
+    });
+    if (!patient)
+      throw new NotFoundException(
+        apiError(ApiErrorCode.PATIENT_NOT_FOUND, 'Patient not found'),
+      );
+    const where = { patientId };
+    const [items, total] = await this.prisma.$transaction(
+      [
+        this.prisma.appointment.findMany({
+          where,
+          orderBy: [{ startTime: 'desc' }, { id: 'desc' }],
+          skip: (page - 1) * APPOINTMENTS_PAGE_SIZE,
+          take: APPOINTMENTS_PAGE_SIZE,
+        }),
+        this.prisma.appointment.count({ where }),
+      ],
+      { isolationLevel: 'RepeatableRead' },
+    );
+    return paginated(items, {
+      total,
+      page,
+      pageSize: APPOINTMENTS_PAGE_SIZE,
+    });
+  }
+
   async list({ professionalId, from, to }: ListAppointmentsQueryDto) {
     const start = new Date(from);
     const end = new Date(to);

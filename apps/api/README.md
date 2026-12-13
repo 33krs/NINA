@@ -283,6 +283,20 @@ answers 400, and any other query parameter answers 400 `VALIDATION_FAILED`.
 Before this change the route returned every encounter in `data`, with no `meta`
 and no query validation.
 
+**Patient appointments.** `GET /patients/:id/appointments?page=` returns one
+page of the appointments of a simulated patient as
+`{ "data": [...], "meta": { "total", "page", "pageSize" } }`, newest `startTime`
+first (ties broken by `id`, descending, so pages do not shift). It exists so a
+client can offer the appointments an encounter may start from
+(`POST /encounters` needs an `appointmentId`); the calendar below lists by
+professional and cannot do it. The page size is fixed at 20 and `page` follows
+the same rule as the encounter history: plain digits, from 1 to 100000, with the
+page and `meta.total` read in one repeatable-read transaction. A page past the
+last answers an empty `data` with the total. It is open to every clinical role. A
+real or missing patient answers 404 `PATIENT_NOT_FOUND`, an `id` that is not a
+UUID or an invalid `page` answers 400, and any other query parameter answers 400
+`VALIDATION_FAILED`.
+
 **Immunizations.** `GET /patients/:id/immunizations?page=` and
 `POST /patients/:id/immunizations` are open to every clinical role and work only
 with simulated patients. They use the same store as
