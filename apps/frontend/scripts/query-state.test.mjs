@@ -107,3 +107,26 @@ test('keeps only the active patient id, which can be changed and cleared', () =>
     'selectPatient',
   ]);
 });
+
+test("refreshes every page of a patient's encounters and nothing else", async () => {
+  const client = createQueryClient();
+  const keys = {
+    first: queryKeys.encounters.forPatient(PATIENT, {}),
+    second: queryKeys.encounters.forPatient(PATIENT, { page: 2 }),
+    other: queryKeys.encounters.forPatient('another-patient', {}),
+    appointments: queryKeys.appointments.forPatient(PATIENT, {}),
+    immunizations: queryKeys.immunizations.forPatient(PATIENT, {}),
+    detail: queryKeys.patients.detail(PATIENT),
+  };
+  for (const key of Object.values(keys)) client.setQueryData(key, []);
+
+  await client.invalidateQueries({
+    queryKey: queryKeys.encounters.all(PATIENT),
+  });
+
+  const invalidated = (key) => client.getQueryState(key).isInvalidated;
+  assert.equal(invalidated(keys.first), true);
+  assert.equal(invalidated(keys.second), true);
+  for (const name of ['other', 'appointments', 'immunizations', 'detail'])
+    assert.equal(invalidated(keys[name]), false, name);
+});

@@ -1,0 +1,139 @@
+import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
+import {
+  isUuid,
+  type Encounter,
+  type EncounterStatus,
+} from './patient-record.ts';
+
+/** The statuses an encounter can have, in the order of its life. */
+export const ENCOUNTER_STATUSES: readonly EncounterStatus[] = [
+  'SCHEDULED',
+  'IN_PROGRESS',
+  'COMPLETED',
+  'CANCELLED',
+];
+
+const SOAP_FIELDS = [
+  'soapSubjective',
+  'soapObjective',
+  'soapAssessment',
+  'soapPlan',
+] as const;
+
+/** What the encounter form collects: the status and the four SOAP sections as text. */
+export interface EncounterFormValues {
+  status: EncounterStatus;
+  soapSubjective: string;
+  soapObjective: string;
+  soapAssessment: string;
+  soapPlan: string;
+}
+
+/** An encounter that is being registered: in progress, with nothing written yet (an assumption of the UI). */
+export function newEncounterForm(): EncounterFormValues {
+  return {
+    status: 'IN_PROGRESS',
+    soapSubjective: '',
+    soapObjective: '',
+    soapAssessment: '',
+    soapPlan: '',
+  };
+}
+
+/** The form of an encounter that exists: its status and its text, empty where it has none. */
+export function encounterFormOf(
+  encounter: Pick<Encounter, 'status' | (typeof SOAP_FIELDS)[number]>,
+): EncounterFormValues {
+  return {
+    status: encounter.status,
+    soapSubjective: encounter.soapSubjective ?? '',
+    soapObjective: encounter.soapObjective ?? '',
+    soapAssessment: encounter.soapAssessment ?? '',
+    soapPlan: encounter.soapPlan ?? '',
+  };
+}
+
+export interface EncounterFormErrors {
+  appointmentId?: string;
+  status?: string;
+}
+
+/** The body of POST /encounters. A section without text is left out. */
+export type CreateEncounterInput = {
+  appointmentId: string;
+  status: EncounterStatus;
+} & Partial<Record<(typeof SOAP_FIELDS)[number], string>>;
+
+/** The body of PATCH /encounters/:id: the status and every section, so a section can be emptied. */
+export type UpdateEncounterInput = EncounterFormValues;
+
+export type EncounterResult<Input> =
+  { ok: true; input: Input } | { ok: false; errors: EncounterFormErrors };
+
+const hasText = (text: string) => text.trim() !== '';
+
+const knownStatus = (status: string): status is EncounterStatus =>
+  (ENCOUNTER_STATUSES as readonly string[]).includes(status);
+
+/**
+ * The body that creates an encounter from an appointment, checked the way
+ * CreateEncounterDto does: a UUID for the appointment and one of the statuses.
+ * The SOAP text is sent as written, never trimmed: it is clinical.
+ */
+export function createEncounterInput(
+  appointmentId: string,
+  values: EncounterFormValues,
+): EncounterResult<CreateEncounterInput> {
+  const errors: EncounterFormErrors = {};
+  if (!isUuid(appointmentId)) errors.appointmentId = 'La cita no es válida.';
+  if (!knownStatus(values.status)) errors.status = 'Elige un estado válido.';
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  const input: CreateEncounterInput = { appointmentId, status: values.status };
+  for (const field of SOAP_FIELDS)
+    if (hasText(values[field])) input[field] = values[field];
+  return { ok: true, input };
+}
+
+/** The body that edits an encounter, checked the way UpdateEncounterDto does. */
+export function updateEncounterInput(
+  values: EncounterFormValues,
+): EncounterResult<UpdateEncounterInput> {
+  if (!knownStatus(values.status))
+    return { ok: false, errors: { status: 'Elige un estado válido.' } };
+  const text = (field: (typeof SOAP_FIELDS)[number]) =>
+    hasText(values[field]) ? values[field] : '';
+  return {
+    ok: true,
+    input: {
+      status: values.status,
+      soapSubjective: text('soapSubjective'),
+      soapObjective: text('soapObjective'),
+      soapAssessment: text('soapAssessment'),
+      soapPlan: text('soapPlan'),
+    },
+  };
+}
+
+/** Whether the API still lets the encounter be edited: only a completed one is locked. */
+export function canEditEncounter(
+  encounter: Pick<Encounter, 'status'>,
+): boolean {
+  return encounter.status !== 'COMPLETED';
+}
+
+/** What to tell the user when creating or editing an encounter fails. */
+export function saveEncounterFailureMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === 'ENCOUNTER_COMPLETED')
+      return 'El encuentro está completado y ya no se puede editar.';
+    if (error.code === 'ENCOUNTER_NOT_FOUND')
+      return 'No se encontró el encuentro.';
+    if (error.code === 'APPOINTMENT_NOT_FOUND')
+      return 'No se encontró la cita.';
+    if (error.status === 400)
+      return 'Revisa los datos del formulario e inténtalo de nuevo.';
+  }
+  if (error instanceof SubmissionUnconfirmedError)
+    return 'No se pudo confirmar si el encuentro quedó guardado. Revisa el historial antes de intentarlo de nuevo.';
+  return 'No se pudo guardar el encuentro. Inténtalo de nuevo.';
+}

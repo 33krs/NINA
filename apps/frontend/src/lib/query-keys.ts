@@ -23,6 +23,8 @@ const PATIENTS = ['patients'] as const;
 const APPOINTMENTS = ['appointments'] as const;
 
 const patientDetail = (id: string) => [...PATIENTS, id] as const;
+const patientEncounters = (patientId: string) =>
+  [...patientDetail(patientId), 'encounters'] as const;
 const patientOdontogram = (patientId: string) =>
   [...patientDetail(patientId), 'odontogram'] as const;
 
@@ -38,8 +40,10 @@ export const queryKeys = {
     detail: patientDetail,
   },
   encounters: {
+    /** Every page of a patient's encounters: what a write to one of them refreshes. */
+    all: patientEncounters,
     forPatient: (patientId: string, params: PageParams) =>
-      [...patientDetail(patientId), 'encounters', params] as const,
+      [...patientEncounters(patientId), params] as const,
   },
   odontogram: {
     current: patientOdontogram,
