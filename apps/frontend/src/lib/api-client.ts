@@ -55,6 +55,12 @@ export interface SendOptions {
   withRequestKey?: boolean;
   /** Whether a lost request may have taken effect. Defaults to every method but GET. */
   unconfirmedOnFailure?: boolean;
+  /** Read the whole body before the request deadline ends; the response is returned buffered. */
+  bufferBody?: boolean;
+}
+export interface ApiClientOptions {
+  /** Deadline for each request, response body included when it is buffered. */
+  timeoutMs?: number;
 }
 
 export const TRUSTED_ORIGIN = 'https://localhost:3001';
@@ -74,6 +80,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function isCount(value: unknown, minimum: number): value is number {
+  return Number.isInteger(value) && (value as number) >= minimum;
+}
+
+function isPageMeta(value: unknown): value is PageMeta {
+  return (
+    isRecord(value) &&
+    isCount(value.total, 0) &&
+    isCount(value.page, 1) &&
+    isCount(value.pageSize, 1)
+  );
+}
+
 function isErrorBody(value: unknown): value is ApiErrorBody {
   return (
     isRecord(value) &&
@@ -91,9 +110,15 @@ function isErrorBody(value: unknown): value is ApiErrorBody {
 export class ApiClient {
   private readonly fetcher: SessionFetch;
   private readonly locks: SessionLocks | null;
-  constructor(fetcher: SessionFetch, locks: SessionLocks | null) {
+  private readonly timeoutMs: number;
+  constructor(
+    fetcher: SessionFetch,
+    locks: SessionLocks | null,
+    options: ApiClientOptions = {},
+  ) {
     this.fetcher = fetcher;
     this.locks = locks;
+    this.timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   }
 
   private async locked<T>(work: () => Promise<T>): Promise<T> {
@@ -115,15 +140,16 @@ export class ApiClient {
     path: string,
     body: unknown,
     requestKey?: string,
+    bufferBody = false,
   ): Promise<HttpResponse> {
     const controller = new globalThis.AbortController();
     const timeout = globalThis.setTimeout(
       () => controller.abort(),
-      REQUEST_TIMEOUT_MS,
+      this.timeoutMs,
     );
     const hasBody = body !== undefined;
     try {
-      return await this.fetcher(path, {
+      const response = await this.fetcher(path, {
         method,
         credentials: 'same-origin',
         mode: 'same-origin',
@@ -136,6 +162,15 @@ export class ApiClient {
         },
         ...(hasBody ? { body: JSON.stringify(body) } : {}),
         signal: controller.signal,
+      });
+      if (!bufferBody) return response;
+      // Read the body before the deadline ends, so a stalled or cut body
+      // fails like a lost request instead of waiting forever.
+      const text = await response.text();
+      return new globalThis.Response(text === '' ? null : text, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
       });
     } finally {
       globalThis.clearTimeout(timeout);
@@ -193,7 +228,13 @@ export class ApiClient {
         : undefined;
       let result: HttpResponse;
       try {
-        result = await this.transmit(method, path, options.body, requestKey);
+        result = await this.transmit(
+          method,
+          path,
+          options.body,
+          requestKey,
+          options.bufferBody,
+        );
       } catch {
         throw lost();
       }
@@ -209,7 +250,13 @@ export class ApiClient {
       if (refreshed.status !== 204) throw new SessionUnavailableError();
 
       try {
-        result = await this.transmit(method, path, options.body, requestKey);
+        result = await this.transmit(
+          method,
+          path,
+          options.body,
+          requestKey,
+          options.bufferBody,
+        );
       } catch {
         throw lost();
       }
@@ -218,23 +265,31 @@ export class ApiClient {
     });
   }
 
-  /** Sends a request to a Nest route and opens its { data } / { error } envelope. */
+  /**
+   * Sends a request to a Nest route and opens its { data } / { error } envelope.
+   * An error envelope is a definite answer. Any other answer outside the
+   * contract leaves a write's outcome unknown, so it is reported unconfirmed.
+   */
   private async envelope(
     method: ApiMethod,
     path: string,
     body?: unknown,
   ): Promise<Record<string, unknown>> {
-    const response = await this.send(method, path, { body });
+    const outsideContract = () =>
+      method === 'GET'
+        ? new SessionUnavailableError()
+        : new SubmissionUnconfirmedError();
+    const response = await this.send(method, path, { body, bufferBody: true });
     let payload: unknown;
     try {
-      payload = await response.json();
+      payload = JSON.parse(await response.text());
     } catch {
-      throw new SessionUnavailableError();
+      throw outsideContract();
     }
     if (response.ok && isRecord(payload) && 'data' in payload) return payload;
     if (!response.ok && isRecord(payload) && isErrorBody(payload.error))
       throw new ApiError(payload.error);
-    throw new SessionUnavailableError();
+    throw outsideContract();
   }
 
   async get<T>(path: string): Promise<T> {
@@ -243,12 +298,10 @@ export class ApiClient {
 
   async getPage<T>(path: string): Promise<Page<T>> {
     const payload = await this.envelope('GET', path);
-    if (!Array.isArray(payload.data) || !isRecord(payload.meta))
+    if (!Array.isArray(payload.data) || !isPageMeta(payload.meta))
       throw new SessionUnavailableError();
-    return {
-      items: payload.data as T[],
-      meta: payload.meta as unknown as PageMeta,
-    };
+    const { total, page, pageSize } = payload.meta;
+    return { items: payload.data as T[], meta: { total, page, pageSize } };
   }
 
   async post<T>(path: string, body: unknown): Promise<T> {

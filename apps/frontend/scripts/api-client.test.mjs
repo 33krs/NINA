@@ -215,3 +215,87 @@ test('refuses to send anything from a page that is not the trusted origin', asyn
   }
   assert.equal(calls.length, 0);
 });
+
+// A response whose headers arrive but whose body is cut or never finishes.
+function partialBody(status, { fail = false } = {}) {
+  return (_path, options) => {
+    const body = new globalThis.ReadableStream({
+      start(controller) {
+        controller.enqueue(new globalThis.TextEncoder().encode('{"data":'));
+        if (fail) controller.error(new TypeError('terminated'));
+        options.signal.addEventListener('abort', () =>
+          controller.error(options.signal.reason),
+        );
+      },
+    });
+    return new globalThis.Response(body, { status });
+  };
+}
+
+test('reports a write whose response body is cut as unconfirmed, and a read as unavailable', async () => {
+  const write = recorder(partialBody(201, { fail: true }));
+  await assert.rejects(
+    write.client.post('/patients', { firstName: 'Ana' }),
+    SubmissionUnconfirmedError,
+  );
+  assert.equal(write.calls.length, 1);
+
+  const read = recorder(partialBody(200, { fail: true }));
+  await assert.rejects(read.client.get('/patients'), SessionUnavailableError);
+});
+
+test('reports a write answered outside the contract as unconfirmed', async () => {
+  for (const reply of [
+    () => new globalThis.Response('<html>bad gateway</html>', { status: 502 }),
+    () => json(201, { created: true }),
+    () => new globalThis.Response('not json', { status: 201 }),
+  ]) {
+    const { client } = recorder(reply);
+    await assert.rejects(
+      client.post('/patients', { firstName: 'Ana' }),
+      SubmissionUnconfirmedError,
+    );
+  }
+});
+
+test(
+  'applies the request deadline to the response body too',
+  { timeout: 5_000 },
+  async () => {
+    const calls = [];
+    const stalled = partialBody(200);
+    const client = new ApiClient(
+      async (path, options) => {
+        calls.push(options.signal);
+        return stalled(path, options);
+      },
+      locks(),
+      { timeoutMs: 50 },
+    );
+    const started = Date.now();
+
+    await assert.rejects(client.get('/patients'), SessionUnavailableError);
+    assert.ok(Date.now() - started < 2_000);
+    assert.equal(calls[0].aborted, true);
+
+    const writer = new ApiClient(partialBody(201), locks(), { timeoutMs: 50 });
+    await assert.rejects(
+      writer.post('/patients', { firstName: 'Ana' }),
+      SubmissionUnconfirmedError,
+    );
+  },
+);
+
+test('refuses pagination metadata that is not three counts', async () => {
+  for (const meta of [
+    {},
+    { total: '41', page: 1, pageSize: 20 },
+    { total: 41, page: 0, pageSize: 20 },
+    { total: -1, page: 1, pageSize: 20 },
+    { total: 41, page: 1, pageSize: 0 },
+    { total: 41, page: 1.5, pageSize: 20 },
+  ]) {
+    const { client } = recorder(() => json(200, { data: [], meta }));
+    await assert.rejects(client.getPage('/patients'), SessionUnavailableError);
+  }
+});
