@@ -144,7 +144,7 @@ suite('simulated immunization RNI payload against a real database', () => {
         },
         randomUUID(),
       ),
-    ).rejects.toBeDefined();
+    ).rejects.toThrow('SimulationAuditEvent_actorId_fkey');
 
     expect(
       await prisma.simulatedImmunization.count({
