@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { EncounterStatus, Prisma } from '@prisma/client';
+import { AppointmentStatus, EncounterStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ApiErrorCode, apiError } from '../../common/api-error';
 import { paginated } from '../../common/paginated';
@@ -24,6 +24,7 @@ export class EncountersService {
         patientId: true,
         professionalId: true,
         startTime: true,
+        status: true,
       },
     });
     if (!appointment)
@@ -38,6 +39,29 @@ export class EncountersService {
     if (!patient)
       throw new NotFoundException(
         apiError(ApiErrorCode.APPOINTMENT_NOT_FOUND, 'Appointment not found'),
+      );
+
+    // One appointment, one encounter, and none on a cancelled one. This is read
+    // after the patient lookup so a real patient's appointment stays not found.
+    // The check and the write are not one atomic step: two simultaneous requests
+    // can both pass it. Closing that needs a partial unique index (a migration).
+    if (appointment.status === AppointmentStatus.CANCELLED)
+      throw new ConflictException(
+        apiError(
+          ApiErrorCode.APPOINTMENT_CANCELLED,
+          'A cancelled appointment cannot have an encounter',
+        ),
+      );
+    const recorded = await this.prisma.encounter.findFirst({
+      where: { appointmentId: appointment.id },
+      select: { id: true },
+    });
+    if (recorded)
+      throw new ConflictException(
+        apiError(
+          ApiErrorCode.ENCOUNTER_ALREADY_RECORDED,
+          'That appointment already has an encounter',
+        ),
       );
 
     return this.prisma.encounter.create({
