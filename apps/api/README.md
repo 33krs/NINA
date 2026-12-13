@@ -161,6 +161,12 @@ evaluates, in order:
    `X-NINA-CSRF-Protection: 1`, `Sec-Fetch-Site` absent or `same-origin`, and a
    JSON content type (a `DELETE` may omit it). Otherwise **403**.
 
+**Current account.** `GET /auth/me` is open to every clinical role and answers
+`{ "data": { "id", "username", "role" } }` for the verified session, with
+`Cache-Control: no-store`. The session id and the account's auth version are
+never sent. Without a valid session it answers 401, like every protected route,
+so the browser can tell whether it is signed in and which role it has.
+
 Handlers read the verified session with `@CurrentAccount()`. Local startup binds
 the guard through `AppModule.withAccessBoundary(...)`; importing `AppModule`
 without it denies every non-public route. The guard has no automatic expiry and

@@ -16,6 +16,7 @@ import { RejectNullBytesPipe } from './common/reject-null-bytes.pipe';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 import { ResponseEnvelopeInterceptor } from './common/response-envelope.interceptor';
 import { AccessBoundaryGuard } from './modules/auth/access-boundary.guard';
+import { CurrentAccountController } from './modules/auth/current-account.controller';
 import {
   ACCESS_BOUNDARY,
   type AccessBoundaryDependencies,
@@ -32,7 +33,7 @@ import {
     SimulatedImmunizationModule,
     ImmunizationModule,
   ],
-  controllers: [AppController],
+  controllers: [AppController, CurrentAccountController],
   providers: [
     AppService,
     AccessBoundaryGuard,
