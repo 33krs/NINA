@@ -299,3 +299,42 @@ test('refuses pagination metadata that is not three counts', async () => {
     await assert.rejects(client.getPage('/patients'), SessionUnavailableError);
   }
 });
+
+test(
+  'renews the session when the 401 answer has a body that is cut or stalls',
+  { timeout: 5_000 },
+  async () => {
+    for (const method of ['get', 'post']) {
+      for (const fail of [true, false]) {
+        const unauthorized = partialBody(401, { fail });
+        const calls = [];
+        let attempts = 0;
+        const client = new ApiClient(
+          async (path, options) => {
+            calls.push(`${options.method} ${path}`);
+            if (path === '/auth/refresh')
+              return new globalThis.Response(null, { status: 204 });
+            attempts++;
+            return attempts === 1
+              ? unauthorized(path, options)
+              : json(200, { data: 'ok' });
+          },
+          locks(),
+          { timeoutMs: 50 },
+        );
+
+        const result =
+          method === 'get'
+            ? await client.get('/patients')
+            : await client.post('/patients', { firstName: 'Ana' });
+
+        assert.equal(result, 'ok', `${method} fail=${fail}`);
+        assert.deepEqual(calls, [
+          `${method.toUpperCase()} /patients`,
+          'POST /auth/refresh',
+          `${method.toUpperCase()} /patients`,
+        ]);
+      }
+    }
+  },
+);

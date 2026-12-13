@@ -164,6 +164,12 @@ export class ApiClient {
         signal: controller.signal,
       });
       if (!bufferBody) return response;
+      if (response.status === 401) {
+        // The answer to a 401 is a session renewal, which never needs its
+        // body, so a cut or stalled body must not block the renewal.
+        void response.body?.cancel().catch(() => undefined);
+        return response;
+      }
       // Read the body before the deadline ends, so a stalled or cut body
       // fails like a lost request instead of waiting forever.
       const text = await response.text();
