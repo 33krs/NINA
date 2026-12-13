@@ -35,8 +35,15 @@ describe('patient list and search over HTTP', () => {
       ]),
       count: jest.fn<(query: unknown) => Promise<number>>(async () => 41),
     },
-    $transaction: jest.fn(async (operations: Promise<unknown>[]) =>
-      Promise.all(operations),
+    // A search resolves its page of ids with a raw query, in one transaction.
+    $queryRaw: jest.fn(async (query: { sql: string }) =>
+      query.sql.includes('count(*)') ? [{ total: 41 }] : [{ id: 'p1' }],
+    ),
+    $transaction: jest.fn(
+      async (
+        work: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>),
+      ): Promise<unknown> =>
+        Array.isArray(work) ? Promise.all(work) : work(prisma),
     ),
   };
   let app: INestApplication;
@@ -81,6 +88,7 @@ describe('patient list and search over HTTP', () => {
   beforeEach(() => {
     prisma.patient.findMany.mockClear();
     prisma.patient.count.mockClear();
+    prisma.$queryRaw.mockClear();
   });
 
   afterAll(async () => app?.close());
@@ -138,12 +146,31 @@ describe('patient list and search over HTTP', () => {
     });
   });
 
-  it('filters by the search text and keeps only simulated patients', async () => {
-    await list('?search=ada', 'STUDENT');
+  it('searches without caring for accents and keeps only simulated patients', async () => {
+    const result = await list('?search=mu%C3%B1oz', 'STUDENT');
 
-    const query = prisma.patient.findMany.mock.calls[0][0];
-    expect(query.where).toMatchObject({ isSimulated: true });
-    expect(JSON.stringify(query.where)).toContain('"contains":"ada"');
+    expect(result).toEqual({
+      status: 200,
+      body: { data: [row], meta: { total: 41, page: 1, pageSize: 20 } },
+    });
+    const page = prisma.$queryRaw.mock.calls
+      .map(([query]) => query as unknown as { sql: string; values: unknown[] })
+      .find((query) => !query.sql.includes('count(*)'))!;
+    expect(page.sql).toContain('unaccent(');
+    expect(page.sql).toContain('"isSimulated"');
+    expect(page.values).toContain('muñoz');
+    expect(prisma.patient.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ['p1'] } },
+    });
+  });
+
+  it('lists without a search straight from the table, never calling unaccent', async () => {
+    await list('', 'STUDENT');
+
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(prisma.patient.findMany.mock.calls[0][0].where).toEqual({
+      isSimulated: true,
+    });
   });
 
   it.each([

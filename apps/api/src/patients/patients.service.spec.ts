@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import type { Prisma } from '@prisma/client';
 import { PATIENTS_PAGE_SIZE, PatientsService } from './patients.service';
 import { paginated } from '../common/paginated';
 
@@ -27,10 +28,15 @@ describe('PatientsService', () => {
     family: {
       findUnique: jest.fn<() => Promise<unknown>>(),
     },
-    // The array form only awaits its operations, like the real client.
+    $queryRaw: jest.fn<(query: Prisma.Sql) => Promise<unknown>>(),
+    // Like the real client: the array form awaits its operations and the
+    // interactive form runs the callback against the transaction client.
     $transaction: jest.fn<
-      (operations: Promise<unknown>[], options?: unknown) => Promise<unknown[]>
-    >(async (operations) => Promise.all(operations)),
+      (
+        work: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>),
+        options?: unknown,
+      ) => Promise<unknown>
+    >(async (work) => (Array.isArray(work) ? Promise.all(work) : work(prisma))),
   };
 
   let service: PatientsService;
@@ -223,60 +229,117 @@ describe('PatientsService', () => {
       );
     });
 
-    it('matches every search term against the RUT or a name, ignoring case', async () => {
-      await service.findAll({ search: '  ada   Lovelace ' });
+    describe('with search terms', () => {
+      const other = { ...patient, id: 'patient-2' };
+      // The raw queries answer by their text: the total and the page of ids.
+      const answer = (ids: string[], total: number) =>
+        prisma.$queryRaw.mockImplementation(async (query) =>
+          query.sql.includes('count(*)')
+            ? [{ total }]
+            : ids.map((id) => ({ id })),
+        );
+      const rawQueries = () =>
+        prisma.$queryRaw.mock.calls.map(([query]) => query);
+      const pageQuery = () =>
+        rawQueries().find((query) => !query.sql.includes('count(*)'))!;
 
-      const term = (value: string) => ({
-        OR: [
-          { rut: { contains: value, mode: 'insensitive' } },
-          { firstName: { contains: value, mode: 'insensitive' } },
-          { lastName: { contains: value, mode: 'insensitive' } },
-        ],
+      beforeEach(() => {
+        prisma.$queryRaw.mockReset();
+        answer([other.id, patient.id], 45);
+        prisma.patient.findMany.mockResolvedValue([patient, other]);
       });
-      const where = {
-        isSimulated: true,
-        AND: [term('ada'), term('Lovelace')],
-      };
-      expect(prisma.patient.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where }),
-      );
-      expect(prisma.patient.count).toHaveBeenCalledWith({ where });
-    });
 
-    it('searches wildcard characters literally by escaping them', async () => {
-      await service.findAll({ search: '50%_\\x' });
+      it('resolves the ids, the total and the rows in one repeatable-read transaction', async () => {
+        const result = await service.findAll({ search: 'ada' });
 
-      expect(prisma.patient.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            isSimulated: true,
-            AND: [
-              {
-                OR: [
-                  { rut: { contains: '50\\%\\_\\\\x', mode: 'insensitive' } },
-                  {
-                    firstName: {
-                      contains: '50\\%\\_\\\\x',
-                      mode: 'insensitive',
-                    },
-                  },
-                  {
-                    lastName: {
-                      contains: '50\\%\\_\\\\x',
-                      mode: 'insensitive',
-                    },
-                  },
-                ],
-              },
-            ],
-          },
-        }),
-      );
+        expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+        expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+          isolationLevel: 'RepeatableRead',
+        });
+        expect(prisma.patient.count).not.toHaveBeenCalled();
+        expect(prisma.patient.findMany).toHaveBeenCalledWith({
+          where: { id: { in: [other.id, patient.id] } },
+        });
+        // Prisma gives the rows in any order; the page keeps the SQL order.
+        expect(result).toEqual(
+          paginated([other, patient], {
+            total: 45,
+            page: 1,
+            pageSize: PATIENTS_PAGE_SIZE,
+          }),
+        );
+      });
+
+      it('matches every term against the RUT or an unaccented name, ignoring case', async () => {
+        await service.findAll({ search: '  muñoz   José ' });
+
+        const { sql, values } = pageQuery();
+        expect(sql.match(/unaccent\(/g)).toHaveLength(8);
+        expect(sql.match(/strpos\(/g)).toHaveLength(6);
+        expect(sql).toContain('"isSimulated"');
+        // Per term: the RUT, then the first name and the last name.
+        expect(values.slice(0, 6)).toEqual([
+          'muñoz',
+          'muñoz',
+          'muñoz',
+          'José',
+          'José',
+          'José',
+        ]);
+        expect(sql.match(/\bAND\b/g)).toHaveLength(2);
+      });
+
+      it('orders like the plain list and pages with a limit and an offset', async () => {
+        await service.findAll({ search: 'ada', page: 3 });
+
+        const { sql, values } = pageQuery();
+        expect(sql).toMatch(
+          /ORDER BY p\."lastName" ASC, p\."firstName" ASC, p\."id" ASC/,
+        );
+        expect(values.slice(-2)).toEqual([
+          PATIENTS_PAGE_SIZE,
+          2 * PATIENTS_PAGE_SIZE,
+        ]);
+        const total = rawQueries().find((query) =>
+          query.sql.includes('count(*)'),
+        )!;
+        expect(total.sql).not.toContain('LIMIT');
+      });
+
+      it('reads wildcard characters as plain text because it never builds a pattern', async () => {
+        await service.findAll({ search: '50%_\\x' });
+
+        const { sql, values } = pageQuery();
+        // `unaccent` turns a full-width percent sign into a real one, so a LIKE
+        // pattern built from folded text would turn into a wildcard.
+        expect(sql).not.toMatch(/LIKE/i);
+        expect(values.slice(0, 3)).toEqual(['50%_\\x', '50%_\\x', '50%_\\x']);
+      });
+
+      it('never puts the search text in the SQL, only in parameters', async () => {
+        await service.findAll({ search: `'; DROP TABLE "Patient"; --` });
+
+        for (const { sql } of rawQueries()) {
+          expect(sql).not.toMatch(/DROP|--/);
+        }
+      });
+
+      it('answers an empty page with the total and reads no rows', async () => {
+        answer([], 45);
+
+        const result = await service.findAll({ search: 'ada', page: 9 });
+
+        expect(result).toEqual(
+          paginated([], { total: 45, page: 9, pageSize: PATIENTS_PAGE_SIZE }),
+        );
+        expect(prisma.patient.findMany).not.toHaveBeenCalled();
+      });
     });
 
     it('ignores a blank search and never drops the simulated filter', async () => {
       await service.findAll({ search: '   ' });
 
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
       expect(prisma.patient.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { isSimulated: true } }),
       );

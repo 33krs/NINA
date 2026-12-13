@@ -214,11 +214,47 @@ must be written as plain digits (`1e2`, `0x10`, `+5` and a space-padded page ans
 in one repeatable-read transaction, so a concurrent write cannot make them
 disagree. The
 order is last name, first name, then `id`, so pages do not shift. `search` is
-split on whitespace and every term must appear, ignoring case, in the RUT, the
-first name, or the last name, with `%`, `_`, and `\` taken literally (the RUT
-is matched as stored, so `12345678` does not find `12.345.678-9`). An invalid `page`, a `search` over 100 characters, or
-any other query parameter answers 400 `VALIDATION_FAILED`. Before this change
-the route returned every simulated patient in `data`, with no `meta`.
+split on whitespace and every term must appear, ignoring case and accents, in
+the RUT, the first name, or the last name, with `%`, `_`, and `\` taken
+literally: `munoz`, `muñoz` and `MUÑOZ` all find both `Muñoz` and `Munoz`. The
+RUT is matched as stored, so `12345678` does not find `12.345.678-9`. An invalid
+`page`, a `search` over 100 characters, or any other query parameter answers 400
+`VALIDATION_FAILED`. Before this change the route returned every simulated
+patient in `data`, with no `meta`.
+
+_Accent-insensitive search needs the PostgreSQL `unaccent` extension._ Prisma's
+`contains` cannot call it, so a search resolves its page of ids and its total
+with a parameterised raw query (the text only travels as a parameter) and then
+reads the rows through Prisma, all in the same repeatable-read transaction; a
+list without a search never touches the extension. A term is matched as a plain
+substring of the folded, lower-cased text and never as a `LIKE` pattern, so `%`,
+`_` and `\` are ordinary characters, and so are their full-width forms (which
+`unaccent` folds into the ASCII ones: `％` finds a name with a `%`). A term made
+only of combining marks folds to nothing and, like a blank search, matches every
+patient.
+
+Migration `20261212200000_patient_search_unaccent` runs `CREATE EXTENSION IF NOT
+EXISTS unaccent`, then checks that `unaccent()` is callable on the migration
+connection's `search_path`: a database that already has the extension in a
+schema outside it fails the deploy with `unaccent() is not on the search_path`
+instead of failing every search later, so install it in `public` or a schema on
+the role's path. The check covers the connection that migrates, and the API must
+see the extension too: that holds because both read the same `DATABASE_URL`, the
+only connection setting `schema.prisma` has. Migrating with a different URL or
+`search_path` than the API is not supported. The extension is _trusted_ from
+PostgreSQL 13, so the database owner can create it without a superuser, and
+`postgres:15-alpine` ships it; a managed database must allow it. If the migration did not run, a search answers
+500 (`function unaccent(text) does not exist`) while the plain list keeps
+working. `schema.prisma` does not declare it and `prisma migrate diff` reports
+no drift. Searching does a sequential scan with or without it, as a substring
+test cannot use a plain index.
+
+_Rolling back._ Deploy the revert of the service first; the extension can stay,
+since nothing else uses it and an unused extension is harmless. To remove it,
+add a new forward migration with `DROP EXTENSION IF EXISTS unaccent` once the
+revert is live. Do not use `prisma migrate resolve --rolled-back` for this:
+Prisma only accepts it for a migration in a failed state and answers `P3012`
+for one that was applied.
 
 **Encounter history.** `GET /patients/:id/encounters?page=` returns one page of
 the encounters of a simulated patient as
@@ -314,14 +350,17 @@ URL privately through `NINA_APPOINTMENTS_TEST_DATABASE_URL`; no credential or
 default database URL is embedded. Only a PostgreSQL URL targeting `127.0.0.1` is
 accepted, and skipped collection creates no database/Redis client. The opt-in
 database specs `appointment-slot-index.db.spec.ts`,
-`appointment-calendar.db.spec.ts`, `encounter-update.db.spec.ts` and
-`encounter-history.db.spec.ts` read the same two variables (`NINA_APPOINTMENTS_LIVE_TESTS=1` and the URL) and need a database
+`appointment-calendar.db.spec.ts`, `encounter-update.db.spec.ts`,
+`encounter-history.db.spec.ts` and `patient-search.db.spec.ts` read the same two
+variables (`NINA_APPOINTMENTS_LIVE_TESTS=1` and the URL) and need a database
 that already ran `prisma migrate deploy`. `encounter-update.db.spec.ts` proves
 the guarded encounter edit (409 for a completed encounter, the same 404 for a
 real patient's, and no edit after a concurrent completion), and
 `encounter-history.db.spec.ts` proves that the history pages cover every
-encounter exactly once in a stable order, and `appointment-calendar.db.spec.ts`
-proves the 1000-appointment boundary on real rows. This removes
+encounter exactly once in a stable order, `appointment-calendar.db.spec.ts`
+proves the 1000-appointment boundary on real rows, and `patient-search.db.spec.ts`
+proves the accent-insensitive search (and that it never loses a match the plain
+search finds) against the migrated extension. This removes
 a prior source literal, not credentials from Git history.
 
 ## API response contract
