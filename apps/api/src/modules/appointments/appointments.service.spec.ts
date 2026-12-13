@@ -2,7 +2,11 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { AppointmentStatus } from '@prisma/client';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { PrismaService } from '../../prisma/prisma.service';
-import { AppointmentsService } from './appointments.service';
+import {
+  APPOINTMENTS_PAGE_SIZE,
+  AppointmentsService,
+} from './appointments.service';
+import { paginated } from '../../common/paginated';
 
 describe('AppointmentsService', () => {
   const appointment = {
@@ -17,21 +21,119 @@ describe('AppointmentsService', () => {
     appointment: {
       findUnique: jest.fn<() => Promise<typeof appointment | null>>(),
       findMany: jest.fn<() => Promise<(typeof appointment)[]>>(),
+      count: jest.fn<() => Promise<number>>(),
       update: jest.fn<() => Promise<typeof appointment>>(),
     },
     patient: {
       findUnique: jest.fn<() => Promise<{ id: string } | null>>(),
       findMany: jest.fn<() => Promise<{ id: string }[]>>(),
     },
+    $transaction:
+      jest.fn<
+        (
+          operations: Promise<unknown>[],
+          options?: unknown,
+        ) => Promise<unknown[]>
+      >(),
   };
   let service: AppointmentsService;
 
   beforeEach(() => {
     jest.resetAllMocks();
+    // The array form only awaits its operations, like the real client.
+    prisma.$transaction.mockImplementation(async (operations) =>
+      Promise.all(operations),
+    );
     service = new AppointmentsService(
       prisma as unknown as PrismaService,
       {} as never,
     );
+  });
+
+  describe('listForPatient', () => {
+    it('lists the first page of a simulated patient, newest first', async () => {
+      prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
+      prisma.appointment.findMany.mockResolvedValue([appointment]);
+      prisma.appointment.count.mockResolvedValue(45);
+
+      await expect(service.listForPatient('patient-1')).resolves.toEqual(
+        paginated([appointment], {
+          total: 45,
+          page: 1,
+          pageSize: APPOINTMENTS_PAGE_SIZE,
+        }),
+      );
+      expect(prisma.patient.findUnique).toHaveBeenCalledWith({
+        where: { id: 'patient-1', isSimulated: true },
+        select: { id: true },
+      });
+      expect(prisma.appointment.findMany).toHaveBeenCalledWith({
+        where: { patientId: 'patient-1' },
+        orderBy: [{ startTime: 'desc' }, { id: 'desc' }],
+        skip: 0,
+        take: APPOINTMENTS_PAGE_SIZE,
+      });
+      expect(prisma.appointment.count).toHaveBeenCalledWith({
+        where: { patientId: 'patient-1' },
+      });
+    });
+
+    it('skips the earlier pages', async () => {
+      prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
+      prisma.appointment.findMany.mockResolvedValue([]);
+      prisma.appointment.count.mockResolvedValue(45);
+
+      const result = await service.listForPatient('patient-1', 3);
+
+      expect(result.meta).toEqual({
+        total: 45,
+        page: 3,
+        pageSize: APPOINTMENTS_PAGE_SIZE,
+      });
+      expect(prisma.appointment.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          skip: 2 * APPOINTMENTS_PAGE_SIZE,
+          take: APPOINTMENTS_PAGE_SIZE,
+        }),
+      );
+    });
+
+    it('reads the page and its total in one repeatable-read transaction', async () => {
+      prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
+      prisma.appointment.findMany.mockResolvedValue([]);
+      prisma.appointment.count.mockResolvedValue(0);
+
+      await service.listForPatient('patient-1', 2);
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.$transaction).toHaveBeenCalledWith(
+        [expect.anything(), expect.anything()],
+        { isolationLevel: 'RepeatableRead' },
+      );
+    });
+
+    it('answers an empty page for a simulated patient without appointments', async () => {
+      prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
+      prisma.appointment.findMany.mockResolvedValue([]);
+      prisma.appointment.count.mockResolvedValue(0);
+
+      await expect(service.listForPatient('patient-1')).resolves.toEqual(
+        paginated([], { total: 0, page: 1, pageSize: APPOINTMENTS_PAGE_SIZE }),
+      );
+    });
+
+    it('treats a real or missing patient as not found without reading appointments', async () => {
+      prisma.patient.findUnique.mockResolvedValue(null);
+
+      const failure = service.listForPatient('real-patient');
+
+      await expect(failure).rejects.toBeInstanceOf(NotFoundException);
+      await expect(failure).rejects.toMatchObject({
+        response: { code: 'PATIENT_NOT_FOUND' },
+      });
+      expect(prisma.appointment.findMany).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
   });
 
   describe('cancel', () => {
