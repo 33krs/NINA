@@ -1,5 +1,5 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { EncounterStatus, Prisma } from '@prisma/client';
+import { AppointmentStatus, EncounterStatus, Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateEncounterDto } from './create-encounter.dto';
@@ -12,6 +12,7 @@ describe('EncountersService', () => {
     patientId: 'patient-1',
     professionalId: 'professional-1',
     startTime: new Date('2026-10-10T10:00:00.000Z'),
+    status: AppointmentStatus.CONFIRMED as AppointmentStatus,
   };
   const encounter = {
     id: 'encounter-1',
@@ -35,6 +36,7 @@ describe('EncountersService', () => {
     encounter: {
       create: jest.fn<() => Promise<typeof encounter>>(),
       findMany: jest.fn<() => Promise<(typeof encounter)[]>>(),
+      findFirst: jest.fn<() => Promise<{ id: string } | null>>(),
       count: jest.fn<() => Promise<number>>(),
       findUnique: jest.fn<() => Promise<{ status: EncounterStatus } | null>>(),
       update: jest.fn<() => Promise<Record<string, unknown>>>(),
@@ -76,7 +78,12 @@ describe('EncountersService', () => {
         patientId: true,
         professionalId: true,
         startTime: true,
+        status: true,
       },
+    });
+    expect(prisma.encounter.findFirst).toHaveBeenCalledWith({
+      where: { appointmentId: appointment.id },
+      select: { id: true },
     });
     expect(prisma.encounter.create).toHaveBeenCalledWith({
       data: {
@@ -119,6 +126,118 @@ describe('EncountersService', () => {
     await expect(failure).rejects.toMatchObject({
       response: { code: 'APPOINTMENT_NOT_FOUND' },
     });
+    expect(prisma.encounter.create).not.toHaveBeenCalled();
+  });
+
+  it.each([AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED])(
+    'creates an encounter on a %s appointment without one',
+    async (status) => {
+      prisma.appointment.findUnique.mockResolvedValue({
+        ...appointment,
+        status,
+      });
+      prisma.patient.findUnique.mockResolvedValue({
+        id: appointment.patientId,
+      });
+      prisma.encounter.findFirst.mockResolvedValue(null);
+      prisma.encounter.create.mockResolvedValue(encounter);
+
+      await expect(
+        service.create({
+          appointmentId: appointment.id,
+          status: EncounterStatus.IN_PROGRESS,
+        }),
+      ).resolves.toEqual(encounter);
+    },
+  );
+
+  it('answers 409 when the appointment is cancelled', async () => {
+    prisma.appointment.findUnique.mockResolvedValue({
+      ...appointment,
+      status: AppointmentStatus.CANCELLED,
+    });
+    prisma.patient.findUnique.mockResolvedValue({ id: appointment.patientId });
+    prisma.encounter.findFirst.mockResolvedValue(null);
+
+    const failure = service.create({
+      appointmentId: appointment.id,
+      status: EncounterStatus.IN_PROGRESS,
+    });
+
+    await expect(failure).rejects.toBeInstanceOf(ConflictException);
+    await expect(failure).rejects.toMatchObject({
+      response: {
+        code: 'APPOINTMENT_CANCELLED',
+        message: 'A cancelled appointment cannot have an encounter',
+      },
+    });
+    expect(prisma.encounter.create).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when the appointment already has an encounter', async () => {
+    prisma.appointment.findUnique.mockResolvedValue(appointment);
+    prisma.patient.findUnique.mockResolvedValue({ id: appointment.patientId });
+    prisma.encounter.findFirst.mockResolvedValue({ id: encounter.id });
+
+    const failure = service.create({
+      appointmentId: appointment.id,
+      status: EncounterStatus.IN_PROGRESS,
+    });
+
+    await expect(failure).rejects.toBeInstanceOf(ConflictException);
+    await expect(failure).rejects.toMatchObject({
+      response: {
+        code: 'ENCOUNTER_ALREADY_RECORDED',
+        message: 'That appointment already has an encounter',
+      },
+    });
+    expect(prisma.encounter.create).not.toHaveBeenCalled();
+  });
+
+  it('answers a cancelled appointment with an encounter as cancelled', async () => {
+    prisma.appointment.findUnique.mockResolvedValue({
+      ...appointment,
+      status: AppointmentStatus.CANCELLED,
+    });
+    prisma.patient.findUnique.mockResolvedValue({ id: appointment.patientId });
+    prisma.encounter.findFirst.mockResolvedValue({ id: encounter.id });
+
+    await expect(
+      service.create({
+        appointmentId: appointment.id,
+        status: EncounterStatus.IN_PROGRESS,
+      }),
+    ).rejects.toMatchObject({ response: { code: 'APPOINTMENT_CANCELLED' } });
+  });
+
+  it('keeps a real patient as not found even when its appointment is cancelled or recorded', async () => {
+    prisma.appointment.findUnique.mockResolvedValue({
+      ...appointment,
+      status: AppointmentStatus.CANCELLED,
+    });
+    prisma.patient.findUnique.mockResolvedValue(null);
+    prisma.encounter.findFirst.mockResolvedValue({ id: encounter.id });
+
+    await expect(
+      service.create({
+        appointmentId: appointment.id,
+        status: EncounterStatus.IN_PROGRESS,
+      }),
+    ).rejects.toMatchObject({ response: { code: 'APPOINTMENT_NOT_FOUND' } });
+    expect(prisma.encounter.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('does not hide an unexpected failure of the encounter lookup', async () => {
+    prisma.appointment.findUnique.mockResolvedValue(appointment);
+    prisma.patient.findUnique.mockResolvedValue({ id: appointment.patientId });
+    prisma.encounter.findFirst.mockRejectedValue(new Error('connection lost'));
+
+    await expect(
+      service.create({
+        appointmentId: appointment.id,
+        status: EncounterStatus.IN_PROGRESS,
+      }),
+    ).rejects.toThrow('connection lost');
     expect(prisma.encounter.create).not.toHaveBeenCalled();
   });
 

@@ -318,6 +318,19 @@ UUID or an invalid `page` answers 400, and any other query parameter answers 400
 one encounter points at it, so a client can stop offering one (the count behind
 it is not part of the answer).
 
+**One encounter per appointment.** `POST /encounters` answers 409
+`ENCOUNTER_ALREADY_RECORDED` ("That appointment already has an encounter") when
+the appointment already has one, and 409 `APPOINTMENT_CANCELLED` ("A cancelled
+appointment cannot have an encounter") when it is cancelled. Before this change
+both were accepted. An appointment of a real patient still answers 404
+`APPOINTMENT_NOT_FOUND` first, whatever its state. The rule lives in the service,
+not in the database: the check and the write are not one atomic step, so two
+simultaneous requests for the same appointment can both pass it. Closing that
+needs a partial unique index on `Encounter.appointmentId`, which is a migration
+(and must first check that no appointment already has two encounters, because
+older data could), so it is a decision of its own. Existing duplicates are not
+touched.
+
 **Immunizations.** `GET /patients/:id/immunizations?page=` and
 `POST /patients/:id/immunizations` are open to every clinical role and work only
 with simulated patients. They use the same store as
