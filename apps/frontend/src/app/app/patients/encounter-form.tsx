@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
   ENCOUNTER_STATUSES,
@@ -43,6 +43,17 @@ export function EncounterForm({
     target.encounter ? encounterFormOf(target.encounter) : newEncounterForm(),
   );
   const [errors, setErrors] = useState<EncounterFormErrors>({});
+  // A save can finish after its form is gone: another appointment's form was
+  // opened meanwhile, or this one was closed and opened again. The callbacks of
+  // the mutation still run then, and closing would discard that other form, so
+  // only a form that is still on screen may close itself.
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
 
   const save = useMutation({
     mutationFn: (input: CreateEncounterInput | UpdateEncounterInput) =>
@@ -64,7 +75,9 @@ export function EncounterForm({
           queryKey: queryKeys.appointments.ofPatient(patientId),
         }),
       ]),
-    onSuccess: onDone,
+    onSuccess: () => {
+      if (onScreen.current) onDone();
+    },
   });
 
   return (
