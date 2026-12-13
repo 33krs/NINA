@@ -1,6 +1,7 @@
 {
   "extends": "@nina/config-typescript/nextjs.json",
   "compilerOptions": {
+    "allowImportingTsExtensions": true,
     "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"]
