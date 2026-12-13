@@ -463,7 +463,11 @@ try {
         settled(
           async () =>
             (await evalInPage('location.pathname')) === path &&
-            (await text(label)) &&
+            // The navigation always shows both labels; the heading of the
+            // page body says which page was rendered.
+            (await evalInPage(
+              "document.querySelector('main h1')?.textContent?.trim()",
+            )) === label &&
             (await text('Esta sección aún no está disponible.')) &&
             (await text('Cerrar sesión')),
         ),

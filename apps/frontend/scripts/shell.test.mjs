@@ -6,6 +6,7 @@ import {
   LOGOUT_UNCONFIRMED_MESSAGE,
   bindQueryCleanup,
   loginMessage,
+  recheckSession,
   shellView,
   signIn,
 } from '../src/lib/session-shell.ts';
@@ -216,7 +217,10 @@ test('a rejected or rate-limited login answers its message and signs nobody in',
         throw error;
       },
     });
-    assert.equal(await signIn(store, 'student', 'wrong'), message);
+    assert.deepEqual(await signIn(store, 'student', 'wrong'), {
+      message,
+      canRecheck: false,
+    });
     assert.notEqual(store.getState().status, 'signed-in');
   }
 });
@@ -228,26 +232,76 @@ test('a login the API accepts but /auth/me then refuses is not a sign-in', async
         throw refusal;
       },
     });
-    assert.equal(
-      await signIn(store, 'student', 'a secret'),
-      'No se pudo iniciar sesión. Revisa la conexión.',
-    );
+    assert.deepEqual(await signIn(store, 'student', 'a secret'), {
+      message: 'No se pudo iniciar sesión. Revisa la conexión.',
+      canRecheck: false,
+    });
     assert.equal(store.getState().status, 'signed-out');
   }
 });
 
-test('a login whose account cannot be read answers the generic message', async () => {
-  const { store } = signingIn({
+test('a login that may have created the session offers to check it, not to repeat the password', async () => {
+  const lost = new SessionUnavailableError();
+  for (const options of [
+    {
+      me: async () => {
+        throw lost;
+      },
+    },
+    {
+      login: async () => {
+        throw lost;
+      },
+    },
+  ]) {
+    const { store } = signingIn(options);
+
+    assert.deepEqual(await signIn(store, 'student', 'a secret'), {
+      message: 'No se pudo iniciar sesión. Revisa la conexión.',
+      canRecheck: true,
+    });
+    assert.notEqual(store.getState().status, 'signed-in');
+  }
+});
+
+test('checking the session after an accepted login signs in without sending the password again', async () => {
+  let lookups = 0;
+  const { calls, store } = signingIn({
+    me: async () => {
+      if (++lookups === 1) throw new SessionUnavailableError();
+      return ACCOUNT;
+    },
+  });
+  assert.equal((await signIn(store, 'student', 'a secret')).canRecheck, true);
+
+  assert.equal(await recheckSession(store), null);
+
+  assert.equal(store.getState().status, 'signed-in');
+  assert.deepEqual(calls, [['student', 'a secret']]);
+});
+
+test('checking the session says so when there is none or the API is unreachable', async () => {
+  const none = signingIn({
+    me: async () => {
+      throw new SessionRequiredError();
+    },
+  });
+  assert.deepEqual(await recheckSession(none.store), {
+    message: 'No hay una sesión iniciada. Ingresa con tu usuario y contraseña.',
+    canRecheck: false,
+  });
+  assert.equal(none.store.getState().status, 'signed-out');
+
+  const down = signingIn({
     me: async () => {
       throw new SessionUnavailableError();
     },
   });
-
-  assert.equal(
-    await signIn(store, 'student', 'a secret'),
-    'No se pudo iniciar sesión. Revisa la conexión.',
-  );
-  assert.notEqual(store.getState().status, 'signed-in');
+  assert.deepEqual(await recheckSession(down.store), {
+    message: 'No se pudo comprobar la sesión. Revisa la conexión.',
+    canRecheck: true,
+  });
+  assert.notEqual(down.store.getState().status, 'signed-in');
 });
 
 test('the unconfirmed logout message does not claim the session ended', () => {

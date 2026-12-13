@@ -33,8 +33,17 @@ interface SignInStore {
   };
 }
 
+export interface SignInFailure {
+  message: string;
+  /**
+   * The login may have created the session while the answer or the account
+   * lookup was lost, so the session can be checked without the password.
+   */
+  canRecheck: boolean;
+}
+
 /**
- * Signs in and answers the message to show, or null when the account is
+ * Signs in and answers the failure to show, or null when the account is
  * signed in. A login the API accepts is not a sign-in until /auth/me
  * confirms the account, so that case answers the generic message too.
  */
@@ -42,15 +51,51 @@ export async function signIn(
   store: SignInStore,
   username: string,
   password: string,
-): Promise<string | null> {
+): Promise<SignInFailure | null> {
   try {
     await store.getState().login(username, password);
   } catch (error) {
-    return loginMessage(error);
+    return {
+      message: loginMessage(error),
+      canRecheck: !(
+        error instanceof LoginRejectedError ||
+        error instanceof LoginRateLimitedError
+      ),
+    };
   }
   return store.getState().status === 'signed-in'
     ? null
-    : loginMessage(undefined);
+    : { message: loginMessage(undefined), canRecheck: false };
+}
+
+interface RestoreStore {
+  getState: () => { status: string; restore: () => Promise<void> };
+}
+
+/**
+ * Asks the API again who is signed in, after a login whose outcome is
+ * unknown. Answers the failure to show, or null when the account is signed in.
+ * An unreachable API can be checked again; a session that does not exist
+ * cannot, since only a new login creates one.
+ */
+export async function recheckSession(
+  store: RestoreStore,
+): Promise<SignInFailure | null> {
+  try {
+    await store.getState().restore();
+  } catch {
+    return {
+      message: 'No se pudo comprobar la sesión. Revisa la conexión.',
+      canRecheck: true,
+    };
+  }
+  return store.getState().status === 'signed-in'
+    ? null
+    : {
+        message:
+          'No hay una sesión iniciada. Ingresa con tu usuario y contraseña.',
+        canRecheck: false,
+      };
 }
 
 export const LOGOUT_UNCONFIRMED_MESSAGE =
