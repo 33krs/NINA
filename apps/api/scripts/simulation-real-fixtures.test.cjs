@@ -53,6 +53,20 @@ test('builds a fixed synthetic fixture insert with validated values', async () =
       sql.indexOf('INSERT INTO "SimulatedImmunization"'),
     'the patient must exist before its immunizations',
   );
+  // Twenty more simulated patients, sorted after the others by surname, so with
+  // the fixture patient the list has a second page (the API pages patients by
+  // 20) and the patients the flow uses stay on the first one. Their RUTs do not
+  // contain the word the flow searches for.
+  assert.ok(
+    sql.includes(
+      `INSERT INTO "Patient" ("id", "rut", "firstName", "lastName", "dateOfBirth", "isSimulated", "updatedAt") SELECT gen_random_uuid()::text, 'zeta-seed-' || lpad(n::text, 2, '0'), 'Seed ' || lpad(n::text, 2, '0'), 'Zeta', '2000-01-01', true, NOW() FROM generate_series(1, 20) AS n;`,
+    ),
+    'twenty simulated patients that sort last',
+  );
+  assert.ok(
+    !/zeta-seed-[^']*synthetic/i.test(sql),
+    'the seeded RUTs must not match the search of the flow',
+  );
   assert.ok(
     sql.includes(`'${fixture.cancelledAppointment.id}', '${fixture.patient.id}'`),
     'the cancelled appointment belongs to the patient',

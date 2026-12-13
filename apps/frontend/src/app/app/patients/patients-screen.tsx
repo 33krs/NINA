@@ -15,6 +15,7 @@ import { queryKeys } from '@/lib/query-keys';
 import { usePatientStore } from '@/stores/patient-store';
 import { PatientCreateForm } from './patient-create-form';
 import { Pager } from './pager';
+import { useKeptPage } from './use-kept-page';
 
 /** Searches the simulated patients, picks the active one and registers new ones. */
 export function PatientsScreen() {
@@ -30,9 +31,14 @@ export function PatientsScreen() {
     queryFn: () => getApiClient().getPage<Patient>(patientsPath(params)),
     placeholderData: keepPreviousData,
   });
-  const summary = list.data
-    ? pageSummary(list.data.meta, list.data.items.length)
-    : null;
+  // The scope is the first page of this search, so the patients found by
+  // another search are never shown under this one.
+  const shown = useKeptPage(
+    list.data,
+    list.isPlaceholderData,
+    JSON.stringify(queryKeys.patients.list(patientListParams(search, 1))),
+  );
+  const summary = shown ? pageSummary(shown.meta, shown.items.length) : null;
 
   return (
     <section className="flex flex-col gap-6">
@@ -67,7 +73,7 @@ export function PatientsScreen() {
         </button>
       </form>
 
-      {list.isPending && <p>Cargando pacientes…</p>}
+      {list.isPending && !shown && <p>Cargando pacientes…</p>}
       {list.isError && !list.data && (
         <div role="alert" className="flex flex-col items-start gap-2">
           <p className="text-red-700">No se pudieron cargar los pacientes.</p>
@@ -80,13 +86,16 @@ export function PatientsScreen() {
           </button>
         </div>
       )}
-      {list.data && summary && (
-        <div className="flex flex-col gap-3" aria-busy={list.isPlaceholderData}>
-          {list.data.items.length === 0 ? (
+      {shown && summary && (
+        <div
+          className="flex flex-col gap-3"
+          aria-busy={list.isPlaceholderData || list.isPending}
+        >
+          {shown.items.length === 0 ? (
             <p>No hay pacientes que coincidan con la búsqueda.</p>
           ) : (
             <ul className="flex flex-col divide-y rounded border">
-              {list.data.items.map((patient) => {
+              {shown.items.map((patient) => {
                 const active = patient.id === activePatientId;
                 return (
                   <li
@@ -122,7 +131,13 @@ export function PatientsScreen() {
               })}
             </ul>
           )}
-          <Pager summary={summary} onPage={setPage} />
+          <Pager
+            summary={summary}
+            // The page asked for is the one that failed: ask for it again.
+            onPage={(target) =>
+              target === page ? void list.refetch() : setPage(target)
+            }
+          />
         </div>
       )}
 
