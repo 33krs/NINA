@@ -76,6 +76,9 @@ suite('patient appointments against a real database', () => {
   });
 
   afterAll(async () => {
+    await prisma.encounter.deleteMany({
+      where: { patient: { rut: { startsWith: `pa-${run}-` } } },
+    });
     await prisma.appointment.deleteMany({
       where: { professionalId: { startsWith: `pa-${run}-` } },
     });
@@ -134,6 +137,35 @@ suite('patient appointments against a real database', () => {
     const result = await service.listForPatient(otherId);
 
     expect(result.items).toHaveLength(3);
+    expect(result.meta.total).toBe(3);
+  });
+
+  it('says which appointments already have an encounter, without the count', async () => {
+    const [none, one, two] = await prisma.appointment.findMany({
+      where: { patientId: otherId },
+      orderBy: { id: 'asc' },
+    });
+    const encounter = (appointmentId: string) =>
+      prisma.encounter.create({
+        data: {
+          appointmentId,
+          patientId: otherId,
+          professionalId: professional(COUNT),
+          date: new Date(),
+          status: 'IN_PROGRESS',
+        },
+      });
+    await encounter(one.id);
+    // Older data can hold two for one appointment: it still has an encounter.
+    await encounter(two.id);
+    await encounter(two.id);
+
+    const result = await service.listForPatient(otherId);
+
+    expect(
+      Object.fromEntries(result.items.map((row) => [row.id, row.hasEncounter])),
+    ).toEqual({ [none.id]: false, [one.id]: true, [two.id]: true });
+    expect(result.items[0]).not.toHaveProperty('_count');
     expect(result.meta.total).toBe(3);
   });
 

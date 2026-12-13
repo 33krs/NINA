@@ -20,7 +20,12 @@ describe('AppointmentsService', () => {
   const prisma = {
     appointment: {
       findUnique: jest.fn<() => Promise<typeof appointment | null>>(),
-      findMany: jest.fn<() => Promise<(typeof appointment)[]>>(),
+      findMany:
+        jest.fn<
+          () => Promise<
+            (typeof appointment & { _count?: { encounters: number } })[]
+          >
+        >(),
       count: jest.fn<() => Promise<number>>(),
       update: jest.fn<() => Promise<typeof appointment>>(),
     },
@@ -53,11 +58,13 @@ describe('AppointmentsService', () => {
   describe('listForPatient', () => {
     it('lists the first page of a simulated patient, newest first', async () => {
       prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
-      prisma.appointment.findMany.mockResolvedValue([appointment]);
+      prisma.appointment.findMany.mockResolvedValue([
+        { ...appointment, _count: { encounters: 0 } },
+      ]);
       prisma.appointment.count.mockResolvedValue(45);
 
       await expect(service.listForPatient('patient-1')).resolves.toEqual(
-        paginated([appointment], {
+        paginated([{ ...appointment, hasEncounter: false }], {
           total: 45,
           page: 1,
           pageSize: APPOINTMENTS_PAGE_SIZE,
@@ -72,11 +79,32 @@ describe('AppointmentsService', () => {
         orderBy: [{ startTime: 'desc' }, { id: 'desc' }],
         skip: 0,
         take: APPOINTMENTS_PAGE_SIZE,
+        include: { _count: { select: { encounters: true } } },
       });
       expect(prisma.appointment.count).toHaveBeenCalledWith({
         where: { patientId: 'patient-1' },
       });
     });
+
+    it.each([
+      [0, false],
+      [1, true],
+      [2, true],
+    ])(
+      'says whether an appointment has an encounter (%i of them: %p)',
+      async (encounters, hasEncounter) => {
+        prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
+        prisma.appointment.findMany.mockResolvedValue([
+          { ...appointment, _count: { encounters } },
+        ]);
+        prisma.appointment.count.mockResolvedValue(1);
+
+        const { items } = await service.listForPatient('patient-1');
+
+        expect(items).toEqual([{ ...appointment, hasEncounter }]);
+        expect(items[0]).not.toHaveProperty('_count');
+      },
+    );
 
     it('skips the earlier pages', async () => {
       prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });

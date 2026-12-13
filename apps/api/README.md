@@ -314,7 +314,9 @@ page and `meta.total` read in one repeatable-read transaction. A page past the
 last answers an empty `data` with the total. It is open to every clinical role. A
 real or missing patient answers 404 `PATIENT_NOT_FOUND`, an `id` that is not a
 UUID or an invalid `page` answers 400, and any other query parameter answers 400
-`VALIDATION_FAILED`.
+`VALIDATION_FAILED`. Each appointment carries `hasEncounter`, true when at least
+one encounter points at it, so a client can stop offering one (the count behind
+it is not part of the answer).
 
 **Immunizations.** `GET /patients/:id/immunizations?page=` and
 `POST /patients/:id/immunizations` are open to every clinical role and work only
