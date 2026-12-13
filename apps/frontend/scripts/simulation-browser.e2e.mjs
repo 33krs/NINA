@@ -512,8 +512,19 @@ try {
       '01-01-2026',
       '02-03-2026 11:00',
       'Confirmada',
+      '01-03-2026 11:00',
+      'Cancelada',
+      'La cita está cancelada: no admite encuentros.',
       'Sin encuentros registrados.',
     );
+    // One appointment, one encounter, and none on a cancelled one: only the
+    // open appointment offers the button.
+    const registerButtons = () =>
+      evalInPage(
+        "[...document.querySelectorAll('button')].filter((button) => button.textContent.trim() === 'Registrar encuentro').length",
+      );
+    if ((await registerButtons()) !== 1)
+      throw new Error('Only the open appointment should offer an encounter');
     await click('Registrar encuentro');
     await until(
       settled(() => hasSelector('[name=soapSubjective]')),
@@ -532,6 +543,12 @@ try {
     );
     if (await text('Sin encuentros registrados.'))
       throw new Error('The history still reads as empty');
+    await seen(
+      'the appointment closed to a second encounter',
+      'Esta cita ya tiene un encuentro registrado.',
+    );
+    if ((await registerButtons()) !== 0)
+      throw new Error('An appointment with an encounter offered another');
     await click('Editar');
     await until(
       settled(() => hasSelector('[name=soapPlan]')),

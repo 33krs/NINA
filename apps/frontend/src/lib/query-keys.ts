@@ -25,6 +25,8 @@ const APPOINTMENTS = ['appointments'] as const;
 const patientDetail = (id: string) => [...PATIENTS, id] as const;
 const patientEncounters = (patientId: string) =>
   [...patientDetail(patientId), 'encounters'] as const;
+const patientAppointments = (patientId: string) =>
+  [...patientDetail(patientId), 'appointments'] as const;
 const patientOdontogram = (patientId: string) =>
   [...patientDetail(patientId), 'odontogram'] as const;
 
@@ -58,7 +60,9 @@ export const queryKeys = {
     all: APPOINTMENTS,
     range: (params: AppointmentRangeParams) =>
       [...APPOINTMENTS, params] as const,
+    /** Every page of a patient's appointments: what a new encounter refreshes. */
+    ofPatient: patientAppointments,
     forPatient: (patientId: string, params: PageParams) =>
-      [...patientDetail(patientId), 'appointments', params] as const,
+      [...patientAppointments(patientId), params] as const,
   },
 } as const;

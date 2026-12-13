@@ -7,7 +7,7 @@ import {
 } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { getApiClient } from '@/lib/api';
-import { canEditEncounter } from '@/lib/encounter-form';
+import { canEditEncounter, encounterBlockReason } from '@/lib/encounter-form';
 import {
   appointmentStatusLabel,
   encounterStatusLabel,
@@ -129,35 +129,42 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
       >
         {(items) => (
           <ul className="flex flex-col divide-y rounded border">
-            {items.map((appointment) => (
-              <li key={appointment.id} className="flex flex-col px-3 py-2">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span>
-                    {formatDateTime(appointment.startTime)} ·{' '}
-                    {appointmentStatusLabel(appointment.status)}
-                  </span>
-                  <button
-                    type="button"
-                    aria-expanded={drafting === appointment.id}
-                    onClick={() =>
-                      setDrafting(
-                        drafting === appointment.id ? null : appointment.id,
-                      )
-                    }
-                    className="rounded border px-3 py-1"
-                  >
-                    Registrar encuentro
-                  </button>
-                </div>
-                {drafting === appointment.id && (
-                  <EncounterForm
-                    patientId={id}
-                    appointmentId={appointment.id}
-                    onDone={() => setDrafting(null)}
-                  />
-                )}
-              </li>
-            ))}
+            {items.map((appointment) => {
+              const blocked = encounterBlockReason(appointment);
+              return (
+                <li key={appointment.id} className="flex flex-col px-3 py-2">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span>
+                      {formatDateTime(appointment.startTime)} ·{' '}
+                      {appointmentStatusLabel(appointment.status)}
+                    </span>
+                    {blocked ? (
+                      <span className="text-gray-600">{blocked}</span>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-expanded={drafting === appointment.id}
+                        onClick={() =>
+                          setDrafting(
+                            drafting === appointment.id ? null : appointment.id,
+                          )
+                        }
+                        className="rounded border px-3 py-1"
+                      >
+                        Registrar encuentro
+                      </button>
+                    )}
+                  </div>
+                  {!blocked && drafting === appointment.id && (
+                    <EncounterForm
+                      patientId={id}
+                      appointmentId={appointment.id}
+                      onDone={() => setDrafting(null)}
+                    />
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </PagedBlock>

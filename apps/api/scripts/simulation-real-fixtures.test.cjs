@@ -14,6 +14,7 @@ test('creates distinct synthetic student and simulated patient fixtures with has
   assert.notEqual(first.patient.rut, second.patient.rut);
   assert.notEqual(first.family.code, second.family.code);
   assert.notEqual(first.appointment.id, second.appointment.id);
+  assert.notEqual(first.cancelledAppointment.id, first.appointment.id);
   assert.ok(first.password.length >= 15);
 });
 
@@ -30,6 +31,12 @@ test('builds a fixed synthetic fixture insert with validated values', async () =
   assert.match(sql, /INSERT INTO "Family"/);
   assert.match(sql, /INSERT INTO "Patient"/);
   assert.match(sql, /INSERT INTO "Appointment"/);
+  assert.equal(sql.match(/'CONFIRMED'\)/g).length, 1);
+  assert.equal(sql.match(/'CANCELLED'\)/g).length, 1);
+  assert.ok(
+    sql.includes(`'${fixture.cancelledAppointment.id}', '${fixture.patient.id}'`),
+    'the cancelled appointment belongs to the patient',
+  );
   assert.ok(
     sql.indexOf('INSERT INTO "Family"') < sql.indexOf('INSERT INTO "Patient"'),
     'the family must exist before the patient that points at it',
@@ -45,5 +52,8 @@ test('builds a fixed synthetic fixture insert with validated values', async () =
   assert.throws(() => fixtureSql(fixture));
   fixture.family.code = `synthetic-family-${'a'.repeat(36)}`;
   fixture.appointment.professionalId = 'x\'); DROP TABLE "Appointment"; --';
+  assert.throws(() => fixtureSql(fixture));
+  fixture.appointment.professionalId = 'synthetic-professional';
+  fixture.cancelledAppointment.id = 'x\'); DROP TABLE "Appointment"; --';
   assert.throws(() => fixtureSql(fixture));
 });
