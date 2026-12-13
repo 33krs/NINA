@@ -1023,12 +1023,14 @@ async function main() {
           (SELECT count(*) FROM "SimulatedImmunization" WHERE "patientId" = '${fixtures.patient.id}' AND "vaccineCode" = 'PRACTICE-ONE' AND "dateAdministered" = '2026-01-01') = 1
           AND (SELECT count(*) FROM "SimulationAuditEvent" a JOIN "SimulatedImmunization" i ON i.id = a."immunizationId" WHERE a."actorId" = '${fixtures.user.id}' AND a."patientId" = '${fixtures.patient.id}' AND a.action = 'IMMUNIZATION_CREATED' AND i."patientId" = a."patientId" AND i."vaccineCode" = 'PRACTICE-ONE') = 1
           AND NOT EXISTS (SELECT 1 FROM "Immunization" WHERE "patientId" = '${fixtures.patient.id}')
-          AND (SELECT count(*) = 1 AND bool_and("revokedAt" IS NOT NULL) FROM "AuthSession" WHERE "userId" = '${fixtures.user.id}')
-          AND (SELECT count(*) FROM "RefreshToken" t JOIN "AuthSession" s ON s.id = t."sessionId" WHERE s."userId" = '${fixtures.user.id}') = 2`);
+          AND (SELECT count(*) = 2 AND bool_and("revokedAt" IS NOT NULL) FROM "AuthSession" WHERE "userId" = '${fixtures.user.id}')
+          AND (SELECT count(*) FROM "RefreshToken" t JOIN "AuthSession" s ON s.id = t."sessionId" WHERE s."userId" = '${fixtures.user.id}') = 3`);
+        // Two sessions: the /practice one, which is renewed once (two refresh
+        // tokens), and the /app shell one (one refresh token). Both are revoked.
         assert.equal(
           proof,
           't',
-          'Expected simulated record, audit, refresh and revoked session',
+          'Expected simulated record, audit, refresh and two revoked sessions',
         );
         console.log('SIMULATION_REAL_BROWSER_PASSED');
       }
