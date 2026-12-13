@@ -333,9 +333,11 @@ try {
   await dev.call('Page.enable', {}, id);
   await dev.call('Runtime.enable', {}, id);
   // The API client binds `fetch` when it is first used, so a request can only be
-  // held by wrapping it before any page script runs. Only a POST to /encounters,
-  // and only while the page sets the flag, waits (see the held save below). Every
-  // PATCH body is recorded in `__patchBodies`, to check what an edit sends.
+  // held or failed by wrapping it before any page script runs. Only while the
+  // page sets a flag: a POST to /encounters waits (the held save below), and a
+  // GET whose URL contains `__failPage` is answered with a 500 and counted (the
+  // failed page below). Every PATCH body is recorded in `__patchBodies`, to check
+  // what an edit sends.
   await dev.call(
     'Page.addScriptToEvaluateOnNewDocument',
     {
@@ -345,6 +347,10 @@ try {
           const url = typeof input === 'string' ? input : (input && input.url) || String(input);
           const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
           if (method === 'PATCH') (window.__patchBodies = window.__patchBodies || []).push(String((init && init.body) || ''));
+          if (window.__failPage && method === 'GET' && url.includes(window.__failPage)) {
+            window.__failedPageRequests = (window.__failedPageRequests || 0) + 1;
+            return Promise.resolve(new Response(JSON.stringify({ error: { statusCode: 500, code: 'INTERNAL_ERROR', message: 'Failed for the proof' } }), { status: 500, headers: { 'content-type': 'application/json' } }));
+          }
           if (window.__holdEncounterPost && method === 'POST' && url.split('?')[0].endsWith('/encounters'))
             return new Promise((resolve) => setTimeout(resolve, 2500)).then(() => original.call(this, input, init));
           return original.call(this, input, init);
@@ -539,6 +545,59 @@ try {
       'Cancelada',
       'La cita está cancelada: no admite encuentros.',
       'Sin encuentros registrados.',
+    );
+    // The patient has 21 immunizations, so the list has a second page. When that
+    // page cannot be read, the page already read must stay on screen with its
+    // pager, and the page must be asked for again from the pager or the retry
+    // button.
+    await seen(
+      'the first page of immunizations',
+      'Mostrando 1–20 de 21',
+      'Página 1 de 2',
+    );
+    const failedRequests = () => evalInPage('window.__failedPageRequests ?? 0');
+    const keepsFirstPage = async (when) => {
+      if (
+        !(await text('PRACTICE-ONE')) ||
+        !(await text('Mostrando 1–20 de 21')) ||
+        !(await text('Página 1 de 2'))
+      )
+        throw new Error(`The failed page replaced the page read ${when}`);
+    };
+    await evalInPage("window.__failPage = '/immunizations?page=2'");
+    await click('Siguiente');
+    await until(
+      settled(() => text('No se pudieron cargar las inmunizaciones.')),
+      'the failure of the second page of immunizations',
+    );
+    await keepsFirstPage('after the failure');
+    if ((await failedRequests()) !== 1)
+      throw new Error(`Expected one failed request: ${await failedRequests()}`);
+    await click('Siguiente');
+    await until(
+      settled(async () => (await failedRequests()) === 2),
+      'the pager asking for the failed page again',
+    );
+    await until(
+      settled(() => text('No se pudieron cargar las inmunizaciones.')),
+      'the failure still shown after asking again',
+    );
+    await keepsFirstPage('after asking again');
+    await evalInPage('window.__failPage = null');
+    await click('Reintentar');
+    await seen(
+      'the second page of immunizations',
+      'SEED-01',
+      'Mostrando 21–21 de 21',
+      'Página 2 de 2',
+    );
+    if (await text('No se pudieron cargar las inmunizaciones.'))
+      throw new Error('The failure stayed after the page was read');
+    await click('Anterior');
+    await seen(
+      'the first page of immunizations again',
+      'PRACTICE-ONE',
+      'Página 1 de 2',
     );
     // One appointment, one encounter, and none on a cancelled one: only the
     // three open appointments offer the button.

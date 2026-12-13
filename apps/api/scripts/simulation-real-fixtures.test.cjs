@@ -40,6 +40,19 @@ test('builds a fixed synthetic fixture insert with validated values', async () =
   for (const open of fixture.openAppointments)
     assert.ok(sql.includes(`'${open.id}', '${fixture.patient.id}'`));
   assert.equal(sql.match(/'CANCELLED'\)/g).length, 1);
+  // Twenty older immunizations, so with the one the practice flow registers the
+  // patient has a second page (the API pages immunizations by 20).
+  assert.match(
+    sql,
+    new RegExp(
+      `INSERT INTO "SimulatedImmunization" \\("id", "patientId", "vaccineCode", "dateAdministered"\\) SELECT gen_random_uuid\\(\\)::text, '${fixture.patient.id}', 'SEED-' \\|\\| lpad\\(n::text, 2, '0'\\), '2025-01-' \\|\\| lpad\\(n::text, 2, '0'\\) FROM generate_series\\(1, 20\\) AS n;`,
+    ),
+  );
+  assert.ok(
+    sql.indexOf('INSERT INTO "Patient"') <
+      sql.indexOf('INSERT INTO "SimulatedImmunization"'),
+    'the patient must exist before its immunizations',
+  );
   assert.ok(
     sql.includes(`'${fixture.cancelledAppointment.id}', '${fixture.patient.id}'`),
     'the cancelled appointment belongs to the patient',

@@ -1,6 +1,7 @@
 import {
   ApiError,
   SubmissionUnconfirmedError,
+  type Page,
   type PageMeta,
 } from './api-client.ts';
 import type { PatientListParams } from './query-keys.ts';
@@ -70,6 +71,20 @@ export function pageSummary(meta: PageMeta, itemCount: number): PageSummary {
     hasPrevious: page > 1,
     hasNext: page < pageCount,
   };
+}
+
+/**
+ * The page a list shows: the one just read, or, while the page asked for has
+ * none (it is loading, or it failed), the last page read of the same list. The
+ * `scope` names the list (resource and patient), so rows read for one never show
+ * under another.
+ */
+export function pageShown<T>(
+  current: Page<T> | undefined,
+  lastRead: Readonly<{ scope: string; page: Page<T> }> | null,
+  scope: string,
+): Page<T> | null {
+  return current ?? (lastRead?.scope === scope ? lastRead.page : null);
 }
 
 /** What the create form collects. The API derives everything else. */

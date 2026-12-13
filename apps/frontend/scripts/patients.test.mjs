@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   PATIENT_SEARCH_MAX_LENGTH,
   createPatientFailureMessage,
+  pageShown,
   pageSummary,
   patientListParams,
   patientsPath,
@@ -233,4 +234,34 @@ test('any other failure gets the generic message', () => {
       'No se pudo crear el paciente. Inténtalo de nuevo.',
       String(error),
     );
+});
+
+test('shows the page just read, whatever page was read before', () => {
+  const current = { items: ['b'], meta: { total: 2, page: 2, pageSize: 1 } };
+  const lastRead = {
+    scope: 'a-list',
+    page: { items: ['a'], meta: { total: 2, page: 1, pageSize: 1 } },
+  };
+  assert.equal(pageShown(current, lastRead, 'a-list'), current);
+  assert.equal(pageShown(current, null, 'a-list'), current);
+});
+
+test('keeps showing the last page read of the same list while the next has none', () => {
+  const lastRead = {
+    scope: 'a-list',
+    page: { items: ['a'], meta: { total: 2, page: 1, pageSize: 1 } },
+  };
+  assert.equal(pageShown(undefined, lastRead, 'a-list'), lastRead.page);
+});
+
+test("never shows the page read of another list, such as another patient's", () => {
+  const lastRead = {
+    scope: 'a-list',
+    page: { items: ['a'], meta: { total: 2, page: 1, pageSize: 1 } },
+  };
+  assert.equal(pageShown(undefined, lastRead, 'another-list'), null);
+});
+
+test('shows nothing before any page was read', () => {
+  assert.equal(pageShown(undefined, null, 'a-list'), null);
 });
