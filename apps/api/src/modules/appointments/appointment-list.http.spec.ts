@@ -183,6 +183,26 @@ describe('appointment calendar over HTTP', () => {
     expect(prisma.appointment.findMany).not.toHaveBeenCalled();
   });
 
+  it('answers 400 INVALID_APPOINTMENT_RANGE when the window holds more than 1000 appointments', async () => {
+    prisma.appointment.findMany.mockResolvedValueOnce(
+      Array.from({ length: 1001 }, (_, index) => ({
+        id: `a${index}`,
+        patientId: SIMULATED_PATIENT,
+      })),
+    );
+
+    const result = await calendar(`?${window}`, 'ADMIN');
+
+    expect(result.status).toBe(400);
+    expect(result.body).toEqual({
+      error: {
+        statusCode: 400,
+        code: 'INVALID_APPOINTMENT_RANGE',
+        message: 'The range holds more than 1000 appointments; shorten it',
+      },
+    });
+  });
+
   it('accepts exactly 31 days', async () => {
     const result = await calendar(
       '?professionalId=p&from=2030-01-01T00:00:00Z&to=2030-02-01T00:00:00Z',

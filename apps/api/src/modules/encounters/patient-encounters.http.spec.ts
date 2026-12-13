@@ -47,7 +47,11 @@ describe('patient encounter history over HTTP', () => {
       findMany: jest.fn<(query: unknown) => Promise<unknown[]>>(async () => [
         encounter,
       ]),
+      count: jest.fn<(query: unknown) => Promise<number>>(async () => 41),
     },
+    $transaction: jest.fn(async (operations: Promise<unknown>[]) =>
+      Promise.all(operations),
+    ),
   };
   let app: INestApplication;
   let url: string;
@@ -94,13 +98,17 @@ describe('patient encounter history over HTTP', () => {
 
   afterAll(async () => app?.close());
 
-  const history = async (id: string, role?: string) => {
-    const response = await fetch(`${url}/patients/${id}/encounters`, {
+  const history = async (id: string, role?: string, query = '') => {
+    const response = await fetch(`${url}/patients/${id}/encounters${query}`, {
       headers: role ? { cookie: `__Host-nina-access=${token(role)}` } : {},
     });
     return {
       status: response.status,
-      body: (await response.json()) as { data?: unknown; error?: unknown },
+      body: (await response.json()) as {
+        data?: unknown;
+        meta?: unknown;
+        error?: unknown;
+      },
     };
   };
 
@@ -116,13 +124,53 @@ describe('patient encounter history over HTTP', () => {
     async (role) => {
       const result = await history(SIMULATED, role);
 
-      expect(result).toEqual({ status: 200, body: { data: [encounter] } });
+      expect(result).toEqual({
+        status: 200,
+        body: { data: [encounter], meta: { total: 41, page: 1, pageSize: 20 } },
+      });
       expect(prisma.encounter.findMany).toHaveBeenCalledWith({
         where: { patientId: SIMULATED },
         orderBy: [{ date: 'desc' }, { id: 'desc' }],
+        skip: 0,
+        take: 20,
       });
     },
   );
+
+  it('reads the requested page', async () => {
+    const result = await history(SIMULATED, 'STUDENT', '?page=3');
+
+    expect(result.body.meta).toEqual({ total: 41, page: 3, pageSize: 20 });
+    expect(prisma.encounter.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ skip: 40, take: 20 }),
+    );
+  });
+
+  it.each(['0', '-1', '1.5', 'abc', '100001', '1e2', '0x10', '%2B5', '%205'])(
+    'refuses page=%s with a field-level 400 and never reads',
+    async (page) => {
+      const result = await history(SIMULATED, 'ADMIN', `?page=${page}`);
+
+      expect(result.status).toBe(400);
+      expect(result.body.error).toMatchObject({
+        statusCode: 400,
+        code: 'VALIDATION_FAILED',
+      });
+      const { details } = result.body.error as {
+        details: { field: string }[];
+      };
+      expect(details.every((detail) => detail.field === 'page')).toBe(true);
+      expect(prisma.encounter.findMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it('refuses any other query parameter', async () => {
+    const result = await history(SIMULATED, 'ADMIN', '?status=COMPLETED');
+
+    expect(result.status).toBe(400);
+    expect(result.body.error).toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(prisma.encounter.findMany).not.toHaveBeenCalled();
+  });
 
   it.each(['a real', 'a missing'])(
     'answers the same 404 for %s patient',

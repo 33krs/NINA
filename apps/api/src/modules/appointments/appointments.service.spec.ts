@@ -117,7 +117,34 @@ describe('AppointmentsService', () => {
           endTime: { gt: new Date(from) },
         },
         orderBy: [{ startTime: 'asc' }, { id: 'asc' }],
+        // One more than the cap tells a full calendar from an overfull one.
+        take: 1001,
       });
+    });
+
+    it('answers exactly 1000 appointments and refuses 1001', async () => {
+      const rows = (count: number) =>
+        Array.from({ length: count }, (_, index) => ({
+          ...appointment,
+          id: `appointment-${index}`,
+        }));
+      prisma.patient.findMany.mockResolvedValue([{ id: 'patient-1' }]);
+
+      prisma.appointment.findMany.mockResolvedValue(rows(1000));
+      await expect(service.list(query)).resolves.toHaveLength(1000);
+
+      prisma.patient.findMany.mockClear();
+      prisma.appointment.findMany.mockResolvedValue(rows(1001));
+      const failure = service.list(query);
+      await expect(failure).rejects.toBeInstanceOf(BadRequestException);
+      await expect(failure).rejects.toMatchObject({
+        response: {
+          code: 'INVALID_APPOINTMENT_RANGE',
+          message: 'The range holds more than 1000 appointments; shorten it',
+        },
+      });
+      // Nothing is cut silently and no patient lookup is spent on it.
+      expect(prisma.patient.findMany).not.toHaveBeenCalled();
     });
 
     it('drops the appointments of real patients', async () => {
