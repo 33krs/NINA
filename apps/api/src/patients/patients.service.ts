@@ -14,6 +14,15 @@ import { paginated } from '../common/paginated';
 // Every role works only with simulated patients; real patients behave as absent.
 const SIMULATED = { isSimulated: true } as const;
 
+// The family a patient sheet shows. Every /families route is denied to all roles
+// (D8), so the patient read carries these four fields and nothing else of it.
+const FAMILY_FIELDS = {
+  id: true,
+  code: true,
+  address: true,
+  socialRiskLevel: true,
+} as const;
+
 export const PATIENTS_PAGE_SIZE = 20;
 
 @Injectable()
@@ -124,23 +133,35 @@ export class PatientsService {
     );
   }
 
-  async findOne(id: string) {
+  private patientNotFound(id: string) {
+    return new NotFoundException(
+      apiError(
+        ApiErrorCode.PATIENT_NOT_FOUND,
+        `Patient with id ${id} was not found`,
+      ),
+    );
+  }
+
+  // The existence check of update and remove: they never read the family.
+  private async requireSimulated(id: string) {
     const patient = await this.prisma.patient.findUnique({
       where: { id, ...SIMULATED },
     });
-    if (!patient) {
-      throw new NotFoundException(
-        apiError(
-          ApiErrorCode.PATIENT_NOT_FOUND,
-          `Patient with id ${id} was not found`,
-        ),
-      );
-    }
+    if (!patient) throw this.patientNotFound(id);
+    return patient;
+  }
+
+  async findOne(id: string) {
+    const patient = await this.prisma.patient.findUnique({
+      where: { id, ...SIMULATED },
+      include: { family: { select: FAMILY_FIELDS } },
+    });
+    if (!patient) throw this.patientNotFound(id);
     return patient;
   }
 
   async update(id: string, input: UpdatePatientDto) {
-    await this.findOne(id);
+    await this.requireSimulated(id);
     const { dateOfBirth, ...patientData } = input;
     if (patientData.familyId != null)
       await this.assertSimulatedFamily(patientData.familyId);
@@ -156,7 +177,7 @@ export class PatientsService {
   }
 
   async remove(id: string) {
-    await this.findOne(id);
+    await this.requireSimulated(id);
     return this.prisma.patient.delete({ where: { id, ...SIMULATED } });
   }
 }

@@ -357,6 +357,60 @@ describe('PatientsService', () => {
     });
   });
 
+  describe('family on the patient read', () => {
+    const family = {
+      id: 'family-id',
+      code: 'FAM-001',
+      address: 'Calle Falsa 123',
+      socialRiskLevel: 2,
+    };
+
+    it('reads a simulated patient with the four public fields of its family', async () => {
+      prisma.patient.findUnique.mockResolvedValue({ ...patient, family });
+
+      await expect(service.findOne('patient-id')).resolves.toEqual({
+        ...patient,
+        family,
+      });
+      expect(prisma.patient.findUnique).toHaveBeenCalledWith({
+        where: { id: 'patient-id', isSimulated: true },
+        include: {
+          family: {
+            select: {
+              id: true,
+              code: true,
+              address: true,
+              socialRiskLevel: true,
+            },
+          },
+        },
+      });
+    });
+
+    it('answers a null family for a patient without one', async () => {
+      prisma.patient.findUnique.mockResolvedValue({ ...patient, family: null });
+
+      await expect(service.findOne('patient-id')).resolves.toMatchObject({
+        family: null,
+      });
+    });
+
+    it('keeps the existence check of update and delete free of the family', async () => {
+      prisma.patient.findUnique.mockResolvedValue(patient);
+      prisma.patient.update.mockResolvedValue(patient);
+      prisma.patient.delete.mockResolvedValue(patient);
+
+      await service.update('patient-id', { firstName: 'Augusta' });
+      await service.remove('patient-id');
+
+      expect(prisma.patient.findUnique).toHaveBeenCalledTimes(2);
+      for (const [query] of prisma.patient.findUnique.mock.calls)
+        expect(query).toEqual({
+          where: { id: 'patient-id', isSimulated: true },
+        });
+    });
+  });
+
   it('treats a real patient as not found for every by-id operation', async () => {
     // A real patient never matches the simulated-only lookup, so Prisma returns null.
     prisma.patient.findUnique.mockResolvedValue(null);

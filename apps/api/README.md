@@ -212,6 +212,14 @@ family. To recover, unlink that patient or set its `isSimulated` to `false`
 `prisma migrate resolve --rolled-back 20261212120000_family_simulated`, and
 deploy again.
 
+**Patient detail.** `GET /patients/:id` returns the simulated patient and its
+family as `family: { "id", "code", "address", "socialRiskLevel" }`, or
+`family: null` when it has none. Every `/families` route is denied to all roles
+(D8), so this is the only way a client reads a family, and it never sends more
+of it than those four fields. `PATCH /patients/:id` still answers the patient
+row alone, without `family`. A real or missing patient answers 404
+`PATIENT_NOT_FOUND`.
+
 **Patient list.** `GET /patients?search=&page=` returns one page of simulated
 patients as `{ "data": [...], "meta": { "total", "page", "pageSize" } }`. The
 page size is fixed at 20, `page` starts at 1 and is capped at 100000, and it
