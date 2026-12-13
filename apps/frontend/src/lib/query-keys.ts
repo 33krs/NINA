@@ -54,5 +54,7 @@ export const queryKeys = {
     all: APPOINTMENTS,
     range: (params: AppointmentRangeParams) =>
       [...APPOINTMENTS, params] as const,
+    forPatient: (patientId: string, params: PageParams) =>
+      [...patientDetail(patientId), 'appointments', params] as const,
   },
 } as const;
