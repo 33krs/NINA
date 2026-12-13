@@ -15,6 +15,11 @@ test('creates distinct synthetic student and simulated patient fixtures with has
   assert.notEqual(first.family.code, second.family.code);
   assert.notEqual(first.appointment.id, second.appointment.id);
   assert.notEqual(first.cancelledAppointment.id, first.appointment.id);
+  assert.equal(first.openAppointments.length, 2);
+  assert.equal(
+    new Set([first.appointment.id, ...first.openAppointments.map((a) => a.id)]).size,
+    3,
+  );
   assert.ok(first.password.length >= 15);
 });
 
@@ -31,7 +36,9 @@ test('builds a fixed synthetic fixture insert with validated values', async () =
   assert.match(sql, /INSERT INTO "Family"/);
   assert.match(sql, /INSERT INTO "Patient"/);
   assert.match(sql, /INSERT INTO "Appointment"/);
-  assert.equal(sql.match(/'CONFIRMED'\)/g).length, 1);
+  assert.equal(sql.match(/'CONFIRMED'\)/g).length, 3);
+  for (const open of fixture.openAppointments)
+    assert.ok(sql.includes(`'${open.id}', '${fixture.patient.id}'`));
   assert.equal(sql.match(/'CANCELLED'\)/g).length, 1);
   assert.ok(
     sql.includes(`'${fixture.cancelledAppointment.id}', '${fixture.patient.id}'`),
@@ -55,5 +62,8 @@ test('builds a fixed synthetic fixture insert with validated values', async () =
   assert.throws(() => fixtureSql(fixture));
   fixture.appointment.professionalId = 'synthetic-professional';
   fixture.cancelledAppointment.id = 'x\'); DROP TABLE "Appointment"; --';
+  assert.throws(() => fixtureSql(fixture));
+  fixture.cancelledAppointment.id = '11111111-1111-4111-8111-111111111111';
+  fixture.openAppointments[1].id = 'x\'); DROP TABLE "Appointment"; --';
   assert.throws(() => fixtureSql(fixture));
 });

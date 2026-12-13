@@ -332,6 +332,25 @@ try {
   const id = attached.sessionId;
   await dev.call('Page.enable', {}, id);
   await dev.call('Runtime.enable', {}, id);
+  // The API client binds `fetch` when it is first used, so a request can only be
+  // held by wrapping it before any page script runs. Only a POST to /encounters,
+  // and only while the page sets the flag, waits (see the held save below).
+  await dev.call(
+    'Page.addScriptToEvaluateOnNewDocument',
+    {
+      source: `(() => {
+        const original = window.fetch;
+        window.fetch = function (input, init) {
+          const url = typeof input === 'string' ? input : (input && input.url) || String(input);
+          const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+          if (window.__holdEncounterPost && method === 'POST' && url.split('?')[0].endsWith('/encounters'))
+            return new Promise((resolve) => setTimeout(resolve, 2500)).then(() => original.call(this, input, init));
+          return original.call(this, input, init);
+        };
+      })();`,
+    },
+    id,
+  );
   browserStage = 'navigation';
   await dev.call('Page.navigate', { url: `${origin}/practice` }, id);
   const evalInPage = (expression) => dev.evaluate(id, expression);
@@ -513,18 +532,20 @@ try {
       '02-03-2026 11:00',
       'Confirmada',
       '01-03-2026 11:00',
+      '02-02-2026 11:00',
+      '01-02-2026 11:00',
       'Cancelada',
       'La cita está cancelada: no admite encuentros.',
       'Sin encuentros registrados.',
     );
     // One appointment, one encounter, and none on a cancelled one: only the
-    // open appointment offers the button.
+    // three open appointments offer the button.
     const registerButtons = () =>
       evalInPage(
         "[...document.querySelectorAll('button')].filter((button) => button.textContent.trim() === 'Registrar encuentro').length",
       );
-    if ((await registerButtons()) !== 1)
-      throw new Error('Only the open appointment should offer an encounter');
+    if ((await registerButtons()) !== 3)
+      throw new Error('Only the open appointments should offer an encounter');
     await click('Registrar encuentro');
     await until(
       settled(() => hasSelector('[name=soapSubjective]')),
@@ -543,11 +564,13 @@ try {
     );
     if (await text('Sin encuentros registrados.'))
       throw new Error('The history still reads as empty');
+    if (await hasSelector('[name=soapSubjective]'))
+      throw new Error('The form stayed open after its save');
     await seen(
       'the appointment closed to a second encounter',
       'Esta cita ya tiene un encuentro registrado.',
     );
-    if ((await registerButtons()) !== 0)
+    if ((await registerButtons()) !== 2)
       throw new Error('An appointment with an encounter offered another');
     await click('Editar');
     await until(
@@ -563,6 +586,48 @@ try {
       'Completado',
       'Solo lectura',
     );
+    // A save that outlives its form must not close another form opened
+    // meanwhile. The save of the first open appointment is held 2.5 seconds, the
+    // form of the second one is opened and typed into, and it has to still be
+    // there, with its text, once the held save has finished.
+    await evalInPage('window.__holdEncounterPost = true');
+    await click('Registrar encuentro');
+    await until(
+      settled(() => hasSelector('[name=soapSubjective]')),
+      'the form of the held save',
+    );
+    await fill('soapSubjective', 'Guardado lento');
+    await click('Guardar encuentro');
+    await evalInPage(
+      "[...document.querySelectorAll('button')].filter((button) => button.textContent.trim() === 'Registrar encuentro')[1]?.click()",
+    );
+    await until(
+      settled(
+        async () =>
+          (await evalInPage(
+            "document.querySelectorAll('[name=soapSubjective]').length",
+          )) === 1,
+      ),
+      'the form of the second appointment',
+    );
+    await fill('soapSubjective', 'Segunda abierta');
+    await seen('the held save', 'Guardado lento');
+    const kept = await evalInPage(
+      "document.querySelector('[name=soapSubjective]')?.value ?? null",
+    );
+    if (kept !== 'Segunda abierta')
+      throw new Error(
+        `The held save closed or emptied the other form: ${kept}`,
+      );
+    await evalInPage('window.__holdEncounterPost = false');
+    await click('Guardar encuentro');
+    await until(
+      settled(async () => !(await hasSelector('[name=soapSubjective]'))),
+      'the second form closing after its own save',
+    );
+    await seen('the second encounter', 'Segunda abierta');
+    if ((await registerButtons()) !== 0)
+      throw new Error('An appointment with an encounter offered another');
     await clickLink('Volver a pacientes');
     await until(
       settled(() => hasSelector('[name=rut]')),
