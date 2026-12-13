@@ -10,7 +10,7 @@ export interface SimulatedImmunizationRepository {
     input: SimulatedImmunizationInput,
     actorId: string,
     requestKey?: string,
-  ): Promise<void>;
+  ): Promise<unknown>;
   list(patientId: string): Promise<SimulatedImmunizationInput[]>;
 }
 

@@ -15,6 +15,6 @@ Classification answers HTTP 409 when the patient is linked to a family of a diff
 
 Patient identifiers must be UUIDs; vaccine codes must be nonblank, at most 120 characters, and contain no control characters.
 
-Read responses identify their content as `kind: simulation`; successful writes return no content. Unclassified patients are excluded from reads and simulated immunization writes. Classification and registration record the verified actor in append-only history in the same database transaction. Earlier changes do not acquire an invented actor or historical event.
+Read responses identify their content as `kind: simulation`; successful writes return no content. Unclassified patients are excluded from reads and simulated immunization writes. Classification and registration record the verified actor in append-only history in the same database transaction. Registration also stores the simulated RNI payload described in `docs/rni-payload.md` in that transaction; the response does not change. Earlier changes do not acquire an invented actor or historical event.
 
 The student-facing practice interface is available at `/practice` on the local HTTPS server. It supports signing in, selecting simulated patients, viewing and registering simulated immunizations, and signing out. The HTTPS server remains bound to loopback.

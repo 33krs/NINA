@@ -417,6 +417,7 @@ postgres15(
               work({
                 execute: (query) => tx.$executeRaw(query),
                 queryPatient: (query) => tx.$queryRaw(query),
+                queryPayloadPatient: (query) => tx.$queryRaw(query),
                 queryRecord: (query) => tx.$queryRaw(query),
               }),
             ),
@@ -727,6 +728,7 @@ postgres15(
             work({
               execute: (query) => tx.$executeRaw(query),
               queryPatient: (query) => tx.$queryRaw(query),
+              queryPayloadPatient: (query) => tx.$queryRaw(query),
               queryRecord: (query) => tx.$queryRaw(query),
             }),
           ),

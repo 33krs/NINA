@@ -281,6 +281,8 @@ model SimulatedImmunization {
   patient          Patient @relation(fields: [patientId, patientSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
   vaccineCode      String
   dateAdministered String
+  /// Simulated RNI payload (docs/rni-payload.md); null for records registered before it existed.
+  payloadRNI       Json?
 
   @@index([patientId])
 }
