@@ -628,6 +628,68 @@ try {
     await seen('the second encounter', 'Segunda abierta');
     if ((await registerButtons()) !== 0)
       throw new Error('An appointment with an encounter offered another');
+    // An encounter completed elsewhere (another tab) while its edit form is
+    // open: the save is refused, and the form must stop offering a save it
+    // cannot make, while it keeps the text that could not be saved.
+    await click('Editar');
+    await until(
+      settled(() => hasSelector('[name=soapPlan]')),
+      'the edit form of an open encounter',
+    );
+    const elsewhere = await evalInPage(`(async () => {
+      const list = await (await fetch('/patients/${patientId}/encounters', { credentials: 'same-origin' })).json();
+      const found = list.data.find((item) => item.soapSubjective === 'Guardado lento');
+      if (!found) return 'missing';
+      const response = await fetch('/encounters/' + found.id, {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+        body: JSON.stringify({ status: 'COMPLETED' }),
+      });
+      return response.status;
+    })()`);
+    if (elsewhere !== 200)
+      throw new Error(
+        `Completing the encounter elsewhere answered ${elsewhere}`,
+      );
+    await fill('soapPlan', 'No debe guardarse');
+    await click('Guardar encuentro');
+    await until(
+      settled(
+        async () =>
+          (await evalInPage(
+            "[...document.querySelectorAll('span')].filter((span) => span.textContent.trim() === 'Solo lectura').length",
+          )) === 2,
+      ),
+      'the encounter read-only after the refused save',
+    );
+    await seen(
+      'the reason it cannot be saved',
+      'El encuentro está completado y ya no se puede editar.',
+    );
+    const lockedForm = await evalInPage(`(() => {
+      const plan = document.querySelector('[name=soapPlan]');
+      const save = [...document.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Guardar encuentro');
+      return JSON.stringify({
+        plan: plan ? plan.value : null,
+        disabled: plan ? plan.disabled : null,
+        canSave: Boolean(save && !save.disabled),
+      });
+    })()`);
+    const lockedState = JSON.parse(lockedForm);
+    if (
+      lockedState.plan !== 'No debe guardarse' ||
+      lockedState.disabled !== true ||
+      lockedState.canSave
+    )
+      throw new Error(
+        `The form of a completed encounter should keep its text and stop saving: ${lockedForm}`,
+      );
+    await click('Cancelar');
+    await until(
+      settled(async () => !(await hasSelector('[name=soapPlan]'))),
+      'the locked form closing',
+    );
     await clickLink('Volver a pacientes');
     await until(
       settled(() => hasSelector('[name=rut]')),

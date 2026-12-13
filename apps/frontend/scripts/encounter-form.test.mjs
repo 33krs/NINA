@@ -6,6 +6,7 @@ import {
   createEncounterInput,
   encounterBlockReason,
   encounterFormOf,
+  encounterLockReason,
   newEncounterForm,
   saveEncounterFailureMessage,
   updateEncounterInput,
@@ -199,6 +200,31 @@ test('a cancelled appointment with an encounter is told as cancelled, like the A
   assert.equal(
     encounterBlockReason({ status: 'CANCELLED', hasEncounter: true }),
     'La cita está cancelada: no admite encuentros.',
+  );
+});
+
+test('a completed encounter says why it cannot be edited, and the others say nothing', () => {
+  assert.equal(
+    encounterLockReason({ status: 'COMPLETED' }),
+    'El encuentro está completado y ya no se puede editar.',
+  );
+  for (const status of ['SCHEDULED', 'IN_PROGRESS', 'CANCELLED'])
+    assert.equal(encounterLockReason({ status }), null, status);
+});
+
+test('the lock reason and the edit rule never disagree', () => {
+  for (const status of ENCOUNTER_STATUSES)
+    assert.equal(
+      encounterLockReason({ status }) === null,
+      canEditEncounter({ status }),
+      status,
+    );
+});
+
+test('the lock reason is the same text the API refusal shows', () => {
+  assert.equal(
+    encounterLockReason({ status: 'COMPLETED' }),
+    saveEncounterFailureMessage(apiError(409, 'ENCOUNTER_COMPLETED')),
   );
 });
 
