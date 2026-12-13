@@ -334,7 +334,8 @@ try {
   await dev.call('Runtime.enable', {}, id);
   // The API client binds `fetch` when it is first used, so a request can only be
   // held by wrapping it before any page script runs. Only a POST to /encounters,
-  // and only while the page sets the flag, waits (see the held save below).
+  // and only while the page sets the flag, waits (see the held save below). Every
+  // PATCH body is recorded in `__patchBodies`, to check what an edit sends.
   await dev.call(
     'Page.addScriptToEvaluateOnNewDocument',
     {
@@ -343,6 +344,7 @@ try {
         window.fetch = function (input, init) {
           const url = typeof input === 'string' ? input : (input && input.url) || String(input);
           const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+          if (method === 'PATCH') (window.__patchBodies = window.__patchBodies || []).push(String((init && init.body) || ''));
           if (window.__holdEncounterPost && method === 'POST' && url.split('?')[0].endsWith('/encounters'))
             return new Promise((resolve) => setTimeout(resolve, 2500)).then(() => original.call(this, input, init));
           return original.call(this, input, init);
@@ -690,6 +692,63 @@ try {
       settled(async () => !(await hasSelector('[name=soapPlan]'))),
       'the locked form closing',
     );
+    // Two tabs edit the same encounter. This tab opened its form before the
+    // other one saved a section, so it still holds the old text of that section.
+    // Saving here must send only what this tab changed: the section the other tab
+    // saved is not written back with the text this tab saw.
+    const patchBodies = async () =>
+      JSON.parse(
+        await evalInPage('JSON.stringify(window.__patchBodies ?? [])'),
+      );
+    await click('Editar');
+    await until(
+      settled(() => hasSelector('[name=soapPlan]')),
+      'the edit form of the second encounter',
+    );
+    const otherTab = await evalInPage(`(async () => {
+      const list = await (await fetch('/patients/${patientId}/encounters', { credentials: 'same-origin' })).json();
+      const found = list.data.find((item) => item.soapSubjective === 'Segunda abierta');
+      if (!found) return 'missing';
+      const response = await fetch('/encounters/' + found.id, {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+        body: JSON.stringify({ soapPlan: 'Plan de la otra pestaña' }),
+      });
+      return response.status;
+    })()`);
+    if (otherTab !== 200)
+      throw new Error(
+        `Saving a section from the other tab answered ${otherTab}`,
+      );
+    await fill('soapObjective', 'Objetivo de esta pestaña');
+    await click('Guardar encuentro');
+    await until(
+      settled(async () => !(await hasSelector('[name=soapPlan]'))),
+      'the edit form closing after its save',
+    );
+    const sent = (await patchBodies()).at(-1);
+    if (sent !== JSON.stringify({ soapObjective: 'Objetivo de esta pestaña' }))
+      throw new Error(`An edit should send only what changed: ${sent}`);
+    await seen(
+      'the sections of both tabs',
+      'Objetivo de esta pestaña',
+      'Plan de la otra pestaña',
+    );
+    // An edit that changes nothing sends nothing, and the form closes.
+    await click('Editar');
+    await until(
+      settled(() => hasSelector('[name=soapPlan]')),
+      'the edit form again',
+    );
+    const patchesBefore = (await patchBodies()).length;
+    await click('Guardar encuentro');
+    await until(
+      settled(async () => !(await hasSelector('[name=soapPlan]'))),
+      'the edit form closing without changes',
+    );
+    if ((await patchBodies()).length !== patchesBefore)
+      throw new Error('An edit that changes nothing sent a request');
     await clickLink('Volver a pacientes');
     await until(
       settled(() => hasSelector('[name=rut]')),

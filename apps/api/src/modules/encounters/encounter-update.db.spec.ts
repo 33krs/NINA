@@ -94,6 +94,45 @@ suite('encounter edit guard against a real database', () => {
     },
   );
 
+  it('leaves the status and the sections an edit does not send as they were', async () => {
+    // The encounter form sends only what the user changed, so a section saved
+    // from another tab since the form was opened is not written back.
+    const encounter = await prisma.encounter.create({
+      data: {
+        patientId: simulatedId,
+        professionalId: `enc-${run}`,
+        date: new Date('2035-03-01T10:00:00Z'),
+        status: 'IN_PROGRESS',
+        soapSubjective: 'subjective',
+        soapObjective: 'objective',
+        soapAssessment: 'assessment',
+        soapPlan: 'plan',
+      },
+    });
+
+    const updated = await service.update(encounter.id, {
+      soapObjective: 'objective, edited',
+    });
+
+    expect(updated).toMatchObject({
+      status: 'IN_PROGRESS',
+      soapSubjective: 'subjective',
+      soapObjective: 'objective, edited',
+      soapAssessment: 'assessment',
+      soapPlan: 'plan',
+    });
+    expect(await row(encounter.id)).toEqual(updated);
+  });
+
+  it('empties a section only when it is sent as empty text', async () => {
+    const encounter = await open(simulatedId, 'IN_PROGRESS', 'plan');
+
+    const updated = await service.update(encounter.id, { soapPlan: '' });
+
+    expect(updated).toMatchObject({ status: 'IN_PROGRESS', soapPlan: '' });
+    expect(await row(encounter.id)).toEqual(updated);
+  });
+
   it('refuses a completed encounter with 409 and leaves the row untouched', async () => {
     const encounter = await open(simulatedId, 'COMPLETED');
     const before = await row(encounter.id);

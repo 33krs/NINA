@@ -1027,7 +1027,7 @@ async function main() {
           AND (SELECT count(*) FROM "RefreshToken" t JOIN "AuthSession" s ON s.id = t."sessionId" WHERE s."userId" = '${fixtures.user.id}') = 3
           AND (SELECT count(*) FROM "Encounter" WHERE "patientId" = '${fixtures.patient.id}' AND "appointmentId" = '${fixtures.appointment.id}' AND "professionalId" = 'synthetic-professional' AND "date" = '2026-03-02T14:00:00.000Z' AND "status" = 'COMPLETED' AND "soapSubjective" = 'Dolor al masticar' AND "soapObjective" = 'Caries en 36' AND "soapAssessment" = 'Caries profunda' AND "soapPlan" = 'Control en 7 días') = 1
           AND (SELECT count(*) FROM "Encounter" WHERE "patientId" = '${fixtures.patient.id}' AND "appointmentId" = '${fixtures.openAppointments[0].id}' AND "date" = '2026-02-02T14:00:00.000Z' AND "soapSubjective" = 'Guardado lento' AND "status" = 'COMPLETED' AND "soapPlan" IS NULL) = 1
-          AND (SELECT count(*) FROM "Encounter" WHERE "patientId" = '${fixtures.patient.id}' AND "appointmentId" = '${fixtures.openAppointments[1].id}' AND "date" = '2026-02-01T14:00:00.000Z' AND "soapSubjective" = 'Segunda abierta') = 1
+          AND (SELECT count(*) FROM "Encounter" WHERE "patientId" = '${fixtures.patient.id}' AND "appointmentId" = '${fixtures.openAppointments[1].id}' AND "date" = '2026-02-01T14:00:00.000Z' AND "soapSubjective" = 'Segunda abierta' AND "soapObjective" = 'Objetivo de esta pestaña' AND "soapPlan" = 'Plan de la otra pestaña' AND "status" = 'IN_PROGRESS') = 1
           AND (SELECT count(*) FROM "Encounter") = 3
           AND (SELECT count(*) FROM "Patient" WHERE "firstName" = 'Ada' AND "lastName" = 'Lovelace' AND "isSimulated" = true AND "familyId" IS NULL AND "rut" ~ '^3[0-9][.][0-9]{3}[.][0-9]{3}-[0-9K]$') = 1`);
         // Two sessions: the /practice one, which is renewed once (two refresh
@@ -1035,7 +1035,7 @@ async function main() {
         assert.equal(
           proof,
           't',
-          'Expected simulated record, audit, refresh, two revoked sessions, the edited encounter, the two encounters of the held save (one completed elsewhere, its refused edit not stored) and one created practice patient',
+          'Expected simulated record, audit, refresh, two revoked sessions, the edited encounter, the two encounters of the held save (one completed elsewhere, its refused edit not stored; the other holding what two tabs saved, each its own section) and one created practice patient',
         );
         console.log('SIMULATION_REAL_BROWSER_PASSED');
       }
