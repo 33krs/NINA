@@ -1,6 +1,10 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { PATIENTS_PAGE_SIZE, PatientsService } from './patients.service';
 import { paginated } from '../common/paginated';
 
@@ -354,6 +358,93 @@ describe('PatientsService', () => {
     );
     await expect(service.findOne('missing')).rejects.toMatchObject({
       response: { code: 'PATIENT_NOT_FOUND' },
+    });
+  });
+
+  describe('repeated RUT', () => {
+    const input = {
+      rut: '12.345.678-9',
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      dateOfBirth: '1990-01-01',
+    };
+    const violation = (target: unknown, modelName?: string) =>
+      new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+        code: 'P2002',
+        clientVersion: 'test',
+        meta: { ...(modelName ? { modelName } : {}), target },
+      });
+    const taken = {
+      response: {
+        code: 'PATIENT_RUT_TAKEN',
+        message: 'A patient with that RUT already exists',
+      },
+    };
+
+    it.each([
+      ['the fields', ['rut']],
+      ['the index name', 'Patient_rut_key'],
+    ])(
+      'answers 409 on create when the database names %s',
+      async (_, target) => {
+        prisma.patient.create.mockRejectedValue(violation(target, 'Patient'));
+
+        const failure = service.create(input);
+
+        await expect(failure).rejects.toBeInstanceOf(ConflictException);
+        await expect(failure).rejects.toMatchObject(taken);
+      },
+    );
+
+    it('answers 409 on update when the new RUT is held by another patient', async () => {
+      prisma.patient.findUnique.mockResolvedValue(patient);
+      prisma.patient.update.mockRejectedValue(violation(['rut']));
+
+      const failure = service.update('patient-id', { rut: input.rut });
+
+      await expect(failure).rejects.toBeInstanceOf(ConflictException);
+      await expect(failure).rejects.toMatchObject(taken);
+    });
+
+    it.each([
+      ['another field', ['id']],
+      ['another index name', 'Patient_pkey'],
+      ['a composite key', ['id', 'isSimulated']],
+      ['no target', undefined],
+    ])('rethrows a unique violation on %s unchanged', async (_, target) => {
+      const error = violation(target);
+      prisma.patient.create.mockRejectedValue(error);
+
+      await expect(service.create(input)).rejects.toBe(error);
+    });
+
+    it('rethrows a unique violation of another model unchanged', async () => {
+      const error = violation(['rut'], 'Family');
+      prisma.patient.create.mockRejectedValue(error);
+
+      await expect(service.create(input)).rejects.toBe(error);
+    });
+
+    it.each([
+      [
+        'another Prisma error',
+        () =>
+          new Prisma.PrismaClientKnownRequestError('Missing', {
+            code: 'P2025',
+            clientVersion: 'test',
+          }),
+      ],
+      ['a plain error', () => new Error('connection lost')],
+    ])('rethrows %s unchanged, on create and on update', async (_, make) => {
+      const error = make();
+      prisma.patient.findUnique.mockResolvedValue(patient);
+      prisma.patient.create.mockRejectedValue(error);
+      prisma.patient.update.mockRejectedValue(error);
+
+      await expect(service.create(input)).rejects.toBe(error);
+      await expect(
+        service.update('patient-id', { firstName: 'Augusta' }),
+      ).rejects.toBe(error);
     });
   });
 

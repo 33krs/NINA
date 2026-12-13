@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -24,6 +25,26 @@ const FAMILY_FIELDS = {
 } as const;
 
 export const PATIENTS_PAGE_SIZE = 20;
+
+// The unique index on Patient.rut, which the init migration named so.
+const RUT_INDEX = 'Patient_rut_key';
+
+/**
+ * Prisma reports the index it hit as the fields (`['rut']`) or, for some
+ * clients, as its name. Any other unique violation is not a repeated RUT.
+ */
+function isRutViolation(error: unknown): boolean {
+  if (
+    !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+    error.code !== 'P2002'
+  )
+    return false;
+  const { modelName, target } = error.meta ?? {};
+  if (modelName !== undefined && modelName !== 'Patient') return false;
+  return Array.isArray(target)
+    ? target.length === 1 && target[0] === 'rut'
+    : target === RUT_INDEX;
+}
 
 @Injectable()
 export class PatientsService {
@@ -52,13 +73,31 @@ export class PatientsService {
     const { dateOfBirth, ...patientData } = input;
     if (patientData.familyId != null)
       await this.assertSimulatedFamily(patientData.familyId);
-    return this.prisma.patient.create({
-      data: {
-        ...patientData,
-        dateOfBirth: new Date(dateOfBirth),
-        ...SIMULATED,
-      },
-    });
+    return this.writeUniqueRut(() =>
+      this.prisma.patient.create({
+        data: {
+          ...patientData,
+          dateOfBirth: new Date(dateOfBirth),
+          ...SIMULATED,
+        },
+      }),
+    );
+  }
+
+  // Patient.rut is unique across real and simulated patients, so a repeated RUT
+  // is answered the same whichever kind holds it: the message never says which.
+  private async writeUniqueRut<T>(write: () => Promise<T>): Promise<T> {
+    try {
+      return await write();
+    } catch (error) {
+      if (!isRutViolation(error)) throw error;
+      throw new ConflictException(
+        apiError(
+          ApiErrorCode.PATIENT_RUT_TAKEN,
+          'A patient with that RUT already exists',
+        ),
+      );
+    }
   }
 
   // Every whitespace-separated term must match the RUT or a name, so a full
@@ -165,15 +204,17 @@ export class PatientsService {
     const { dateOfBirth, ...patientData } = input;
     if (patientData.familyId != null)
       await this.assertSimulatedFamily(patientData.familyId);
-    return this.prisma.patient.update({
-      where: { id, ...SIMULATED },
-      data: {
-        ...patientData,
-        ...(dateOfBirth === undefined
-          ? {}
-          : { dateOfBirth: new Date(dateOfBirth) }),
-      },
-    });
+    return this.writeUniqueRut(() =>
+      this.prisma.patient.update({
+        where: { id, ...SIMULATED },
+        data: {
+          ...patientData,
+          ...(dateOfBirth === undefined
+            ? {}
+            : { dateOfBirth: new Date(dateOfBirth) }),
+        },
+      }),
+    );
   }
 
   async remove(id: string) {
