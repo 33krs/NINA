@@ -272,12 +272,14 @@ it again would make Prisma recreate the full index.
 `appointment-slot-index.spec.ts` guards this, and `appointments.live.spec.ts`
 proves it against a real database. Rolling the migration back fails as soon as
 any two appointments share an exact slot, cancelled ones included: resolve every
-duplicate group first (moving or deleting rows is a data decision), then swap the
-indexes in one transaction (the steps are in the migration file). A manual
-rollback also needs `@@unique([professionalId, startTime, endTime])` back in
-`schema.prisma` and `prisma migrate resolve --rolled-back
-20261212180000_appointment_slot_release`, or Prisma keeps treating the migration
-as applied.
+duplicate group first (moving or deleting rows is a data decision). Then roll
+back with a new forward migration that carries the swap (the two statements in
+the comment of the migration file, without its `BEGIN` and `COMMIT`) and put
+`@@unique([professionalId, startTime, endTime])` back in `schema.prisma`: with
+both, `prisma migrate diff` reports no drift, and without the migration it
+does. Do not use `prisma migrate resolve --rolled-back` for this: Prisma only
+accepts it for a migration in a failed state and answers `P3012` for an applied
+one, as this one is.
 
 Still denied for every role: `DELETE /patients/:id` (decision D7, 2026-12-12: no
 delete, a logical deactivation is reconsidered only if needed) and all
