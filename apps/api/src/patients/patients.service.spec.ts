@@ -27,6 +27,10 @@ describe('PatientsService', () => {
     family: {
       findUnique: jest.fn<() => Promise<unknown>>(),
     },
+    // The array form only awaits its operations, like the real client.
+    $transaction: jest.fn<
+      (operations: Promise<unknown>[], options?: unknown) => Promise<unknown[]>
+    >(async (operations) => Promise.all(operations)),
   };
 
   let service: PatientsService;
@@ -190,6 +194,17 @@ describe('PatientsService', () => {
       expect(prisma.patient.count).toHaveBeenCalledWith({
         where: { isSimulated: true },
       });
+    });
+
+    it('reads the page and its total in one repeatable-read transaction', async () => {
+      await service.findAll({ page: 2 });
+
+      // Two reads outside a snapshot could disagree after a concurrent write.
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.$transaction).toHaveBeenCalledWith(
+        [expect.anything(), expect.anything()],
+        { isolationLevel: 'RepeatableRead' },
+      );
     });
 
     it('skips the earlier pages', async () => {

@@ -208,7 +208,11 @@ deploy again.
 
 **Patient list.** `GET /patients?search=&page=` returns one page of simulated
 patients as `{ "data": [...], "meta": { "total", "page", "pageSize" } }`. The
-page size is fixed at 20, `page` starts at 1 and is capped at 100000, and the
+page size is fixed at 20, `page` starts at 1 and is capped at 100000, and it
+must be written as plain digits (`1e2`, `0x10`, `+5` and a space-padded page answer
+400 instead of being read as 100, 16 and 5). The page and `meta.total` are read
+in one repeatable-read transaction, so a concurrent write cannot make them
+disagree. The
 order is last name, first name, then `id`, so pages do not shift. `search` is
 split on whitespace and every term must appear, ignoring case, in the RUT, the
 first name, or the last name, with `%`, `_`, and `\` taken literally (the RUT
@@ -296,7 +300,13 @@ behavior; they are **not authorization proof**. Real appointment integration
 still requires separate authorization and explicit opt-in: supply its database
 URL privately through `NINA_APPOINTMENTS_TEST_DATABASE_URL`; no credential or
 default database URL is embedded. Only a PostgreSQL URL targeting `127.0.0.1` is
-accepted, and skipped collection creates no database/Redis client. This removes
+accepted, and skipped collection creates no database/Redis client. The opt-in
+database specs `appointment-slot-index.db.spec.ts` and
+`encounter-update.db.spec.ts` read the same two variables
+(`NINA_APPOINTMENTS_LIVE_TESTS=1` and the URL) and need a database that already
+ran `prisma migrate deploy`; the second one proves the guarded encounter edit
+(409 for a completed encounter, the same 404 for a real patient's, and no edit
+after a concurrent completion). This removes
 a prior source literal, not credentials from Git history.
 
 ## API response contract
@@ -366,6 +376,13 @@ the field. Nested fields use dotted paths (`tooth.state`). No other error has
   }
 }
 ```
+
+A NUL character (`\u0000`) in any string of a body, a query or a path
+parameter, object keys included, answers the same 400 `VALIDATION_FAILED`, with
+`<field> must not contain a NUL character` in `message` and one `details` entry
+per field: PostgreSQL text cannot hold it, so it used to reach the database and
+answer 500. The check runs before the `ValidationPipe`, and only the Nest routes
+use it, not `/auth/*` or `/simulation/*`.
 
 An oversized body answers 413 `PAYLOAD_TOO_LARGE`; malformed
 JSON answers 400 `BAD_REQUEST` with the parser's own description of the body.

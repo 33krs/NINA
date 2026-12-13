@@ -11,6 +11,7 @@ import { EncountersModule } from './modules/encounters/encounters.module';
 import { OdontogramModule } from './modules/odontogram/odontogram.module';
 import { SimulatedImmunizationModule } from './modules/immunization/simulated-immunization.module';
 import { validationException } from './common/validation-exception';
+import { RejectNullBytesPipe } from './common/reject-null-bytes.pipe';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 import { ResponseEnvelopeInterceptor } from './common/response-envelope.interceptor';
 import { AccessBoundaryGuard } from './modules/auth/access-boundary.guard';
@@ -36,6 +37,8 @@ import {
     { provide: APP_GUARD, useExisting: AccessBoundaryGuard },
     { provide: APP_INTERCEPTOR, useClass: ResponseEnvelopeInterceptor },
     { provide: APP_FILTER, useClass: HttpExceptionFilter },
+    // Before the validation pipe, so it sees the input as it arrived.
+    { provide: APP_PIPE, useClass: RejectNullBytesPipe },
     {
       provide: APP_PIPE,
       useValue: new ValidationPipe({
