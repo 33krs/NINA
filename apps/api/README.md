@@ -10,7 +10,7 @@ protected by the access boundary described below.
 
 ### Local practice interface
 
-Build the trusted frontend assets with `npm --workspace @nina/frontend run build:static` before starting the API. Open `https://localhost:3001/practice` in the same computer's browser after trusting the local certificate. The API serves only the fixed exported page and Next static assets; the health endpoint and protected API routes retain their existing behavior. If the frontend has not been built, the practice page responds with service unavailable and the API remains available. The regular frontend `build` and `start` commands retain their existing non-export behavior. This does not provide a Windows installer.
+Build the trusted frontend assets with `npm --workspace @nina/frontend run build:static` before starting the API. Open `https://localhost:3001/practice` in the same computer's browser after trusting the local certificate. The API serves only an explicit list of exported pages (`/practice`, `/app/patients` and `/app/agenda`, the last two taking query parameters such as `/app/patients?id=...`) and Next static assets; any other path, including a trailing slash, another letter case or a `.html` suffix, is not a page. The application pages live under `/app` so that they never shadow an API route of the same name, such as `GET /patients`. The health endpoint and protected API routes retain their existing behavior. If the frontend has not been built, or a listed page is missing from the build, that page responds with service unavailable and the API remains available. A page that is a symlink, or reached through one, outside the export is not served. The regular frontend `build` and `start` commands retain their existing non-export behavior. This does not provide a Windows installer.
 
 Supply these values privately in the operator's environment before starting
 the API; do not commit secret material or share its files:
@@ -478,7 +478,7 @@ An unexpected failure answers 500 `INTERNAL_SERVER_ERROR` with the fixed message
 
 **Exception (decision D5).** Nest does not serve the Express routes mounted
 before it, `/auth/*` and `/simulation/*`, nor the static frontend (`/practice`,
-`/_next/static/*`). They keep their own formats because the `/practice` app
+`/app/*` pages, `/_next/static/*`). They keep their own formats because the `/practice` app
 already consumes them: errors are `{ "message": ... }`, the two `/simulation/*`
 list operations answer `{ "kind": "simulation", ... }`, successful `/auth/*`,
 `classify`, and `register` calls answer an empty 204, and static files answer

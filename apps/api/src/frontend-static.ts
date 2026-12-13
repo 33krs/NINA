@@ -8,7 +8,15 @@ function available(response: Response): boolean {
   );
 }
 
-/** Serve only the fixed exported page and files inside the Next static asset tree. */
+/**
+ * The exported pages, by exact URL path without the leading slash; each is
+ * the export's `<path>.html`. Only this list reaches the filesystem, never a
+ * request value. Pages that share a name with an API route live under `app/`,
+ * because this mount runs before Nest's router and would shadow the API.
+ */
+const FRONTEND_PAGES = ['practice', 'app/patients', 'app/agenda'] as const;
+
+/** Serve only the listed exported pages and files inside the Next static asset tree. */
 export function mountFrontendStatic(app: Express, frontendRoot: string): void {
   if (!isAbsolute(frontendRoot))
     throw new TypeError('Absolute frontend path required');
@@ -48,9 +56,14 @@ export function mountFrontendStatic(app: Express, frontendRoot: string): void {
     }
   }
 
-  app.get(/^\/practice$/, (_request: Request, response: Response) => {
-    void send(frontendRoot, 'practice.html', response, 503);
-  });
+  for (const page of FRONTEND_PAGES) {
+    app.get(
+      new RegExp(`^/${page}$`),
+      (_request: Request, response: Response) => {
+        void send(frontendRoot, `${page}.html`, response, 503);
+      },
+    );
+  }
   app.get(
     /^\/_next\/static\/([A-Za-z0-9._/-]+)$/,
     (request: Request, response: Response) => {
