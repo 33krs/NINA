@@ -23,7 +23,7 @@ export class UpdatePatientDto {
   lastName?: string;
 
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   dateOfBirth?: string;
 
   @IsOptional()

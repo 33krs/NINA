@@ -231,6 +231,14 @@ explicit. Scoping the unique index by `isSimulated` would remove that (a
 migration, so a decision of its own). Only a violation of the `rut` index is
 translated; any other database failure still answers 500.
 
+**Birth date.** `dateOfBirth` on `POST /patients` and `PATCH /patients/:id` must
+be an ISO 8601 date that exists in the calendar (`1990-05-17`, or a full
+timestamp). A day that does not exist, such as `2024-02-31` or `2023-02-29`,
+answers 400 `VALIDATION_FAILED`. Before this change those were accepted and
+stored as the following valid day (`2024-02-31` became 1 March), because `Date`
+rolls the overflow instead of refusing it. Appointment times already validated
+this way.
+
 **Patient list.** `GET /patients?search=&page=` returns one page of simulated
 patients as `{ "data": [...], "meta": { "total", "page", "pageSize" } }`. The
 page size is fixed at 20, `page` starts at 1 and is capped at 100000, and it
