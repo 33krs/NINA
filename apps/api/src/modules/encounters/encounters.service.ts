@@ -12,6 +12,34 @@ import { UpdateEncounterDto } from './update-encounter.dto';
 
 export const ENCOUNTERS_PAGE_SIZE = 20;
 
+/**
+ * The partial unique index on Encounter.appointmentId rejected the write: the
+ * appointment already has an encounter. Any other unique violation is not that.
+ */
+function isRecordedAppointment(error: unknown): boolean {
+  if (
+    !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+    error.code !== 'P2002'
+  )
+    return false;
+  const { modelName, target } = error.meta ?? {};
+  return (
+    (modelName === undefined || modelName === 'Encounter') &&
+    Array.isArray(target) &&
+    target.length === 1 &&
+    target[0] === 'appointmentId'
+  );
+}
+
+function appointmentAlreadyRecorded() {
+  return new ConflictException(
+    apiError(
+      ApiErrorCode.ENCOUNTER_ALREADY_RECORDED,
+      'That appointment already has an encounter',
+    ),
+  );
+}
+
 @Injectable()
 export class EncountersService {
   constructor(private readonly prisma: PrismaService) {}
@@ -43,8 +71,9 @@ export class EncountersService {
 
     // One appointment, one encounter, and none on a cancelled one. This is read
     // after the patient lookup so a real patient's appointment stays not found.
-    // The check and the write are not one atomic step: two simultaneous requests
-    // can both pass it. Closing that needs a partial unique index (a migration).
+    // The check gives the clear answer. It is not atomic with the write, so two
+    // simultaneous requests can both pass it: the partial unique index on
+    // Encounter.appointmentId lets only one write, and the other gets the same 409.
     if (appointment.status === AppointmentStatus.CANCELLED)
       throw new ConflictException(
         apiError(
@@ -56,27 +85,26 @@ export class EncountersService {
       where: { appointmentId: appointment.id },
       select: { id: true },
     });
-    if (recorded)
-      throw new ConflictException(
-        apiError(
-          ApiErrorCode.ENCOUNTER_ALREADY_RECORDED,
-          'That appointment already has an encounter',
-        ),
-      );
+    if (recorded) throw appointmentAlreadyRecorded();
 
-    return this.prisma.encounter.create({
-      data: {
-        appointmentId: appointment.id,
-        patientId: appointment.patientId,
-        professionalId: appointment.professionalId,
-        date: appointment.startTime,
-        status: input.status,
-        soapSubjective: input.soapSubjective,
-        soapObjective: input.soapObjective,
-        soapAssessment: input.soapAssessment,
-        soapPlan: input.soapPlan,
-      },
-    });
+    try {
+      return await this.prisma.encounter.create({
+        data: {
+          appointmentId: appointment.id,
+          patientId: appointment.patientId,
+          professionalId: appointment.professionalId,
+          date: appointment.startTime,
+          status: input.status,
+          soapSubjective: input.soapSubjective,
+          soapObjective: input.soapObjective,
+          soapAssessment: input.soapAssessment,
+          soapPlan: input.soapPlan,
+        },
+      });
+    } catch (error) {
+      if (isRecordedAppointment(error)) throw appointmentAlreadyRecorded();
+      throw error;
+    }
   }
 
   // A real patient behaves as absent. The patient lookup needs no transaction:
