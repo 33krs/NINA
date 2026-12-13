@@ -13,6 +13,7 @@ import { BrowserRequestPolicy } from '../auth/browser-request-policy';
 import { BrowserSessionCookieReader } from '../auth/browser-session-cookie-reader';
 import type { SimulationOperations } from './simulation-operations';
 import type { SimulatedImmunizationInput } from './simulated-immunization';
+import { isCalendarDate, isVaccineCode } from './simulated-immunization-rules';
 
 export interface SimulationHttpConfig {
   canonicalOrigin: string;
@@ -42,26 +43,12 @@ function fields(
 function patientId(value: unknown): value is string {
   return typeof value === 'string' && UUID.test(value);
 }
-function validDate(value: unknown): value is string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
-    return false;
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  return (
-    Number.isFinite(parsed.getTime()) &&
-    parsed.toISOString().slice(0, 10) === value
-  );
-}
 function registration(value: unknown): value is SimulatedImmunizationInput {
   return (
     fields(value, ['patientId', 'vaccineCode', 'dateAdministered']) &&
     patientId(value.patientId) &&
-    typeof value.vaccineCode === 'string' &&
-    value.vaccineCode.length <= 120 &&
-    value.vaccineCode.trim().length > 0 &&
-    ![...value.vaccineCode].some(
-      (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127,
-    ) &&
-    validDate(value.dateAdministered)
+    isVaccineCode(value.vaccineCode) &&
+    isCalendarDate(value.dateAdministered)
   );
 }
 function available(response: Response): boolean {
