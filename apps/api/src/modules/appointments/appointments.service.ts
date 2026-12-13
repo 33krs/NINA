@@ -165,16 +165,25 @@ export class AppointmentsService {
           orderBy: [{ startTime: 'desc' }, { id: 'desc' }],
           skip: (page - 1) * APPOINTMENTS_PAGE_SIZE,
           take: APPOINTMENTS_PAGE_SIZE,
+          include: { _count: { select: { encounters: true } } },
         }),
         this.prisma.appointment.count({ where }),
       ],
       { isolationLevel: 'RepeatableRead' },
     );
-    return paginated(items, {
-      total,
-      page,
-      pageSize: APPOINTMENTS_PAGE_SIZE,
-    });
+    // `hasEncounter` lets a client stop offering an encounter on an appointment
+    // that already has one; the count itself is not part of the answer.
+    return paginated(
+      items.map(({ _count, ...appointment }) => ({
+        ...appointment,
+        hasEncounter: _count.encounters > 0,
+      })),
+      {
+        total,
+        page,
+        pageSize: APPOINTMENTS_PAGE_SIZE,
+      },
+    );
   }
 
   async list({ professionalId, from, to }: ListAppointmentsQueryDto) {

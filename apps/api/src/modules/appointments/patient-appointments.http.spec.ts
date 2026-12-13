@@ -46,8 +46,9 @@ describe('patient appointments over HTTP', () => {
       ),
     },
     appointment: {
+      // The real client adds the count the service asked for with `include`.
       findMany: jest.fn<(query: unknown) => Promise<unknown[]>>(async () => [
-        appointment,
+        { ...appointment, _count: { encounters: 1 } },
       ]),
       count: jest.fn<(query: unknown) => Promise<number>>(async () => 41),
     },
@@ -129,7 +130,7 @@ describe('patient appointments over HTTP', () => {
       expect(result).toEqual({
         status: 200,
         body: {
-          data: [appointment],
+          data: [{ ...appointment, hasEncounter: true }],
           meta: { total: 41, page: 1, pageSize: 20 },
         },
       });
@@ -138,6 +139,7 @@ describe('patient appointments over HTTP', () => {
         orderBy: [{ startTime: 'desc' }, { id: 'desc' }],
         skip: 0,
         take: 20,
+        include: { _count: { select: { encounters: true } } },
       });
     },
   );
