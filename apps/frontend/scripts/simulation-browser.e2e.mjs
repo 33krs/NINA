@@ -454,9 +454,9 @@ try {
     await until(() => text('Cerrar sesión'), 'the signed-in shell');
     if (!(await text(username)) || !(await text('Estudiante')))
       throw new Error('The signed-in account is not shown');
-    for (const [label, path] of [
-      ['Agenda', '/app/agenda'],
-      ['Pacientes', '/app/patients'],
+    for (const [label, path, content] of [
+      ['Agenda', '/app/agenda', 'Esta sección aún no está disponible.'],
+      ['Pacientes', '/app/patients', 'Nuevo paciente'],
     ]) {
       await clickLink(label);
       await until(
@@ -468,7 +468,7 @@ try {
             (await evalInPage(
               "document.querySelector('main h1')?.textContent?.trim()",
             )) === label &&
-            (await text('Esta sección aún no está disponible.')) &&
+            (await text(content)) &&
             (await text('Cerrar sesión')),
         ),
         `the ${label} page`,

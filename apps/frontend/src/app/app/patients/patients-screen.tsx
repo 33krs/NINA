@@ -1,0 +1,183 @@
+'use client';
+
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { getApiClient } from '@/lib/api';
+import {
+  PATIENT_SEARCH_MAX_LENGTH,
+  pageSummary,
+  patientListParams,
+  patientsPath,
+  type Patient,
+} from '@/lib/patients';
+import { queryKeys } from '@/lib/query-keys';
+import { usePatientStore } from '@/stores/patient-store';
+import { PatientCreateForm } from './patient-create-form';
+
+/** Searches the simulated patients, picks the active one and registers new ones. */
+export function PatientsScreen() {
+  const [text, setText] = useState('');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const activePatientId = usePatientStore((state) => state.activePatientId);
+  const selectPatient = usePatientStore((state) => state.selectPatient);
+
+  const params = patientListParams(search, page);
+  const list = useQuery({
+    queryKey: queryKeys.patients.list(params),
+    queryFn: () => getApiClient().getPage<Patient>(patientsPath(params)),
+    placeholderData: keepPreviousData,
+  });
+  const summary = list.data
+    ? pageSummary(list.data.meta, list.data.items.length)
+    : null;
+
+  return (
+    <section className="flex flex-col gap-6">
+      <h1 className="text-2xl font-semibold">Pacientes</h1>
+      <ActivePatient id={activePatientId} />
+
+      <form
+        role="search"
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setSearch(text);
+          setPage(1);
+        }}
+      >
+        <label className="flex flex-col gap-1">
+          Buscar por RUT o nombre
+          <input
+            type="search"
+            value={text}
+            maxLength={PATIENT_SEARCH_MAX_LENGTH}
+            onChange={(event) => setText(event.target.value)}
+            className="rounded border px-3 py-2"
+          />
+        </label>
+        <button
+          type="submit"
+          className="rounded bg-blue-700 px-3 py-2 text-white"
+        >
+          Buscar
+        </button>
+      </form>
+
+      {list.isPending && <p>Cargando pacientes…</p>}
+      {list.isError && !list.data && (
+        <div role="alert" className="flex flex-col items-start gap-2">
+          <p className="text-red-700">No se pudieron cargar los pacientes.</p>
+          <button
+            type="button"
+            onClick={() => void list.refetch()}
+            className="rounded border px-3 py-2"
+          >
+            Reintentar
+          </button>
+        </div>
+      )}
+      {list.data && summary && (
+        <div className="flex flex-col gap-3" aria-busy={list.isPlaceholderData}>
+          {list.data.items.length === 0 ? (
+            <p>No hay pacientes que coincidan con la búsqueda.</p>
+          ) : (
+            <ul className="flex flex-col divide-y rounded border">
+              {list.data.items.map((patient) => {
+                const active = patient.id === activePatientId;
+                return (
+                  <li
+                    key={patient.id}
+                    className="flex items-center justify-between gap-3 px-3 py-2"
+                  >
+                    <span className="flex flex-col">
+                      <span className="font-medium">
+                        {patient.lastName}, {patient.firstName}
+                      </span>
+                      <span className="text-sm text-gray-600">
+                        {patient.rut}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => selectPatient(patient.id)}
+                      className="rounded border px-3 py-1 aria-pressed:bg-blue-700 aria-pressed:text-white"
+                    >
+                      {active ? 'Seleccionado' : 'Seleccionar'}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <nav
+            aria-label="Paginación"
+            className="flex flex-wrap items-center gap-3"
+          >
+            <button
+              type="button"
+              disabled={!summary.hasPrevious}
+              onClick={() => setPage(summary.page - 1)}
+              className="rounded border px-3 py-1 disabled:opacity-60"
+            >
+              Anterior
+            </button>
+            <button
+              type="button"
+              disabled={!summary.hasNext}
+              onClick={() => setPage(summary.page + 1)}
+              className="rounded border px-3 py-1 disabled:opacity-60"
+            >
+              Siguiente
+            </button>
+            <span>
+              {summary.total === 0
+                ? 'Sin resultados'
+                : `Mostrando ${summary.from}–${summary.to} de ${summary.total}`}
+              {' · '}
+              Página {summary.page} de {summary.pageCount}
+            </span>
+          </nav>
+        </div>
+      )}
+
+      <PatientCreateForm />
+    </section>
+  );
+}
+
+/** The patient the other screens work on, read from the API by id. */
+function ActivePatient({ id }: Readonly<{ id: string | null }>) {
+  const clearPatient = usePatientStore((state) => state.clearPatient);
+  const patient = useQuery({
+    queryKey: queryKeys.patients.detail(id ?? ''),
+    queryFn: () => getApiClient().get<Patient>(`/patients/${id}`),
+    enabled: id !== null,
+  });
+  if (id === null) return <p>Ningún paciente seleccionado.</p>;
+  return (
+    <p className="flex flex-wrap items-center gap-3" aria-live="polite">
+      <span>
+        Paciente activo:{' '}
+        {patient.data ? (
+          <strong>
+            {patient.data.lastName}, {patient.data.firstName} ·{' '}
+            {patient.data.rut}
+          </strong>
+        ) : patient.isError ? (
+          'no se pudo cargar'
+        ) : (
+          'cargando…'
+        )}
+      </span>
+      <button
+        type="button"
+        onClick={clearPatient}
+        className="rounded border px-3 py-1"
+      >
+        Quitar selección
+      </button>
+    </p>
+  );
+}
