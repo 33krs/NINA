@@ -7,6 +7,7 @@ import {
   ENCOUNTER_STATUSES,
   createEncounterInput,
   encounterFormOf,
+  encounterLockReason,
   newEncounterForm,
   saveEncounterFailureMessage,
   updateEncounterInput,
@@ -80,6 +81,14 @@ export function EncounterForm({
     },
   });
 
+  // The encounter can be completed elsewhere (another tab) while this form is
+  // open. The history is read again on focus and after a refused save, and then
+  // the form stops offering a save the API would refuse. It keeps the text.
+  const lockReason = target.encounter
+    ? encounterLockReason(target.encounter)
+    : null;
+  const disabled = save.isPending || lockReason !== null;
+
   return (
     <form
       noValidate
@@ -98,7 +107,7 @@ export function EncounterForm({
         <select
           name="status"
           value={values.status}
-          disabled={save.isPending}
+          disabled={disabled}
           onChange={(event) =>
             setValues({
               ...values,
@@ -124,7 +133,7 @@ export function EncounterForm({
             name={field}
             rows={3}
             value={values[field]}
-            disabled={save.isPending}
+            disabled={disabled}
             onChange={(event) =>
               setValues({ ...values, [field]: event.target.value })
             }
@@ -137,15 +146,21 @@ export function EncounterForm({
           {errors.appointmentId}
         </p>
       )}
-      {save.isError && (
+      {lockReason ? (
         <p role="alert" className="text-red-700">
-          {saveEncounterFailureMessage(save.error)}
+          {lockReason}
         </p>
+      ) : (
+        save.isError && (
+          <p role="alert" className="text-red-700">
+            {saveEncounterFailureMessage(save.error)}
+          </p>
+        )
       )}
       <div className="flex gap-2">
         <button
           type="submit"
-          disabled={save.isPending}
+          disabled={disabled}
           className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
         >
           {save.isPending ? 'Guardando…' : 'Guardar encuentro'}

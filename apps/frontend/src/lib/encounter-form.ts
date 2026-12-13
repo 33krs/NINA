@@ -122,6 +122,8 @@ export function canEditEncounter(
   return encounter.status !== 'COMPLETED';
 }
 
+const COMPLETED_ENCOUNTER =
+  'El encuentro está completado y ya no se puede editar.';
 const CANCELLED_APPOINTMENT = 'La cita está cancelada: no admite encuentros.';
 const RECORDED_APPOINTMENT = 'Esta cita ya tiene un encuentro registrado.';
 
@@ -137,11 +139,20 @@ export function encounterBlockReason(
   return appointment.hasEncounter ? RECORDED_APPOINTMENT : null;
 }
 
+/**
+ * Why an open edit form can no longer save, or null when it can: the encounter
+ * was completed meanwhile, in another tab, and the API refuses to edit it.
+ */
+export function encounterLockReason(
+  encounter: Pick<Encounter, 'status'>,
+): string | null {
+  return canEditEncounter(encounter) ? null : COMPLETED_ENCOUNTER;
+}
+
 /** What to tell the user when creating or editing an encounter fails. */
 export function saveEncounterFailureMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.code === 'ENCOUNTER_COMPLETED')
-      return 'El encuentro está completado y ya no se puede editar.';
+    if (error.code === 'ENCOUNTER_COMPLETED') return COMPLETED_ENCOUNTER;
     if (error.code === 'ENCOUNTER_NOT_FOUND')
       return 'No se encontró el encuentro.';
     if (error.code === 'APPOINTMENT_NOT_FOUND')
