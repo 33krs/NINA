@@ -410,6 +410,96 @@ try {
       throw new Error('Session cookies remain after logout');
     if (await text('PRACTICE-ONE'))
       throw new Error('Patient data remains after logout');
+    // The application shell under /app, against the same real API.
+    browserStage = 'shell';
+    const settled = (check) => async () => {
+      try {
+        return await check();
+      } catch {
+        // The page context is replaced while a navigation commits.
+        return false;
+      }
+    };
+    const hasSelector = (selector) =>
+      evalInPage(
+        `Boolean(document.querySelector(${JSON.stringify(selector)}))`,
+      );
+    const clickLink = (label) =>
+      evalInPage(
+        `([...document.querySelectorAll('a')].find(x => x.textContent.trim() === ${JSON.stringify(label)}) || {}).click?.()`,
+      );
+    const sessionCookies = async () =>
+      (await cookies()).cookies.filter((cookie) =>
+        cookie.name.startsWith('__Host-nina-'),
+      );
+    await dev.call('Page.navigate', { url: `${origin}/app/patients` }, id);
+    await until(
+      settled(() => hasSelector('[name=username]')),
+      'the shell sign-in form',
+    );
+    if ((await text('Pacientes')) || (await text('Agenda')))
+      throw new Error('Application pages are visible without a session');
+    await fill('username', username);
+    await fill('password', `${password}-wrong`);
+    await click('Ingresar');
+    await until(
+      () => text('Usuario o contraseña incorrectos.'),
+      'the rejected sign-in message',
+    );
+    if ((await sessionCookies()).length > 0)
+      throw new Error('A rejected sign-in set session cookies');
+    await fill('username', username);
+    await fill('password', password);
+    await click('Ingresar');
+    await until(() => text('Cerrar sesión'), 'the signed-in shell');
+    if (!(await text(username)) || !(await text('Estudiante')))
+      throw new Error('The signed-in account is not shown');
+    for (const [label, path] of [
+      ['Agenda', '/app/agenda'],
+      ['Pacientes', '/app/patients'],
+    ]) {
+      await clickLink(label);
+      await until(
+        settled(
+          async () =>
+            (await evalInPage('location.pathname')) === path &&
+            // The navigation always shows both labels; the heading of the
+            // page body says which page was rendered.
+            (await evalInPage(
+              "document.querySelector('main h1')?.textContent?.trim()",
+            )) === label &&
+            (await text('Esta sección aún no está disponible.')) &&
+            (await text('Cerrar sesión')),
+        ),
+        `the ${label} page`,
+      );
+    }
+    if (
+      !(await sessionCookies()).some(
+        (cookie) => cookie.httpOnly && cookie.secure,
+      )
+    )
+      throw new Error('The shell sign-in set no secure session cookie');
+    if (
+      await evalInPage(
+        `JSON.stringify({...localStorage, ...sessionStorage}).includes(${JSON.stringify(password)})`,
+      )
+    )
+      throw new Error('Credentials were stored');
+    await click('Cerrar sesión');
+    await until(
+      () => hasSelector('[name=username]'),
+      'the shell sign-in form after logout',
+    );
+    if ((await sessionCookies()).length > 0)
+      throw new Error('Session cookies remain after the shell logout');
+    if ((await text('Agenda')) || (await text('Pacientes')))
+      throw new Error('Application pages remain visible after logout');
+    await dev.call('Page.navigate', { url: `${origin}/app/agenda` }, id);
+    await until(
+      settled(() => hasSelector('[name=username]')),
+      'the sign-in form after reloading a page',
+    );
     console.log('SIMULATION_REAL_BROWSER_PASSED');
   } else {
     if (state.registrations !== 1)

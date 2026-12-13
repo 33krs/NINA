@@ -2,13 +2,17 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { signIn } from '@/lib/session-shell';
+import {
+  recheckSession,
+  signIn,
+  type SignInFailure,
+} from '@/lib/session-shell';
 import { useAuthStore } from '@/stores/auth-store';
 
 /** Signs in through POST /auth/login; the shell takes over once the account is confirmed. */
 export function LoginScreen() {
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  const [failure, setFailure] = useState<SignInFailure | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -20,10 +24,17 @@ export function LoginScreen() {
     if (passwordInput instanceof HTMLInputElement) passwordInput.value = '';
     if (!username || !password) return;
     setBusy(true);
-    setMessage('');
-    const failure = await signIn(useAuthStore, username, password);
+    setFailure(null);
     // On success the shell replaces this screen, so there is nothing to update.
-    if (failure !== null) setMessage(failure);
+    setFailure(await signIn(useAuthStore, username, password));
+    setBusy(false);
+  }
+
+  /** The login may have created the session: ask again, without the password. */
+  async function recheck() {
+    setBusy(true);
+    setFailure(null);
+    setFailure(await recheckSession(useAuthStore));
     setBusy(false);
   }
 
@@ -61,12 +72,22 @@ export function LoginScreen() {
           disabled={busy}
           className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
         >
-          Entrar
+          Ingresar
         </button>
-        {message && (
+        {failure && (
           <p role="alert" className="text-red-700">
-            {message}
+            {failure.message}
           </p>
+        )}
+        {failure?.canRecheck && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void recheck()}
+            className="rounded border px-3 py-2 disabled:opacity-60"
+          >
+            Comprobar sesión
+          </button>
         )}
       </form>
     </main>
