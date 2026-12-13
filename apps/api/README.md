@@ -220,6 +220,17 @@ of it than those four fields. `PATCH /patients/:id` still answers the patient
 row alone, without `family`. A real or missing patient answers 404
 `PATIENT_NOT_FOUND`.
 
+**Repeated RUT.** `Patient.rut` is unique across real and simulated patients.
+`POST /patients`, and `PATCH /patients/:id` when it changes the RUT, answer 409
+`PATIENT_RUT_TAKEN` ("A patient with that RUT already exists") when another
+patient already holds it. Before this change both answered a generic 500. The
+answer does not say whether the holder is real or simulated, but it does tell a
+caller that the RUT is taken, so it can be used to ask whether a RUT is in the
+system: an error against a success could already tell, and the 409 only makes it
+explicit. Scoping the unique index by `isSimulated` would remove that (a
+migration, so a decision of its own). Only a violation of the `rut` index is
+translated; any other database failure still answers 500.
+
 **Patient list.** `GET /patients?search=&page=` returns one page of simulated
 patients as `{ "data": [...], "meta": { "total", "page", "pageSize" } }`. The
 page size is fixed at 20, `page` starts at 1 and is capped at 100000, and it
@@ -440,6 +451,7 @@ code through `apiError(ApiErrorCode.X, message)` from `src/common/api-error.ts`:
 | `PATIENT_NOT_FOUND`               | 404    | The patient does not exist or is not simulated              |
 | `FAMILY_NOT_FOUND`                | 404    | The family does not exist or is not simulated               |
 | `INVALID_FAMILY_REFERENCE`        | 400    | A patient's `familyId` is missing or not simulated          |
+| `PATIENT_RUT_TAKEN`               | 409    | Another patient, real or simulated, already holds the RUT   |
 | `APPOINTMENT_NOT_FOUND`           | 404    | The appointment does not exist or belongs to a real patient |
 | `ENCOUNTER_NOT_FOUND`             | 404    | The encounter does not exist or belongs to a real patient   |
 | `ENCOUNTER_COMPLETED`             | 409    | The encounter is `COMPLETED`, so it can no longer be edited |
