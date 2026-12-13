@@ -514,6 +514,87 @@ try {
         }),
         label,
       );
+    // The list of patients has 21 simulated patients (the fixture one and twenty
+    // seeded after it by surname), so it has a second page. When that page cannot
+    // be read, the page already read must stay on screen with its pager, and the
+    // page must be asked for again from the pager or the retry button.
+    const failedRequests = () => evalInPage('window.__failedPageRequests ?? 0');
+    await seen(
+      'the first page of patients',
+      'Patient, Synthetic',
+      'Mostrando 1–20 de 21',
+      'Página 1 de 2',
+    );
+    const keepsFirstPatientsPage = async (when) => {
+      if (
+        !(await text('Patient, Synthetic')) ||
+        !(await text('Mostrando 1–20 de 21')) ||
+        !(await text('Página 1 de 2'))
+      )
+        throw new Error(`The failed page replaced the patients read ${when}`);
+    };
+    await evalInPage(
+      "window.__failedPageRequests = 0; window.__failPage = '/patients?page=2'",
+    );
+    await click('Siguiente');
+    await until(
+      settled(() => text('No se pudieron cargar los pacientes.')),
+      'the failure of the second page of patients',
+    );
+    await keepsFirstPatientsPage('after the failure');
+    if ((await failedRequests()) !== 1)
+      throw new Error(`Expected one failed request: ${await failedRequests()}`);
+    await click('Siguiente');
+    await until(
+      settled(async () => (await failedRequests()) === 2),
+      'the pager asking for the failed page of patients again',
+    );
+    await until(
+      settled(() => text('No se pudieron cargar los pacientes.')),
+      'the failure still shown after asking again',
+    );
+    await keepsFirstPatientsPage('after asking again');
+    await evalInPage('window.__failPage = null');
+    await click('Reintentar');
+    await seen(
+      'the second page of patients',
+      'Zeta, Seed 20',
+      'Mostrando 21–21 de 21',
+      'Página 2 de 2',
+    );
+    if (await text('No se pudieron cargar los pacientes.'))
+      throw new Error('The failure stayed after the page was read');
+    await click('Anterior');
+    await seen(
+      'the first page of patients again',
+      'Patient, Synthetic',
+      'Página 1 de 2',
+    );
+    // A search that fails must not show the patients found by the one before:
+    // those rows answer another question.
+    await fill('search', 'Zeta');
+    await evalInPage("window.__failPage = '/patients?search=Zeta'");
+    await click('Buscar');
+    await until(
+      settled(() => text('No se pudieron cargar los pacientes.')),
+      'the failure of the search',
+    );
+    if (
+      (await text('Patient, Synthetic')) ||
+      (await text('Mostrando 1–20 de 21'))
+    )
+      throw new Error(
+        'The failed search showed the patients of the one before',
+      );
+    await evalInPage('window.__failPage = null');
+    await click('Reintentar');
+    await seen(
+      'the result of the search',
+      'Zeta, Seed 01',
+      'Mostrando 1–20 de 20',
+    );
+    // The other scenario that fails a page counts its own requests.
+    await evalInPage('window.__failedPageRequests = 0');
     await fill('search', 'Synthetic');
     await click('Buscar');
     await seen('the search result', 'Patient, Synthetic');
@@ -555,7 +636,6 @@ try {
       'Mostrando 1–20 de 21',
       'Página 1 de 2',
     );
-    const failedRequests = () => evalInPage('window.__failedPageRequests ?? 0');
     const keepsFirstPage = async (when) => {
       if (
         !(await text('PRACTICE-ONE')) ||

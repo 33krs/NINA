@@ -7,7 +7,6 @@ import {
 } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { getApiClient } from '@/lib/api';
-import type { Page } from '@/lib/api-client';
 import { canEditEncounter, encounterBlockReason } from '@/lib/encounter-form';
 import {
   appointmentStatusLabel,
@@ -26,10 +25,11 @@ import {
   type Immunization,
   type PatientDetail,
 } from '@/lib/patient-record';
-import { pageShown, pageSummary } from '@/lib/patients';
+import { pageSummary } from '@/lib/patients';
 import { queryKeys, type PageParams } from '@/lib/query-keys';
 import { EncounterForm } from './encounter-form';
 import { Pager } from './pager';
+import { useKeptPage } from './use-kept-page';
 
 /** The record of one patient: demographics, family, immunizations and the encounter timeline. */
 export function PatientSheet({ id }: Readonly<{ id: string }>) {
@@ -280,18 +280,12 @@ function PagedBlock<T>({
     queryFn: () => getApiClient().getPage<T>(path(params)),
     placeholderData: keepPreviousData,
   });
-  // A page that cannot be read must not take the page already read off the
-  // screen, pager included: the query only keeps the previous page while the new
-  // one loads, not once it fails. So the last page read is kept here, tied to the
-  // patient and resource it came from, and shown until the requested page arrives.
-  const scope = JSON.stringify(queryKey({}));
-  const [lastRead, setLastRead] = useState<{
-    scope: string;
-    page: Page<T>;
-  } | null>(null);
-  if (list.data && !list.isPlaceholderData && list.data !== lastRead?.page)
-    setLastRead({ scope, page: list.data });
-  const shown = pageShown(list.data, lastRead, scope);
+  // The scope is the first page of this resource of this patient.
+  const shown = useKeptPage(
+    list.data,
+    list.isPlaceholderData,
+    JSON.stringify(queryKey({})),
+  );
   const failed = list.isError && !list.data;
   const retry = (
     <div role="alert" className="flex flex-col items-start gap-2">
