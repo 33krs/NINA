@@ -49,6 +49,7 @@ export function PatientCreateForm() {
       <label className="flex flex-col gap-1">
         {label}
         <input
+          name={name}
           type={type}
           value={values[name]}
           disabled={create.isPending}

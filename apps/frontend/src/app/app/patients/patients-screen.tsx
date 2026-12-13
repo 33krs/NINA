@@ -52,6 +52,7 @@ export function PatientsScreen() {
           Buscar por RUT o nombre
           <input
             type="search"
+            name="search"
             value={text}
             maxLength={PATIENT_SEARCH_MAX_LENGTH}
             onChange={(event) => setText(event.target.value)}
