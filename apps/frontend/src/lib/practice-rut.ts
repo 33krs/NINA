@@ -26,7 +26,7 @@ export function rutCheckDigit(body: string): string {
 }
 
 /**
- * A practice RUT such as `31.234.567-K`: a body inside the practice band and
+ * A practice RUT such as `31.234.567-6`: a body inside the practice band and
  * its valid check digit. `random` is a source in [0, 1), `Math.random` by
  * default; a value of 1 still stays inside the band.
  */
