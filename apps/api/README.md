@@ -314,22 +314,26 @@ page and `meta.total` read in one repeatable-read transaction. A page past the
 last answers an empty `data` with the total. It is open to every clinical role. A
 real or missing patient answers 404 `PATIENT_NOT_FOUND`, an `id` that is not a
 UUID or an invalid `page` answers 400, and any other query parameter answers 400
-`VALIDATION_FAILED`. Each appointment carries `hasEncounter`, true when at least
-one encounter points at it, so a client can stop offering one (the count behind
+`VALIDATION_FAILED`. Each appointment carries `hasEncounter`, true when an
+encounter points at it, so a client can stop offering one (the count behind
 it is not part of the answer).
 
 **One encounter per appointment.** `POST /encounters` answers 409
 `ENCOUNTER_ALREADY_RECORDED` ("That appointment already has an encounter") when
 the appointment already has one, and 409 `APPOINTMENT_CANCELLED` ("A cancelled
-appointment cannot have an encounter") when it is cancelled. Before this change
+appointment cannot have an encounter") when it is cancelled. Before this rule
 both were accepted. An appointment of a real patient still answers 404
-`APPOINTMENT_NOT_FOUND` first, whatever its state. The rule lives in the service,
-not in the database: the check and the write are not one atomic step, so two
-simultaneous requests for the same appointment can both pass it. Closing that
-needs a partial unique index on `Encounter.appointmentId`, which is a migration
-(and must first check that no appointment already has two encounters, because
-older data could), so it is a decision of its own. Existing duplicates are not
-touched.
+`APPOINTMENT_NOT_FOUND` first, whatever its state. The service checks first, and
+a partial unique index on `Encounter.appointmentId`
+(`Encounter_appointmentId_linked_key`, which skips encounters without an
+appointment) settles two simultaneous requests: one write succeeds and the other
+gets the same 409. The index is created by the migration
+`20261213200000_encounter_one_per_appointment`, which **fails on a database where
+an appointment already has two or more encounters** (older data could, because
+both were accepted). A failure deletes and changes nothing; the query that lists
+those appointments, and the way to recover (`prisma migrate resolve
+--rolled-back`), are in the header of that migration. What to do with the extra
+encounters is a data decision, since they are clinical records.
 
 **Immunizations.** `GET /patients/:id/immunizations?page=` and
 `POST /patients/:id/immunizations` are open to every clinical role and work only

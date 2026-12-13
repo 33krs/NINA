@@ -1,0 +1,43 @@
+-- One appointment, one encounter, enforced by the database.
+--
+-- encounters.service.ts already refuses a second encounter on an appointment,
+-- but its check and its write are not one atomic step: two simultaneous
+-- requests could both pass the check. This partial unique index lets only one
+-- of them write, and the service answers the other with the same 409
+-- ENCOUNTER_ALREADY_RECORDED.
+--
+-- Prisma cannot express a partial index in schema.prisma, and a plain @unique
+-- on the foreign key would turn Appointment.encounters into a one-to-one
+-- relation, so the model does not declare it (declaring it would also make
+-- Prisma try to recreate the index). encounter-appointment-index.spec.ts guards
+-- that. The existing @@index([appointmentId]) stays: this migration only adds.
+--
+-- NOT safe on every database. Creating a unique index FAILS when an appointment
+-- already has two or more encounters, which older data can: before the service
+-- rule, a second encounter on the same appointment was accepted. Nothing is
+-- deleted or changed when it fails, but the migration does not apply. Check the
+-- database you are about to migrate first:
+--   SELECT "appointmentId", count(*) AS encounters
+--   FROM "Encounter"
+--   WHERE "appointmentId" IS NOT NULL
+--   GROUP BY "appointmentId"
+--   HAVING count(*) > 1;
+-- An empty result means it applies. Otherwise decide, appointment by
+-- appointment, what to do with the extra encounters (they are clinical
+-- records, so this migration does not choose for you), then deploy again. If a
+-- deploy already failed, Prisma records the migration as failed and refuses to
+-- go on until you run
+--   prisma migrate resolve --rolled-back 20261213200000_encounter_one_per_appointment
+--
+-- Encounters without an appointment are not limited: the predicate skips them,
+-- and it is also what keeps Prisma from reading the index as drift.
+--
+-- Locking: while the index is built, writes to "Encounter" wait. CONCURRENTLY
+-- would avoid that, but it cannot run inside a migration.
+--
+-- Rollback (loses nothing; the rule goes back to the service alone):
+--   DROP INDEX "Encounter_appointmentId_linked_key";
+
+CREATE UNIQUE INDEX "Encounter_appointmentId_linked_key"
+  ON "Encounter"("appointmentId")
+  WHERE "appointmentId" IS NOT NULL;
