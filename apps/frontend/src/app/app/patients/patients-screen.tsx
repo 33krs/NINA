@@ -10,9 +10,11 @@ import {
   patientsPath,
   type Patient,
 } from '@/lib/patients';
+import { patientSheetHref } from '@/lib/patient-record';
 import { queryKeys } from '@/lib/query-keys';
 import { usePatientStore } from '@/stores/patient-store';
 import { PatientCreateForm } from './patient-create-form';
+import { Pager } from './pager';
 
 /** Searches the simulated patients, picks the active one and registers new ones. */
 export function PatientsScreen() {
@@ -98,47 +100,28 @@ export function PatientsScreen() {
                         {patient.rut}
                       </span>
                     </span>
-                    <button
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => selectPatient(patient.id)}
-                      className="rounded border px-3 py-1 aria-pressed:bg-blue-700 aria-pressed:text-white"
-                    >
-                      {active ? 'Seleccionado' : 'Seleccionar'}
-                    </button>
+                    <span className="flex items-center gap-2">
+                      <a
+                        href={patientSheetHref(patient.id)}
+                        className="rounded border px-3 py-1"
+                      >
+                        Abrir ficha
+                      </a>
+                      <button
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => selectPatient(patient.id)}
+                        className="rounded border px-3 py-1 aria-pressed:bg-blue-700 aria-pressed:text-white"
+                      >
+                        {active ? 'Seleccionado' : 'Seleccionar'}
+                      </button>
+                    </span>
                   </li>
                 );
               })}
             </ul>
           )}
-          <nav
-            aria-label="Paginación"
-            className="flex flex-wrap items-center gap-3"
-          >
-            <button
-              type="button"
-              disabled={!summary.hasPrevious}
-              onClick={() => setPage(summary.page - 1)}
-              className="rounded border px-3 py-1 disabled:opacity-60"
-            >
-              Anterior
-            </button>
-            <button
-              type="button"
-              disabled={!summary.hasNext}
-              onClick={() => setPage(summary.page + 1)}
-              className="rounded border px-3 py-1 disabled:opacity-60"
-            >
-              Siguiente
-            </button>
-            <span>
-              {summary.total === 0
-                ? 'Sin resultados'
-                : `Mostrando ${summary.from}–${summary.to} de ${summary.total}`}
-              {' · '}
-              Página {summary.page} de {summary.pageCount}
-            </span>
-          </nav>
+          <Pager summary={summary} onPage={setPage} />
         </div>
       )}
 

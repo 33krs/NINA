@@ -1,5 +1,5 @@
-import { PatientsScreen } from './patients-screen';
+import { PatientsRoute } from './patients-route';
 
 export default function PatientsPage() {
-  return <PatientsScreen />;
+  return <PatientsRoute />;
 }
