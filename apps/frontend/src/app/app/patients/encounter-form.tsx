@@ -1,0 +1,145 @@
+'use client';
+
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { getApiClient } from '@/lib/api';
+import {
+  ENCOUNTER_STATUSES,
+  createEncounterInput,
+  encounterFormOf,
+  newEncounterForm,
+  saveEncounterFailureMessage,
+  updateEncounterInput,
+  type CreateEncounterInput,
+  type EncounterFormErrors,
+  type EncounterFormValues,
+  type UpdateEncounterInput,
+} from '@/lib/encounter-form';
+import { encounterStatusLabel, type Encounter } from '@/lib/patient-record';
+import { queryKeys } from '@/lib/query-keys';
+
+type Target =
+  | Readonly<{ appointmentId: string; encounter?: undefined }>
+  | Readonly<{ encounter: Encounter; appointmentId?: undefined }>;
+
+const SECTIONS = [
+  ['soapSubjective', 'Subjetivo'],
+  ['soapObjective', 'Objetivo'],
+  ['soapAssessment', 'Evaluación'],
+  ['soapPlan', 'Plan'],
+] as const;
+
+/**
+ * Registers an encounter from an appointment, or edits one that exists: the
+ * status and the four SOAP sections. Saving refreshes the patient's history.
+ */
+export function EncounterForm({
+  patientId,
+  onDone,
+  ...target
+}: Readonly<{ patientId: string; onDone: () => void } & Target>) {
+  const queryClient = useQueryClient();
+  const [values, setValues] = useState<EncounterFormValues>(() =>
+    target.encounter ? encounterFormOf(target.encounter) : newEncounterForm(),
+  );
+  const [errors, setErrors] = useState<EncounterFormErrors>({});
+
+  const save = useMutation({
+    mutationFn: (input: CreateEncounterInput | UpdateEncounterInput) =>
+      target.encounter
+        ? getApiClient().patch<Encounter>(
+            `/encounters/${encodeURIComponent(target.encounter.id)}`,
+            input,
+          )
+        : getApiClient().post<Encounter>('/encounters', input),
+    // A failure can mean the history is stale (the encounter was completed
+    // meanwhile), so it is read again either way.
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.encounters.all(patientId),
+      }),
+    onSuccess: onDone,
+  });
+
+  return (
+    <form
+      noValidate
+      className="mt-2 flex flex-col gap-3 rounded border p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const result = target.encounter
+          ? updateEncounterInput(values)
+          : createEncounterInput(target.appointmentId, values);
+        setErrors(result.ok ? {} : result.errors);
+        if (result.ok) save.mutate(result.input);
+      }}
+    >
+      <label className="flex flex-col gap-1">
+        Estado
+        <select
+          name="status"
+          value={values.status}
+          disabled={save.isPending}
+          onChange={(event) =>
+            setValues({
+              ...values,
+              status: event.target.value as EncounterFormValues['status'],
+            })
+          }
+          className="rounded border px-3 py-2"
+        >
+          {ENCOUNTER_STATUSES.map((status) => (
+            <option key={status} value={status}>
+              {encounterStatusLabel(status)}
+            </option>
+          ))}
+        </select>
+        {errors.status && (
+          <span className="text-sm text-red-700">{errors.status}</span>
+        )}
+      </label>
+      {SECTIONS.map(([field, label]) => (
+        <label key={field} className="flex flex-col gap-1">
+          {label}
+          <textarea
+            name={field}
+            rows={3}
+            value={values[field]}
+            disabled={save.isPending}
+            onChange={(event) =>
+              setValues({ ...values, [field]: event.target.value })
+            }
+            className="rounded border px-3 py-2"
+          />
+        </label>
+      ))}
+      {errors.appointmentId && (
+        <p role="alert" className="text-red-700">
+          {errors.appointmentId}
+        </p>
+      )}
+      {save.isError && (
+        <p role="alert" className="text-red-700">
+          {saveEncounterFailureMessage(save.error)}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <button
+          type="submit"
+          disabled={save.isPending}
+          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+        >
+          {save.isPending ? 'Guardando…' : 'Guardar encuentro'}
+        </button>
+        <button
+          type="button"
+          disabled={save.isPending}
+          onClick={onDone}
+          className="rounded border px-3 py-2 disabled:opacity-60"
+        >
+          Cancelar
+        </button>
+      </div>
+    </form>
+  );
+}

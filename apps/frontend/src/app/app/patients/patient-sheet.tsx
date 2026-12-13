@@ -7,26 +7,34 @@ import {
 } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { getApiClient } from '@/lib/api';
+import { canEditEncounter } from '@/lib/encounter-form';
 import {
+  appointmentStatusLabel,
   encounterStatusLabel,
   formatDateTime,
   formatDay,
   isPatientNotFound,
   pageParams,
+  patientAppointmentsPath,
   patientDetailPath,
   patientEncountersPath,
   patientImmunizationsPath,
   soapSections,
+  type Appointment,
   type Encounter,
   type Immunization,
   type PatientDetail,
 } from '@/lib/patient-record';
 import { pageSummary } from '@/lib/patients';
 import { queryKeys, type PageParams } from '@/lib/query-keys';
+import { EncounterForm } from './encounter-form';
 import { Pager } from './pager';
 
 /** The record of one patient: demographics, family, immunizations and the encounter timeline. */
 export function PatientSheet({ id }: Readonly<{ id: string }>) {
+  // The appointment an encounter is being registered from, and the encounter being edited.
+  const [drafting, setDrafting] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const patient = useQuery({
     queryKey: queryKeys.patients.detail(id),
     queryFn: () => getApiClient().get<PatientDetail>(patientDetailPath(id)),
@@ -112,6 +120,48 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
         )}
       </PagedBlock>
 
+      <PagedBlock<Appointment>
+        title="Citas"
+        empty="Sin citas registradas."
+        failure="No se pudieron cargar las citas."
+        queryKey={(params) => queryKeys.appointments.forPatient(id, params)}
+        path={(params) => patientAppointmentsPath(id, params)}
+      >
+        {(items) => (
+          <ul className="flex flex-col divide-y rounded border">
+            {items.map((appointment) => (
+              <li key={appointment.id} className="flex flex-col px-3 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span>
+                    {formatDateTime(appointment.startTime)} ·{' '}
+                    {appointmentStatusLabel(appointment.status)}
+                  </span>
+                  <button
+                    type="button"
+                    aria-expanded={drafting === appointment.id}
+                    onClick={() =>
+                      setDrafting(
+                        drafting === appointment.id ? null : appointment.id,
+                      )
+                    }
+                    className="rounded border px-3 py-1"
+                  >
+                    Registrar encuentro
+                  </button>
+                </div>
+                {drafting === appointment.id && (
+                  <EncounterForm
+                    patientId={id}
+                    appointmentId={appointment.id}
+                    onDone={() => setDrafting(null)}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </PagedBlock>
+
       <PagedBlock<Encounter>
         title="Historial de encuentros"
         empty="Sin encuentros registrados."
@@ -123,15 +173,38 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
           <ol className="flex flex-col gap-3 border-l-2 pl-4">
             {items.map((encounter) => (
               <li key={encounter.id} className="flex flex-col gap-1">
-                <p className="flex flex-wrap gap-3">
+                <p className="flex flex-wrap items-center gap-3">
                   <strong>{formatDateTime(encounter.date)}</strong>
                   <span>{encounterStatusLabel(encounter.status)}</span>
+                  {canEditEncounter(encounter) ? (
+                    <button
+                      type="button"
+                      aria-expanded={editing === encounter.id}
+                      onClick={() =>
+                        setEditing(
+                          editing === encounter.id ? null : encounter.id,
+                        )
+                      }
+                      className="rounded border px-3 py-1"
+                    >
+                      Editar
+                    </button>
+                  ) : (
+                    <span className="text-gray-600">Solo lectura</span>
+                  )}
                 </p>
                 <Fields
                   rows={soapSections(encounter).map(
                     ({ label, text }) => [label, text] as const,
                   )}
                 />
+                {editing === encounter.id && (
+                  <EncounterForm
+                    patientId={id}
+                    encounter={encounter}
+                    onDone={() => setEditing(null)}
+                  />
+                )}
               </li>
             ))}
           </ol>
