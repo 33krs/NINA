@@ -1024,13 +1024,16 @@ async function main() {
           AND (SELECT count(*) FROM "SimulationAuditEvent" a JOIN "SimulatedImmunization" i ON i.id = a."immunizationId" WHERE a."actorId" = '${fixtures.user.id}' AND a."patientId" = '${fixtures.patient.id}' AND a.action = 'IMMUNIZATION_CREATED' AND i."patientId" = a."patientId" AND i."vaccineCode" = 'PRACTICE-ONE') = 1
           AND NOT EXISTS (SELECT 1 FROM "Immunization" WHERE "patientId" = '${fixtures.patient.id}')
           AND (SELECT count(*) = 2 AND bool_and("revokedAt" IS NOT NULL) FROM "AuthSession" WHERE "userId" = '${fixtures.user.id}')
-          AND (SELECT count(*) FROM "RefreshToken" t JOIN "AuthSession" s ON s.id = t."sessionId" WHERE s."userId" = '${fixtures.user.id}') = 3`);
+          AND (SELECT count(*) FROM "RefreshToken" t JOIN "AuthSession" s ON s.id = t."sessionId" WHERE s."userId" = '${fixtures.user.id}') = 3
+          AND (SELECT count(*) FROM "Encounter" WHERE "patientId" = '${fixtures.patient.id}' AND "appointmentId" = '${fixtures.appointment.id}' AND "professionalId" = 'synthetic-professional' AND "date" = '2026-03-02T14:00:00.000Z' AND "status" = 'COMPLETED' AND "soapSubjective" = 'Dolor al masticar' AND "soapObjective" = 'Caries en 36' AND "soapAssessment" = 'Caries profunda' AND "soapPlan" = 'Control en 7 días') = 1
+          AND (SELECT count(*) FROM "Encounter") = 1
+          AND (SELECT count(*) FROM "Patient" WHERE "firstName" = 'Ada' AND "lastName" = 'Lovelace' AND "isSimulated" = true AND "familyId" IS NULL AND "rut" ~ '^3[0-9][.][0-9]{3}[.][0-9]{3}-[0-9K]$') = 1`);
         // Two sessions: the /practice one, which is renewed once (two refresh
         // tokens), and the /app shell one (one refresh token). Both are revoked.
         assert.equal(
           proof,
           't',
-          'Expected simulated record, audit, refresh and two revoked sessions',
+          'Expected simulated record, audit, refresh, two revoked sessions, the edited encounter and one created practice patient',
         );
         console.log('SIMULATION_REAL_BROWSER_PASSED');
       }

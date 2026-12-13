@@ -341,7 +341,7 @@ try {
     );
   const fill = (name, value) =>
     evalInPage(
-      `(() => { const e = document.querySelector(${JSON.stringify(`[name="${name}"]`)}); if (!e) return false; const setter = Object.getOwnPropertyDescriptor(e instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype, 'value').set; setter.call(e, ${JSON.stringify(value)}); e.dispatchEvent(new Event(e instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })); return true; })()`,
+      `(() => { const e = document.querySelector(${JSON.stringify(`[name="${name}"]`)}); if (!e) return false; const prototype = e instanceof HTMLSelectElement ? HTMLSelectElement.prototype : e instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; const setter = Object.getOwnPropertyDescriptor(prototype, 'value').set; setter.call(e, ${JSON.stringify(value)}); e.dispatchEvent(new Event(e instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })); return true; })()`,
     );
   const text = (value) =>
     evalInPage(`document.body.innerText.includes(${JSON.stringify(value)})`);
@@ -474,6 +474,106 @@ try {
         `the ${label} page`,
       );
     }
+    // The clinical flow of the patients page, against the real API: search,
+    // open the record, register an encounter from its appointment, edit it, and
+    // create a patient. The fixtures seed the patient, its family and its
+    // appointment; the practice flow above registered PRACTICE-ONE.
+    browserStage = 'patients';
+    const seen = (label, ...texts) =>
+      until(
+        settled(async () => {
+          for (const value of texts) if (!(await text(value))) return false;
+          return true;
+        }),
+        label,
+      );
+    await fill('search', 'Synthetic');
+    await click('Buscar');
+    await seen('the search result', 'Patient, Synthetic');
+    await clickLink('Abrir ficha');
+    await until(
+      settled(
+        async () =>
+          (await evalInPage('location.search')) === `?id=${patientId}` &&
+          (await text('Datos personales')),
+      ),
+      'the patient record',
+    );
+    await seen(
+      'the demographics and the family',
+      'Patient, Synthetic',
+      '01-01-2000',
+      'Synthetic Street 1',
+      'Riesgo social',
+    );
+    await seen(
+      'the immunizations and the appointments',
+      'PRACTICE-ONE',
+      '01-01-2026',
+      '02-03-2026 11:00',
+      'Confirmada',
+      'Sin encuentros registrados.',
+    );
+    await click('Registrar encuentro');
+    await until(
+      settled(() => hasSelector('[name=soapSubjective]')),
+      'the encounter form',
+    );
+    await fill('soapSubjective', 'Dolor al masticar');
+    await fill('soapObjective', 'Caries en 36');
+    await fill('soapAssessment', 'Caries profunda');
+    await fill('soapPlan', 'Obturación');
+    await click('Guardar encuentro');
+    await seen(
+      'the new encounter',
+      'Dolor al masticar',
+      'Caries en 36',
+      'En curso',
+    );
+    if (await text('Sin encuentros registrados.'))
+      throw new Error('The history still reads as empty');
+    await click('Editar');
+    await until(
+      settled(() => hasSelector('[name=soapPlan]')),
+      'the edit form',
+    );
+    await fill('status', 'COMPLETED');
+    await fill('soapPlan', 'Control en 7 días');
+    await click('Guardar encuentro');
+    await seen(
+      'the completed encounter',
+      'Control en 7 días',
+      'Completado',
+      'Solo lectura',
+    );
+    await clickLink('Volver a pacientes');
+    await until(
+      settled(() => hasSelector('[name=rut]')),
+      'the patients page again',
+    );
+    await click('Generar RUT de práctica');
+    const practiceRut = await evalInPage(
+      "document.querySelector('[name=rut]').value",
+    );
+    if (!/^3\d\.\d{3}\.\d{3}-[\dK]$/.test(practiceRut))
+      throw new Error(
+        `The generated RUT is not a practice RUT: ${practiceRut}`,
+      );
+    const newPatient = async () => {
+      await fill('rut', practiceRut);
+      await fill('firstName', 'Ada');
+      await fill('lastName', 'Lovelace');
+      await fill('dateOfBirth', '1990-01-01');
+      await click('Crear paciente');
+    };
+    await newPatient();
+    await seen(
+      'the created patient',
+      'Paciente creado y seleccionado: Lovelace, Ada.',
+      'Seleccionado',
+    );
+    await newPatient();
+    await seen('the taken RUT message', 'Ya existe un paciente con ese RUT.');
     if (
       !(await sessionCookies()).some(
         (cookie) => cookie.httpOnly && cookie.secure,
