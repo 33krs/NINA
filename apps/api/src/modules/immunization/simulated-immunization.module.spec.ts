@@ -12,10 +12,20 @@ describe('SimulatedImmunizationModule', () => {
       void query;
       return 1;
     });
-    const query = jest.fn(async (query: Prisma.Sql) => {
-      void query;
-      return [];
-    });
+    // The registration reads the simulated patient for its RNI payload.
+    const query = jest.fn(async (query: Prisma.Sql) =>
+      query.sql.includes('"rut"')
+        ? [
+            {
+              id: 'patient',
+              rut: '11111111-1',
+              firstName: 'Ana',
+              lastName: 'Muñoz',
+              dateOfBirth: new Date('1990-05-20T00:00:00.000Z'),
+            },
+          ]
+        : [],
+    );
     const module = await Test.createTestingModule({
       imports: [SimulatedImmunizationModule],
     })
@@ -45,7 +55,8 @@ describe('SimulatedImmunizationModule', () => {
     );
     expect(await store.findByPatient('patient')).toEqual([]);
     expect(execute).toHaveBeenCalledTimes(4);
-    expect(query).toHaveBeenCalledTimes(1);
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls[0][0].values).toEqual(['patient']);
     await module.close();
   });
 });

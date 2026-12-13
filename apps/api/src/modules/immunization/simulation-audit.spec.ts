@@ -23,6 +23,15 @@ describe('simulation audit', () => {
       return work({
         execute,
         queryPatient: async () => [],
+        queryPayloadPatient: async () => [
+          {
+            id: 'patient',
+            rut: '11111111-1',
+            firstName: 'Ana',
+            lastName: 'Muñoz',
+            dateOfBirth: new Date('1990-05-20T00:00:00.000Z'),
+          },
+        ],
         queryRecord: async () => [],
       });
     };

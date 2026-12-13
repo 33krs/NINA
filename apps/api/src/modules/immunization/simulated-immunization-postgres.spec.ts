@@ -1,10 +1,20 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { NotFoundException } from '@nestjs/common';
+import { buildRniPayload } from './rni-payload';
 import {
   SimulatedImmunizationPostgresRepository,
   type SimulationTransaction,
 } from './simulated-immunization-postgres';
+
+const PATIENT = {
+  id: 'patient-1',
+  rut: '11111111-1',
+  firstName: 'Ana',
+  lastName: 'Muñoz',
+  dateOfBirth: new Date('1990-05-20T00:00:00.000Z'),
+};
 
 describe('SimulatedImmunizationPostgresRepository', () => {
   it('uses separate parameterized storage and scopes reads by patient', async () => {
@@ -22,6 +32,7 @@ describe('SimulatedImmunizationPostgresRepository', () => {
       work({
         execute,
         queryPatient: async () => [],
+        queryPayloadPatient: async () => [PATIENT],
         queryRecord: async () => [],
       });
     const repository = new SimulatedImmunizationPostgresRepository({
@@ -57,6 +68,7 @@ describe('SimulatedImmunizationPostgresRepository', () => {
         work({
           execute,
           queryPatient: async () => [],
+          queryPayloadPatient: async () => [PATIENT],
           queryRecord: async () => [],
         }),
     });
@@ -78,6 +90,7 @@ describe('SimulatedImmunizationPostgresRepository', () => {
             throw failure;
           },
           queryPatient: async () => [],
+          queryPayloadPatient: async () => [PATIENT],
           queryRecord: async () => [],
         }),
     });
@@ -101,6 +114,7 @@ describe('SimulatedImmunizationPostgresRepository', () => {
       work({
         execute,
         queryPatient: async () => [],
+        queryPayloadPatient: async () => [PATIENT],
         queryRecord: async () => [],
       });
     const repository = new SimulatedImmunizationPostgresRepository({
@@ -119,7 +133,12 @@ describe('registration replay identity', () => {
   it('rejects every changed field, separates actors, and preserves legacy writes', async () => {
     const rows = new Map<
       string,
-      { patientId: string; vaccineCode: string; dateAdministered: string }
+      {
+        patientId: string;
+        vaccineCode: string;
+        dateAdministered: string;
+        payloadRNI: unknown;
+      }
     >();
     const events: unknown[] = [];
     const transaction = async <T>(
@@ -131,11 +150,19 @@ describe('registration replay identity', () => {
             const [id, patientId, vaccineCode, dateAdministered] =
               query.values as string[];
             if (rows.has(id)) return 0;
-            rows.set(id, { patientId, vaccineCode, dateAdministered });
+            rows.set(id, {
+              patientId,
+              vaccineCode,
+              dateAdministered,
+              payloadRNI: null,
+            });
           } else events.push(query.values);
           return 1;
         },
         queryPatient: async () => [],
+        queryPayloadPatient: async (query) => [
+          { ...PATIENT, id: query.values[0] as string },
+        ],
         queryRecord: async (query) => {
           const row = rows.get(query.values[0] as string);
           return row ? [row] : [];
@@ -169,5 +196,100 @@ describe('registration replay identity', () => {
     await repository.insert(record, 'actor');
     expect(rows.size).toBe(4);
     expect(events).toHaveLength(4);
+  });
+});
+
+describe('RNI payload on registration', () => {
+  const record = {
+    patientId: 'patient-1',
+    vaccineCode: 'practice-vaccine',
+    dateAdministered: '2026-03-14',
+  };
+
+  it('reads the simulated patient and stores its payload with the record, in one transaction', async () => {
+    const calls: string[] = [];
+    const execute = jest.fn(async (query: Prisma.Sql) => {
+      calls.push(
+        query.sql.includes('"SimulatedImmunization"') ? 'record' : 'event',
+      );
+      return 1;
+    });
+    const queryPayloadPatient = jest.fn(async (query: Prisma.Sql) => {
+      calls.push('patient');
+      void query;
+      return [PATIENT];
+    });
+    let transactions = 0;
+    const repository = new SimulatedImmunizationPostgresRepository({
+      query: async () => [],
+      transaction: async (work) => {
+        transactions++;
+        return work({
+          execute,
+          queryPatient: async () => [],
+          queryPayloadPatient,
+          queryRecord: async () => [],
+        });
+      },
+    });
+
+    const created = await repository.insert(record, 'actor');
+
+    expect(transactions).toBe(1);
+    expect(calls).toEqual(['patient', 'record', 'event']);
+    const lookup = queryPayloadPatient.mock.calls[0][0];
+    expect(lookup.values).toEqual(['patient-1']);
+    expect(lookup.sql).toContain('"isSimulated" = true');
+    const insert = execute.mock.calls[0][0];
+    const payload = buildRniPayload({ id: created.id, ...record }, PATIENT);
+    expect(JSON.parse(insert.values[4] as string)).toEqual(payload);
+    expect(insert.sql).toContain('"payloadRNI"');
+    expect(created).toEqual({ id: created.id, ...record, payloadRNI: payload });
+  });
+
+  it('refuses a missing or real patient before writing anything', async () => {
+    const execute = jest.fn(async (query: Prisma.Sql) => {
+      void query;
+      return 1;
+    });
+    const repository = new SimulatedImmunizationPostgresRepository({
+      query: async () => [],
+      transaction: async (work) =>
+        work({
+          execute,
+          queryPatient: async () => [],
+          queryPayloadPatient: async () => [],
+          queryRecord: async () => [],
+        }),
+    });
+
+    await expect(repository.insert(record, 'actor')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('answers a replayed registration with the stored record and payload, writing nothing', async () => {
+    const stored = { ...record, payloadRNI: { stored: true } };
+    const execute = jest.fn(async (query: Prisma.Sql) => {
+      void query;
+      return 0;
+    });
+    const repository = new SimulatedImmunizationPostgresRepository({
+      query: async () => [],
+      transaction: async (work) =>
+        work({
+          execute,
+          queryPatient: async () => [],
+          queryPayloadPatient: async () => [PATIENT],
+          queryRecord: async () => [stored],
+        }),
+    });
+
+    const replayed = await repository.insert(record, 'actor', 'key');
+
+    expect(replayed).toEqual({ id: replayed.id, ...stored });
+    expect(replayed.id).toMatch(/^retry:/);
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 });

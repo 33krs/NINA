@@ -353,7 +353,8 @@ default database URL is embedded. Only a PostgreSQL URL targeting `127.0.0.1` is
 accepted, and skipped collection creates no database/Redis client. The opt-in
 database specs `appointment-slot-index.db.spec.ts`,
 `appointment-calendar.db.spec.ts`, `encounter-update.db.spec.ts`,
-`encounter-history.db.spec.ts` and `patient-search.db.spec.ts` read the same two
+`encounter-history.db.spec.ts`, `patient-search.db.spec.ts` and
+`simulated-immunization-rni.db.spec.ts` read the same two
 variables (`NINA_APPOINTMENTS_LIVE_TESTS=1` and the URL) and need a database
 that already ran `prisma migrate deploy`. `encounter-update.db.spec.ts` proves
 the guarded encounter edit (409 for a completed encounter, the same 404 for a
@@ -362,7 +363,12 @@ real patient's, and no edit after a concurrent completion), and
 encounter exactly once in a stable order, `appointment-calendar.db.spec.ts`
 proves the 1000-appointment boundary on real rows, and `patient-search.db.spec.ts`
 proves the accent-insensitive search (and that it never loses a match the plain
-search finds) against the migrated extension. This removes
+search finds) against the migrated extension, and
+`simulated-immunization-rni.db.spec.ts` proves that the simulated RNI payload is
+stored with its record and audit event in one transaction (nothing is written
+when the audit fails) and matches the schema in `docs/rni-payload.md`. Because
+audit events are append-only, it leaves its fixtures in the database, each run
+under its own ids. This removes
 a prior source literal, not credentials from Git history.
 
 ## API response contract
