@@ -1,6 +1,7 @@
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
 import {
   isUuid,
+  type Appointment,
   type Encounter,
   type EncounterStatus,
 } from './patient-record.ts';
@@ -121,6 +122,21 @@ export function canEditEncounter(
   return encounter.status !== 'COMPLETED';
 }
 
+const CANCELLED_APPOINTMENT = 'La cita está cancelada: no admite encuentros.';
+const RECORDED_APPOINTMENT = 'Esta cita ya tiene un encuentro registrado.';
+
+/**
+ * Why an appointment cannot take a new encounter, or null when it can: one
+ * appointment, one encounter, and none on a cancelled one. A cancelled one is
+ * told as cancelled first, like the API.
+ */
+export function encounterBlockReason(
+  appointment: Pick<Appointment, 'status' | 'hasEncounter'>,
+): string | null {
+  if (appointment.status === 'CANCELLED') return CANCELLED_APPOINTMENT;
+  return appointment.hasEncounter ? RECORDED_APPOINTMENT : null;
+}
+
 /** What to tell the user when creating or editing an encounter fails. */
 export function saveEncounterFailureMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -130,6 +146,9 @@ export function saveEncounterFailureMessage(error: unknown): string {
       return 'No se encontró el encuentro.';
     if (error.code === 'APPOINTMENT_NOT_FOUND')
       return 'No se encontró la cita.';
+    if (error.code === 'APPOINTMENT_CANCELLED') return CANCELLED_APPOINTMENT;
+    if (error.code === 'ENCOUNTER_ALREADY_RECORDED')
+      return RECORDED_APPOINTMENT;
     if (error.status === 400)
       return 'Revisa los datos del formulario e inténtalo de nuevo.';
   }

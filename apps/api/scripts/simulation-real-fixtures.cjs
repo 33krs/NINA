@@ -24,6 +24,13 @@ async function createSimulationFixtures(hashPassword) {
       startTime: new Date('2026-03-02T14:00:00.000Z'),
       endTime: new Date('2026-03-02T14:30:00.000Z'),
     },
+    // A day earlier, so the page lists it after the open one.
+    cancelledAppointment: {
+      id: randomUUID(),
+      professionalId: 'synthetic-professional',
+      startTime: new Date('2026-03-01T14:00:00.000Z'),
+      endTime: new Date('2026-03-01T14:30:00.000Z'),
+    },
     patient: {
       id: randomUUID(),
       rut: `synthetic-${randomUUID()}`,
@@ -35,7 +42,13 @@ async function createSimulationFixtures(hashPassword) {
   };
 }
 
-function fixtureSql({ user, patient, family, appointment }) {
+function fixtureSql({
+  user,
+  patient,
+  family,
+  appointment,
+  cancelledAppointment,
+}) {
   const uuid =
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
   const hash =
@@ -53,6 +66,13 @@ function fixtureSql({ user, patient, family, appointment }) {
     appointment.startTime.toISOString() !== '2026-03-02T14:00:00.000Z' ||
     !(appointment.endTime instanceof Date) ||
     appointment.endTime.toISOString() !== '2026-03-02T14:30:00.000Z' ||
+    !uuid.test(cancelledAppointment.id) ||
+    cancelledAppointment.professionalId !== 'synthetic-professional' ||
+    !(cancelledAppointment.startTime instanceof Date) ||
+    cancelledAppointment.startTime.toISOString() !==
+      '2026-03-01T14:00:00.000Z' ||
+    !(cancelledAppointment.endTime instanceof Date) ||
+    cancelledAppointment.endTime.toISOString() !== '2026-03-01T14:30:00.000Z' ||
     !/^test-[0-9a-f]{24}$/.test(user.username) ||
     !hash.test(user.passwordHash) ||
     user.role !== 'STUDENT' ||
@@ -65,7 +85,7 @@ function fixtureSql({ user, patient, family, appointment }) {
     patient.dateOfBirth.toISOString() !== '2000-01-01T00:00:00.000Z'
   )
     throw new Error('Invalid synthetic fixtures');
-  return `BEGIN; INSERT INTO "User" ("id", "username", "passwordHash", "role", "updatedAt") VALUES ('${user.id}', '${user.username}', '${user.passwordHash}', 'STUDENT', NOW()); INSERT INTO "Family" ("id", "code", "address", "socialRiskLevel", "isSimulated") VALUES ('${family.id}', '${family.code}', 'Synthetic Street 1', 2, true); INSERT INTO "Patient" ("id", "rut", "firstName", "lastName", "dateOfBirth", "isSimulated", "familyId", "updatedAt") VALUES ('${patient.id}', '${patient.rut}', 'Synthetic', 'Patient', '2000-01-01', true, '${family.id}', NOW()); INSERT INTO "Appointment" ("id", "patientId", "professionalId", "startTime", "endTime", "status") VALUES ('${appointment.id}', '${patient.id}', 'synthetic-professional', '2026-03-02T14:00:00.000Z', '2026-03-02T14:30:00.000Z', 'CONFIRMED'); COMMIT;`;
+  return `BEGIN; INSERT INTO "User" ("id", "username", "passwordHash", "role", "updatedAt") VALUES ('${user.id}', '${user.username}', '${user.passwordHash}', 'STUDENT', NOW()); INSERT INTO "Family" ("id", "code", "address", "socialRiskLevel", "isSimulated") VALUES ('${family.id}', '${family.code}', 'Synthetic Street 1', 2, true); INSERT INTO "Patient" ("id", "rut", "firstName", "lastName", "dateOfBirth", "isSimulated", "familyId", "updatedAt") VALUES ('${patient.id}', '${patient.rut}', 'Synthetic', 'Patient', '2000-01-01', true, '${family.id}', NOW()); INSERT INTO "Appointment" ("id", "patientId", "professionalId", "startTime", "endTime", "status") VALUES ('${appointment.id}', '${patient.id}', 'synthetic-professional', '2026-03-02T14:00:00.000Z', '2026-03-02T14:30:00.000Z', 'CONFIRMED'), ('${cancelledAppointment.id}', '${patient.id}', 'synthetic-professional', '2026-03-01T14:00:00.000Z', '2026-03-01T14:30:00.000Z', 'CANCELLED'); COMMIT;`;
 }
 
 module.exports = { createSimulationFixtures, fixtureSql };

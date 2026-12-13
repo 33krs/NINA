@@ -45,6 +45,8 @@ export interface Appointment {
   startTime: string;
   endTime: string;
   status: AppointmentStatus;
+  /** Whether an encounter already points at it: an appointment takes only one. */
+  hasEncounter: boolean;
 }
 
 /** One row of GET /patients/:id/immunizations. */

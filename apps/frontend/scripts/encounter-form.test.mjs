@@ -4,6 +4,7 @@ import {
   ENCOUNTER_STATUSES,
   canEditEncounter,
   createEncounterInput,
+  encounterBlockReason,
   encounterFormOf,
   newEncounterForm,
   saveEncounterFailureMessage,
@@ -170,6 +171,37 @@ test('every status is accepted by both bodies', () => {
   }
 });
 
+test('an appointment without an encounter that is not cancelled takes one', () => {
+  for (const status of ['PENDING', 'CONFIRMED'])
+    assert.equal(
+      encounterBlockReason({ status, hasEncounter: false }),
+      null,
+      status,
+    );
+});
+
+test('a cancelled appointment or one with an encounter does not take another', () => {
+  assert.equal(
+    encounterBlockReason({ status: 'CANCELLED', hasEncounter: false }),
+    'La cita está cancelada: no admite encuentros.',
+  );
+  assert.equal(
+    encounterBlockReason({ status: 'CONFIRMED', hasEncounter: true }),
+    'Esta cita ya tiene un encuentro registrado.',
+  );
+  assert.equal(
+    encounterBlockReason({ status: 'PENDING', hasEncounter: true }),
+    'Esta cita ya tiene un encuentro registrado.',
+  );
+});
+
+test('a cancelled appointment with an encounter is told as cancelled, like the API', () => {
+  assert.equal(
+    encounterBlockReason({ status: 'CANCELLED', hasEncounter: true }),
+    'La cita está cancelada: no admite encuentros.',
+  );
+});
+
 test('only a completed encounter is locked', () => {
   assert.equal(canEditEncounter({ status: 'COMPLETED' }), false);
   for (const status of ['SCHEDULED', 'IN_PROGRESS', 'CANCELLED'])
@@ -191,6 +223,14 @@ test('each way saving an encounter fails has its message', () => {
   assert.equal(
     saveEncounterFailureMessage(apiError(404, 'APPOINTMENT_NOT_FOUND')),
     'No se encontró la cita.',
+  );
+  assert.equal(
+    saveEncounterFailureMessage(apiError(409, 'ENCOUNTER_ALREADY_RECORDED')),
+    'Esta cita ya tiene un encuentro registrado.',
+  );
+  assert.equal(
+    saveEncounterFailureMessage(apiError(409, 'APPOINTMENT_CANCELLED')),
+    'La cita está cancelada: no admite encuentros.',
   );
   assert.equal(
     saveEncounterFailureMessage(apiError(400, 'VALIDATION_FAILED')),

@@ -53,11 +53,17 @@ export function EncounterForm({
           )
         : getApiClient().post<Encounter>('/encounters', input),
     // A failure can mean the history is stale (the encounter was completed
-    // meanwhile), so it is read again either way.
+    // meanwhile), so it is read again either way. The appointments too: one that
+    // now has an encounter must stop offering another.
     onSettled: () =>
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.encounters.all(patientId),
-      }),
+      Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.encounters.all(patientId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.appointments.ofPatient(patientId),
+        }),
+      ]),
     onSuccess: onDone,
   });
 

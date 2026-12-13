@@ -130,3 +130,33 @@ test("refreshes every page of a patient's encounters and nothing else", async ()
   for (const name of ['other', 'appointments', 'immunizations', 'detail'])
     assert.equal(invalidated(keys[name]), false, name);
 });
+
+test("refreshes every page of a patient's appointments and nothing else", async () => {
+  const client = createQueryClient();
+  const keys = {
+    first: queryKeys.appointments.forPatient(PATIENT, {}),
+    second: queryKeys.appointments.forPatient(PATIENT, { page: 2 }),
+    other: queryKeys.appointments.forPatient('another-patient', {}),
+    encounters: queryKeys.encounters.forPatient(PATIENT, {}),
+    immunizations: queryKeys.immunizations.forPatient(PATIENT, {}),
+    detail: queryKeys.patients.detail(PATIENT),
+    calendar: queryKeys.appointments.range({ from: 'a', to: 'b' }),
+  };
+  for (const key of Object.values(keys)) client.setQueryData(key, []);
+
+  await client.invalidateQueries({
+    queryKey: queryKeys.appointments.ofPatient(PATIENT),
+  });
+
+  const invalidated = (key) => client.getQueryState(key).isInvalidated;
+  assert.equal(invalidated(keys.first), true);
+  assert.equal(invalidated(keys.second), true);
+  for (const name of [
+    'other',
+    'encounters',
+    'immunizations',
+    'detail',
+    'calendar',
+  ])
+    assert.equal(invalidated(keys[name]), false, name);
+});
