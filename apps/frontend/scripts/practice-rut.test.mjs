@@ -89,8 +89,24 @@ test('every generated RUT is in the band, well formed and has a valid check digi
   }
 });
 
-test('varies between calls', () => {
-  const seen = new Set();
-  for (let index = 0; index < 50; index++) seen.add(generatePracticeRut());
-  assert.ok(seen.size > 40);
+test('draws its body from the random source it is given', () => {
+  const draws = [0, 0.1, 0.25, 0.5, 0.75, 0.9];
+  const ruts = draws.map((draw) => generatePracticeRut(() => draw));
+
+  assert.deepEqual(ruts, [
+    '30.000.000-2',
+    '31.000.000-0',
+    '32.500.000-7',
+    '35.000.000-3',
+    '37.500.000-8',
+    '39.000.000-6',
+  ]);
+  assert.equal(new Set(ruts).size, draws.length);
+});
+
+test('the example in the documentation is a valid RUT', () => {
+  assert.equal(
+    generatePracticeRut(() => 0.1234567),
+    '31.234.567-6',
+  );
 });
