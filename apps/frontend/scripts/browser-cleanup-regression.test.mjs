@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -119,11 +120,15 @@ test(
       if (writerPid)
         try {
           process.kill(writerPid, 'SIGKILL');
-        } catch {}
+        } catch {
+          // The writer may already have exited.
+        }
       if (runner?.pid)
         try {
           process.kill(-runner.pid, 'SIGKILL');
-        } catch {}
+        } catch {
+          // The runner group may already be gone.
+        }
       await rm(root, {
         recursive: true,
         force: true,
@@ -247,7 +252,9 @@ test(
       if (supervisor?.pid)
         try {
           process.kill(-supervisor.pid, 'SIGKILL');
-        } catch {}
+        } catch {
+          // The supervisor group may already be gone.
+        }
       await rm(root, { recursive: true, force: true });
     }
   },
@@ -295,7 +302,9 @@ test(
     } finally {
       try {
         process.kill(-supervisor.pid, 'SIGKILL');
-      } catch {}
+      } catch {
+        // The supervisor group may already be gone.
+      }
       await rm(root, { recursive: true, force: true });
     }
   },

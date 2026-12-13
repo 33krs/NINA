@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import process from 'node:process';
+import { setInterval } from 'node:timers';
 
 // Keep the process-group leader alive until its owner finishes group cleanup.
 process.on('SIGTERM', () => {});
@@ -7,7 +9,9 @@ process.on('SIGINT', () => {});
 process.once('disconnect', () => {
   try {
     process.kill(-process.pid, 'SIGKILL');
-  } catch {}
+  } catch {
+    // The group may already be gone.
+  }
 });
 const browser = spawn('chromium', process.argv.slice(2), { stdio: 'ignore' });
 const reportExit = () => {

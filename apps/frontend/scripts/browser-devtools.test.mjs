@@ -42,7 +42,7 @@ test('reports only allowlisted browser exception classes', async () => {
     const client = new DevTools(socket, 200);
     const pending = client.evaluate('session', 'secret expression');
     socket.dispatchEvent(
-      new MessageEvent('message', {
+      new globalThis.MessageEvent('message', {
         data: JSON.stringify({
           id: 1,
           result: {

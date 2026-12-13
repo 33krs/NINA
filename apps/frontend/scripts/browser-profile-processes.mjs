@@ -43,7 +43,11 @@ export async function captureProcessTree(rootPid, procRoot = '/proc') {
   const processes = [];
   for (const id of entries) {
     if (!/^[1-9][0-9]*$/.test(id)) continue;
-    try { processes.push(await processStat(id, procRoot)); } catch {}
+    try {
+      processes.push(await processStat(id, procRoot));
+    } catch {
+      // The process exited while the listing was being read.
+    }
   }
   const known = new Set([String(rootPid)]);
   const result = [];
@@ -68,7 +72,9 @@ export async function survivingProcessIds(tree, procRoot = '/proc') {
     try {
       if ((await processStat(process.id, procRoot)).start === process.start)
         ids.push(process.id);
-    } catch {}
+    } catch {
+      // A process that cannot be read has exited, so it does not survive.
+    }
   }
   return ids;
 }

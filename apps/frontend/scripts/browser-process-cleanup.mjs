@@ -1,4 +1,5 @@
 import { readdir, readFile, stat as statPath } from 'node:fs/promises';
+import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export async function activeGroupMembers(

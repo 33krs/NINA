@@ -1,6 +1,6 @@
 import { DevTools } from './browser-devtools.mjs';
 import { stopBrowserGroup } from './browser-process-cleanup.mjs';
-import { fileURLToPath } from 'node:url';
+import { URL, fileURLToPath } from 'node:url';
 import {
   captureProcessTree,
   profileProcessIds,
@@ -551,6 +551,9 @@ try {
     server.closeAllConnections();
     await new Promise((resolveClose) => server.close(resolveClose));
   }
+  // The failure of the run was already reported and exitCode set above; a
+  // cleanup failure must still fail the run, so it is thrown from finally.
+  // eslint-disable-next-line no-unsafe-finally
   if (browserCleanupError) throw browserCleanupError;
   try {
     await rm(temp, { recursive: true, force: true });
@@ -564,6 +567,7 @@ try {
         `Browser profile process IDs after cleanup failure: ${ids === null ? 'unavailable' : ids.join(',') || 'none found'}`,
       );
     }
+    // eslint-disable-next-line no-unsafe-finally -- same reason as above
     throw error;
   }
 }
