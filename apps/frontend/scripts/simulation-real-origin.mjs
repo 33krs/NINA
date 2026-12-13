@@ -1,3 +1,5 @@
+import { URL } from 'node:url';
+
 // Restrict this isolated proof to an explicitly selected local HTTPS endpoint.
 export function validateRealTestOrigin(value) {
   if (typeof value !== 'string' || !/^https:\/\/localhost:[0-9]{1,5}$/.test(value)) {
