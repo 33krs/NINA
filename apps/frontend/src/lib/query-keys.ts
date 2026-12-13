@@ -1,0 +1,58 @@
+/** Query parameters of GET /patients. */
+export interface PatientListParams {
+  search?: string;
+  page?: number;
+}
+/** Query parameters of the paginated patient resources. */
+export interface PageParams {
+  page?: number;
+}
+/** Query parameters of GET /appointments. */
+export interface AppointmentRangeParams {
+  professionalId: string;
+  from: string;
+  to: string;
+}
+/** Query parameters of GET /patients/:patientId/odontogram/history. */
+export interface OdontogramHistoryParams {
+  limit?: number;
+  beforeVersion?: number;
+}
+
+const PATIENTS = ['patients'] as const;
+const APPOINTMENTS = ['appointments'] as const;
+
+const patientDetail = (id: string) => [...PATIENTS, id] as const;
+const patientOdontogram = (patientId: string) =>
+  [...patientDetail(patientId), 'odontogram'] as const;
+
+/**
+ * Every React Query key of the app, in one place. A patient's resources nest
+ * under its detail key, so invalidating a patient refreshes all of its data.
+ */
+export const queryKeys = {
+  patients: {
+    all: PATIENTS,
+    lists: () => [...PATIENTS, 'list'] as const,
+    list: (params: PatientListParams) => [...PATIENTS, 'list', params] as const,
+    detail: patientDetail,
+  },
+  encounters: {
+    forPatient: (patientId: string, params: PageParams) =>
+      [...patientDetail(patientId), 'encounters', params] as const,
+  },
+  odontogram: {
+    current: patientOdontogram,
+    history: (patientId: string, params: OdontogramHistoryParams) =>
+      [...patientOdontogram(patientId), 'history', params] as const,
+  },
+  immunizations: {
+    forPatient: (patientId: string, params: PageParams) =>
+      [...patientDetail(patientId), 'immunizations', params] as const,
+  },
+  appointments: {
+    all: APPOINTMENTS,
+    range: (params: AppointmentRangeParams) =>
+      [...APPOINTMENTS, params] as const,
+  },
+} as const;
