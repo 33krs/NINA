@@ -1,0 +1,159 @@
+import { ApiError } from './api-client.ts';
+import type { Patient } from './patients.ts';
+import type { PageParams } from './query-keys.ts';
+
+/** The family a patient belongs to, as GET /patients/:id answers it. */
+export interface Family {
+  id: string;
+  code: string;
+  address: string;
+  /** A whole number; the API defines no labels for it. */
+  socialRiskLevel: number;
+}
+
+/** GET /patients/:id: the patient and its family, or null without one. */
+export interface PatientDetail extends Patient {
+  family: Family | null;
+}
+
+export type EncounterStatus =
+  'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+
+/** One row of GET /patients/:id/encounters. */
+export interface Encounter {
+  id: string;
+  patientId: string;
+  appointmentId: string | null;
+  professionalId: string;
+  /** An ISO 8601 instant. */
+  date: string;
+  status: EncounterStatus;
+  soapSubjective: string | null;
+  soapObjective: string | null;
+  soapAssessment: string | null;
+  soapPlan: string | null;
+}
+
+/** One row of GET /patients/:id/immunizations. */
+export interface Immunization {
+  id: string;
+  patientId: string;
+  vaccineCode: string;
+  /** A day written YYYY-MM-DD. */
+  dateAdministered: string;
+  payloadRNI: unknown;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The page that shows the record of one patient. */
+export function patientSheetHref(id: string): string {
+  return `/app/patients?id=${encodeURIComponent(id)}`;
+}
+
+/** The patient a URL asks for: only a UUID, so nothing else reaches the API. */
+export function patientIdFromSearch(value: string | null): string | null {
+  return value !== null && UUID.test(value) ? value : null;
+}
+
+/** The parameters of a page of a patient's resource: a page only after the first. */
+export function pageParams(page: number): PageParams {
+  return Number.isInteger(page) && page > 1 ? { page } : {};
+}
+
+const withPage = (path: string, { page }: PageParams) =>
+  page === undefined ? path : `${path}?page=${page}`;
+
+export const patientDetailPath = (id: string) =>
+  `/patients/${encodeURIComponent(id)}`;
+
+export const patientEncountersPath = (id: string, params: PageParams) =>
+  withPage(`${patientDetailPath(id)}/encounters`, params);
+
+export const patientImmunizationsPath = (id: string, params: PageParams) =>
+  withPage(`${patientDetailPath(id)}/immunizations`, params);
+
+/**
+ * A day, day-month-year, from the first ten characters of a date or a
+ * timestamp. It reads the text and never builds a Date, so no time zone can
+ * move the day. Text that is not a date is returned as it came.
+ */
+export function formatDay(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : value;
+}
+
+// Chile observes daylight saving time, and the encounters are clinical
+// events of a Chilean practice, so they are written in its time.
+const CHILE_TIME = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'America/Santiago',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  // h23, not hour12: false, which some engines write as 24:30 at midnight.
+  hourCycle: 'h23',
+});
+
+/** An instant as day-month-year hour:minute in Chile; text that is not one is returned as it came. */
+export function formatDateTime(value: string): string {
+  const instant = new Date(value);
+  if (Number.isNaN(instant.getTime())) return value;
+  const parts = CHILE_TIME.formatToParts(instant);
+  const part = (type: string) =>
+    parts.find((candidate) => candidate.type === type)?.value ?? '';
+  return `${part('day')}-${part('month')}-${part('year')} ${part('hour')}:${part('minute')}`;
+}
+
+const STATUS_LABELS: Record<EncounterStatus, string> = {
+  SCHEDULED: 'Programado',
+  IN_PROGRESS: 'En curso',
+  COMPLETED: 'Completado',
+  CANCELLED: 'Cancelado',
+};
+
+/** The Spanish name of an encounter status; a status the app does not know is kept. */
+export function encounterStatusLabel(status: string): string {
+  return Object.hasOwn(STATUS_LABELS, status)
+    ? STATUS_LABELS[status as EncounterStatus]
+    : status;
+}
+
+export interface SoapSection {
+  key: SoapField;
+  label: string;
+  text: string;
+}
+
+type SoapField =
+  'soapSubjective' | 'soapObjective' | 'soapAssessment' | 'soapPlan';
+
+const SOAP: ReadonlyArray<readonly [SoapField, string]> = [
+  ['soapSubjective', 'Subjetivo'],
+  ['soapObjective', 'Objetivo'],
+  ['soapAssessment', 'Evaluación'],
+  ['soapPlan', 'Plan'],
+];
+
+/**
+ * The SOAP sections of an encounter that have text, in S, O, A, P order. The
+ * text is clinical, so it is returned exactly as it was written.
+ */
+export function soapSections(
+  encounter: Pick<Encounter, SoapField>,
+): SoapSection[] {
+  return SOAP.flatMap(([key, label]) => {
+    const text = encounter[key];
+    return text !== null && text.trim() !== '' ? [{ key, label, text }] : [];
+  });
+}
+
+/** Whether the API answered that the patient does not exist (or is not a simulated one). */
+export function isPatientNotFound(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 404 &&
+    error.code === 'PATIENT_NOT_FOUND'
+  );
+}
