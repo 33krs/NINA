@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  appointmentStatusLabel,
   encounterStatusLabel,
   formatDateTime,
   formatDay,
   isPatientNotFound,
   pageParams,
+  patientAppointmentsPath,
   patientDetailPath,
   patientEncountersPath,
   patientIdFromSearch,
@@ -156,4 +158,20 @@ test('only a 404 PATIENT_NOT_FOUND means the patient does not exist', () => {
   assert.equal(isPatientNotFound(failure(500, 'PATIENT_NOT_FOUND')), false);
   assert.equal(isPatientNotFound(new Error('PATIENT_NOT_FOUND')), false);
   assert.equal(isPatientNotFound(undefined), false);
+});
+
+test('the appointments of a patient are read from their own path and pages', () => {
+  assert.equal(patientAppointmentsPath(ID, {}), `/patients/${ID}/appointments`);
+  assert.equal(
+    patientAppointmentsPath(ID, { page: 2 }),
+    `/patients/${ID}/appointments?page=2`,
+  );
+});
+
+test('each appointment status has a Spanish label and an unknown one is kept', () => {
+  assert.equal(appointmentStatusLabel('PENDING'), 'Pendiente');
+  assert.equal(appointmentStatusLabel('CONFIRMED'), 'Confirmada');
+  assert.equal(appointmentStatusLabel('CANCELLED'), 'Cancelada');
+  assert.equal(appointmentStatusLabel('NEW'), 'NEW');
+  assert.equal(appointmentStatusLabel('toString'), 'toString');
 });

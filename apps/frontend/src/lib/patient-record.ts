@@ -34,6 +34,19 @@ export interface Encounter {
   soapPlan: string | null;
 }
 
+export type AppointmentStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED';
+
+/** One row of GET /patients/:id/appointments. */
+export interface Appointment {
+  id: string;
+  patientId: string;
+  professionalId: string;
+  /** ISO 8601 instants. */
+  startTime: string;
+  endTime: string;
+  status: AppointmentStatus;
+}
+
 /** One row of GET /patients/:id/immunizations. */
 export interface Immunization {
   id: string;
@@ -51,9 +64,12 @@ export function patientSheetHref(id: string): string {
   return `/app/patients?id=${encodeURIComponent(id)}`;
 }
 
+/** Whether the text is a UUID, the only form of id the API accepts. */
+export const isUuid = (value: string): boolean => UUID.test(value);
+
 /** The patient a URL asks for: only a UUID, so nothing else reaches the API. */
 export function patientIdFromSearch(value: string | null): string | null {
-  return value !== null && UUID.test(value) ? value : null;
+  return value !== null && isUuid(value) ? value : null;
 }
 
 /** The parameters of a page of a patient's resource: a page only after the first. */
@@ -69,6 +85,9 @@ export const patientDetailPath = (id: string) =>
 
 export const patientEncountersPath = (id: string, params: PageParams) =>
   withPage(`${patientDetailPath(id)}/encounters`, params);
+
+export const patientAppointmentsPath = (id: string, params: PageParams) =>
+  withPage(`${patientDetailPath(id)}/appointments`, params);
 
 export const patientImmunizationsPath = (id: string, params: PageParams) =>
   withPage(`${patientDetailPath(id)}/immunizations`, params);
@@ -113,11 +132,28 @@ const STATUS_LABELS: Record<EncounterStatus, string> = {
   CANCELLED: 'Cancelado',
 };
 
+/** The label of a known key; a key the app does not know, or one every object inherits, is kept. */
+function labelOf(
+  labels: Readonly<Record<string, string>>,
+  key: string,
+): string {
+  return Object.hasOwn(labels, key) ? labels[key] : key;
+}
+
 /** The Spanish name of an encounter status; a status the app does not know is kept. */
 export function encounterStatusLabel(status: string): string {
-  return Object.hasOwn(STATUS_LABELS, status)
-    ? STATUS_LABELS[status as EncounterStatus]
-    : status;
+  return labelOf(STATUS_LABELS, status);
+}
+
+const APPOINTMENT_LABELS: Record<AppointmentStatus, string> = {
+  PENDING: 'Pendiente',
+  CONFIRMED: 'Confirmada',
+  CANCELLED: 'Cancelada',
+};
+
+/** The Spanish name of an appointment status; a status the app does not know is kept. */
+export function appointmentStatusLabel(status: string): string {
+  return labelOf(APPOINTMENT_LABELS, status);
 }
 
 export interface SoapSection {
