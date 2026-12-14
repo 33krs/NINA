@@ -28,6 +28,7 @@ import {
 import { pageSummary } from '@/lib/patients';
 import { queryKeys, type PageParams } from '@/lib/query-keys';
 import { EncounterForm } from './encounter-form';
+import { OdontogramBlock } from './odontogram-block';
 import { Pager } from './pager';
 import { useKeptPage } from './use-kept-page';
 
@@ -218,6 +219,8 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
           </ol>
         )}
       </PagedBlock>
+
+      <OdontogramBlock patientId={id} />
     </section>
   );
 }
