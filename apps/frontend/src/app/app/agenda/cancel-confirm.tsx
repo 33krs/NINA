@@ -1,0 +1,77 @@
+'use client';
+
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
+import { getApiClient } from '@/lib/api';
+import { cancelFailureMessage, type AgendaAppointment } from '@/lib/agenda';
+import { formatDateTime } from '@/lib/patient-record';
+import { queryKeys } from '@/lib/query-keys';
+import { PatientName } from './patient-name';
+
+/** Asks before cancelling an appointment, and cancels it when the user confirms. */
+export function CancelConfirm({
+  appointment,
+  onDone,
+}: Readonly<{ appointment: AgendaAppointment; onDone: () => void }>) {
+  const queryClient = useQueryClient();
+  // A cancellation can finish after this panel is gone (another appointment was
+  // chosen meanwhile). Closing then would discard that other panel, so only a
+  // panel that is still on screen may close itself.
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
+
+  const cancel = useMutation({
+    mutationFn: () =>
+      getApiClient().patch<AgendaAppointment>(
+        `/appointments/${encodeURIComponent(appointment.id)}/cancel`,
+        // The API admits a state change only as JSON, even with nothing to say.
+        {},
+      ),
+    // Whatever the answer, the week is read again: a refusal means it is stale.
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.appointments.all }),
+    onSuccess: () => {
+      if (onScreen.current) onDone();
+    },
+  });
+
+  return (
+    <section
+      aria-label="Confirmar cancelación"
+      className="flex flex-col gap-3 rounded border p-3"
+    >
+      <p>
+        ¿Cancelar la cita de <PatientName id={appointment.patientId} /> del{' '}
+        {formatDateTime(appointment.startTime)}?
+      </p>
+      {cancel.isError && (
+        <p role="alert" className="text-red-700">
+          {cancelFailureMessage(cancel.error)}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={cancel.isPending}
+          onClick={() => cancel.mutate()}
+          className="rounded bg-red-700 px-3 py-2 text-white disabled:opacity-60"
+        >
+          {cancel.isPending ? 'Cancelando…' : 'Sí, cancelar la cita'}
+        </button>
+        <button
+          type="button"
+          disabled={cancel.isPending}
+          onClick={onDone}
+          className="rounded border px-3 py-2 disabled:opacity-60"
+        >
+          No, volver
+        </button>
+      </div>
+    </section>
+  );
+}

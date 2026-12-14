@@ -485,7 +485,7 @@ try {
     if (!(await text(username)) || !(await text('Estudiante')))
       throw new Error('The signed-in account is not shown');
     for (const [label, path, content] of [
-      ['Agenda', '/app/agenda', 'Esta sección aún no está disponible.'],
+      ['Agenda', '/app/agenda', 'Semana siguiente'],
       ['Pacientes', '/app/patients', 'Nuevo paciente'],
     ]) {
       await clickLink(label);
