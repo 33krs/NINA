@@ -73,6 +73,7 @@ suite('creating an encounter against a real database', () => {
     await appointment('open', simulatedId, 'CONFIRMED');
     await appointment('pending', simulatedId, 'PENDING');
     await appointment('cancelled', simulatedId, 'CANCELLED');
+    await appointment('race', simulatedId, 'CONFIRMED');
     await appointment('real', realId, 'CONFIRMED');
     await appointment('real-cancelled', realId, 'CANCELLED');
   });
@@ -113,6 +114,61 @@ suite('creating an encounter against a real database', () => {
       response: { code: 'ENCOUNTER_ALREADY_RECORDED' },
     });
     expect(await encountersOf(ids.open)).toBe(1);
+  });
+
+  // A service whose reads of "does it have an encounter yet" all wait until
+  // `size` of them were made. Requests that start together do not reliably
+  // overlap (the first can write before the others read), so this holds each one
+  // between its read and its write: all of them see "none", as in a real race.
+  const racing = (size: number) => {
+    let reads = 0;
+    let release!: () => void;
+    const everyoneRead = new Promise<void>((resolve) => (release = resolve));
+    const encounter = new Proxy(prisma.encounter, {
+      get(target, property) {
+        const member: unknown = Reflect.get(target, property);
+        if (property !== 'findFirst' || typeof member !== 'function')
+          return typeof member === 'function' ? member.bind(target) : member;
+        return async (args: unknown) => {
+          const found: unknown = await member.call(target, args);
+          if (++reads === size) release();
+          await everyoneRead;
+          return found;
+        };
+      },
+    });
+    return new EncountersService({
+      appointment: prisma.appointment,
+      patient: prisma.patient,
+      encounter,
+    } as unknown as PrismaService);
+  };
+
+  // Every request reads "no encounter yet" before any of them writes, so only
+  // the partial unique index can leave exactly one.
+  it('leaves one encounter when six requests race for the same appointment', async () => {
+    const together = racing(6);
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, () => together.create(input(ids.race))),
+    );
+
+    const rejected = results.filter(
+      (result): result is PromiseRejectedResult => result.status === 'rejected',
+    );
+    expect(
+      results.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1);
+    expect(rejected).toHaveLength(5);
+    for (const { reason } of rejected) {
+      expect(reason).toBeInstanceOf(ConflictException);
+      expect(reason).toMatchObject({
+        response: {
+          code: 'ENCOUNTER_ALREADY_RECORDED',
+          message: 'That appointment already has an encounter',
+        },
+      });
+    }
+    expect(await encountersOf(ids.race)).toBe(1);
   });
 
   it('answers 409 and writes nothing on a cancelled appointment', async () => {

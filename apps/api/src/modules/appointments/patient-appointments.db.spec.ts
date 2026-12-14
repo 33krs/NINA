@@ -156,8 +156,6 @@ suite('patient appointments against a real database', () => {
         },
       });
     await encounter(one.id);
-    // Older data can hold two for one appointment: it still has an encounter.
-    await encounter(two.id);
     await encounter(two.id);
 
     const result = await service.listForPatient(otherId);

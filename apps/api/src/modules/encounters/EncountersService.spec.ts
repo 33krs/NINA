@@ -194,6 +194,61 @@ describe('EncountersService', () => {
     expect(prisma.encounter.create).not.toHaveBeenCalled();
   });
 
+  // Two simultaneous requests can both pass the read above. The partial unique
+  // index on Encounter.appointmentId then rejects the second write, and that
+  // rejection must read as the same 409 the check gives.
+  const violation = (
+    meta: Record<string, unknown>,
+    code = 'P2002',
+  ): Prisma.PrismaClientKnownRequestError =>
+    new Prisma.PrismaClientKnownRequestError('private DB detail', {
+      code,
+      clientVersion: 'test',
+      meta,
+    });
+  const createWhileOpen = () => {
+    prisma.appointment.findUnique.mockResolvedValue(appointment);
+    prisma.patient.findUnique.mockResolvedValue({ id: appointment.patientId });
+    prisma.encounter.findFirst.mockResolvedValue(null);
+    return service.create({
+      appointmentId: appointment.id,
+      status: EncounterStatus.IN_PROGRESS,
+    });
+  };
+
+  it('answers 409 when the index rejects an encounter written meanwhile', async () => {
+    prisma.encounter.create.mockRejectedValue(
+      violation({ modelName: 'Encounter', target: ['appointmentId'] }),
+    );
+
+    const failure = createWhileOpen();
+
+    await expect(failure).rejects.toBeInstanceOf(ConflictException);
+    await expect(failure).rejects.toMatchObject({
+      response: {
+        code: 'ENCOUNTER_ALREADY_RECORDED',
+        message: 'That appointment already has an encounter',
+      },
+    });
+  });
+
+  it.each([
+    ['another field', violation({ modelName: 'Encounter', target: ['id'] })],
+    [
+      'another model',
+      violation({ modelName: 'Patient', target: ['appointmentId'] }),
+    ],
+    ['an unknown target', violation({ modelName: 'Encounter' })],
+    ['another error code', violation({ modelName: 'Encounter' }, 'P2003')],
+  ])(
+    'does not read a failure on %s as a recorded encounter',
+    async (_, error) => {
+      prisma.encounter.create.mockRejectedValue(error);
+
+      await expect(createWhileOpen()).rejects.toBe(error);
+    },
+  );
+
   it('answers a cancelled appointment with an encounter as cancelled', async () => {
     prisma.appointment.findUnique.mockResolvedValue({
       ...appointment,
