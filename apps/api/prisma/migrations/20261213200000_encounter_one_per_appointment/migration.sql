@@ -22,11 +22,15 @@
 --   WHERE "appointmentId" IS NOT NULL
 --   GROUP BY "appointmentId"
 --   HAVING count(*) > 1;
--- An empty result means it applies. Otherwise decide, appointment by
--- appointment, what to do with the extra encounters (they are clinical
--- records, so this migration does not choose for you), then deploy again. If a
--- deploy already failed, Prisma records the migration as failed and refuses to
--- go on until you run
+-- An empty result is a snapshot, not a guarantee: while the previous version of
+-- the API still accepts writes, two requests can both pass its check and commit
+-- a duplicate after the query returned and before the index is built. Run the
+-- query with the previous API stopped, right before deploying. If the migration
+-- still fails, it fails loudly and harmlessly, and the steps below apply.
+-- If the query returns rows, decide, appointment by appointment, what to do with
+-- the extra encounters (they are clinical records, so this migration does not
+-- choose for you), then deploy again. If a deploy already failed, Prisma records
+-- the migration as failed and refuses to go on until you run
 --   prisma migrate resolve --rolled-back 20261213200000_encounter_one_per_appointment
 --
 -- Encounters without an appointment are not limited: the predicate skips them,
@@ -37,6 +41,11 @@
 --
 -- Rollback (loses nothing; the rule goes back to the service alone):
 --   DROP INDEX "Encounter_appointmentId_linked_key";
+-- Dropping the index does not undo this migration in Prisma: it still records
+-- it as applied, so a later deploy will NOT create the index again and the
+-- guarantee stays gone without any error. To restore it, add a NEW migration
+-- with the same CREATE UNIQUE INDEX below, after running the duplicates query
+-- again. Do not edit or re-run this one.
 
 CREATE UNIQUE INDEX "Encounter_appointmentId_linked_key"
   ON "Encounter"("appointmentId")
