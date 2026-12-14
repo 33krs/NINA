@@ -348,7 +348,9 @@ try {
   // what an edit sends. A GET whose URL contains `__holdGet` waits (the switch of
   // patient below). A POST to /appointments with `__rival` set (once) first
   // reserves the same slot for that patient, as another user would (the agenda
-  // below).
+  // below). A PUT to an odontogram with `__rivalOdontogram` set (once) first
+  // saves that chart from the same version, as another user would (the
+  // odontogram below).
   await dev.call(
     'Page.addScriptToEvaluateOnNewDocument',
     {
@@ -368,6 +370,12 @@ try {
             const rival = window.__rival;
             window.__rival = null;
             const rivalBody = JSON.stringify({ ...JSON.parse(String(init.body)), patientId: rival });
+            return original.call(this, input, { ...init, body: rivalBody }).then(() => original.call(this, input, init));
+          }
+          if (window.__rivalOdontogram && method === 'PUT' && url.split('?')[0].endsWith('/odontogram')) {
+            const rival = window.__rivalOdontogram;
+            window.__rivalOdontogram = null;
+            const rivalBody = JSON.stringify({ teethStates: rival, expectedVersion: JSON.parse(String(init.body)).expectedVersion });
             return original.call(this, input, { ...init, body: rivalBody }).then(() => original.call(this, input, init));
           }
           if (window.__holdEncounterPost && method === 'POST' && url.split('?')[0].endsWith('/encounters'))
@@ -915,6 +923,163 @@ try {
     );
     if ((await patchBodies()).length !== patchesBefore)
       throw new Error('An edit that changes nothing sent a request');
+
+    // The odontogram of this patient: nothing saved yet, two saves, an older
+    // version looked at, a save that lost the race to another user, and a reload.
+    browserStage = 'odontogram';
+    const toothIs = (code, label) =>
+      hasSelector(`[data-tooth="${code}"][aria-label="${label}"]`);
+    const clickTooth = (code) =>
+      evalInPage(
+        `(document.querySelector('[data-tooth="${code}"]') || {}).dispatchEvent?.(new MouseEvent('click', { bubbles: true }))`,
+      );
+    const chooseState = (value) =>
+      evalInPage(
+        `(document.querySelector('input[name=toothState][value="${value}"]') || {}).click?.()`,
+      );
+    const saveOdontogram = async () => {
+      await until(
+        settled(() =>
+          evalInPage(
+            "[...document.querySelectorAll('button')].some(x => x.textContent.trim() === 'Guardar odontograma' && !x.disabled)",
+          ),
+        ),
+        'the save button of the odontogram enabled',
+      );
+      await click('Guardar odontograma');
+    };
+    await seen(
+      'the odontogram with nothing saved',
+      'Sin odontograma guardado.',
+      'Selecciona una pieza para cambiar su estado.',
+      'Aún no hay versiones guardadas.',
+    );
+    if (
+      (await evalInPage("document.querySelectorAll('[data-tooth]').length")) !==
+      32
+    )
+      throw new Error('The chart should have the 32 permanent teeth');
+    await clickTooth('11');
+    await chooseState('caries');
+    await saveOdontogram();
+    await seen(
+      'the first version',
+      'Odontograma guardado (versión 1).',
+      'Versión 1 · guardada el',
+      ' · actual',
+    );
+    await until(
+      settled(() =>
+        toothIs('11', 'Pieza 11, incisivo central superior derecho, caries'),
+      ),
+      'tooth 11 with caries',
+    );
+    await clickTooth('26');
+    await chooseState('restoration');
+    await saveOdontogram();
+    await seen(
+      'the second version and the first in the history',
+      'Odontograma guardado (versión 2).',
+      'Versión 2 · guardada el',
+    );
+    await until(
+      settled(() => hasSelector('button[aria-label="Ver versión 1"]')),
+      'version 1 in the history',
+    );
+    // Looking at version 1 shows the chart as it was and cannot edit it.
+    await evalInPage(
+      'document.querySelector(\'button[aria-label="Ver versión 1"]\').click()',
+    );
+    await seen(
+      'the older version, read only',
+      'Estás viendo la versión 1 (solo lectura).',
+    );
+    await until(
+      settled(
+        async () =>
+          (await toothIs(
+            '26',
+            'Pieza 26, primer molar superior izquierdo, sano',
+          )) &&
+          (await toothIs(
+            '11',
+            'Pieza 11, incisivo central superior derecho, caries',
+          )),
+      ),
+      'version 1 as it was saved',
+    );
+    if (
+      (await hasSelector('input[name=toothState]')) ||
+      (await text('Guardar odontograma'))
+    )
+      throw new Error('An older version must not be editable');
+    await click('Volver a la versión actual');
+    await until(
+      settled(() =>
+        toothIs('26', 'Pieza 26, primer molar superior izquierdo, obturación'),
+      ),
+      'the current version again',
+    );
+    // Another user saves from the same version while this one is still editing:
+    // the save is refused, nothing is replaced, and the newer chart is shown.
+    await clickTooth('11');
+    await chooseState('missing');
+    await evalInPage('window.__rivalOdontogram = { 11: "crown" }');
+    await saveOdontogram();
+    await seen(
+      'the refused save and the newer version',
+      'El odontograma cambió mientras lo editabas',
+      'Versión 3 · guardada el',
+    );
+    await until(
+      settled(
+        async () =>
+          (await toothIs(
+            '11',
+            'Pieza 11, incisivo central superior derecho, corona',
+          )) &&
+          (await toothIs(
+            '26',
+            'Pieza 26, primer molar superior izquierdo, sano',
+          )),
+      ),
+      'the chart of the other user',
+    );
+    if (await text('Versión 4'))
+      throw new Error('A refused save must not create a version');
+    if (
+      await evalInPage(
+        "[...document.querySelectorAll('button')].some(x => x.textContent.trim() === 'Guardar odontograma' && !x.disabled)",
+      )
+    )
+      throw new Error('The edits of a refused save must be dropped');
+    // Starting again from the newer chart saves.
+    await clickTooth('11');
+    await chooseState('missing');
+    await saveOdontogram();
+    await seen(
+      'the save from the newer version',
+      'Odontograma guardado (versión 4).',
+      'Versión 4 · guardada el',
+    );
+    // A reload reads the saved chart again.
+    await dev.call(
+      'Page.navigate',
+      { url: `${origin}/app/patients?id=${patientId}` },
+      id,
+    );
+    await until(
+      settled(
+        async () =>
+          (await text('Versión 4 · guardada el')) &&
+          (await toothIs(
+            '11',
+            'Pieza 11, incisivo central superior derecho, ausente',
+          )),
+      ),
+      'the odontogram after a reload',
+    );
+    browserStage = 'patients';
     await clickLink('Volver a pacientes');
     await until(
       settled(() => hasSelector('[name=rut]')),
