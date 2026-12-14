@@ -337,7 +337,8 @@ try {
   // page sets a flag: a POST to /encounters waits (the held save below), and a
   // GET whose URL contains `__failPage` is answered with a 500 and counted (the
   // failed page below). Every PATCH body is recorded in `__patchBodies`, to check
-  // what an edit sends.
+  // what an edit sends. A GET whose URL contains `__holdGet` waits (the switch of
+  // patient below).
   await dev.call(
     'Page.addScriptToEvaluateOnNewDocument',
     {
@@ -351,6 +352,8 @@ try {
             window.__failedPageRequests = (window.__failedPageRequests || 0) + 1;
             return Promise.resolve(new Response(JSON.stringify({ error: { statusCode: 500, code: 'INTERNAL_ERROR', message: 'Failed for the proof' } }), { status: 500, headers: { 'content-type': 'application/json' } }));
           }
+          if (window.__holdGet && method === 'GET' && url.includes(window.__holdGet))
+            return new Promise((resolve) => setTimeout(resolve, 3000)).then(() => original.call(this, input, init));
           if (window.__holdEncounterPost && method === 'POST' && url.split('?')[0].endsWith('/encounters'))
             return new Promise((resolve) => setTimeout(resolve, 2500)).then(() => original.call(this, input, init));
           return original.call(this, input, init);
@@ -916,6 +919,65 @@ try {
     );
     await newPatient();
     await seen('the taken RUT message', 'Ya existe un paciente con ese RUT.');
+    // Another patient's sheet must not show the rows of the previous one. Nothing
+    // in the application changes `?id` without a page load today (the list links
+    // are plain anchors), so the address is changed from the page, the way a
+    // router link would. The second patient's detail is read first, so it is
+    // cached and the sheet does not wait for it; that is when the immunizations of
+    // the first patient, on their second page, could stay on screen under the
+    // other name while the other patient's own are still loading.
+    const lovelaceId = await evalInPage(
+      "fetch('/patients?search=Lovelace', { credentials: 'include' }).then((response) => response.json()).then((body) => (body.data.find((patient) => patient.lastName === 'Lovelace') || {}).id)",
+    );
+    if (typeof lovelaceId !== 'string')
+      throw new Error('The second patient was not found for the switch');
+    const openSheet = (target) =>
+      evalInPage(
+        `history.pushState(null, '', ${JSON.stringify(`/app/patients?id=${target}`)})`,
+      );
+    await openSheet(patientId);
+    await seen(
+      'the first patient sheet',
+      'Patient, Synthetic',
+      'Mostrando 1–20 de 21',
+    );
+    await openSheet(lovelaceId);
+    await seen(
+      'the second patient sheet',
+      'Lovelace, Ada',
+      'Sin inmunizaciones registradas.',
+    );
+    await openSheet(patientId);
+    await seen(
+      'the first patient sheet again',
+      'Patient, Synthetic',
+      'Mostrando 1–20 de 21',
+    );
+    await click('Siguiente');
+    await seen(
+      'the second page of the first patient',
+      'Mostrando 21–21 de 21',
+      'SEED-01',
+    );
+    await evalInPage(
+      `window.__holdGet = ${JSON.stringify(`/patients/${lovelaceId}/immunizations`)}`,
+    );
+    await openSheet(lovelaceId);
+    await seen('the second patient heading', 'Lovelace, Ada');
+    if (await text('SEED-01'))
+      throw new Error(
+        "The sheet of the second patient showed the first patient's immunizations while its own were loading",
+      );
+    await seen(
+      'the immunizations of the second patient',
+      'Sin inmunizaciones registradas.',
+    );
+    await evalInPage('window.__holdGet = null');
+    await dev.call('Page.navigate', { url: `${origin}/app/patients` }, id);
+    await until(
+      settled(() => hasSelector('[name=search]')),
+      'the patients screen after the switch',
+    );
     if (
       !(await sessionCookies()).some(
         (cookie) => cookie.httpOnly && cookie.secure,
