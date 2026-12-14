@@ -34,7 +34,11 @@ export class OdontogramController {
     @Param('patientId', ParseUUIDPipe) patientId: string,
     @Body() input: ReplaceOdontogramDto,
   ) {
-    return this.odontograms.replaceCurrent(patientId, input.teethStates);
+    return this.odontograms.replaceCurrent(
+      patientId,
+      input.teethStates,
+      input.expectedVersion,
+    );
   }
 
   @Get('history')

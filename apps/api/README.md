@@ -487,6 +487,7 @@ code through `apiError(ApiErrorCode.X, message)` from `src/common/api-error.ts`:
 | `ENCOUNTER_NOT_FOUND`             | 404    | The encounter does not exist or belongs to a real patient   |
 | `ENCOUNTER_COMPLETED`             | 409    | The encounter is `COMPLETED`, so it can no longer be edited |
 | `ODONTOGRAM_NOT_FOUND`            | 404    | The patient has no odontogram yet                           |
+| `ODONTOGRAM_VERSION_CONFLICT`     | 409    | `PUT` `expectedVersion` is not the current version          |
 | `INVALID_TIME_RANGE`              | 400    | `endTime` is not after `startTime`                          |
 | `INVALID_APPOINTMENT_RANGE`       | 400    | `to` is not after `from`, or the range exceeds 31 days      |
 | `INVALID_TEETH_STATES`            | 400    | `teethStates` is `null`                                     |
@@ -501,6 +502,15 @@ Some of these codes cannot be reached over HTTP today and exist as defense in
 depth: every `/families` route and `DELETE /patients/:id` are denied to all
 roles, and DTO validation answers first, with `VALIDATION_FAILED`, for a `null`
 `teethStates`, a bad `limit`, or a bad `beforeVersion`.
+
+`PUT /patients/:patientId/odontogram` takes `{ teethStates, expectedVersion? }`.
+With `expectedVersion` (an integer from 0; 0 means nothing is saved yet) the
+write happens only if that is still the current version, and otherwise answers
+409 `ODONTOGRAM_VERSION_CONFLICT` with nothing written. The comparison runs
+under the patient row lock, so of several writers that read the same version
+exactly one wins. Without `expectedVersion` the write replaces whatever is
+current, as before. An explicit `null` or a non-integer `expectedVersion` is a
+400 `VALIDATION_FAILED`.
 
 Every other error gets a code derived from its status (`UNAUTHORIZED`,
 `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `BAD_REQUEST`, and so on). A malformed

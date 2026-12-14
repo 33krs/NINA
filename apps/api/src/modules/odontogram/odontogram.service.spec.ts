@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OdontogramService } from './odontogram.service';
@@ -142,6 +146,104 @@ describe('OdontogramService', () => {
       },
     });
     expect(saved.version).toBe(nextVersion);
+  });
+
+  describe('expected version', () => {
+    const refusal = {
+      response: { code: 'ODONTOGRAM_VERSION_CONFLICT' },
+      status: 409,
+    };
+    const writesNothing = () => {
+      expect(tx.odontogram.create).not.toHaveBeenCalled();
+      expect(tx.odontogram.update).not.toHaveBeenCalled();
+      expect(tx.odontogramRevision.create).not.toHaveBeenCalled();
+    };
+
+    it('writes when the expected version is the current one', async () => {
+      tx.odontogram.findUnique.mockResolvedValue({ ...odontogram, version: 7 });
+      tx.odontogram.update.mockResolvedValue({ ...odontogram, version: 8 });
+
+      const saved = await service.replaceCurrent(
+        patientId,
+        { tooth: 'filled' },
+        7,
+      );
+
+      expect(saved.version).toBe(8);
+      expect(tx.odontogram.update).toHaveBeenCalledWith({
+        where: { id: odontogram.id },
+        data: { version: 8, teethStates: { tooth: 'filled' } },
+      });
+      expect(tx.odontogramRevision.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a stale expected version and writes nothing', async () => {
+      tx.odontogram.findUnique.mockResolvedValue({ ...odontogram, version: 7 });
+
+      await expect(
+        service.replaceCurrent(patientId, { tooth: 'filled' }, 3),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        service.replaceCurrent(patientId, { tooth: 'filled' }, 3),
+      ).rejects.toMatchObject(refusal);
+      writesNothing();
+    });
+
+    it('refuses an expected version ahead of the current one', async () => {
+      await expect(
+        service.replaceCurrent(patientId, { tooth: 'filled' }, 9),
+      ).rejects.toMatchObject(refusal);
+      writesNothing();
+    });
+
+    it('takes 0 as "nothing saved yet" for a first write', async () => {
+      tx.odontogram.findUnique.mockResolvedValue(null);
+
+      await service.replaceCurrent(patientId, { tooth: 'filled' }, 0);
+
+      expect(tx.odontogram.create).toHaveBeenCalledWith({
+        data: { patientId, version: 1, teethStates: { tooth: 'filled' } },
+      });
+    });
+
+    it('refuses a first write when another writer already saved one', async () => {
+      tx.odontogram.findUnique.mockResolvedValue({ ...odontogram, version: 1 });
+
+      await expect(
+        service.replaceCurrent(patientId, { tooth: 'filled' }, 0),
+      ).rejects.toMatchObject(refusal);
+      writesNothing();
+    });
+
+    it('refuses a nonzero expected version when nothing is saved', async () => {
+      tx.odontogram.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.replaceCurrent(patientId, { tooth: 'filled' }, 2),
+      ).rejects.toMatchObject(refusal);
+      writesNothing();
+    });
+
+    it('compares the versions only after the patient row is locked', async () => {
+      tx.odontogram.findUnique.mockResolvedValue({ ...odontogram, version: 7 });
+
+      await expect(
+        service.replaceCurrent(patientId, { tooth: 'filled' }, 3),
+      ).rejects.toBeInstanceOf(ConflictException);
+
+      expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        tx.odontogram.findUnique.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('keeps replacing without a check when no version is expected', async () => {
+      tx.odontogram.findUnique.mockResolvedValue({ ...odontogram, version: 7 });
+      tx.odontogram.update.mockResolvedValue({ ...odontogram, version: 8 });
+
+      await service.replaceCurrent(patientId, { tooth: 'filled' });
+
+      expect(tx.odontogram.update).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('records a snapshot for an identical replacement', async () => {

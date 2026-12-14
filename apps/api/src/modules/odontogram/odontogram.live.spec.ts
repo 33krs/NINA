@@ -403,6 +403,128 @@ postgres15(
       ).toBe(1);
     });
 
+    it('refuses a stale expected version and leaves the odontogram and its history as they were', async () => {
+      const patientId = randomUUID();
+      await createPatient(baselineDb, patientId);
+
+      const first = await services[0].replaceCurrent(
+        patientId,
+        { synthetic: 'first' },
+        0,
+      );
+      const second = await services[1].replaceCurrent(
+        patientId,
+        { synthetic: 'second' },
+        first.version,
+      );
+      expect([first.version, second.version]).toEqual([1, 2]);
+
+      await expect(
+        services[2].replaceCurrent(
+          patientId,
+          { synthetic: 'stale' },
+          first.version,
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'ODONTOGRAM_VERSION_CONFLICT' },
+      });
+
+      const current = await baselineDb.odontogram.findUniqueOrThrow({
+        where: { patientId },
+      });
+      expect(current.version).toBe(2);
+      expect(current.teethStates).toEqual({ synthetic: 'second' });
+      expect(
+        (
+          await baselineDb.odontogramRevision.findMany({
+            where: { odontogramId: current.id },
+            orderBy: { version: 'asc' },
+          })
+        ).map((revision) => revision.version),
+      ).toEqual([1, 2]);
+
+      await expect(
+        services[2].replaceCurrent(
+          patientId,
+          { synthetic: 'fresh' },
+          second.version,
+        ),
+      ).resolves.toMatchObject({ version: 3 });
+      // Without an expected version the write still replaces what is current.
+      await expect(
+        services[3].replaceCurrent(patientId, { synthetic: 'unchecked' }),
+      ).resolves.toMatchObject({ version: 4 });
+    });
+
+    it('lets exactly one of four writers that read the same version win', async () => {
+      const patientId = randomUUID();
+      await createPatient(baselineDb, patientId);
+
+      // First the four read "nothing saved" (0), then the four read version 1.
+      for (const read of [0, 1]) {
+        let pending:
+          | Promise<
+              Array<
+                PromiseSettledResult<{
+                  version: number;
+                  state: Prisma.InputJsonValue;
+                }>
+              >
+            >
+          | undefined;
+        let blockedCount = 0;
+        await blocker.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT "id" FROM "Patient" WHERE "id" = ${patientId} FOR UPDATE`;
+          pending = Promise.allSettled(
+            services.map(async (service, index) => {
+              const state: Prisma.InputJsonValue = {
+                synthetic: 'contender',
+                writer: index,
+                read,
+              };
+              const saved = await service.replaceCurrent(
+                patientId,
+                state,
+                read,
+              );
+              return { version: saved.version, state };
+            }),
+          );
+          blockedCount = await waitForBlockedWriters();
+        });
+        expect(blockedCount).toBeGreaterThanOrEqual(2);
+
+        const results = await pending!;
+        const winners = results.flatMap((result) =>
+          result.status === 'fulfilled' ? [result.value] : [],
+        );
+        const losers = results.flatMap((result) =>
+          result.status === 'rejected' ? [result.reason as unknown] : [],
+        );
+        expect(winners).toHaveLength(1);
+        expect(losers).toHaveLength(3);
+        for (const loser of losers) {
+          expect(loser).toMatchObject({
+            status: 409,
+            response: { code: 'ODONTOGRAM_VERSION_CONFLICT' },
+          });
+        }
+        expect(winners[0].version).toBe(read + 1);
+
+        const current = await baselineDb.odontogram.findUniqueOrThrow({
+          where: { patientId },
+        });
+        expect(current.version).toBe(read + 1);
+        expect(current.teethStates).toEqual(winners[0].state);
+        expect(
+          await baselineDb.odontogramRevision.count({
+            where: { odontogramId: current.id },
+          }),
+        ).toBe(read + 1);
+      }
+    });
+
     it('isolates and persists simulated immunizations for explicitly classified patients', async () => {
       const patientId = randomUUID();
       const otherPatientId = randomUUID();
