@@ -22,7 +22,10 @@ function Route() {
   const raw = useSearchParams().get('id');
   if (raw === null) return <PatientsScreen />;
   const id = patientIdFromSearch(raw);
-  if (id !== null) return <PatientSheet id={id} />;
+  // Keyed by the patient: when `?id` changes without a page load, the sheet is
+  // mounted again, so neither its state (the page of each block, an open form)
+  // nor the placeholder rows of the previous patient's lists reach the next one.
+  if (id !== null) return <PatientSheet key={id} id={id} />;
   return (
     <section className="flex flex-col gap-3">
       <h1 className="text-2xl font-semibold">Paciente</h1>
