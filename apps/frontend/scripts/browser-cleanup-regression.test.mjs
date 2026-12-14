@@ -51,6 +51,10 @@ test(
         join(api, 'scripts/simulation-real-api.cjs'),
         'exports.startSimulationApi = async () => ({ getHttpServer: () => ({ closeAllConnections() {} }), close: async () => {} });\n',
       );
+      await writeFile(
+        join(api, 'scripts/simulation-real-lock.cjs'),
+        'exports.startLockServer = async () => ({ url: "redis://127.0.0.1:1", close: async () => {} });\n',
+      );
       for (const name of ['openssl', 'certutil'])
         await writeFile(join(bin, name), '#!/bin/sh\nexit 0\n', {
           mode: 0o755,
