@@ -27,16 +27,25 @@ import {
 } from '@/lib/patient-record';
 import { pageSummary } from '@/lib/patients';
 import { queryKeys, type PageParams } from '@/lib/query-keys';
+import {
+  alertLabel,
+  patientVitalSignsPath,
+  readingSummary,
+  type VitalSignsReading,
+} from '@/lib/vital-signs';
 import { EncounterForm } from './encounter-form';
 import { OdontogramBlock } from './odontogram-block';
 import { Pager } from './pager';
 import { useKeptPage } from './use-kept-page';
+import { VitalSignsForm } from './vital-signs-form';
 
 /** The record of one patient: demographics, family, immunizations and the encounter timeline. */
 export function PatientSheet({ id }: Readonly<{ id: string }>) {
   // The appointment an encounter is being registered from, and the encounter being edited.
   const [drafting, setDrafting] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  // A reading of vital signs taken outside any encounter.
+  const [recordingVitals, setRecordingVitals] = useState(false);
   const patient = useQuery({
     queryKey: queryKeys.patients.detail(id),
     queryFn: () => getApiClient().get<PatientDetail>(patientDetailPath(id)),
@@ -120,6 +129,32 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
             ))}
           </ul>
         )}
+      </PagedBlock>
+
+      <PagedBlock<VitalSignsReading>
+        title="Signos vitales"
+        empty="Sin signos vitales registrados."
+        failure="No se pudieron cargar los signos vitales."
+        queryKey={(params) => queryKeys.vitalSigns.forPatient(id, params)}
+        path={(params) => patientVitalSignsPath(id, params)}
+        actions={
+          recordingVitals ? (
+            <VitalSignsForm
+              patientId={id}
+              onDone={() => setRecordingVitals(false)}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setRecordingVitals(true)}
+              className="self-start rounded border px-3 py-1"
+            >
+              Registrar signos vitales
+            </button>
+          )
+        }
+      >
+        {(items) => <VitalSignsList items={items} />}
       </PagedBlock>
 
       <PagedBlock<Appointment>
@@ -208,11 +243,18 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
                   )}
                 />
                 {editing === encounter.id && (
-                  <EncounterForm
-                    patientId={id}
-                    encounter={encounter}
-                    onDone={() => setEditing(null)}
-                  />
+                  <>
+                    <EncounterForm
+                      patientId={id}
+                      encounter={encounter}
+                      onDone={() => setEditing(null)}
+                    />
+                    <VitalSignsForm
+                      key={encounter.id}
+                      patientId={id}
+                      encounterId={encounter.id}
+                    />
+                  </>
                 )}
               </li>
             ))}
@@ -222,6 +264,33 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
 
       <OdontogramBlock patientId={id} />
     </section>
+  );
+}
+
+/** Readings newest first: when, what was measured, and the alerts it raised. */
+function VitalSignsList({ items }: Readonly<{ items: VitalSignsReading[] }>) {
+  return (
+    <ul className="flex flex-col divide-y rounded border">
+      {items.map((reading) => (
+        <li key={reading.id} className="flex flex-col gap-1 px-3 py-2">
+          <p className="flex flex-wrap items-center gap-3">
+            <strong>{formatDateTime(reading.recordedAt)}</strong>
+            {reading.encounterId && (
+              <span className="text-gray-600">En encuentro</span>
+            )}
+            {reading.alerts.map((alert) => (
+              <span
+                key={alert}
+                className="rounded bg-amber-100 px-2 text-sm text-amber-900"
+              >
+                {alertLabel(alert)}
+              </span>
+            ))}
+          </p>
+          <p>{readingSummary(reading).join(' · ')}</p>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -267,6 +336,7 @@ function PagedBlock<T>({
   failure,
   queryKey,
   path,
+  actions,
   children,
 }: Readonly<{
   title: string;
@@ -274,6 +344,8 @@ function PagedBlock<T>({
   failure: string;
   queryKey: (params: PageParams) => QueryKey;
   path: (params: PageParams) => string;
+  /** Shown above the list whatever its state, such as a form to add an item. */
+  actions?: ReactNode;
   children: (items: T[]) => ReactNode;
 }>) {
   const [page, setPage] = useState(1);
@@ -304,6 +376,7 @@ function PagedBlock<T>({
   );
   return (
     <Block title={title}>
+      {actions}
       {list.isPending && !shown && <p>Cargando…</p>}
       {failed && retry}
       {shown && (
