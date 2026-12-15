@@ -43,6 +43,8 @@ describe('training account schema foundation', () => {
       'updatedAt',
       'sessions',
       'simulationAuditEvents',
+      // Who recorded each reading (VitalSignsReading.recordedById, RESTRICT).
+      'vitalSignsReadings',
     ]);
   });
 
