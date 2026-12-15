@@ -207,8 +207,9 @@ function parseSuite(args) {
     return 'pharmacy-dispensing';
   if (args.length === 1 && args[0] === '--suite=auth-session-revocation')
     return 'auth-session-revocation';
+  if (args.length === 1 && args[0] === '--suite=seed') return 'seed';
   throw new Error(
-    'Unsupported arguments: use no arguments, --suite=pharmacy-ledger, --suite=pharmacy-dispensing, --suite=auth-session-revocation, --suite=simulation-postgres or --suite=simulation-real',
+    'Unsupported arguments: use no arguments, --suite=pharmacy-ledger, --suite=pharmacy-dispensing, --suite=auth-session-revocation, --suite=simulation-postgres, --suite=simulation-real or --suite=seed',
   );
 }
 
@@ -595,6 +596,7 @@ function copyMigrationStage(
       suite !== 'auth-session-revocation' &&
       suite !== 'simulation-postgres' &&
       suite !== 'simulation-real' &&
+      suite !== 'seed' &&
       !includeHistory &&
       name === omitted
     )
@@ -642,7 +644,8 @@ async function main() {
   const pharmacy = suite === 'pharmacy-ledger' || dispensing;
   const simulationPostgres = suite === 'simulation-postgres' || simulationReal;
   const auth = suite === 'auth-session-revocation' || simulationPostgres;
-  const scram = pharmacy || auth;
+  const seed = suite === 'seed';
+  const scram = pharmacy || auth || seed;
   const apiRoot = path.resolve(__dirname, '..');
   const runId = crypto.randomUUID();
   const name = `nina-odontogram-pg15-${runId.slice(0, 12)}`;
@@ -974,6 +977,25 @@ async function main() {
         't',
         'all host authentication rules must use SCRAM',
       );
+    }
+    if (seed) {
+      const { verifySeed } = require('./verify-seed-postgres.cjs');
+      const seedCli = path.join(apiRoot, 'dist', 'seed', 'seed.js');
+      console.log(
+        await verifySeed({
+          psql,
+          apiRoot,
+          runSeed: (args, env = {}) =>
+            run(process.execPath, [seedCli, ...args], {
+              ...commandOptions,
+              cwd: tempRoot,
+              env: { ...isolatedEnv, ...env },
+              timeout: timeoutFor('jest'),
+            }),
+        }),
+      );
+      passed = true;
+      return;
     }
     if (simulationPostgres) {
       const {

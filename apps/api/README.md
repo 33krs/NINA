@@ -1571,6 +1571,19 @@ dispensings=… completedPrescriptions=…`, with the rows of the dataset.
   refuses expired batches against today's date, and the seed's batches expire one
   to three years after the anchor: with an old `--anchor`, pass a recent one.
 
+Live proof: `npm --workspace @nina/api run test:seed:postgres` builds the API
+and runs `scripts/verify-odontogram-postgres.cjs --suite=seed`. In a
+runner-owned PostgreSQL 15 container with every migration it runs the compiled
+command: an unknown account, an inactive account and a remote `DATABASE_URL` are
+refused and write nothing; a run creates exactly the rows of the plan (every
+patient and family simulated, appointments of the named account, each delivered
+item allocated whole, the stock reduced by exactly what was delivered, one
+outbox row per completed prescription); a second run with the same options
+prints the same line and leaves every count and the stock as they were; and a
+run with another `--seed` is refused as overlapping. CI does not run this suite
+(like the pharmacy and session suites); it runs the seed's unit tests and the
+runner's own tests.
+
 ## Odontogram PostgreSQL 15 regression
 
 Run `npm --workspace @nina/api run test:odontogram:postgres` to exercise the
