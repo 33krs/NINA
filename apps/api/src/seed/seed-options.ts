@@ -115,6 +115,16 @@ export function parseSeedArgs(args: readonly string[]): SeedOptions {
 const LOCAL_DATABASE_ONLY =
   'The seed only runs against a database on this machine: DATABASE_URL must be a postgresql:// URL whose host is localhost, 127.x.x.x or ::1';
 
+/** 0 to 255, written without leading zeros. */
+const OCTET = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
+
+/**
+ * A loopback address in canonical dotted-quad form only: anything else (an
+ * octet over 255, a leading zero) is not plainly an IP address, and a resolver
+ * may ask DNS for it or read an octet as octal.
+ */
+const LOOPBACK_IPV4 = new RegExp(`^127(?:\\.${OCTET}){3}$`);
+
 /**
  * Refuses any DATABASE_URL that is not a PostgreSQL server on this machine, so
  * the seed can never write into a shared or production database. A `host`
@@ -131,11 +141,7 @@ export function assertLocalDatabaseUrl(url: string | undefined): void {
   if (
     (parsed.protocol !== 'postgresql:' && parsed.protocol !== 'postgres:') ||
     parsed.searchParams.has('host') ||
-    !(
-      host === 'localhost' ||
-      host === '[::1]' ||
-      /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
-    )
+    !(host === 'localhost' || host === '[::1]' || LOOPBACK_IPV4.test(host))
   )
     throw new SeedUsageError(LOCAL_DATABASE_ONLY);
 }
