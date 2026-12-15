@@ -106,6 +106,7 @@ describe('assertLocalDatabaseUrl', () => {
     'postgresql://nina:secret@localhost:5432/nina_db?schema=public',
     'postgres://nina@127.0.0.1:55432/nina',
     'postgresql://nina@127.1.2.3/nina',
+    'postgresql://nina@127.255.255.255/nina',
     'postgresql://nina@[::1]:5432/nina',
   ])('accepts %s', (url) => {
     expect(() => assertLocalDatabaseUrl(url)).not.toThrow();
@@ -119,6 +120,10 @@ describe('assertLocalDatabaseUrl', () => {
     'postgresql://nina@db.example.com:5432/nina',
     'postgresql://nina@10.0.0.5/nina',
     'postgresql://nina@localhost.example.com/nina',
+    // Not canonical IPv4: a resolver may ask DNS for them or read 010 as octal.
+    'postgresql://nina@127.999.999.999/nina',
+    'postgresql://nina@127.0.0.256/nina',
+    'postgresql://nina@127.0.0.010/nina',
     'postgresql://nina@localhost/nina?host=/var/run/postgresql',
     'postgresql://nina@localhost/nina?host=db.example.com',
   ])('refuses %s', (url) => {
