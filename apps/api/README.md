@@ -1525,6 +1525,52 @@ The runner starts the real HTTPS API with per-run TLS and signing keys, drives
 an isolated Chromium profile, verifies registration, audit and session state in
 PostgreSQL, and cleans up. It does not use your running app or personal browser profile.
 
+## Synthetic population seed
+
+The seed fills a local database with a synthetic population, the dataset that
+BI reads (plan decision D4): families, simulated patients, appointments, SOAP
+encounters, medications with their batches, prescriptions and deliveries. Build
+the API, then name one or more existing accounts as the professionals:
+
+```sh
+npm --workspace @nina/api run build
+npm --workspace @nina/api run seed -- --professional <username> [--professional <username> …]
+```
+
+| Option                      | Default              | Meaning                                                                                                       |
+| --------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `--professional <username>` | required, may repeat | An existing, active account. Its appointments show in its agenda. The seed never creates accounts.            |
+| `--families N`              | 100                  | Families, 1 to 10000.                                                                                         |
+| `--patients N`              | 400                  | Patients, 1 to 50000. The first ones give every family a member.                                              |
+| `--seed N`                  | 20261214             | Seed of the pseudo-random generator.                                                                          |
+| `--anchor YYYY-MM-DD`       | 2026-12-14           | A Monday. The dataset has 8 weeks of history before it and 2 weeks of upcoming agenda from it, in Chile time. |
+
+It reads `DATABASE_URL` and refuses any host other than this machine
+(`localhost`, `127.x.x.x` or `::1`), and a `host` query parameter. On success it
+prints one line, `SEED_COMPLETED families=… patients=… appointments=…
+encounters=… medications=… batches=… prescriptions=… prescriptionItems=…
+dispensings=… completedPrescriptions=…`, with the rows of the dataset.
+
+- **Deterministic.** The same options always build the same rows, ids included
+  (name-based UUIDs), so a second run with the same options writes nothing new
+  and the counts stay the same. A run with other options builds another dataset.
+- **Refusals, before anything is written.** A `--professional` that is not an
+  existing, active account. Data already in the database that overlaps the
+  dataset: a family or medication code (`SEED-…`), a patient RUT, or a slot of a
+  professional taken by a live appointment the seed did not write. Seed an empty
+  database, or repeat the exact options of the dataset it holds.
+- **Synthetic data.** Every patient and family is simulated (`isSimulated`), with
+  a practice RUT (the band and check digit of the patient form), dictionary
+  names and addresses on streets that say they are fictitious.
+- **Agenda grid.** Appointments sit on weekdays, in 30-minute slots from 08:00 to
+  17:30, never two live ones in the same slot of a professional. Each live
+  appointment before the anchor has one completed encounter.
+- **Pharmacy.** Deliveries go through `PharmacyDispensingService`, one item at a
+  time, so stock, FIFO allocations and the outbox stay consistent; some
+  prescriptions are delivered whole, some in part, some not at all. That service
+  refuses expired batches against today's date, and the seed's batches expire one
+  to three years after the anchor: with an old `--anchor`, pass a recent one.
+
 ## Odontogram PostgreSQL 15 regression
 
 Run `npm --workspace @nina/api run test:odontogram:postgres` to exercise the
