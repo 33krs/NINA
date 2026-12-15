@@ -86,6 +86,8 @@ export interface PlannedDispense {
 }
 
 export interface SeedPlan {
+  /** Usernames of the accounts that attend the appointments. */
+  readonly professionals: readonly string[];
   readonly families: readonly PlannedFamily[];
   readonly patients: readonly PlannedPatient[];
   readonly appointments: readonly PlannedAppointment[];
@@ -297,6 +299,7 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
   );
 
   return {
+    professionals: [...options.professionals],
     families,
     patients,
     appointments,
