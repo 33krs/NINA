@@ -61,6 +61,11 @@ const state = {
 let browser;
 let server;
 let api;
+let lock;
+// The verdict of the real-browser proof is printed last, after the cleanup: the
+// runner reads the last line of the output, and while the API shuts down it can
+// still log, for example that Redis dropped the connection.
+let passedReal = false;
 let browserClosed;
 let browserExited = false;
 let socket;
@@ -148,6 +153,13 @@ try {
     const {
       startSimulationApi,
     } = require('../../api/scripts/simulation-real-api.cjs');
+    // A reservation takes a lock in Redis, which this proof does not have: a
+    // stand-in speaks that one command, and the database index still decides.
+    const {
+      startLockServer,
+    } = require('../../api/scripts/simulation-real-lock.cjs');
+    lock = await startLockServer();
+    process.env.REDIS_URL = lock.url;
     api = await startSimulationApi({
       key,
       cert,
@@ -338,7 +350,9 @@ try {
   // GET whose URL contains `__failPage` is answered with a 500 and counted (the
   // failed page below). Every PATCH body is recorded in `__patchBodies`, to check
   // what an edit sends. A GET whose URL contains `__holdGet` waits (the switch of
-  // patient below).
+  // patient below). A POST to /appointments with `__rival` set (once) first
+  // reserves the same slot for that patient, as another user would (the agenda
+  // below).
   await dev.call(
     'Page.addScriptToEvaluateOnNewDocument',
     {
@@ -354,6 +368,12 @@ try {
           }
           if (window.__holdGet && method === 'GET' && url.includes(window.__holdGet))
             return new Promise((resolve) => setTimeout(resolve, 3000)).then(() => original.call(this, input, init));
+          if (window.__rival && method === 'POST' && url.split('?')[0].endsWith('/appointments')) {
+            const rival = window.__rival;
+            window.__rival = null;
+            const rivalBody = JSON.stringify({ ...JSON.parse(String(init.body)), patientId: rival });
+            return original.call(this, input, { ...init, body: rivalBody }).then(() => original.call(this, input, init));
+          }
           if (window.__holdEncounterPost && method === 'POST' && url.split('?')[0].endsWith('/encounters'))
             return new Promise((resolve) => setTimeout(resolve, 2500)).then(() => original.call(this, input, init));
           return original.call(this, input, init);
@@ -375,7 +395,15 @@ try {
     );
   const text = (value) =>
     evalInPage(`document.body.innerText.includes(${JSON.stringify(value)})`);
-  await until(() => text('Iniciar sesión'), 'the signed-out screen');
+  // The page context is replaced while the first navigation commits, and the
+  // document has no body yet: the read is tried again instead of failing.
+  await until(async () => {
+    try {
+      return await text('Iniciar sesión');
+    } catch {
+      return false;
+    }
+  }, 'the signed-out screen');
   if (
     await evalInPage("Boolean(document.querySelector('input[type=password]'))")
   )
@@ -978,6 +1006,116 @@ try {
       settled(() => hasSelector('[name=search]')),
       'the patients screen after the switch',
     );
+    // The agenda of the signed-in professional, against the real API: a week of
+    // seven days and twenty slots, a reservation for a patient found by name, the
+    // same slot taken by someone else while this page still shows it free, and a
+    // cancellation that asks first and frees the slot. Another week shows none of
+    // this week's appointments.
+    browserStage = 'agenda';
+    await clickLink('Agenda');
+    await seen('the agenda', 'Semana siguiente', `Profesional: ${username}`);
+    const freeSlots = () =>
+      evalInPage(
+        'document.querySelectorAll(\'button[aria-label^="Reservar "]\').length',
+      );
+    const weekIsFree = (label) =>
+      until(
+        settled(async () => (await freeSlots()) === 140),
+        label,
+      );
+    await weekIsFree('the free slots of the week');
+    const slotName = await evalInPage(
+      "document.querySelector('button[aria-label^=\"Reservar \"]').getAttribute('aria-label').slice('Reservar '.length)",
+    );
+    const press = (label) =>
+      evalInPage(
+        `document.querySelector(${JSON.stringify(`button[aria-label="${label}"]`)})?.click()`,
+      );
+    const hasLabel = (label) => hasSelector(`button[aria-label="${label}"]`);
+    const choosePatient = async (name, patient) => {
+      await fill('patientSearch', name);
+      await click('Buscar');
+      await until(
+        settled(() => hasSelector(`input[name=patient][value="${patient}"]`)),
+        `the patient ${name} in the search`,
+      );
+      await evalInPage(
+        `document.querySelector('input[name=patient][value="${patient}"]').click()`,
+      );
+    };
+    await press(`Reservar ${slotName}`);
+    await seen(
+      'the reservation form',
+      `Reservar ${slotName}`,
+      'Buscar paciente por RUT o nombre',
+    );
+    await choosePatient('Synthetic', patientId);
+    // Someone else takes the slot after this page read the week and before the
+    // reservation arrives: the database refuses the second one.
+    await evalInPage(`window.__rival = ${JSON.stringify(lovelaceId)}`);
+    await click('Confirmar reserva');
+    await until(
+      settled(() => hasLabel(`Cancelar cita ${slotName}`)),
+      'the week read again with the slot taken',
+    );
+    await seen('the taken slot message', 'Slot tomado', 'Lovelace, Ada');
+    if (await hasLabel(`Reservar ${slotName}`))
+      throw new Error('A taken slot still offered a reservation');
+    if (
+      !(await evalInPage(
+        "[...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Confirmar reserva')?.disabled === true",
+      ))
+    )
+      throw new Error('A taken slot still offered to confirm a reservation');
+    await click('Cerrar');
+    // Declining the question leaves the appointment; accepting it frees the slot.
+    await press(`Cancelar cita ${slotName}`);
+    await seen(
+      'the cancellation question',
+      '¿Cancelar la cita de Lovelace, Ada',
+    );
+    await click('No, volver');
+    await until(
+      settled(async () => !(await text('¿Cancelar la cita de'))),
+      'the cancellation question closed',
+    );
+    if (!(await hasLabel(`Cancelar cita ${slotName}`)))
+      throw new Error('Declining the cancellation freed the slot');
+    await press(`Cancelar cita ${slotName}`);
+    await seen('the cancellation question again', '¿Cancelar la cita de');
+    await click('Sí, cancelar la cita');
+    await until(
+      settled(() => hasLabel(`Reservar ${slotName}`)),
+      'the slot freed by the cancellation',
+    );
+    // A cancelled slot can be reserved again, and the reservation shows the patient.
+    await press(`Reservar ${slotName}`);
+    await choosePatient('Synthetic', patientId);
+    await click('Confirmar reserva');
+    await until(
+      settled(
+        async () =>
+          (await hasLabel(`Cancelar cita ${slotName}`)) &&
+          !(await text('Confirmar reserva')),
+      ),
+      'the reservation shown and its form closed',
+    );
+    await seen('the reserved patient', 'Patient, Synthetic');
+    await click('Semana siguiente');
+    await weekIsFree('the next week without appointments');
+    if (await text('Patient, Synthetic'))
+      throw new Error("The next week showed this week's appointment");
+    await click('Semana anterior');
+    await seen('the first week again', 'Patient, Synthetic');
+    await dev.call('Page.navigate', { url: `${origin}/app/agenda` }, id);
+    await until(
+      settled(
+        async () =>
+          (await text('Patient, Synthetic')) &&
+          (await hasLabel(`Cancelar cita ${slotName}`)),
+      ),
+      'the reservation read again after reloading the agenda',
+    );
     if (
       !(await sessionCookies()).some(
         (cookie) => cookie.httpOnly && cookie.secure,
@@ -1004,7 +1142,7 @@ try {
       settled(() => hasSelector('[name=username]')),
       'the sign-in form after reloading a page',
     );
-    console.log('SIMULATION_REAL_BROWSER_PASSED');
+    passedReal = true;
   } else {
     if (state.registrations !== 1)
       throw new Error('Unexpected registration count');
@@ -1097,6 +1235,7 @@ try {
     );
   }
 } catch (error) {
+  passedReal = false;
   console.error(error instanceof Error ? error.message : 'Browser test failed');
   if (
     error instanceof Error &&
@@ -1141,6 +1280,7 @@ try {
     api.getHttpServer().closeAllConnections();
     await api.close();
   }
+  if (lock) await lock.close();
   if (server) {
     server.closeAllConnections();
     await new Promise((resolveClose) => server.close(resolveClose));
@@ -1164,4 +1304,5 @@ try {
     // eslint-disable-next-line no-unsafe-finally -- same reason as above
     throw error;
   }
+  if (passedReal) console.log('SIMULATION_REAL_BROWSER_PASSED');
 }
