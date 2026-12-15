@@ -1492,7 +1492,8 @@ Run the ordinary API checks with `npm --workspace @nina/api test` and
 `npm --workspace @nina/api run lint`.
 
 All pull requests and pushes to both `feature/appointments` and `main` run the API
-checks and the isolated PostgreSQL 15 regression suite in GitHub Actions. CI uses
+checks, the isolated PostgreSQL 15 regression suite and the seed suite in GitHub
+Actions. CI uses
 a temporary hosted runner and pulls the test image there; the local suite below still
 requires `postgres:15-alpine` to be present before running.
 
@@ -1580,9 +1581,8 @@ patient and family simulated, appointments of the named account, each delivered
 item allocated whole, the stock reduced by exactly what was delivered, one
 outbox row per completed prescription); a second run with the same options
 prints the same line and leaves every count and the stock as they were; and a
-run with another `--seed` is refused as overlapping. CI does not run this suite
-(like the pharmacy and session suites); it runs the seed's unit tests and the
-runner's own tests.
+run with another `--seed` is refused as overlapping. CI runs this suite in the
+API job, on the API it has already built, after the regression suite.
 
 ## Odontogram PostgreSQL 15 regression
 
