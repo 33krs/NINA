@@ -4,7 +4,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { chileInstant, chileWallClock, addDays, weekdayOf } from './chile-time';
 import { createRandom } from './prng';
 import { formatPracticeRut, rutCheckDigit } from './practice-rut';
-import { uuidV5 } from './seed-ids';
+import { seedIds, uuidV5 } from './seed-ids';
 import {
   SEED_DEFAULTS,
   SeedUsageError,
@@ -161,6 +161,35 @@ describe('uuidV5', () => {
     expect(uuidV5('6ba7b810-9dad-11d1-80b4-00c04fd430c8', 'python.org')).toBe(
       '886313e1-3b8a-5372-9b90-0c9aee199e5d',
     );
+  });
+});
+
+describe('seedIds', () => {
+  const shape = {
+    version: 1,
+    professionals: ['ana', 'beto'],
+    families: 3,
+    patients: 5,
+    seed: 7,
+    anchor: '2026-12-14',
+  } as const;
+
+  it('keeps the ids of the datasets already seeded', () => {
+    const id = seedIds(shape);
+    expect(id('patient', 0)).toBe('3c0cd014-7554-5cf2-a199-107090647135');
+    expect(id('family', 2)).toBe('c3bd2b85-91fb-563d-a0ed-44d68339586a');
+  });
+
+  it('does not depend on the order the shape was written in', () => {
+    const reordered = {
+      anchor: shape.anchor,
+      seed: shape.seed,
+      patients: shape.patients,
+      families: shape.families,
+      professionals: shape.professionals,
+      version: shape.version,
+    };
+    expect(seedIds(reordered)('patient', 0)).toBe(seedIds(shape)('patient', 0));
   });
 });
 
