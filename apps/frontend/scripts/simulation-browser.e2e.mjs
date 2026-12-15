@@ -349,7 +349,9 @@ try {
   // page sets a flag: a POST to /encounters waits (the held save below), and a
   // GET whose URL contains `__failPage` is answered with a 500 and counted (the
   // failed page below). Every PATCH body is recorded in `__patchBodies`, to check
-  // what an edit sends. A GET whose URL contains `__holdGet` waits (the switch of
+  // what an edit sends, and every POST body to a patient's vital signs in
+  // `__vitalPosts`, to check what the form sends and that a refused form sends
+  // nothing. A GET whose URL contains `__holdGet` waits (the switch of
   // patient below). A POST to /appointments with `__rival` set (once) first
   // reserves the same slot for that patient, as another user would (the agenda
   // below). A PUT to an odontogram with `__rivalOdontogram` set (once) first
@@ -364,6 +366,7 @@ try {
           const url = typeof input === 'string' ? input : (input && input.url) || String(input);
           const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
           if (method === 'PATCH') (window.__patchBodies = window.__patchBodies || []).push(String((init && init.body) || ''));
+          if (method === 'POST' && url.split('?')[0].endsWith('/vital-signs')) (window.__vitalPosts = window.__vitalPosts || []).push(String((init && init.body) || ''));
           if (window.__failPage && method === 'GET' && url.includes(window.__failPage)) {
             window.__failedPageRequests = (window.__failedPageRequests || 0) + 1;
             return Promise.resolve(new Response(JSON.stringify({ error: { statusCode: 500, code: 'INTERNAL_ERROR', message: 'Failed for the proof' } }), { status: 500, headers: { 'content-type': 'application/json' } }));
@@ -927,6 +930,167 @@ try {
     );
     if ((await patchBodies()).length !== patchesBefore)
       throw new Error('An edit that changes nothing sent a request');
+
+    // The vital signs of this patient, against the real API: a form that refuses
+    // what the API would refuse before sending anything, one reading saved on its
+    // own, a reading refused by the API itself, a reading saved inside an open
+    // encounter without touching the SOAP text being written there, and a save
+    // refused because the encounter was completed elsewhere meanwhile.
+    browserStage = 'vital-signs';
+    const vitalPosts = async () =>
+      JSON.parse(await evalInPage('JSON.stringify(window.__vitalPosts ?? [])'));
+    const vitalFormOpen = () => hasSelector('[name=heartRateBpm]');
+    await seen('the empty list of readings', 'Sin signos vitales registrados.');
+    await click('Registrar signos vitales');
+    await until(settled(vitalFormOpen), 'the vital signs form');
+    await click('Guardar signos vitales');
+    await seen('the empty form refused', 'Ingresa al menos un signo vital.');
+    await fill('systolicMmHg', '120');
+    await click('Guardar signos vitales');
+    await seen(
+      'half a blood pressure refused',
+      'Ingresa también la presión diastólica.',
+    );
+    await fill('diastolicMmHg', '80');
+    await fill('temperatureC', '38,5');
+    await click('Guardar signos vitales');
+    await seen(
+      'a temperature without its site refused',
+      'Elige dónde se tomó la temperatura.',
+    );
+    if ((await vitalPosts()).length !== 0)
+      throw new Error('A form that fails its own checks sent a request');
+    await fill('temperatureSite', 'AXILLARY');
+    await fill('systolicMmHg', '150');
+    await fill('diastolicMmHg', '95');
+    await fill('heartRateBpm', '110');
+    await fill('weightKg', '70,25');
+    await fill('heightCm', '175,5');
+    await click('Guardar signos vitales');
+    await until(
+      settled(async () => !(await vitalFormOpen())),
+      'the vital signs form closing after its save',
+    );
+    await seen(
+      'the saved reading with its derived values',
+      'PA 150/95 mmHg',
+      'FC 110 lpm',
+      'T° 38,5 °C (axilar)',
+      'Peso 70,25 kg',
+      'Talla 175,5 cm',
+      'IMC 22,8',
+      'Presión alta',
+      'Taquicardia',
+      'Fiebre',
+    );
+    if (await text('Sin signos vitales registrados.'))
+      throw new Error('The readings still read as empty');
+    const firstPosts = await vitalPosts();
+    if (
+      firstPosts.length !== 1 ||
+      firstPosts[0] !==
+        JSON.stringify({
+          systolicMmHg: 150,
+          diastolicMmHg: 95,
+          heartRateBpm: 110,
+          temperatureC: 38.5,
+          weightKg: 70.25,
+          heightCm: 175.5,
+          temperatureSite: 'AXILLARY',
+        })
+    )
+      throw new Error(`The reading sent an unexpected body: ${firstPosts}`);
+    // What the form lets through the API still checks for itself.
+    const refusedByApi = JSON.parse(
+      await evalInPage(`(async () => {
+        const response = await fetch('/patients/${patientId}/vital-signs', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+          body: JSON.stringify({ oxygenSaturationPct: 101 }),
+        });
+        const body = await response.json();
+        return JSON.stringify({ status: response.status, code: body.error?.code, fields: (body.error?.details ?? []).map((detail) => detail.field) });
+      })()`),
+    );
+    if (
+      refusedByApi.status !== 400 ||
+      refusedByApi.code !== 'VALIDATION_FAILED' ||
+      !refusedByApi.fields.includes('oxygenSaturationPct')
+    )
+      throw new Error(
+        `The API should refuse a saturation of 101: ${JSON.stringify(refusedByApi)}`,
+      );
+    // Inside the open encounter: the reading is linked to it, and the SOAP text
+    // being written there is kept, while the vital signs fields are emptied.
+    await click('Editar');
+    await until(
+      settled(
+        async () =>
+          (await hasSelector('[name=soapPlan]')) && (await vitalFormOpen()),
+      ),
+      'the encounter form with the vital signs form under it',
+    );
+    await fill('soapPlan', 'Plan sin guardar');
+    await fill('heartRateBpm', '72');
+    await click('Guardar signos vitales');
+    await seen(
+      'the reading saved inside the encounter',
+      'Signos vitales guardados.',
+      'FC 72 lpm',
+      'En encuentro',
+    );
+    const afterVitalsSave = JSON.parse(
+      await evalInPage(`JSON.stringify({
+        plan: document.querySelector('[name=soapPlan]')?.value ?? null,
+        heartRate: document.querySelector('[name=heartRateBpm]')?.value ?? null,
+      })`),
+    );
+    if (
+      afterVitalsSave.plan !== 'Plan sin guardar' ||
+      afterVitalsSave.heartRate !== ''
+    )
+      throw new Error(
+        `Saving vital signs inside an encounter should keep its SOAP text and empty its own fields: ${JSON.stringify(afterVitalsSave)}`,
+      );
+    const linked = JSON.parse((await vitalPosts()).at(-1));
+    if (
+      linked.heartRateBpm !== 72 ||
+      !/^[0-9a-f-]{36}$/.test(linked.encounterId)
+    )
+      throw new Error(
+        `A reading inside an encounter should carry its id: ${JSON.stringify(linked)}`,
+      );
+    // The encounter is completed elsewhere (another tab) while the form is open.
+    const completedElsewhere = await evalInPage(`(async () => {
+      const list = await (await fetch('/patients/${patientId}/encounters', { credentials: 'same-origin' })).json();
+      const found = list.data.find((item) => item.id === ${JSON.stringify(linked.encounterId)});
+      if (!found) return 'missing';
+      const response = await fetch('/encounters/' + found.id, {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+        body: JSON.stringify({ status: 'COMPLETED' }),
+      });
+      return response.status;
+    })()`);
+    if (completedElsewhere !== 200)
+      throw new Error(
+        `Completing the encounter elsewhere answered ${completedElsewhere}`,
+      );
+    await fill('heartRateBpm', '80');
+    await click('Guardar signos vitales');
+    await seen(
+      'the reading refused for a completed encounter',
+      'El encuentro está completado: ya no admite signos vitales.',
+    );
+    if (await text('FC 80 lpm'))
+      throw new Error('A completed encounter received a vital signs reading');
+    await click('Cancelar');
+    await until(
+      settled(async () => !(await vitalFormOpen())),
+      'the encounter form closing',
+    );
 
     // The odontogram of this patient: nothing saved yet, two saves, an older
     // version looked at, a save that lost the race to another user, and a reload.
