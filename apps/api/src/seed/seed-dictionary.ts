@@ -1,0 +1,317 @@
+/*
+ * Word lists of the seed. Names are common dictionary names, addresses name
+ * streets and sectors that say they are fictitious, and the clinical texts are
+ * generic training cases: nothing here describes a real person.
+ */
+
+export const FIRST_NAMES = [
+  'Agustín',
+  'Alonso',
+  'Amanda',
+  'Antonia',
+  'Benjamín',
+  'Camila',
+  'Catalina',
+  'Clara',
+  'Cristóbal',
+  'Daniela',
+  'Diego',
+  'Elena',
+  'Emilia',
+  'Felipe',
+  'Fernanda',
+  'Florencia',
+  'Gabriel',
+  'Ignacia',
+  'Isidora',
+  'Javiera',
+  'Joaquín',
+  'Josefa',
+  'Juan',
+  'Laura',
+  'Lucas',
+  'Lucía',
+  'Magdalena',
+  'Martín',
+  'Mateo',
+  'Matías',
+  'Maximiliano',
+  'Pedro',
+  'Rocío',
+  'Sebastián',
+  'Sofía',
+  'Tomás',
+  'Trinidad',
+  'Valentina',
+  'Vicente',
+  'Victoria',
+] as const;
+
+export const SURNAMES = [
+  'Araya',
+  'Bravo',
+  'Cáceres',
+  'Castillo',
+  'Contreras',
+  'Díaz',
+  'Espinoza',
+  'Flores',
+  'Fuentes',
+  'Gómez',
+  'González',
+  'Gutiérrez',
+  'Hernández',
+  'Herrera',
+  'Jara',
+  'López',
+  'Martínez',
+  'Morales',
+  'Muñoz',
+  'Núñez',
+  'Olivares',
+  'Pérez',
+  'Pizarro',
+  'Reyes',
+  'Riquelme',
+  'Rojas',
+  'Saavedra',
+  'Sánchez',
+  'Sepúlveda',
+  'Silva',
+  'Soto',
+  'Tapia',
+  'Torres',
+  'Valenzuela',
+  'Vargas',
+  'Vega',
+  'Vergara',
+  'Yáñez',
+  'Zamora',
+  'Zúñiga',
+] as const;
+
+export const STREETS = [
+  'Pasaje Ficticio',
+  'Calle Ejemplo',
+  'Avenida Simulación',
+  'Pasaje Práctica',
+  'Calle de Prueba',
+  'Avenida Demostración',
+  'Pasaje Ensayo',
+  'Calle Modelo',
+] as const;
+
+export const SECTORS = [
+  'Villa Práctica',
+  'Población Ejemplo',
+  'Barrio Demostración',
+  'Sector Simulado',
+  'Villa Ensayo',
+  'Población Modelo',
+] as const;
+
+export interface SeedMedication {
+  readonly key: string;
+  readonly name: string;
+  readonly activePrinciple: string;
+}
+
+export const MEDICATIONS: readonly SeedMedication[] = [
+  {
+    key: 'PARACETAMOL-500',
+    name: 'Paracetamol 500 mg comprimidos',
+    activePrinciple: 'Paracetamol',
+  },
+  {
+    key: 'IBUPROFENO-400',
+    name: 'Ibuprofeno 400 mg comprimidos',
+    activePrinciple: 'Ibuprofeno',
+  },
+  {
+    key: 'AMOXICILINA-500',
+    name: 'Amoxicilina 500 mg cápsulas',
+    activePrinciple: 'Amoxicilina',
+  },
+  {
+    key: 'LOSARTAN-50',
+    name: 'Losartán 50 mg comprimidos',
+    activePrinciple: 'Losartán potásico',
+  },
+  {
+    key: 'ENALAPRIL-10',
+    name: 'Enalapril 10 mg comprimidos',
+    activePrinciple: 'Enalapril maleato',
+  },
+  {
+    key: 'AMLODIPINO-5',
+    name: 'Amlodipino 5 mg comprimidos',
+    activePrinciple: 'Amlodipino',
+  },
+  {
+    key: 'METFORMINA-850',
+    name: 'Metformina 850 mg comprimidos',
+    activePrinciple: 'Metformina clorhidrato',
+  },
+  {
+    key: 'ATORVASTATINA-20',
+    name: 'Atorvastatina 20 mg comprimidos',
+    activePrinciple: 'Atorvastatina',
+  },
+  {
+    key: 'AAS-100',
+    name: 'Ácido acetilsalicílico 100 mg comprimidos',
+    activePrinciple: 'Ácido acetilsalicílico',
+  },
+  {
+    key: 'SALBUTAMOL-100',
+    name: 'Salbutamol 100 mcg inhalador',
+    activePrinciple: 'Salbutamol',
+  },
+  {
+    key: 'OMEPRAZOL-20',
+    name: 'Omeprazol 20 mg cápsulas',
+    activePrinciple: 'Omeprazol',
+  },
+  {
+    key: 'LORATADINA-10',
+    name: 'Loratadina 10 mg comprimidos',
+    activePrinciple: 'Loratadina',
+  },
+  {
+    key: 'LEVOTIROXINA-100',
+    name: 'Levotiroxina 100 mcg comprimidos',
+    activePrinciple: 'Levotiroxina sódica',
+  },
+  {
+    key: 'SERTRALINA-50',
+    name: 'Sertralina 50 mg comprimidos',
+    activePrinciple: 'Sertralina',
+  },
+  {
+    key: 'CLORFENAMINA-4',
+    name: 'Clorfenamina 4 mg comprimidos',
+    activePrinciple: 'Clorfenamina maleato',
+  },
+];
+
+export interface SeedCase {
+  readonly subjective: string;
+  readonly objective: string;
+  readonly assessment: string;
+  readonly plan: string;
+  /** Medications prescribed for this case, with the units of each. */
+  readonly medications: readonly { key: string; quantity: number }[];
+}
+
+export const CASES: readonly SeedCase[] = [
+  {
+    subjective: 'Tos y fiebre de tres días',
+    objective:
+      'Temperatura 38,2 °C, faringe congestiva, murmullo pulmonar conservado',
+    assessment: 'Infección respiratoria alta',
+    plan: 'Paracetamol cada 8 horas por 3 días; consultar si la fiebre persiste',
+    medications: [{ key: 'PARACETAMOL-500', quantity: 9 }],
+  },
+  {
+    subjective: 'Dolor de garganta y fiebre',
+    objective: 'Amígdalas con exudado, adenopatías cervicales sensibles',
+    assessment: 'Faringoamigdalitis bacteriana',
+    plan: 'Amoxicilina por 10 días y paracetamol si hay fiebre',
+    medications: [
+      { key: 'AMOXICILINA-500', quantity: 30 },
+      { key: 'PARACETAMOL-500', quantity: 9 },
+    ],
+  },
+  {
+    subjective: 'Control de hipertensión, sin síntomas',
+    objective: 'Presión arterial 138/86 mmHg, frecuencia cardiaca 72',
+    assessment: 'Hipertensión arterial en control',
+    plan: 'Mantener losartán; control en 3 meses',
+    medications: [{ key: 'LOSARTAN-50', quantity: 30 }],
+  },
+  {
+    subjective: 'Control de diabetes, refiere buena adherencia',
+    objective: 'Glicemia capilar 142 mg/dL, peso estable',
+    assessment: 'Diabetes mellitus tipo 2 en control',
+    plan: 'Mantener metformina y atorvastatina; exámenes en 3 meses',
+    medications: [
+      { key: 'METFORMINA-850', quantity: 60 },
+      { key: 'ATORVASTATINA-20', quantity: 30 },
+    ],
+  },
+  {
+    subjective: 'Dolor lumbar después de un esfuerzo',
+    objective: 'Contractura paravertebral, sin déficit neurológico',
+    assessment: 'Lumbago mecánico agudo',
+    plan: 'Ibuprofeno por 5 días, calor local y reposo relativo',
+    medications: [{ key: 'IBUPROFENO-400', quantity: 15 }],
+  },
+  {
+    subjective: 'Estornudos y picazón nasal en primavera',
+    objective: 'Mucosa nasal pálida, sin fiebre',
+    assessment: 'Rinitis alérgica estacional',
+    plan: 'Loratadina diaria por 30 días',
+    medications: [{ key: 'LORATADINA-10', quantity: 30 }],
+  },
+  {
+    subjective: 'Silbido al respirar y tos nocturna',
+    objective: 'Sibilancias espiratorias, saturación 96 %',
+    assessment: 'Crisis asmática leve',
+    plan: 'Salbutamol 2 inhalaciones cada 6 horas; control en 48 horas',
+    medications: [{ key: 'SALBUTAMOL-100', quantity: 1 }],
+  },
+  {
+    subjective: 'Ardor en el estómago después de comer',
+    objective: 'Dolor epigástrico leve a la palpación',
+    assessment: 'Dispepsia',
+    plan: 'Omeprazol por 30 días y medidas dietéticas',
+    medications: [{ key: 'OMEPRAZOL-20', quantity: 30 }],
+  },
+  {
+    subjective: 'Control de hipotiroidismo',
+    objective: 'Paciente sin signos clínicos de disfunción tiroidea',
+    assessment: 'Hipotiroidismo en tratamiento',
+    plan: 'Mantener levotiroxina; TSH en 6 meses',
+    medications: [{ key: 'LEVOTIROXINA-100', quantity: 30 }],
+  },
+  {
+    subjective: 'Ánimo bajo y dificultad para dormir hace un mes',
+    objective: 'Afecto disminuido, sin ideación de riesgo',
+    assessment: 'Episodio depresivo leve',
+    plan: 'Sertralina y derivación a psicología; control en 4 semanas',
+    medications: [{ key: 'SERTRALINA-50', quantity: 30 }],
+  },
+  {
+    subjective: 'Control cardiovascular, sin molestias',
+    objective: 'Presión arterial 128/80 mmHg',
+    assessment: 'Prevención secundaria cardiovascular',
+    plan: 'Mantener ácido acetilsalicílico, enalapril y amlodipino',
+    medications: [
+      { key: 'AAS-100', quantity: 30 },
+      { key: 'ENALAPRIL-10', quantity: 60 },
+      { key: 'AMLODIPINO-5', quantity: 30 },
+    ],
+  },
+  {
+    subjective: 'Control de niño sano',
+    objective:
+      'Peso y talla en percentiles normales, desarrollo acorde a la edad',
+    assessment: 'Niño sano',
+    plan: 'Control según calendario; refuerzo de alimentación saludable',
+    medications: [],
+  },
+  {
+    subjective: 'Control preventivo del adulto',
+    objective: 'Examen físico sin hallazgos',
+    assessment: 'Adulto sano',
+    plan: 'Exámenes preventivos y control anual',
+    medications: [],
+  },
+  {
+    subjective: 'Picazón ocular y lagrimeo',
+    objective: 'Conjuntiva levemente hiperémica, sin secreción',
+    assessment: 'Conjuntivitis alérgica',
+    plan: 'Clorfenamina por 5 días; consultar si hay secreción',
+    medications: [{ key: 'CLORFENAMINA-4', quantity: 15 }],
+  },
+];
