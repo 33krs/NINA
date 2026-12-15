@@ -24,6 +24,7 @@ model User {
   updatedAt             DateTime               @updatedAt @db.Timestamp(3)
   sessions              AuthSession[]
   simulationAuditEvents SimulationAuditEvent[]
+  vitalSignsReadings    VitalSignsReading[]
 }
 
 model AuthSession {
@@ -72,6 +73,7 @@ model Patient {
   simulatedImmunizations SimulatedImmunization[]
   simulationAuditEvents  SimulationAuditEvent[]
   odontogram             Odontogram?
+  vitalSignsReadings     VitalSignsReading[]
   createdAt              DateTime                @default(now())
   updatedAt              DateTime                @updatedAt
 
@@ -90,11 +92,11 @@ model Family {
 }
 
 model Encounter {
-  id             String          @id @default(uuid())
+  id             String              @id @default(uuid())
   patientId      String
-  patient        Patient         @relation(fields: [patientId], references: [id])
+  patient        Patient             @relation(fields: [patientId], references: [id])
   appointmentId  String?
-  appointment    Appointment?    @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  appointment    Appointment?        @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   professionalId String
   date           DateTime
   status         EncounterStatus
@@ -102,8 +104,47 @@ model Encounter {
   soapObjective  String?
   soapAssessment String?
   soapPlan       String?
+  vitalSigns     VitalSignsReading[]
 
   @@index([appointmentId])
+}
+
+enum TemperatureSite {
+  AXILLARY
+  RECTAL
+  ORAL
+  TYMPANIC
+}
+
+/// One reading of vital signs (docs/vital-signs.md). Readings are never edited
+/// or deleted: a correction is a new reading. The units are in the column
+/// names; the body mass index is derived on read, never stored.
+model VitalSignsReading {
+  id                    String           @id @default(uuid())
+  patientId             String
+  /// Always true: with the composite relation, only a simulated patient can own a reading.
+  patientSimulated      Boolean          @default(true)
+  patient               Patient          @relation(fields: [patientId, patientSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
+  /// Null when the reading was taken outside an encounter.
+  encounterId           String?
+  encounter             Encounter?       @relation(fields: [encounterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recordedById          String           @db.Uuid
+  recordedBy            User             @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recordedAt            DateTime         @default(now()) @db.Timestamptz(3)
+  weightKg              Float?
+  heightCm              Float?
+  systolicMmHg          Int?
+  diastolicMmHg         Int?
+  heartRateBpm          Int?
+  respiratoryRatePerMin Int?
+  temperatureC          Float?
+  temperatureSite       TemperatureSite?
+  oxygenSaturationPct   Int?
+  capillaryGlucoseMgDl  Int?
+
+  @@index([patientId, recordedAt])
+  @@index([encounterId])
+  @@index([recordedById])
 }
 
 enum EncounterStatus {
