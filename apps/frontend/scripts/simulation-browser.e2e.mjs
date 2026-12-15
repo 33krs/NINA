@@ -62,6 +62,10 @@ let browser;
 let server;
 let api;
 let lock;
+// The verdict of the real-browser proof is printed last, after the cleanup: the
+// runner reads the last line of the output, and while the API shuts down it can
+// still log, for example that Redis dropped the connection.
+let passedReal = false;
 let browserClosed;
 let browserExited = false;
 let socket;
@@ -1303,7 +1307,7 @@ try {
       settled(() => hasSelector('[name=username]')),
       'the sign-in form after reloading a page',
     );
-    console.log('SIMULATION_REAL_BROWSER_PASSED');
+    passedReal = true;
   } else {
     if (state.registrations !== 1)
       throw new Error('Unexpected registration count');
@@ -1396,6 +1400,7 @@ try {
     );
   }
 } catch (error) {
+  passedReal = false;
   console.error(error instanceof Error ? error.message : 'Browser test failed');
   if (
     error instanceof Error &&
@@ -1464,4 +1469,5 @@ try {
     // eslint-disable-next-line no-unsafe-finally -- same reason as above
     throw error;
   }
+  if (passedReal) console.log('SIMULATION_REAL_BROWSER_PASSED');
 }
