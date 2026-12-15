@@ -1330,3 +1330,22 @@ test('simulation PostgreSQL fixture suite is explicit and includes all migration
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('seed suite is explicit, includes all migrations and leaves the other selections as they were', () => {
+  assert.equal(parseSuite(['--suite=seed']), 'seed');
+  assert.equal(parseSuite([]), 'odontogram');
+  assert.equal(parseSuite(['--suite=pharmacy-ledger']), 'pharmacy-ledger');
+  assert.throws(() => parseSuite(['--suite=seed', '--extra']), /Unsupported/);
+  assert.throws(() => parseSuite(['--suite=other']), /--suite=seed/);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nina-seed-migrations-'));
+  try {
+    const apiRoot = path.resolve(__dirname, '..');
+    copyMigrationStage(apiRoot, root, false, 'seed');
+    assert.deepEqual(
+      fs.readdirSync(path.join(root, 'prisma', 'migrations')).sort(),
+      fs.readdirSync(path.join(apiRoot, 'prisma', 'migrations')).sort(),
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
