@@ -1,0 +1,218 @@
+import { describe, expect, it } from '@jest/globals';
+import { chileWallClock, weekdayOf } from './chile-time';
+import { rutCheckDigit } from './practice-rut';
+import { buildSeedPlan, planCounts, type SeedPlan } from './seed-plan';
+import { SEED_DEFAULTS, type SeedOptions } from './seed-options';
+
+const options: SeedOptions = {
+  ...SEED_DEFAULTS,
+  professionals: ['ana', 'bruno'],
+  families: 12,
+  patients: 40,
+};
+const plan = buildSeedPlan(options);
+const UUID_V5 =
+  /^[\da-f]{8}-[\da-f]{4}-5[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
+
+function ids(value: SeedPlan): string[] {
+  return [
+    ...value.families,
+    ...value.patients,
+    ...value.appointments,
+    ...value.encounters,
+    ...value.medications,
+    ...value.batches,
+    ...value.prescriptions,
+    ...value.prescriptions.flatMap((prescription) => prescription.items),
+  ].map((row) => row.id);
+}
+
+describe('buildSeedPlan', () => {
+  it('builds the same dataset for the same options', () => {
+    expect(buildSeedPlan(options)).toEqual(plan);
+  });
+
+  it('builds another dataset, with other ids, when an option changes', () => {
+    for (const changed of [
+      { ...options, seed: options.seed + 1 },
+      { ...options, anchor: '2026-12-21' },
+      { ...options, professionals: ['ana'] },
+    ]) {
+      const other = buildSeedPlan(changed);
+      expect(ids(other).some((id) => ids(plan).includes(id))).toBe(false);
+    }
+  });
+
+  it('creates as many families and patients as asked, and some of everything else', () => {
+    const counts = planCounts(plan);
+    expect(counts.families).toBe(12);
+    expect(counts.patients).toBe(40);
+    for (const key of Object.keys(counts) as (keyof typeof counts)[])
+      expect(counts[key]).toBeGreaterThan(0);
+  });
+
+  it('gives every row its own name-based id', () => {
+    const all = ids(plan);
+    expect(new Set(all).size).toBe(all.length);
+    expect(all.every((id) => UUID_V5.test(id))).toBe(true);
+    const events = plan.dispenses.map((dispense) => dispense.eventId);
+    expect(new Set(events).size).toBe(events.length);
+    expect(events.every((id) => UUID_V5.test(id) && !all.includes(id))).toBe(
+      true,
+    );
+  });
+
+  it('makes every patient a practice patient with a valid, unique RUT', () => {
+    const ruts = plan.patients.map((patient) => patient.rut);
+    expect(new Set(ruts).size).toBe(ruts.length);
+    for (const rut of ruts) {
+      const match = /^(3\d)\.(\d{3})\.(\d{3})-([\dK])$/.exec(rut);
+      expect(match).not.toBeNull();
+      const [, a, b, c, digit] = match!;
+      expect(rutCheckDigit(`${a}${b}${c}`)).toBe(digit);
+    }
+    expect(
+      plan.families.every((family) => family.code.startsWith('SEED-')),
+    ).toBe(true);
+    expect(
+      plan.families.every(
+        (family) => family.socialRiskLevel >= 1 && family.socialRiskLevel <= 5,
+      ),
+    ).toBe(true);
+  });
+
+  it('puts every family to use and links patients only to planned families', () => {
+    const familyIds = new Set(plan.families.map((family) => family.id));
+    for (const patient of plan.patients)
+      if (patient.familyId !== null)
+        expect(familyIds.has(patient.familyId)).toBe(true);
+    for (const family of plan.families)
+      expect(
+        plan.patients.some((patient) => patient.familyId === family.id),
+      ).toBe(true);
+  });
+
+  it('places appointments on the agenda grid, never two live ones in one slot', () => {
+    const patientIds = new Set(plan.patients.map((patient) => patient.id));
+    const taken = new Set<string>();
+    for (const appointment of plan.appointments) {
+      expect(options.professionals).toContain(appointment.professional);
+      expect(patientIds.has(appointment.patientId)).toBe(true);
+      const { date, minutes } = chileWallClock(appointment.startTime);
+      expect(weekdayOf(date)).toBeGreaterThanOrEqual(1);
+      expect(weekdayOf(date)).toBeLessThanOrEqual(5);
+      expect(minutes % 30).toBe(0);
+      expect(minutes).toBeGreaterThanOrEqual(8 * 60);
+      expect(minutes).toBeLessThanOrEqual(17 * 60 + 30);
+      expect(
+        appointment.endTime.getTime() - appointment.startTime.getTime(),
+      ).toBe(30 * 60 * 1000);
+      if (appointment.status === 'CANCELLED') continue;
+      const slot = `${appointment.professional}|${appointment.startTime.toISOString()}`;
+      expect(taken.has(slot)).toBe(false);
+      taken.add(slot);
+    }
+  });
+
+  it('records one completed encounter for each live appointment before the anchor, and none after', () => {
+    const anchor = new Date(`${options.anchor}T00:00:00-03:00`).getTime();
+    const expected = plan.appointments.filter(
+      (appointment) =>
+        appointment.status !== 'CANCELLED' &&
+        appointment.startTime.getTime() < anchor,
+    );
+    expect(plan.appointments.some((a) => a.startTime.getTime() >= anchor)).toBe(
+      true,
+    );
+    expect(plan.encounters.map((encounter) => encounter.appointmentId)).toEqual(
+      expected.map((appointment) => appointment.id),
+    );
+    for (const encounter of plan.encounters) {
+      const appointment = expected.find(
+        (a) => a.id === encounter.appointmentId,
+      )!;
+      expect(encounter).toMatchObject({
+        patientId: appointment.patientId,
+        professional: appointment.professional,
+        date: appointment.startTime,
+        status: 'COMPLETED',
+      });
+      expect(encounter.soapSubjective.length).toBeGreaterThan(0);
+      expect(encounter.soapPlan.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('prescribes only after an encounter, with planned medications', () => {
+    const medications = new Set(plan.medications.map((m) => m.id));
+    for (const prescription of plan.prescriptions) {
+      const encounter = plan.encounters.find(
+        (e) =>
+          e.patientId === prescription.patientId &&
+          e.date.getTime() === prescription.date.getTime(),
+      );
+      expect(encounter).toBeDefined();
+      expect(prescription.items.length).toBeGreaterThan(0);
+      for (const item of prescription.items) {
+        expect(medications.has(item.medicationId)).toBe(true);
+        expect(item.quantity).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('keeps more stock than every delivery needs, in batches valid for a year after the anchor', () => {
+    const anchor = new Date(`${options.anchor}T00:00:00Z`).getTime();
+    for (const medication of plan.medications) {
+      const stock = plan.batches
+        .filter((batch) => batch.medicationId === medication.id)
+        .reduce((sum, batch) => sum + batch.stock, 0);
+      const delivered = plan.dispenses
+        .filter(
+          (dispense) =>
+            plan.prescriptions
+              .flatMap((p) => p.items)
+              .find((item) => item.id === dispense.itemId)!.medicationId ===
+            medication.id,
+        )
+        .reduce((sum, dispense) => sum + dispense.quantity, 0);
+      expect(stock).toBeGreaterThan(delivered);
+    }
+    for (const batch of plan.batches)
+      expect(batch.expirationDate.getTime() - anchor).toBeGreaterThan(
+        365 * 24 * 60 * 60 * 1000,
+      );
+  });
+
+  it('delivers whole items of planned prescriptions, completing some prescriptions and not others', () => {
+    const items = new Map(
+      plan.prescriptions.flatMap((prescription) =>
+        prescription.items.map(
+          (item) => [item.id, { prescription, item }] as const,
+        ),
+      ),
+    );
+    for (const dispense of plan.dispenses) {
+      const owner = items.get(dispense.itemId)!;
+      expect(owner.prescription.id).toBe(dispense.prescriptionId);
+      expect(dispense.quantity).toBe(owner.item.quantity);
+    }
+    const delivered = new Set(plan.dispenses.map((d) => d.itemId));
+    const complete = plan.prescriptions.filter((p) =>
+      p.items.every((item) => delivered.has(item.id)),
+    );
+    expect(complete.length).toBeGreaterThan(0);
+    expect(complete.length).toBeLessThan(plan.prescriptions.length);
+    expect(planCounts(plan).completedPrescriptions).toBe(complete.length);
+  });
+
+  it('caps appointments well below the free slots, so a small agenda still fits', () => {
+    const crowded = buildSeedPlan({
+      ...options,
+      professionals: ['ana'],
+      families: 1,
+      patients: 3000,
+    });
+    // One professional has 10 weeks x 5 days x 20 slots = 1000 slots.
+    expect(crowded.appointments.length).toBeLessThanOrEqual(600);
+    expect(crowded.appointments.length).toBeGreaterThan(500);
+  });
+});

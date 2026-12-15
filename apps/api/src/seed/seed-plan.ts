@@ -1,0 +1,331 @@
+import { addDays, chileInstant } from './chile-time';
+import { createRandom } from './prng';
+import { formatPracticeRut } from './practice-rut';
+import { seedIds } from './seed-ids';
+import type { SeedOptions } from './seed-options';
+import {
+  CASES,
+  FIRST_NAMES,
+  MEDICATIONS,
+  SECTORS,
+  STREETS,
+  SURNAMES,
+} from './seed-dictionary';
+
+export interface PlannedFamily {
+  readonly id: string;
+  readonly code: string;
+  readonly address: string;
+  readonly socialRiskLevel: number;
+}
+
+export interface PlannedPatient {
+  readonly id: string;
+  readonly rut: string;
+  readonly firstName: string;
+  readonly lastName: string;
+  readonly dateOfBirth: Date;
+  readonly familyId: string | null;
+}
+
+export interface PlannedAppointment {
+  readonly id: string;
+  readonly patientId: string;
+  /** Username of the account that attends it; the writer resolves its id. */
+  readonly professional: string;
+  readonly startTime: Date;
+  readonly endTime: Date;
+  readonly status: 'PENDING' | 'CONFIRMED' | 'CANCELLED';
+}
+
+export interface PlannedEncounter {
+  readonly id: string;
+  readonly appointmentId: string;
+  readonly patientId: string;
+  readonly professional: string;
+  readonly date: Date;
+  readonly status: 'COMPLETED';
+  readonly soapSubjective: string;
+  readonly soapObjective: string;
+  readonly soapAssessment: string;
+  readonly soapPlan: string;
+}
+
+export interface PlannedMedication {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly activePrinciple: string;
+}
+
+export interface PlannedBatch {
+  readonly id: string;
+  readonly medicationId: string;
+  readonly lotNumber: string;
+  readonly expirationDate: Date;
+  readonly stock: number;
+}
+
+export interface PlannedPrescription {
+  readonly id: string;
+  readonly patientId: string;
+  readonly date: Date;
+  readonly items: readonly {
+    readonly id: string;
+    readonly medicationId: string;
+    readonly quantity: number;
+  }[];
+}
+
+/** One delivery of a whole prescription item, made through the dispensing service. */
+export interface PlannedDispense {
+  readonly prescriptionId: string;
+  readonly itemId: string;
+  readonly quantity: number;
+  readonly eventId: string;
+}
+
+export interface SeedPlan {
+  readonly families: readonly PlannedFamily[];
+  readonly patients: readonly PlannedPatient[];
+  readonly appointments: readonly PlannedAppointment[];
+  readonly encounters: readonly PlannedEncounter[];
+  readonly medications: readonly PlannedMedication[];
+  readonly batches: readonly PlannedBatch[];
+  readonly prescriptions: readonly PlannedPrescription[];
+  readonly dispenses: readonly PlannedDispense[];
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Weeks of history before the anchor and of upcoming agenda from it. */
+const WEEKS_BEFORE = 8;
+const WEEKS_FROM = 2;
+/** Agenda slots of a weekday: 08:00 to 17:30, every 30 minutes, Chile time. */
+const SLOTS_PER_DAY = 20;
+const FIRST_SLOT_MINUTES = 8 * 60;
+const SLOT_MINUTES = 30;
+/** At most this share of the free slots is booked, so slots stay to probe. */
+const MAX_BOOKED_SHARE = 0.6;
+
+const pad = (value: number, size: number) => String(value).padStart(size, '0');
+
+/**
+ * The whole dataset, computed from the options alone: no clock, no database.
+ * The same options always give the same rows, ids included.
+ */
+export function buildSeedPlan(options: SeedOptions): SeedPlan {
+  const id = seedIds({
+    version: 1,
+    professionals: options.professionals,
+    families: options.families,
+    patients: options.patients,
+    seed: options.seed,
+    anchor: options.anchor,
+  });
+  const random = createRandom(options.seed);
+  const anchorInstant = chileInstant(options.anchor, 0).getTime();
+  const anchorDay = new Date(`${options.anchor}T00:00:00Z`).getTime();
+
+  const familySurnames: string[] = [];
+  const families = Array.from({ length: options.families }, (_, index) => {
+    familySurnames.push(random.pick(SURNAMES));
+    return {
+      id: id('family', index),
+      code: `SEED-F${pad(index + 1, 5)}`,
+      address: `${random.pick(STREETS)} ${random.int(100, 9999)}, ${random.pick(SECTORS)}`,
+      socialRiskLevel: random.int(1, 5),
+    };
+  });
+
+  const ruts = new Set<string>();
+  const patients = Array.from({ length: options.patients }, (_, index) => {
+    // The first patients give every family a member; the rest join one or none.
+    const family =
+      index < families.length
+        ? index
+        : random.chance(0.85)
+          ? random.int(0, families.length - 1)
+          : null;
+    let rut = formatPracticeRut(random.next());
+    while (ruts.has(rut)) rut = formatPracticeRut(random.next());
+    ruts.add(rut);
+    const firstSurname =
+      family === null ? random.pick(SURNAMES) : familySurnames[family];
+    return {
+      id: id('patient', index),
+      rut,
+      firstName: random.pick(FIRST_NAMES),
+      lastName: `${firstSurname} ${random.pick(SURNAMES)}`,
+      dateOfBirth: new Date(anchorDay - random.int(1, 90 * 365) * DAY_MS),
+      familyId: family === null ? null : families[family].id,
+    };
+  });
+
+  const days: string[] = [];
+  for (let week = -WEEKS_BEFORE; week < WEEKS_FROM; week++)
+    for (let day = 0; day < 5; day++)
+      days.push(addDays(options.anchor, week * 7 + day));
+  const professionals = options.professionals;
+  const capacity = professionals.length * days.length * SLOTS_PER_DAY;
+  const booked = new Set<number>();
+  const appointments: PlannedAppointment[] = [];
+  const target = Math.min(
+    patients.length * 2,
+    Math.floor(capacity * MAX_BOOKED_SHARE),
+  );
+  for (let index = 0; index < target; index++) {
+    const patient = patients[random.int(0, patients.length - 1)];
+    // A slot is (professional, day, time); a taken one moves to the next free.
+    let slot = random.int(0, capacity - 1);
+    while (booked.has(slot)) slot = (slot + 1) % capacity;
+    booked.add(slot);
+    const professional = professionals[slot % professionals.length];
+    const daySlot = Math.floor(slot / professionals.length);
+    const startTime = chileInstant(
+      days[Math.floor(daySlot / SLOTS_PER_DAY)],
+      FIRST_SLOT_MINUTES + (daySlot % SLOTS_PER_DAY) * SLOT_MINUTES,
+    );
+    const past = startTime.getTime() < anchorInstant;
+    appointments.push({
+      id: id('appointment', index),
+      patientId: patient.id,
+      professional,
+      startTime,
+      endTime: new Date(startTime.getTime() + SLOT_MINUTES * 60 * 1000),
+      status: random.chance(past ? 0.1 : 0.05)
+        ? 'CANCELLED'
+        : !past && random.chance(0.1)
+          ? 'PENDING'
+          : 'CONFIRMED',
+    });
+  }
+
+  const medications = MEDICATIONS.map((medication) => ({
+    id: id('medication', medication.key),
+    code: `SEED-${medication.key}`,
+    name: medication.name,
+    activePrinciple: medication.activePrinciple,
+  }));
+  const medicationIds = new Map(
+    MEDICATIONS.map((medication, index) => [
+      medication.key,
+      medications[index].id,
+    ]),
+  );
+
+  const encounters: PlannedEncounter[] = [];
+  const prescriptions: PlannedPrescription[] = [];
+  const dispenses: PlannedDispense[] = [];
+  for (const appointment of appointments) {
+    if (
+      appointment.status === 'CANCELLED' ||
+      appointment.startTime.getTime() >= anchorInstant
+    )
+      continue;
+    const chosen = random.pick(CASES);
+    const encounterId = id('encounter', appointment.id);
+    encounters.push({
+      id: encounterId,
+      appointmentId: appointment.id,
+      patientId: appointment.patientId,
+      professional: appointment.professional,
+      date: appointment.startTime,
+      status: 'COMPLETED',
+      soapSubjective: chosen.subjective,
+      soapObjective: chosen.objective,
+      soapAssessment: chosen.assessment,
+      soapPlan: chosen.plan,
+    });
+    if (chosen.medications.length === 0 || !random.chance(0.6)) continue;
+    const prescriptionId = id('prescription', encounterId);
+    const items = chosen.medications.map((medication, index) => ({
+      id: id('prescription-item', `${prescriptionId}:${index}`),
+      medicationId: medicationIds.get(medication.key)!,
+      quantity: medication.quantity,
+    }));
+    prescriptions.push({
+      id: prescriptionId,
+      patientId: appointment.patientId,
+      date: appointment.startTime,
+      items,
+    });
+    // Most prescriptions are delivered whole, some only their first item, the
+    // rest not at all, so every prescription status shows up in the data.
+    const share = random.next();
+    const delivered =
+      share < 0.7
+        ? items
+        : share < 0.85 && items.length > 1
+          ? items.slice(0, 1)
+          : [];
+    for (const item of delivered)
+      dispenses.push({
+        prescriptionId,
+        itemId: item.id,
+        quantity: item.quantity,
+        eventId: id('dispense', item.id),
+      });
+  }
+
+  const demand = new Map<string, number>();
+  const itemMedication = new Map(
+    prescriptions.flatMap((prescription) =>
+      prescription.items.map((item) => [item.id, item.medicationId] as const),
+    ),
+  );
+  for (const dispense of dispenses) {
+    const medicationId = itemMedication.get(dispense.itemId)!;
+    demand.set(
+      medicationId,
+      (demand.get(medicationId) ?? 0) + dispense.quantity,
+    );
+  }
+  // Two batches per medication, each able to cover 60 % of what is delivered,
+  // expiring one to three years after the anchor.
+  const batches = medications.flatMap((medication) =>
+    [1, 2].map((lot) => ({
+      id: id('batch', `${medication.code}:${lot}`),
+      medicationId: medication.id,
+      lotNumber: `${medication.code}-L${lot}`,
+      expirationDate: new Date(
+        anchorDay +
+          (lot === 1 ? random.int(400, 700) : random.int(701, 1100)) * DAY_MS,
+      ),
+      stock:
+        Math.ceil((demand.get(medication.id) ?? 0) * 0.6) + random.int(20, 80),
+    })),
+  );
+
+  return {
+    families,
+    patients,
+    appointments,
+    encounters,
+    medications,
+    batches,
+    prescriptions,
+    dispenses,
+  };
+}
+
+/** How many rows of each kind the plan writes, plus the prescriptions it completes. */
+export function planCounts(plan: SeedPlan) {
+  const delivered = new Set(plan.dispenses.map((dispense) => dispense.itemId));
+  return {
+    families: plan.families.length,
+    patients: plan.patients.length,
+    appointments: plan.appointments.length,
+    encounters: plan.encounters.length,
+    medications: plan.medications.length,
+    batches: plan.batches.length,
+    prescriptions: plan.prescriptions.length,
+    prescriptionItems: plan.prescriptions.reduce(
+      (sum, prescription) => sum + prescription.items.length,
+      0,
+    ),
+    dispensings: plan.dispenses.length,
+    completedPrescriptions: plan.prescriptions.filter((prescription) =>
+      prescription.items.every((item) => delivered.has(item.id)),
+    ).length,
+  };
+}
