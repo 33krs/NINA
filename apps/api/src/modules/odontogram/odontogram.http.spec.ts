@@ -1,4 +1,8 @@
-import { NotFoundException, type INestApplication } from '@nestjs/common';
+import {
+  ConflictException,
+  NotFoundException,
+  type INestApplication,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import {
   afterEach,
@@ -10,6 +14,7 @@ import {
 } from '@jest/globals';
 import { type AddressInfo } from 'node:net';
 import { AppModule } from '../../app.module';
+import { ApiErrorCode, apiError } from '../../common/api-error';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OdontogramService } from './odontogram.service';
 import { AccessBoundaryGuard } from '../auth/access-boundary.guard';
@@ -27,7 +32,14 @@ describe('odontogram HTTP behavior (dependency doubles; access boundary overridd
   };
   const service = {
     getCurrent: jest.fn<(id: string) => Promise<unknown>>(),
-    replaceCurrent: jest.fn<(id: string, value: unknown) => Promise<unknown>>(),
+    replaceCurrent:
+      jest.fn<
+        (
+          id: string,
+          value: unknown,
+          expectedVersion?: number,
+        ) => Promise<unknown>
+      >(),
     getVersions:
       jest.fn<
         (
@@ -127,9 +139,11 @@ describe('odontogram HTTP behavior (dependency doubles; access boundary overridd
       });
 
       expect(response.status).toBe(200);
+      // No expected version was sent, so none is asked for: the old behavior.
       expect(service.replaceCurrent).toHaveBeenLastCalledWith(
         patientId,
         teethStates,
+        undefined,
       );
     }
   });
@@ -159,6 +173,61 @@ describe('odontogram HTTP behavior (dependency doubles; access boundary overridd
       ).status,
     ).toBe(400);
     expect(service.replaceCurrent).not.toHaveBeenCalled();
+  });
+
+  it.each([0, 4, 2_147_483_647])(
+    'hands the expected version %i to the service',
+    async (expectedVersion) => {
+      const response = await put(`/patients/${patientId}/odontogram`, {
+        teethStates: { tooth: 'filled' },
+        expectedVersion,
+      });
+
+      expect(response.status).toBe(200);
+      expect(service.replaceCurrent).toHaveBeenLastCalledWith(
+        patientId,
+        { tooth: 'filled' },
+        expectedVersion,
+      );
+    },
+  );
+
+  it.each([-1, 1.5, '2', null, true, [1], { version: 1 }, 2_147_483_648])(
+    'rejects the expected version %j before calling the service',
+    async (expectedVersion) => {
+      const response = await put(`/patients/${patientId}/odontogram`, {
+        teethStates: {},
+        expectedVersion,
+      });
+
+      expect(response.status).toBe(400);
+      expect(service.replaceCurrent).not.toHaveBeenCalled();
+    },
+  );
+
+  it('answers a stale write as 409 with its own code', async () => {
+    service.replaceCurrent.mockRejectedValue(
+      new ConflictException(
+        apiError(
+          ApiErrorCode.ODONTOGRAM_VERSION_CONFLICT,
+          'The odontogram changed since it was read',
+        ),
+      ),
+    );
+
+    const response = await put(`/patients/${patientId}/odontogram`, {
+      teethStates: {},
+      expectedVersion: 1,
+    });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: {
+        statusCode: 409,
+        code: 'ODONTOGRAM_VERSION_CONFLICT',
+        message: 'The odontogram changed since it was read',
+      },
+    });
   });
 
   it('rejects invalid patient UUIDs on replacement', async () => {

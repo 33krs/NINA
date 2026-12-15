@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   type Odontogram,
   type OdontogramRevision,
@@ -26,9 +31,17 @@ export class OdontogramService {
     });
   }
 
+  /**
+   * Replaces the current state and records a snapshot. With `expectedVersion`
+   * (0 when nothing was saved yet) the write happens only if that is still the
+   * current version; the comparison runs under the patient row lock, so of two
+   * writers who read the same version exactly one wins and the other gets a
+   * 409 with nothing written. Without it the write replaces whatever is current.
+   */
   async replaceCurrent(
     patientId: string,
     teethStates: Prisma.InputJsonValue,
+    expectedVersion?: number,
   ): Promise<Odontogram> {
     if (teethStates === null) {
       throw new BadRequestException(
@@ -42,6 +55,17 @@ export class OdontogramService {
     return this.prisma.$transaction(async (tx) => {
       await this.lockPatient(tx, patientId);
       const current = await tx.odontogram.findUnique({ where: { patientId } });
+      if (
+        expectedVersion !== undefined &&
+        expectedVersion !== (current?.version ?? 0)
+      ) {
+        throw new ConflictException(
+          apiError(
+            ApiErrorCode.ODONTOGRAM_VERSION_CONFLICT,
+            'The odontogram changed since it was read',
+          ),
+        );
+      }
       const version = (current?.version ?? 0) + 1;
       const saved = current
         ? await tx.odontogram.update({
