@@ -63,6 +63,16 @@ export const queryKeys = {
     forPatient: (patientId: string, params: PageParams) =>
       [...patientDetail(patientId), 'vital-signs', params] as const,
   },
+  healthControls: {
+    /** Every page of a patient's records: what a new record refreshes. */
+    all: (patientId: string) =>
+      [...patientDetail(patientId), 'health-controls'] as const,
+    forPatient: (patientId: string, params: PageParams) =>
+      [...patientDetail(patientId), 'health-controls', params] as const,
+    /** The controls the patient is offered; apart, so a new record does not refetch it. */
+    available: (patientId: string) =>
+      [...patientDetail(patientId), 'health-controls-available'] as const,
+  },
   appointments: {
     all: APPOINTMENTS,
     range: (params: AppointmentRangeParams) =>
