@@ -351,7 +351,8 @@ try {
   // failed page below). Every PATCH body is recorded in `__patchBodies`, to check
   // what an edit sends, and every POST body to a patient's vital signs in
   // `__vitalPosts`, to check what the form sends and that a refused form sends
-  // nothing. A GET whose URL contains `__holdGet` waits (the switch of
+  // nothing; every POST body to a patient's health controls likewise in
+  // `__controlPosts`. A GET whose URL contains `__holdGet` waits (the switch of
   // patient below). A POST to /appointments with `__rival` set (once) first
   // reserves the same slot for that patient, as another user would (the agenda
   // below). A PUT to an odontogram with `__rivalOdontogram` set (once) first
@@ -367,6 +368,7 @@ try {
           const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
           if (method === 'PATCH') (window.__patchBodies = window.__patchBodies || []).push(String((init && init.body) || ''));
           if (method === 'POST' && url.split('?')[0].endsWith('/vital-signs')) (window.__vitalPosts = window.__vitalPosts || []).push(String((init && init.body) || ''));
+          if (method === 'POST' && url.split('?')[0].endsWith('/health-controls')) (window.__controlPosts = window.__controlPosts || []).push(String((init && init.body) || ''));
           if (window.__failPage && method === 'GET' && url.includes(window.__failPage)) {
             window.__failedPageRequests = (window.__failedPageRequests || 0) + 1;
             return Promise.resolve(new Response(JSON.stringify({ error: { statusCode: 500, code: 'INTERNAL_ERROR', message: 'Failed for the proof' } }), { status: 500, headers: { 'content-type': 'application/json' } }));
@@ -1090,6 +1092,145 @@ try {
     await until(
       settled(async () => !(await vitalFormOpen())),
       'the encounter form closing',
+    );
+
+    // The health controls of this patient (born in 2000, so offered the adult
+    // practice control), against the real API: a form that refuses what the
+    // API would refuse before sending anything, two records saved, the API
+    // refusing an answer of the wrong type, and the history of the control
+    // with each field in columns by date, newest first.
+    browserStage = 'health-controls';
+    const controlPosts = async () =>
+      JSON.parse(
+        await evalInPage('JSON.stringify(window.__controlPosts ?? [])'),
+      );
+    const controlFormOpen = () => hasSelector('[name=physicalActivity]');
+    const choose = (name, value) =>
+      evalInPage(
+        `(document.querySelector(${JSON.stringify(`[name="${name}"][value="${value}"]`)}) || {}).click?.() ?? false`,
+      );
+    await seen(
+      'the empty list of health controls',
+      'Sin controles de salud registrados.',
+    );
+    await click('Registrar control de salud');
+    await until(settled(controlFormOpen), 'the health control form');
+    await seen(
+      'the practice control offered and marked as an assumption',
+      'Control de práctica: adulto',
+      'No es un instrumento clínico',
+    );
+    await click('Guardar control');
+    await seen('the required answers asked for', 'Este campo es obligatorio.');
+    await choose('smoker', 'yes');
+    await fill('physicalActivity', 'NONE');
+    await fill('waistCm', '300');
+    await click('Guardar control');
+    await seen('a waist out of range refused', 'Debe estar entre 40 y 200 cm.');
+    if ((await controlPosts()).length !== 0)
+      throw new Error(
+        'A health control that fails its own checks sent a request',
+      );
+    await choose('symptoms', 'DYSPNEA');
+    await fill('waistCm', '92,5');
+    await fill('nextControlDate', '2027-06-16');
+    await fill('notes', '  Control de prueba  ');
+    await click('Guardar control');
+    await until(
+      settled(async () => !(await controlFormOpen())),
+      'the health control form closing after its save',
+    );
+    await seen(
+      'the saved control with its answers and derived score',
+      'Puntaje de práctica: 5 · Riesgo alto (práctica)',
+      'Sedentario',
+      'Disnea',
+      '92,5 cm',
+      '16-06-2027',
+      'Control de prueba',
+    );
+    const firstControl = await controlPosts();
+    if (
+      firstControl.length !== 1 ||
+      firstControl[0] !==
+        JSON.stringify({
+          definitionId: 'practice-adult',
+          answers: {
+            smoker: true,
+            physicalActivity: 'NONE',
+            symptoms: ['DYSPNEA'],
+            waistCm: 92.5,
+            nextControlDate: '2027-06-16',
+            notes: 'Control de prueba',
+          },
+        })
+    )
+      throw new Error(`The control sent an unexpected body: ${firstControl}`);
+    // What the form lets through the API still checks for itself.
+    const controlRefused = JSON.parse(
+      await evalInPage(`(async () => {
+        const response = await fetch('/patients/${patientId}/health-controls', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+          body: JSON.stringify({ definitionId: 'practice-adult', answers: { smoker: 'yes', physicalActivity: 'NONE' } }),
+        });
+        const body = await response.json();
+        return JSON.stringify({ status: response.status, code: body.error?.code, fields: (body.error?.details ?? []).map((detail) => detail.field) });
+      })()`),
+    );
+    if (
+      controlRefused.status !== 400 ||
+      controlRefused.code !== 'VALIDATION_FAILED' ||
+      JSON.stringify(controlRefused.fields) !== '["answers.smoker"]'
+    )
+      throw new Error(
+        `The API should refuse a yes/no answered as text: ${JSON.stringify(controlRefused)}`,
+      );
+    // A second record, a later day for the history.
+    await click('Registrar control de salud');
+    await until(settled(controlFormOpen), 'the second health control form');
+    await choose('smoker', 'no');
+    await fill('physicalActivity', 'REGULAR');
+    await click('Guardar control');
+    await until(
+      settled(async () => !(await controlFormOpen())),
+      'the second health control saved',
+    );
+    await seen(
+      'the second control with its score',
+      'Puntaje de práctica: 0 · Riesgo bajo (práctica)',
+    );
+    await click('Ver historia');
+    await seen(
+      'the history of the control',
+      'Historia: Control de práctica: adulto',
+    );
+    const history = JSON.parse(
+      await evalInPage(
+        `JSON.stringify([...document.querySelectorAll('table tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent.trim())))`,
+      ),
+    );
+    const historyRow = (label) => history.find((row) => row[0] === label);
+    if (
+      JSON.stringify(historyRow('¿Fuma actualmente?')) !==
+        JSON.stringify(['¿Fuma actualmente?', 'No', 'Sí']) ||
+      JSON.stringify(historyRow('Circunferencia de cintura')) !==
+        JSON.stringify(['Circunferencia de cintura', '—', '92,5 cm']) ||
+      JSON.stringify(historyRow('Puntaje de práctica')) !==
+        JSON.stringify([
+          'Puntaje de práctica',
+          '0 · Riesgo bajo (práctica)',
+          '5 · Riesgo alto (práctica)',
+        ])
+    )
+      throw new Error(
+        `The history should show each field by date, newest first: ${JSON.stringify(history)}`,
+      );
+    await click('Ver registros');
+    await until(
+      settled(async () => !(await hasSelector('table'))),
+      'the records shown again',
     );
 
     // The odontogram of this patient: nothing saved yet, two saves, an older
