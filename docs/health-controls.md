@@ -1,0 +1,73 @@
+# Health controls
+
+Health controls are NINA's version of the RAYEN clinical forms ("Formularios Clínicos"): one engine for every control, instead of one screen per control.
+
+- **Definitions live in code**, under `apps/api/src/modules/health-controls/definitions/`, and are versioned. Adding a control, or a new version of one, means adding a definition file and its tests. No migration is needed.
+- **Records live in one table**, `HealthControlRecord`. A record holds the answers given to one version of a definition. The API validates the answers against that version before storing them.
+
+## Field types
+
+They follow chapter 7 of the RAYEN Box manual.
+
+| Type | Answer | Rules |
+|---|---|---|
+| `date` | `"YYYY-MM-DD"` | must be a real calendar day |
+| `boolean` | `true` / `false` | yes or no |
+| `number` | number | inside `min`–`max`, at most `decimals` decimals; `unit` is shown |
+| `select` | one option `value` | must be one of the options |
+| `multiselect` | list of option values | options only, no repeats |
+| `text` | string | trimmed, at most `maxLength` characters |
+
+A field may be `required`. An optional answer that is missing, `null`, empty text or an empty list is dropped before storing.
+
+A definition may have a **score**. A function computes it from the answers, and result bands (`min`, `code`, `label`) interpret it. The API derives the score and its result every time a record is read, using the record's own definition version. They are never stored.
+
+## Who is offered a control
+
+A control is offered according to the patient's age, in full years, between `minAgeYears` and `maxAgeYears` (both inclusive). New records always use the latest version of a control.
+
+RAYEN also filters by sex and by the professional's instrument. NINA has no patient sex field and no instruments, so it filters by age only. This is a known gap.
+
+## Endpoints
+
+All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work on simulated patients only. A real or missing patient answers 404 `PATIENT_NOT_FOUND`.
+
+- `GET /patients/:patientId/health-controls/available` returns the controls this patient is offered today. Each one comes with its fields, options and score bands, everything a client needs to render the form.
+- `GET /patients/:patientId/health-controls?page=N` returns the patient's records, newest first, 20 per page. Each record carries its `title` and derived `score`.
+- `POST /patients/:patientId/health-controls` with `{ definitionId, encounterId?, answers }` stores a record and returns it with its score. Possible errors:
+  - 400 `VALIDATION_FAILED`, with one detail per problem:
+    - `definitionId`: the control is unknown or not offered to this patient.
+    - `answers.<key>`: an answer is invalid, missing while required, or not a field of the control.
+  - 404 `ENCOUNTER_NOT_FOUND`: the encounter does not belong to this patient.
+  - 409 `ENCOUNTER_COMPLETED`: the encounter is completed. The encounter row is held `FOR SHARE` while the record is stored, so a completion running at the same time waits for the save to finish.
+
+Records are only added. There is no edit and no delete; a correction is a new record.
+
+## Storage
+
+`HealthControlRecord` has the patient, an optional encounter, who recorded it and when, `definitionId`, `definitionVersion` and `answers` (JSONB). The database enforces three things:
+
+- A record can only belong to a simulated patient. This works the same way as for vital signs: a composite foreign key `(patientId, patientSimulated)` plus a `CHECK ("patientSimulated" = true)`.
+- `answers` must be a JSON object.
+- `definitionVersion` must be positive.
+
+## The practice control
+
+`practice-adult` (version 1, from 18 years) is the only control so far. **It is an assumption, not a clinical instrument.** Its questions and score were chosen to exercise every field type, and no clinical decision may rest on them.
+
+- **Questions:**
+  - smoking (yes/no)
+  - physical activity (choice)
+  - symptoms in the last month (multiple choice)
+  - waist circumference (cm)
+  - next control (date)
+  - notes (text)
+- **Score:**
+  - 2 for smoking.
+  - 2 for no physical activity, 1 for occasional.
+  - 1 per symptom.
+  - Result bands: 0–1 low, 2–3 moderate, 4 or more high, all labelled "(práctica)".
+
+It asks for no vital sign. Weight, height, blood pressure and the rest are recorded once, as vital signs readings (`docs/vital-signs.md`).
+
+The official instruments (EMPA, EFAM) are out until their official content is provided. The RAYEN manuals name them but do not include their questions or scoring.

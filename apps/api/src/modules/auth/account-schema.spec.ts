@@ -45,6 +45,8 @@ describe('training account schema foundation', () => {
       'simulationAuditEvents',
       // Who recorded each reading (VitalSignsReading.recordedById, RESTRICT).
       'vitalSignsReadings',
+      // Who recorded each health control (HealthControlRecord.recordedById, RESTRICT).
+      'healthControlRecords',
     ]);
   });
 

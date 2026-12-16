@@ -25,6 +25,7 @@ model User {
   sessions              AuthSession[]
   simulationAuditEvents SimulationAuditEvent[]
   vitalSignsReadings    VitalSignsReading[]
+  healthControlRecords  HealthControlRecord[]
 }
 
 model AuthSession {
@@ -74,6 +75,7 @@ model Patient {
   simulationAuditEvents  SimulationAuditEvent[]
   odontogram             Odontogram?
   vitalSignsReadings     VitalSignsReading[]
+  healthControlRecords   HealthControlRecord[]
   createdAt              DateTime                @default(now())
   updatedAt              DateTime                @updatedAt
 
@@ -92,11 +94,11 @@ model Family {
 }
 
 model Encounter {
-  id             String              @id @default(uuid())
+  id             String                @id @default(uuid())
   patientId      String
-  patient        Patient             @relation(fields: [patientId], references: [id])
+  patient        Patient               @relation(fields: [patientId], references: [id])
   appointmentId  String?
-  appointment    Appointment?        @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  appointment    Appointment?          @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   professionalId String
   date           DateTime
   status         EncounterStatus
@@ -105,6 +107,7 @@ model Encounter {
   soapAssessment String?
   soapPlan       String?
   vitalSigns     VitalSignsReading[]
+  healthControls HealthControlRecord[]
 
   @@index([appointmentId])
 }
@@ -141,6 +144,31 @@ model VitalSignsReading {
   temperatureSite       TemperatureSite?
   oxygenSaturationPct   Int?
   capillaryGlucoseMgDl  Int?
+
+  @@index([patientId, recordedAt])
+  @@index([encounterId])
+  @@index([recordedById])
+}
+
+/// The answers given to one version of a health control defined in code
+/// (apps/api/src/modules/health-controls/definitions). Only added: a correction
+/// is a new record.
+model HealthControlRecord {
+  id                String     @id @default(uuid())
+  patientId         String
+  /// Always true: with the composite relation, only a simulated patient can own a record.
+  patientSimulated  Boolean    @default(true)
+  patient           Patient    @relation(fields: [patientId, patientSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
+  /// Null when the control was recorded outside an encounter.
+  encounterId       String?
+  encounter         Encounter? @relation(fields: [encounterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recordedById      String     @db.Uuid
+  recordedBy        User       @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recordedAt        DateTime   @default(now()) @db.Timestamptz(3)
+  definitionId      String
+  definitionVersion Int
+  /// Validated against the definition version before it is stored.
+  answers           Json
 
   @@index([patientId, recordedAt])
   @@index([encounterId])
