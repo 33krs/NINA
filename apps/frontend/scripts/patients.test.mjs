@@ -7,7 +7,11 @@ import {
   pageSummary,
   patientListParams,
   patientsPath,
+  EMPTY_PATIENT_FORM,
+  IDENTIFICATION_OPTIONS,
+  patientIdentification,
   SEX_OPTIONS,
+  sexLabel,
   validatePatientForm,
 } from '../src/lib/patients.ts';
 import {
@@ -224,10 +228,10 @@ test('a taken RUT is told apart from any other failure', () => {
   );
 });
 
-test('a write that may have taken effect tells the user to look before retrying', () => {
+test('a write that may have taken effect tells the user to look for the patient before retrying, with or without RUN', () => {
   assert.equal(
     createPatientFailureMessage(new SubmissionUnconfirmedError()),
-    'No se pudo confirmar si el paciente quedó registrado. Busca su RUT antes de intentarlo de nuevo.',
+    'No se pudo confirmar si el paciente quedó registrado. Búscalo antes de intentarlo de nuevo.',
   );
 });
 
@@ -281,4 +285,165 @@ test("never shows the page read of another list, such as another patient's", () 
 
 test('shows nothing before any page was read', () => {
   assert.equal(pageShown(undefined, null, 'a-list'), null);
+});
+
+const MOTHER = '5e2b7a1c-0f3d-4b8a-9c6e-1d2f3a4b5c6d';
+const names = {
+  firstName: 'Ana',
+  lastName: 'Muñoz',
+  dateOfBirth: '2026-03-01',
+  sex: 'FEMALE',
+};
+
+test('the form starts as a RUN patient with every field empty', () => {
+  assert.deepEqual(EMPTY_PATIENT_FORM, {
+    identificationType: 'RUN',
+    rut: '',
+    motherId: '',
+    foreignDocumentNumber: '',
+    foreignDocumentCountry: '',
+    firstName: '',
+    lastName: '',
+    dateOfBirth: '',
+    sex: '',
+  });
+  assert.deepEqual(
+    IDENTIFICATION_OPTIONS.map((option) => [option.value, option.label]),
+    [
+      ['RUN', 'Con RUN'],
+      ['NEWBORN_NO_RUN', 'Recién nacido sin RUN'],
+      ['FOREIGN_NO_RUN', 'Extranjero sin RUN'],
+    ],
+  );
+});
+
+test('a RUN patient sends the same body as before, ignoring the fields of the other types', () => {
+  const result = validatePatientForm({
+    ...EMPTY_PATIENT_FORM,
+    ...valid,
+    motherId: MOTHER,
+    foreignDocumentNumber: 'AB1',
+    foreignDocumentCountry: 'PE',
+  });
+  assert.deepEqual(result, { ok: true, input: valid });
+});
+
+test('a newborn without RUN sends the type and the mother, and no RUT', () => {
+  const result = validatePatientForm({
+    ...EMPTY_PATIENT_FORM,
+    ...names,
+    identificationType: 'NEWBORN_NO_RUN',
+    rut: '11.111.111-1',
+    motherId: MOTHER,
+  });
+  assert.deepEqual(result, {
+    ok: true,
+    input: { identificationType: 'NEWBORN_NO_RUN', motherId: MOTHER, ...names },
+  });
+});
+
+test('a newborn without a chosen mother is refused', () => {
+  const result = validatePatientForm({
+    ...EMPTY_PATIENT_FORM,
+    ...names,
+    identificationType: 'NEWBORN_NO_RUN',
+  });
+  assert.deepEqual(result, {
+    ok: false,
+    errors: { motherId: 'Elige a la madre.' },
+  });
+});
+
+test('a foreigner sends the trimmed document and its country in capitals', () => {
+  const result = validatePatientForm({
+    ...EMPTY_PATIENT_FORM,
+    ...names,
+    identificationType: 'FOREIGN_NO_RUN',
+    foreignDocumentNumber: '  AB123456 ',
+    foreignDocumentCountry: ' pe ',
+  });
+  assert.deepEqual(result, {
+    ok: true,
+    input: {
+      identificationType: 'FOREIGN_NO_RUN',
+      foreignDocumentNumber: 'AB123456',
+      foreignDocumentCountry: 'PE',
+      ...names,
+    },
+  });
+});
+
+test('a foreigner needs a document of at most 30 characters and a two-letter country', () => {
+  const base = {
+    ...EMPTY_PATIENT_FORM,
+    ...names,
+    identificationType: 'FOREIGN_NO_RUN',
+  };
+  assert.deepEqual(validatePatientForm(base).errors, {
+    foreignDocumentNumber: 'Ingresa el número de documento.',
+    foreignDocumentCountry:
+      'Ingresa el país del documento con dos letras, por ejemplo PE.',
+  });
+  assert.deepEqual(
+    validatePatientForm({
+      ...base,
+      foreignDocumentNumber: 'x'.repeat(31),
+      foreignDocumentCountry: 'PER',
+    }).errors,
+    {
+      foreignDocumentNumber: 'El documento tiene como máximo 30 caracteres.',
+      foreignDocumentCountry:
+        'Ingresa el país del documento con dos letras, por ejemplo PE.',
+    },
+  );
+});
+
+test('each patient shows the identification of its type', () => {
+  const patient = {
+    rut: null,
+    motherId: null,
+    foreignDocumentNumber: null,
+    foreignDocumentCountry: null,
+  };
+  assert.equal(
+    patientIdentification({
+      ...patient,
+      identificationType: 'RUN',
+      rut: '11.111.111-1',
+    }),
+    'RUT 11.111.111-1',
+  );
+  assert.equal(
+    patientIdentification({
+      ...patient,
+      identificationType: 'NEWBORN_NO_RUN',
+      motherId: MOTHER,
+    }),
+    'Recién nacido sin RUN',
+  );
+  assert.equal(
+    patientIdentification({
+      ...patient,
+      identificationType: 'FOREIGN_NO_RUN',
+      foreignDocumentNumber: 'AB123456',
+      foreignDocumentCountry: 'PE',
+    }),
+    'Extranjero sin RUN · documento AB123456 (PE)',
+  );
+});
+
+test('a sex is shown by its label, and a missing one as not recorded', () => {
+  assert.equal(sexLabel('MALE'), 'Masculino');
+  assert.equal(sexLabel(null), 'Sin registrar');
+});
+
+test('a repeated foreign document and a refused mother have their own messages', () => {
+  assert.equal(
+    createPatientFailureMessage(apiError(409, 'PATIENT_DOCUMENT_TAKEN')),
+    'Ya existe un paciente con ese documento extranjero.',
+  );
+  assert.equal(
+    createPatientFailureMessage(apiError(400, 'INVALID_MOTHER_REFERENCE')),
+    'La madre elegida no es un paciente simulado registrado.',
+  );
 });

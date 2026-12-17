@@ -6,6 +6,7 @@ import { getApiClient } from '@/lib/api';
 import {
   PATIENT_SEARCH_MAX_LENGTH,
   pageSummary,
+  patientIdentification,
   patientListParams,
   patientsPath,
   type Patient,
@@ -107,7 +108,7 @@ export function PatientsScreen() {
                         {patient.lastName}, {patient.firstName}
                       </span>
                       <span className="text-sm text-gray-600">
-                        {patient.rut}
+                        {patientIdentification(patient)}
                       </span>
                     </span>
                     <span className="flex items-center gap-2">
@@ -162,7 +163,7 @@ function ActivePatient({ id }: Readonly<{ id: string | null }>) {
         {patient.data ? (
           <strong>
             {patient.data.lastName}, {patient.data.firstName} ·{' '}
-            {patient.data.rut}
+            {patientIdentification(patient.data)}
           </strong>
         ) : patient.isError ? (
           'no se pudo cargar'

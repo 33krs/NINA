@@ -13,6 +13,7 @@ import {
 } from '@/lib/agenda';
 import {
   PATIENT_SEARCH_MAX_LENGTH,
+  patientIdentification,
   patientListParams,
   patientsPath,
   type Patient,
@@ -145,7 +146,8 @@ export function ReserveForm({
                     disabled={disabled}
                     onChange={() => setPatientId(patient.id)}
                   />
-                  {patient.lastName}, {patient.firstName} · {patient.rut}
+                  {patient.lastName}, {patient.firstName} ·{' '}
+                  {patientIdentification(patient)}
                 </label>
               ))}
               {found.meta.total > found.items.length && (
