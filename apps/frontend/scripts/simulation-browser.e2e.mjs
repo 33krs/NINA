@@ -1418,6 +1418,59 @@ try {
     );
     await newPatient();
     await seen('the taken RUT message', 'Ya existe un paciente con ese RUT.');
+    browserStage = 'patient-identification';
+    // A foreigner without RUN: the document and its country instead of a RUT.
+    const foreigner = async () => {
+      await fill('identificationType', 'FOREIGN_NO_RUN');
+      await until(
+        settled(() => hasSelector('[name=foreignDocumentNumber]')),
+        'the foreign document fields',
+      );
+      await fill('foreignDocumentNumber', ' AB123456 ');
+      await fill('foreignDocumentCountry', 'pe');
+      await fill('firstName', 'Rosa');
+      await fill('lastName', 'Quispe');
+      await fill('dateOfBirth', '1985-07-10');
+      await fill('sex', 'FEMALE');
+      await click('Crear paciente');
+    };
+    await foreigner();
+    await seen(
+      'the created foreigner',
+      'Paciente creado y seleccionado: Quispe, Rosa.',
+      'Extranjero sin RUN · documento AB123456 (PE)',
+    );
+    await foreigner();
+    await seen(
+      'the taken foreign document message',
+      'Ya existe un paciente con ese documento extranjero.',
+    );
+    // A newborn without RUN, identified by the mother found in the search.
+    await fill('identificationType', 'NEWBORN_NO_RUN');
+    await until(
+      settled(() => hasSelector('[name=motherSearch]')),
+      'the mother search',
+    );
+    await click('Crear paciente');
+    await seen('the missing mother message', 'Elige a la madre.');
+    await fill('motherSearch', 'Lovelace');
+    await click('Buscar madre');
+    await until(
+      settled(() => hasSelector('[name=motherId]')),
+      'the mother in the search results',
+    );
+    await evalInPage("document.querySelector('[name=motherId]').click()");
+    await fill('firstName', 'Bebé');
+    await fill('lastName', 'Lovelace');
+    await fill('dateOfBirth', '2026-03-01');
+    await fill('sex', 'INDETERMINATE');
+    await click('Crear paciente');
+    await seen(
+      'the created newborn',
+      'Paciente creado y seleccionado: Lovelace, Bebé.',
+      'Recién nacido sin RUN',
+    );
+    browserStage = 'patients';
     // Another patient's sheet must not show the rows of the previous one. Nothing
     // in the application changes `?id` without a page load today (the list links
     // are plain anchors), so the address is changed from the page, the way a
@@ -1426,7 +1479,7 @@ try {
     // the first patient, on their second page, could stay on screen under the
     // other name while the other patient's own are still loading.
     const lovelaceId = await evalInPage(
-      "fetch('/patients?search=Lovelace', { credentials: 'include' }).then((response) => response.json()).then((body) => (body.data.find((patient) => patient.lastName === 'Lovelace') || {}).id)",
+      "fetch('/patients?search=Lovelace', { credentials: 'include' }).then((response) => response.json()).then((body) => (body.data.find((patient) => patient.lastName === 'Lovelace' && patient.firstName === 'Ada') || {}).id)",
     );
     if (typeof lovelaceId !== 'string')
       throw new Error('The second patient was not found for the switch');

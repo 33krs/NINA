@@ -62,6 +62,11 @@ describe('buildSeedPlan', () => {
     );
   });
 
+  it('records a sex for every patient, women and men alike', () => {
+    const sexes = plan.patients.map((patient) => patient.sex);
+    expect(new Set(sexes)).toEqual(new Set(['FEMALE', 'MALE']));
+  });
+
   it('makes every patient a practice patient with a valid, unique RUT', () => {
     const ruts = plan.patients.map((patient) => patient.rut);
     expect(new Set(ruts).size).toBe(ruts.length);

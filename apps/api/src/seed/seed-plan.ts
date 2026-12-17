@@ -25,6 +25,8 @@ export interface PlannedPatient {
   readonly firstName: string;
   readonly lastName: string;
   readonly dateOfBirth: Date;
+  /** Alternates by position, so the random stream, and every other value, stays as before. */
+  readonly sex: 'FEMALE' | 'MALE';
   readonly familyId: string | null;
 }
 
@@ -159,6 +161,7 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
       firstName: random.pick(FIRST_NAMES),
       lastName: `${firstSurname} ${random.pick(SURNAMES)}`,
       dateOfBirth: new Date(anchorDay - random.int(1, 90 * 365) * DAY_MS),
+      sex: index % 2 === 0 ? ('FEMALE' as const) : ('MALE' as const),
       familyId: family === null ? null : families[family].id,
     };
   });
