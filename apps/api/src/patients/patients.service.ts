@@ -11,6 +11,11 @@ import { UpdatePatientDto } from './dto/update-patient.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiErrorCode, apiError } from '../common/api-error';
 import { paginated } from '../common/paginated';
+import type { ValidationDetail } from '../common/validation-exception';
+import {
+  identificationViolations,
+  normalizeIdentification,
+} from './patient-identification';
 
 // Every role works only with simulated patients; real patients behave as absent.
 const SIMULATED = { isSimulated: true } as const;
@@ -26,24 +31,44 @@ const FAMILY_FIELDS = {
 
 export const PATIENTS_PAGE_SIZE = 20;
 
-// The unique index on Patient.rut, which the init migration named so.
+// The unique indexes on Patient: the RUT (named so by the init migration) and
+// the foreign document (country and number together).
 const RUT_INDEX = 'Patient_rut_key';
+const DOCUMENT_INDEX =
+  'Patient_foreignDocumentCountry_foreignDocumentNumber_key';
+const DOCUMENT_FIELDS = ['foreignDocumentCountry', 'foreignDocumentNumber'];
 
 /**
- * Prisma reports the index it hit as the fields (`['rut']`) or, for some
- * clients, as its name. Any other unique violation is not a repeated RUT.
+ * Which unique index of Patient a write hit. Prisma reports it as the fields
+ * (`['rut']`) or, for some clients, as its name; any other violation is none.
  */
-function isRutViolation(error: unknown): boolean {
+function uniqueViolation(error: unknown): 'rut' | 'document' | null {
   if (
     !(error instanceof Prisma.PrismaClientKnownRequestError) ||
     error.code !== 'P2002'
   )
-    return false;
+    return null;
   const { modelName, target } = error.meta ?? {};
-  if (modelName !== undefined && modelName !== 'Patient') return false;
-  return Array.isArray(target)
-    ? target.length === 1 && target[0] === 'rut'
-    : target === RUT_INDEX;
+  if (modelName !== undefined && modelName !== 'Patient') return null;
+  if (Array.isArray(target)) {
+    if (target.length === 1 && target[0] === 'rut') return 'rut';
+    if (
+      target.length === DOCUMENT_FIELDS.length &&
+      DOCUMENT_FIELDS.every((field) => target.includes(field))
+    )
+      return 'document';
+    return null;
+  }
+  if (target === RUT_INDEX) return 'rut';
+  if (target === DOCUMENT_INDEX) return 'document';
+  return null;
+}
+
+function refuse(violations: ValidationDetail[]): never {
+  throw new BadRequestException({
+    message: violations.map((violation) => violation.message),
+    details: violations,
+  });
 }
 
 @Injectable()
@@ -69,8 +94,32 @@ export class PatientsService {
     }
   }
 
+  // The mother of a newborn without RUN is another simulated patient. The
+  // database keeps her of the same kind too; this answers with a clear 400.
+  private async assertSimulatedMother(motherId: string) {
+    const mother = await this.prisma.patient.findUnique({
+      where: { id: motherId, ...SIMULATED },
+      select: { id: true },
+    });
+    if (!mother)
+      throw new BadRequestException(
+        apiError(
+          ApiErrorCode.INVALID_MOTHER_REFERENCE,
+          `Mother with id ${motherId} was not found`,
+        ),
+      );
+  }
+
   async create(input: CreatePatientDto) {
-    const { dateOfBirth, ...patientData } = input;
+    const { dateOfBirth, ...rest } = normalizeIdentification({
+      ...input,
+      identificationType: input.identificationType ?? 'RUN',
+    });
+    const violations = identificationViolations(rest);
+    if (violations.length) refuse(violations);
+    if (rest.motherId !== undefined)
+      await this.assertSimulatedMother(rest.motherId);
+    const patientData = rest;
     if (patientData.familyId != null)
       await this.assertSimulatedFamily(patientData.familyId);
     return this.writeUniqueRut(() =>
@@ -84,19 +133,29 @@ export class PatientsService {
     );
   }
 
-  // Patient.rut is unique across real and simulated patients, so a repeated RUT
-  // is answered the same whichever kind holds it: the message never says which.
+  // Patient.rut, and the foreign document, are unique across real and simulated
+  // patients, so a repeated one is answered the same whichever kind holds it:
+  // the message never says which.
   private async writeUniqueRut<T>(write: () => Promise<T>): Promise<T> {
     try {
       return await write();
     } catch (error) {
-      if (!isRutViolation(error)) throw error;
-      throw new ConflictException(
-        apiError(
-          ApiErrorCode.PATIENT_RUT_TAKEN,
-          'A patient with that RUT already exists',
-        ),
-      );
+      const hit = uniqueViolation(error);
+      if (hit === 'rut')
+        throw new ConflictException(
+          apiError(
+            ApiErrorCode.PATIENT_RUT_TAKEN,
+            'A patient with that RUT already exists',
+          ),
+        );
+      if (hit === 'document')
+        throw new ConflictException(
+          apiError(
+            ApiErrorCode.PATIENT_DOCUMENT_TAKEN,
+            'A patient with that foreign document already exists',
+          ),
+        );
+      throw error;
     }
   }
 
@@ -200,15 +259,27 @@ export class PatientsService {
   }
 
   async update(id: string, input: UpdatePatientDto) {
-    await this.requireSimulated(id);
+    const current = await this.requireSimulated(id);
     const { dateOfBirth, ...patientData } = input;
     if (patientData.familyId != null)
       await this.assertSimulatedFamily(patientData.familyId);
+    // A RUT given to a patient without RUN makes it a RUN patient: the mother
+    // link and the foreign document no longer identify it.
+    const becomesRun =
+      patientData.rut !== undefined && current.identificationType !== 'RUN';
     return this.writeUniqueRut(() =>
       this.prisma.patient.update({
         where: { id, ...SIMULATED },
         data: {
           ...patientData,
+          ...(becomesRun
+            ? {
+                identificationType: 'RUN' as const,
+                motherId: null,
+                foreignDocumentNumber: null,
+                foreignDocumentCountry: null,
+              }
+            : {}),
           ...(dateOfBirth === undefined
             ? {}
             : { dateOfBirth: new Date(dateOfBirth) }),

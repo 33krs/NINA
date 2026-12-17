@@ -7,6 +7,7 @@ import {
   pageSummary,
   patientListParams,
   patientsPath,
+  SEX_OPTIONS,
   validatePatientForm,
 } from '../src/lib/patients.ts';
 import {
@@ -108,6 +109,7 @@ const valid = {
   firstName: 'Ada',
   lastName: 'Lovelace',
   dateOfBirth: '1990-01-01',
+  sex: 'FEMALE',
 };
 
 test('a complete form becomes the body of POST /patients, trimmed', () => {
@@ -116,6 +118,7 @@ test('a complete form becomes the body of POST /patients, trimmed', () => {
     firstName: '  Ada ',
     lastName: ' Lovelace  ',
     dateOfBirth: '1990-01-01',
+    sex: 'FEMALE',
   });
   assert.deepEqual(result, { ok: true, input: valid });
 });
@@ -132,6 +135,7 @@ test('the body never carries a simulated flag or a family', () => {
     'firstName',
     'lastName',
     'rut',
+    'sex',
   ]);
 });
 
@@ -141,6 +145,7 @@ test('a blank field is refused with its own message, and all of them are reporte
     firstName: '',
     lastName: '\t',
     dateOfBirth: '',
+    sex: '',
   });
   assert.deepEqual(result, {
     ok: false,
@@ -149,7 +154,19 @@ test('a blank field is refused with its own message, and all of them are reporte
       firstName: 'Ingresa los nombres.',
       lastName: 'Ingresa los apellidos.',
       dateOfBirth: 'Ingresa una fecha de nacimiento válida.',
+      sex: 'Elige el sexo.',
     },
+  });
+});
+
+test('the sex is one of the three the API accepts, with its Spanish label', () => {
+  assert.deepEqual(SEX_OPTIONS, [
+    { value: 'FEMALE', label: 'Femenino' },
+    { value: 'MALE', label: 'Masculino' },
+    { value: 'INDETERMINATE', label: 'Indeterminado' },
+  ]);
+  assert.deepEqual(validatePatientForm({ ...valid, sex: 'OTHER' }).errors, {
+    sex: 'Elige el sexo.',
   });
 });
 

@@ -317,6 +317,7 @@ describe('local HTTPS bootstrap', () => {
         firstName: 'A',
         lastName: 'B',
         dateOfBirth: '1990-01-01',
+        sex: 'FEMALE' as const,
       };
 
       expect(await call('GET', '/patients', {})).toEqual({
@@ -481,6 +482,7 @@ describe('local HTTPS bootstrap', () => {
         firstName: 'A',
         lastName: 'B',
         dateOfBirth: '1990-01-01',
+        sex: 'FEMALE' as const,
       });
       const id = '3dfc6dbf-c6f9-478b-b7dc-ff6d9a622137';
       const observed = {

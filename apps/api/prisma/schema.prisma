@@ -59,9 +59,36 @@ model RefreshToken {
 // Clinical Module (FHIR-inspired)
 // ==========================================
 
+/// How a patient is identified (RAYEN admission): with a RUN, or without one
+/// as a newborn (by the mother) or as a foreigner (by a foreign document).
+enum IdentificationType {
+  RUN
+  NEWBORN_NO_RUN
+  FOREIGN_NO_RUN
+}
+
+/// ASSUMPTION: the values to confirm against the registry NINA imitates.
+enum Sex {
+  FEMALE
+  MALE
+  INDETERMINATE
+}
+
 model Patient {
   id                     String                  @id @default(uuid())
-  rut                    String                  @unique
+  identificationType     IdentificationType      @default(RUN)
+  /// Required exactly when identificationType is RUN (database CHECK).
+  rut                    String?                 @unique
+  /// Only for NEWBORN_NO_RUN: the mother, a patient of the same kind.
+  motherId               String?
+  mother                 Patient?                @relation("PatientMother", fields: [motherId, isSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
+  children               Patient[]               @relation("PatientMother")
+  /// Only for FOREIGN_NO_RUN, both together.
+  foreignDocumentNumber  String?
+  /// ISO 3166-1 alpha-2.
+  foreignDocumentCountry String?
+  /// Null only for patients created before sex was recorded.
+  sex                    Sex?
   firstName              String
   lastName               String
   dateOfBirth            DateTime
@@ -80,6 +107,8 @@ model Patient {
   updatedAt              DateTime                @updatedAt
 
   @@unique([id, isSimulated])
+  @@unique([foreignDocumentCountry, foreignDocumentNumber])
+  @@index([motherId])
 }
 
 model Family {

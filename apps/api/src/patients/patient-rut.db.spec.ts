@@ -25,6 +25,7 @@ suite('a repeated patient RUT against a real database', () => {
     firstName: 'Rut',
     lastName: 'Fixture',
     dateOfBirth: '1990-01-01',
+    sex: 'FEMALE' as const,
   });
   const taken = {
     response: {

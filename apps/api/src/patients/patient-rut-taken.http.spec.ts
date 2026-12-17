@@ -111,6 +111,7 @@ describe('a repeated patient RUT over HTTP', () => {
     firstName: 'Ada',
     lastName: 'Lovelace',
     dateOfBirth: '1990-01-01',
+    sex: 'FEMALE' as const,
   };
   const taken = {
     status: 409,

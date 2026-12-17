@@ -1090,6 +1090,7 @@ postgres15(
           firstName: 'New',
           lastName: 'Sim',
           dateOfBirth: '1990-01-01',
+          sex: 'FEMALE',
         };
         const slot = (patientId: string) => ({
           patientId,
