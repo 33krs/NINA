@@ -12,6 +12,7 @@ import { OdontogramModule } from './modules/odontogram/odontogram.module';
 import { ImmunizationModule } from './modules/immunization/immunization.module';
 import { SimulatedImmunizationModule } from './modules/immunization/simulated-immunization.module';
 import { VitalSignsModule } from './modules/vital-signs/vital-signs.module';
+import { HealthControlsModule } from './modules/health-controls/health-controls.module';
 import { validationException } from './common/validation-exception';
 import { RejectNullBytesPipe } from './common/reject-null-bytes.pipe';
 import { HttpExceptionFilter } from './common/http-exception.filter';
@@ -34,6 +35,7 @@ import {
     SimulatedImmunizationModule,
     ImmunizationModule,
     VitalSignsModule,
+    HealthControlsModule,
   ],
   controllers: [AppController, CurrentAccountController],
   providers: [
