@@ -9,7 +9,15 @@ import type { PatientListParams } from './query-keys.ts';
 /** A patient as GET /patients answers it. */
 export interface Patient {
   id: string;
-  rut: string;
+  identificationType: IdentificationType;
+  /** Only a RUN patient has one. */
+  rut: string | null;
+  /** The mother of a newborn without RUN. */
+  motherId: string | null;
+  foreignDocumentNumber: string | null;
+  foreignDocumentCountry: string | null;
+  /** Null for patients created before the sex was recorded. */
+  sex: Sex | null;
   firstName: string;
   lastName: string;
   /** An ISO 8601 timestamp: the day of birth at midnight UTC. */
@@ -96,9 +104,52 @@ export const SEX_OPTIONS: ReadonlyArray<{ value: Sex; label: string }> = [
   { value: 'INDETERMINATE', label: 'Indeterminado' },
 ];
 
+/** Shown for a patient whose sex was never recorded. */
+export function sexLabel(sex: Sex | null): string {
+  return (
+    SEX_OPTIONS.find((option) => option.value === sex)?.label ?? 'Sin registrar'
+  );
+}
+
+/** How a patient is identified, as in RAYEN's admission (docs/patient-identification.md). */
+export type IdentificationType = 'RUN' | 'NEWBORN_NO_RUN' | 'FOREIGN_NO_RUN';
+
+export const IDENTIFICATION_OPTIONS: ReadonlyArray<{
+  value: IdentificationType;
+  label: string;
+}> = [
+  { value: 'RUN', label: 'Con RUN' },
+  { value: 'NEWBORN_NO_RUN', label: 'Recién nacido sin RUN' },
+  { value: 'FOREIGN_NO_RUN', label: 'Extranjero sin RUN' },
+];
+
+/** The longest foreign document number the API accepts. */
+export const FOREIGN_DOCUMENT_MAX_LENGTH = 30;
+
+/** The identification shown next to a patient's name. */
+export function patientIdentification(
+  patient: Pick<
+    Patient,
+    | 'identificationType'
+    | 'rut'
+    | 'foreignDocumentNumber'
+    | 'foreignDocumentCountry'
+  >,
+): string {
+  if (patient.identificationType === 'NEWBORN_NO_RUN')
+    return 'Recién nacido sin RUN';
+  if (patient.identificationType === 'FOREIGN_NO_RUN')
+    return `Extranjero sin RUN · documento ${patient.foreignDocumentNumber} (${patient.foreignDocumentCountry})`;
+  return `RUT ${patient.rut}`;
+}
+
 /** What the create form collects. The API derives everything else. */
 export interface PatientFormValues {
+  identificationType: IdentificationType;
   rut: string;
+  motherId: string;
+  foreignDocumentNumber: string;
+  foreignDocumentCountry: string;
   firstName: string;
   lastName: string;
   dateOfBirth: string;
@@ -106,8 +157,39 @@ export interface PatientFormValues {
   sex: Sex | '';
 }
 
-/** The body of POST /patients: no simulated flag and no family. */
-export type CreatePatientInput = Omit<PatientFormValues, 'sex'> & { sex: Sex };
+export const EMPTY_PATIENT_FORM: PatientFormValues = {
+  identificationType: 'RUN',
+  rut: '',
+  motherId: '',
+  foreignDocumentNumber: '',
+  foreignDocumentCountry: '',
+  firstName: '',
+  lastName: '',
+  dateOfBirth: '',
+  sex: '',
+};
+
+interface PersonInput {
+  firstName: string;
+  lastName: string;
+  dateOfBirth: string;
+  sex: Sex;
+}
+
+/**
+ * The body of POST /patients: no simulated flag and no family, and only the
+ * identifier of the chosen type. A RUN patient sends no type, as before.
+ */
+export type CreatePatientInput = PersonInput &
+  (
+    | { rut: string }
+    | { identificationType: 'NEWBORN_NO_RUN'; motherId: string }
+    | {
+        identificationType: 'FOREIGN_NO_RUN';
+        foreignDocumentNumber: string;
+        foreignDocumentCountry: string;
+      }
+  );
 
 export type PatientFormErrors = Partial<
   Record<keyof PatientFormValues, string>
@@ -145,23 +227,47 @@ function isCalendarDate(text: string): boolean {
 export function validatePatientForm(
   values: PatientFormValues,
 ): PatientFormResult {
+  const type = values.identificationType ?? 'RUN';
   const sex = SEX_OPTIONS.find((option) => option.value === values.sex)?.value;
-  const input = {
-    rut: values.rut.trim(),
+  const errors: PatientFormErrors = {};
+  let identification: Record<string, string> = {};
+  if (type === 'RUN') {
+    identification = { rut: values.rut.trim() };
+    if (!identification.rut) errors.rut = 'Ingresa el RUT.';
+  } else if (type === 'NEWBORN_NO_RUN') {
+    identification = { identificationType: type, motherId: values.motherId };
+    if (!values.motherId) errors.motherId = 'Elige a la madre.';
+  } else {
+    const number = values.foreignDocumentNumber.trim();
+    const country = values.foreignDocumentCountry.trim().toUpperCase();
+    identification = {
+      identificationType: type,
+      foreignDocumentNumber: number,
+      foreignDocumentCountry: country,
+    };
+    if (!number)
+      errors.foreignDocumentNumber = 'Ingresa el número de documento.';
+    else if (number.length > FOREIGN_DOCUMENT_MAX_LENGTH)
+      errors.foreignDocumentNumber = `El documento tiene como máximo ${FOREIGN_DOCUMENT_MAX_LENGTH} caracteres.`;
+    if (!/^[A-Z]{2}$/.test(country))
+      errors.foreignDocumentCountry =
+        'Ingresa el país del documento con dos letras, por ejemplo PE.';
+  }
+  const person = {
     firstName: values.firstName.trim(),
     lastName: values.lastName.trim(),
     dateOfBirth: values.dateOfBirth.trim(),
-    sex,
   };
-  const errors: PatientFormErrors = {};
-  if (!input.rut) errors.rut = 'Ingresa el RUT.';
-  if (!input.firstName) errors.firstName = 'Ingresa los nombres.';
-  if (!input.lastName) errors.lastName = 'Ingresa los apellidos.';
-  if (!isCalendarDate(input.dateOfBirth))
+  if (!person.firstName) errors.firstName = 'Ingresa los nombres.';
+  if (!person.lastName) errors.lastName = 'Ingresa los apellidos.';
+  if (!isCalendarDate(person.dateOfBirth))
     errors.dateOfBirth = 'Ingresa una fecha de nacimiento válida.';
   if (!sex) errors.sex = 'Elige el sexo.';
   return Object.keys(errors).length === 0 && sex
-    ? { ok: true, input: { ...input, sex } }
+    ? {
+        ok: true,
+        input: { ...identification, ...person, sex } as CreatePatientInput,
+      }
     : { ok: false, errors };
 }
 
@@ -170,10 +276,14 @@ export function createPatientFailureMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === 'PATIENT_RUT_TAKEN')
       return 'Ya existe un paciente con ese RUT.';
+    if (error.code === 'PATIENT_DOCUMENT_TAKEN')
+      return 'Ya existe un paciente con ese documento extranjero.';
+    if (error.code === 'INVALID_MOTHER_REFERENCE')
+      return 'La madre elegida no es un paciente simulado registrado.';
     if (error.status === 400)
       return 'Revisa los datos del formulario e inténtalo de nuevo.';
   }
   if (error instanceof SubmissionUnconfirmedError)
-    return 'No se pudo confirmar si el paciente quedó registrado. Busca su RUT antes de intentarlo de nuevo.';
+    return 'No se pudo confirmar si el paciente quedó registrado. Búscalo antes de intentarlo de nuevo.';
   return 'No se pudo crear el paciente. Inténtalo de nuevo.';
 }

@@ -1,10 +1,16 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
   createPatientFailureMessage,
+  EMPTY_PATIENT_FORM,
+  IDENTIFICATION_OPTIONS,
+  PATIENT_SEARCH_MAX_LENGTH,
+  patientIdentification,
+  patientListParams,
+  patientsPath,
   validatePatientForm,
   type CreatePatientInput,
   type Patient,
@@ -16,13 +22,99 @@ import { generatePracticeRut } from '@/lib/practice-rut';
 import { queryKeys } from '@/lib/query-keys';
 import { usePatientStore } from '@/stores/patient-store';
 
-const EMPTY: PatientFormValues = {
-  rut: '',
-  firstName: '',
-  lastName: '',
-  dateOfBirth: '',
-  sex: '',
-};
+const EMPTY = EMPTY_PATIENT_FORM;
+
+/**
+ * Finds the mother of a newborn without RUN among the simulated patients: the
+ * first page of a search, as the agenda offers patients to reserve for.
+ */
+function MotherPicker({
+  value,
+  error,
+  disabled,
+  onChange,
+}: Readonly<{
+  value: string;
+  error?: string;
+  disabled: boolean;
+  onChange: (motherId: string) => void;
+}>) {
+  const [text, setText] = useState('');
+  const [search, setSearch] = useState<string | null>(null);
+  const params = patientListParams(search ?? '', 1);
+  const found = useQuery({
+    queryKey: queryKeys.patients.list(params),
+    queryFn: () => getApiClient().getPage<Patient>(patientsPath(params)),
+    enabled: search !== null,
+  });
+
+  return (
+    <fieldset
+      className="flex flex-col gap-2"
+      aria-describedby={error ? 'motherId-error' : undefined}
+    >
+      <legend>Madre</legend>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-1 flex-col gap-1">
+          Buscar a la madre por RUT o nombre
+          <input
+            type="search"
+            name="motherSearch"
+            value={text}
+            maxLength={PATIENT_SEARCH_MAX_LENGTH}
+            disabled={disabled}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              // Enter searches here instead of submitting the whole form.
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                setSearch(text);
+              }
+            }}
+            className="rounded border px-3 py-2"
+          />
+        </label>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => setSearch(text)}
+          className="rounded border px-3 py-2"
+        >
+          Buscar madre
+        </button>
+      </div>
+      {found.isError && (
+        <p role="alert" className="text-red-700">
+          No se pudieron cargar los pacientes.
+        </p>
+      )}
+      {found.data &&
+        (found.data.items.length === 0 ? (
+          <p>No hay pacientes que coincidan con la búsqueda.</p>
+        ) : (
+          found.data.items.map((patient) => (
+            <label key={patient.id} className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="motherId"
+                value={patient.id}
+                checked={value === patient.id}
+                disabled={disabled}
+                onChange={() => onChange(patient.id)}
+              />
+              {patient.lastName}, {patient.firstName} ·{' '}
+              {patientIdentification(patient)}
+            </label>
+          ))
+        ))}
+      {error && (
+        <span id="motherId-error" className="text-sm text-red-700">
+          {error}
+        </span>
+      )}
+    </fieldset>
+  );
+}
 
 /** Registers a simulated patient. The form has no control for the simulated flag: the API forces it. */
 export function PatientCreateForm() {
@@ -46,7 +138,7 @@ export function PatientCreateForm() {
   });
 
   function field(
-    name: Exclude<keyof PatientFormValues, 'sex'>,
+    name: Exclude<keyof PatientFormValues, 'sex' | 'identificationType'>,
     label: string,
     type = 'text',
   ) {
@@ -96,21 +188,65 @@ export function PatientCreateForm() {
         <strong>Usa solo datos ficticios.</strong> No cargues datos de personas
         reales: esta aplicación es de práctica.
       </p>
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="flex-1">{field('rut', 'RUT')}</div>
-        <button
-          type="button"
+      <label className="flex flex-col gap-1">
+        Identificación
+        <select
+          name="identificationType"
+          value={values.identificationType}
           disabled={create.isPending}
-          onClick={() => {
-            setValues({ ...values, rut: generatePracticeRut() });
-            setErrors({ ...errors, rut: undefined });
+          onChange={(event) => {
+            setValues({
+              ...values,
+              identificationType: event.target
+                .value as PatientFormValues['identificationType'],
+            });
+            setErrors({});
             setCreated(null);
           }}
           className="rounded border px-3 py-2"
         >
-          Generar RUT de práctica
-        </button>
-      </div>
+          {IDENTIFICATION_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {values.identificationType === 'NEWBORN_NO_RUN' && (
+        <MotherPicker
+          value={values.motherId}
+          error={errors.motherId}
+          disabled={create.isPending}
+          onChange={(motherId) => {
+            setValues({ ...values, motherId });
+            setErrors({ ...errors, motherId: undefined });
+            setCreated(null);
+          }}
+        />
+      )}
+      {values.identificationType === 'FOREIGN_NO_RUN' && (
+        <>
+          {field('foreignDocumentNumber', 'Número de documento extranjero')}
+          {field('foreignDocumentCountry', 'País del documento (dos letras)')}
+        </>
+      )}
+      {values.identificationType === 'RUN' && (
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="flex-1">{field('rut', 'RUT')}</div>
+          <button
+            type="button"
+            disabled={create.isPending}
+            onClick={() => {
+              setValues({ ...values, rut: generatePracticeRut() });
+              setErrors({ ...errors, rut: undefined });
+              setCreated(null);
+            }}
+            className="rounded border px-3 py-2"
+          >
+            Generar RUT de práctica
+          </button>
+        </div>
+      )}
       {field('firstName', 'Nombres')}
       {field('lastName', 'Apellidos')}
       {field('dateOfBirth', 'Fecha de nacimiento', 'date')}

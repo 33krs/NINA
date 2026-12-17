@@ -24,8 +24,9 @@ import {
   type Encounter,
   type Immunization,
   type PatientDetail,
+  patientSheetHref,
 } from '@/lib/patient-record';
-import { pageSummary } from '@/lib/patients';
+import { pageSummary, patientIdentification, sexLabel } from '@/lib/patients';
 import { queryKeys, type PageParams } from '@/lib/query-keys';
 import {
   patientHealthControlsPath,
@@ -92,12 +93,21 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
       <Block title="Datos personales">
         <Fields
           rows={[
-            ['RUT', patient.data.rut],
+            ['Identificación', patientIdentification(patient.data)],
             ['Nombres', patient.data.firstName],
             ['Apellidos', patient.data.lastName],
             ['Fecha de nacimiento', formatDay(patient.data.dateOfBirth)],
+            ['Sexo', sexLabel(patient.data.sex)],
           ]}
         />
+        {patient.data.motherId && (
+          <a
+            href={patientSheetHref(patient.data.motherId)}
+            className="self-start text-blue-700 underline"
+          >
+            Ver ficha de la madre
+          </a>
+        )}
       </Block>
 
       <Block title="Familia">
