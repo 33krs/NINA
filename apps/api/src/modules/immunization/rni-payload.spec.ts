@@ -3,7 +3,11 @@ import { describe, expect, it } from '@jest/globals';
 import Ajv from 'ajv';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { RNI_PAYLOAD_SCHEMA, buildRniPayload } from './rni-payload';
+import {
+  RNI_PAYLOAD_SCHEMA,
+  RNI_PAYLOAD_SCHEMA_V2,
+  buildRniPayload,
+} from './rni-payload';
 
 // The schema lives in the documentation only, so the code is checked against
 // exactly what the document promises.
@@ -19,9 +23,9 @@ const block = (heading: string, fence: string) => {
   if (!match) throw new Error(`no ${fence} block under ${heading}`);
   return JSON.parse(match[1]) as Record<string, unknown>;
 };
-const validate = new Ajv({ allErrors: true, strict: true }).compile(
-  block('## JSON Schema', 'json'),
-);
+const ajv = new Ajv({ allErrors: true, strict: true });
+const validate = ajv.compile(block('## JSON Schema', 'json'));
+const validateV2 = ajv.compile(block('## JSON Schema, version 2', 'json'));
 
 const immunization = {
   id: '0b6f8c1e-6a8e-4f7e-9d43-2c1a5e9b7f10',
@@ -34,6 +38,25 @@ const patient = {
   firstName: 'Ana',
   lastName: 'Muñoz',
   dateOfBirth: new Date('1990-05-20T00:00:00.000Z'),
+  identificationType: 'RUN' as const,
+  motherId: null,
+  foreignDocumentNumber: null,
+  foreignDocumentCountry: null,
+};
+const MOTHER = '5e2b7a1c-0f3d-4b8a-9c6e-1d2f3a4b5c6d';
+const newborn = {
+  ...patient,
+  rut: null,
+  identificationType: 'NEWBORN_NO_RUN' as const,
+  motherId: MOTHER,
+  dateOfBirth: new Date('2026-03-01T00:00:00.000Z'),
+};
+const foreigner = {
+  ...patient,
+  rut: null,
+  identificationType: 'FOREIGN_NO_RUN' as const,
+  foreignDocumentNumber: 'AB123456',
+  foreignDocumentCountry: 'PE',
 };
 
 describe('buildRniPayload', () => {
@@ -64,12 +87,77 @@ describe('buildRniPayload', () => {
     );
   });
 
+  it('builds version 2 for a newborn without RUN, identified by the mother', () => {
+    expect(buildRniPayload(immunization, newborn)).toEqual({
+      schema: 'nina.rni-simulated/v2',
+      simulated: true,
+      immunization,
+      patient: {
+        id: patient.id,
+        identification: { type: 'NEWBORN_NO_RUN', motherId: MOTHER },
+        firstName: 'Ana',
+        lastName: 'Muñoz',
+        dateOfBirth: '2026-03-01',
+      },
+    });
+    expect(RNI_PAYLOAD_SCHEMA_V2).toBe('nina.rni-simulated/v2');
+  });
+
+  it('builds version 2 for a foreigner without RUN, identified by the document', () => {
+    expect(buildRniPayload(immunization, foreigner).patient).toEqual({
+      id: patient.id,
+      identification: {
+        type: 'FOREIGN_NO_RUN',
+        documentNumber: 'AB123456',
+        documentCountry: 'PE',
+      },
+      firstName: 'Ana',
+      lastName: 'Muñoz',
+      dateOfBirth: '1990-05-20',
+    });
+  });
+
+  it('refuses a RUN patient without a RUT instead of building an empty RUN', () => {
+    expect(() =>
+      buildRniPayload(immunization, { ...patient, rut: null }),
+    ).toThrow(/RUN patient without a RUT/);
+  });
+
   it('copies its inputs, so a later change to them does not reach the payload', () => {
     const source = { ...immunization };
     const payload = buildRniPayload(source, patient);
     source.vaccineCode = 'changed';
 
     expect(payload.immunization.vaccineCode).toBe('practice-vaccine');
+  });
+});
+
+describe('the version 2 schema documented in docs/rni-payload.md', () => {
+  it('accepts the payloads of patients without RUN and the documented example', () => {
+    expect(validateV2(buildRniPayload(immunization, newborn))).toBe(true);
+    expect(validateV2(buildRniPayload(immunization, foreigner))).toBe(true);
+    expect(validateV2(block('## Example, version 2', 'text'))).toBe(true);
+  });
+
+  it('rejects a version 1 payload, a RUN in version 2 and an identification of the wrong shape', () => {
+    const v2 = () =>
+      JSON.parse(JSON.stringify(buildRniPayload(immunization, newborn))) as {
+        patient: Record<string, unknown>;
+      };
+    const withRun = v2();
+    withRun.patient.run = '11111111-1';
+    const mixed = v2();
+    (mixed.patient.identification as Record<string, unknown>).documentNumber =
+      'AB1';
+    const lowerCountry = JSON.parse(
+      JSON.stringify(buildRniPayload(immunization, foreigner)),
+    ) as { patient: { identification: Record<string, unknown> } };
+    lowerCountry.patient.identification.documentCountry = 'pe';
+
+    expect(validateV2(buildRniPayload(immunization, patient))).toBe(false);
+    expect(validateV2(withRun)).toBe(false);
+    expect(validateV2(mixed)).toBe(false);
+    expect(validateV2(lowerCountry)).toBe(false);
   });
 });
 

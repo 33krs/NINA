@@ -22,6 +22,10 @@ describe('SimulatedImmunizationModule', () => {
               firstName: 'Ana',
               lastName: 'Muñoz',
               dateOfBirth: new Date('1990-05-20T00:00:00.000Z'),
+              identificationType: 'RUN',
+              motherId: null,
+              foreignDocumentNumber: null,
+              foreignDocumentCountry: null,
             },
           ]
         : [],

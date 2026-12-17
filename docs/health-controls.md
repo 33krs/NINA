@@ -24,9 +24,14 @@ A definition may have a **score**. A function computes it from the answers, and 
 
 ## Who is offered a control
 
-A control is offered according to the patient's age, in full years, between `minAgeYears` and `maxAgeYears` (both inclusive). New records always use the latest version of a control.
+A control is offered according to:
 
-RAYEN also filters by sex and by the professional's instrument. NINA has no patient sex field and no instruments, so it filters by age only. This is a known gap.
+- **Age:** the patient's age in full years, between `minAgeYears` and `maxAgeYears` (both inclusive).
+- **Sex:** a definition may list `sexes`; it is then offered only to patients of those sexes. A patient without a registered sex (created before sex was recorded, `docs/patient-identification.md`) is offered only controls without `sexes`.
+
+New records always use the latest version of a control.
+
+RAYEN also filters by the professional's instrument. NINA has no instruments, so that filter is a known gap.
 
 ## Endpoints
 

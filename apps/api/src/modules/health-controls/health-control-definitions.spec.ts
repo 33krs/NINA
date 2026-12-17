@@ -229,10 +229,44 @@ describe('age and applicability', () => {
   });
 });
 
+describe('sex', () => {
+  const today = new Date('2026-12-16T12:00:00.000Z');
+  const adult = new Date('1990-01-01T00:00:00.000Z');
+  const womenOnly: HealthControlDefinition = {
+    ...SAMPLE,
+    sexes: ['FEMALE'],
+  };
+
+  it('offers a control limited by sex only to a patient of that sex', () => {
+    expect(appliesTo(womenOnly, adult, today, 'FEMALE')).toBe(true);
+    expect(appliesTo(womenOnly, adult, today, 'MALE')).toBe(false);
+    expect(appliesTo(womenOnly, adult, today, 'INDETERMINATE')).toBe(false);
+  });
+
+  it('offers a patient without a registered sex only controls without a sex filter', () => {
+    expect(appliesTo(womenOnly, adult, today, null)).toBe(false);
+    expect(appliesTo(SAMPLE, adult, today, null)).toBe(true);
+  });
+
+  it('still applies the age range to a control limited by sex', () => {
+    expect(
+      appliesTo(
+        womenOnly,
+        new Date('2010-01-01T00:00:00.000Z'),
+        today,
+        'FEMALE',
+      ),
+    ).toBe(false);
+  });
+});
+
 describe('publicDefinition', () => {
   it('exposes everything but the score function', () => {
     const shown = publicDefinition(SAMPLE);
 
+    expect(publicDefinition({ ...SAMPLE, sexes: ['MALE'] }).sexes).toEqual([
+      'MALE',
+    ]);
     expect(shown.score).toEqual({
       label: 'Points',
       results: SAMPLE.score?.results,
@@ -266,6 +300,10 @@ describe('the registry', () => {
           expect(values.length).toBeGreaterThan(1);
           expect(new Set(values).size).toBe(values.length);
         }
+      if (definition.sexes) {
+        expect(definition.sexes.length).toBeGreaterThan(0);
+        expect(new Set(definition.sexes).size).toBe(definition.sexes.length);
+      }
       const mins = definition.score?.results.map((band) => band.min) ?? [];
       expect(mins).toEqual([...mins].sort((a, b) => a - b));
       if (mins.length) expect(mins[0]).toBe(0);

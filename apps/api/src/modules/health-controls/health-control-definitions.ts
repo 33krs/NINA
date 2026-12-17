@@ -1,4 +1,5 @@
 import type { ValidationDetail } from '../../common/validation-exception';
+import type { SexValue } from '../../patients/patient-identification';
 
 /**
  * The health control engine (docs/health-controls.md). A control is defined in
@@ -58,6 +59,11 @@ export interface HealthControlDefinition {
   minAgeYears?: number;
   /** Offered up to this age, in full years (inclusive). */
   maxAgeYears?: number;
+  /**
+   * Offered only to patients of these sexes; to every sex when absent. A
+   * patient without a registered sex is offered only controls without it.
+   */
+  sexes?: readonly SexValue[];
   fields: readonly FieldDefinition[];
   score?: {
     label: string;
@@ -216,16 +222,19 @@ export function ageInYears(dateOfBirth: Date, today: Date): number {
   return age;
 }
 
-/** Whether a patient of this date of birth is offered the control today. */
+/** Whether a patient of this date of birth and sex is offered the control today. */
 export function appliesTo(
   definition: HealthControlDefinition,
   dateOfBirth: Date,
   today: Date,
+  sex: SexValue | null = null,
 ): boolean {
   const age = ageInYears(dateOfBirth, today);
   return (
     (definition.minAgeYears === undefined || age >= definition.minAgeYears) &&
-    (definition.maxAgeYears === undefined || age <= definition.maxAgeYears)
+    (definition.maxAgeYears === undefined || age <= definition.maxAgeYears) &&
+    (definition.sexes === undefined ||
+      (sex !== null && definition.sexes.includes(sex)))
   );
 }
 
