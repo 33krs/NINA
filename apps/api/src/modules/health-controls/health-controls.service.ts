@@ -73,7 +73,9 @@ export class HealthControlsService {
   async available(patientId: string, today = new Date()) {
     const patient = await this.requireSimulatedPatient(patientId);
     return latestDefinitions()
-      .filter((definition) => appliesTo(definition, patient.dateOfBirth, today))
+      .filter((definition) =>
+        appliesTo(definition, patient.dateOfBirth, today, patient.sex),
+      )
       .map(publicDefinition);
   }
 
@@ -99,7 +101,7 @@ export class HealthControlsService {
     // A real patient behaves as absent. No code path turns a simulated patient
     // back into a real one, and the database refuses a record of a real one.
     const patient = await this.requireSimulatedPatient(patientId);
-    if (!appliesTo(definition, patient.dateOfBirth, today))
+    if (!appliesTo(definition, patient.dateOfBirth, today, patient.sex))
       refuse([
         {
           field: 'definitionId',
@@ -170,7 +172,7 @@ export class HealthControlsService {
   private async requireSimulatedPatient(patientId: string) {
     const patient = await this.prisma.patient.findUnique({
       where: { id: patientId, isSimulated: true },
-      select: { id: true, dateOfBirth: true },
+      select: { id: true, dateOfBirth: true, sex: true },
     });
     if (!patient)
       throw new NotFoundException(

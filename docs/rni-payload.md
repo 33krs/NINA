@@ -17,7 +17,7 @@ RNI or to any other external system.
 
 | Field | Content |
 | --- | --- |
-| `schema` | Always `nina.rni-simulated/v1`. A future change of shape gets a new identifier. |
+| `schema` | `nina.rni-simulated/v1` for a patient with a RUN. A patient without RUN gets `nina.rni-simulated/v2` (below). A future change of shape gets a new identifier. |
 | `simulated` | Always `true`: the patient and the record are simulated. |
 | `immunization.id` | The id of the `SimulatedImmunization` row. |
 | `immunization.vaccineCode` | The vaccine code as registered. |
@@ -86,6 +86,105 @@ file, so the document and the code cannot drift apart.
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "run": { "type": "string", "minLength": 1 },
+        "firstName": { "type": "string" },
+        "lastName": { "type": "string" },
+        "dateOfBirth": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+      }
+    }
+  }
+}
+```
+
+## Version 2: patients without RUN
+
+A newborn or a foreigner registered without RUN (`docs/patient-identification.md`) has no RUN to report, so their payload is `nina.rni-simulated/v2`. It is version 1 with `patient.run` replaced by `patient.identification`:
+
+| `patient.identification` | Content |
+| --- | --- |
+| `{ "type": "NEWBORN_NO_RUN", "motherId": … }` | The id of the mother, another simulated patient. |
+| `{ "type": "FOREIGN_NO_RUN", "documentNumber": …, "documentCountry": … }` | The foreign document and its ISO 3166-1 alpha-2 country. |
+
+A patient with a RUN still gets version 1, exactly as before, and no stored payload is ever rewritten: a newborn who later gets a RUN keeps the version 2 payloads of the immunizations registered before. A reader of `payloadRNI` therefore handles both versions, told apart by `schema`.
+
+## Example, version 2
+
+```text
+{
+  "schema": "nina.rni-simulated/v2",
+  "simulated": true,
+  "immunization": {
+    "id": "0b6f8c1e-6a8e-4f7e-9d43-2c1a5e9b7f10",
+    "vaccineCode": "practice-vaccine",
+    "dateAdministered": "2026-03-14"
+  },
+  "patient": {
+    "id": "7c1d2f9a-3b4e-4c5d-8e6f-9a0b1c2d3e4f",
+    "identification": {
+      "type": "NEWBORN_NO_RUN",
+      "motherId": "5e2b7a1c-0f3d-4b8a-9c6e-1d2f3a4b5c6d"
+    },
+    "firstName": "Ana",
+    "lastName": "Muñoz",
+    "dateOfBirth": "2026-03-01"
+  }
+}
+```
+
+## JSON Schema, version 2
+
+```json
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "nina.rni-simulated/v2",
+  "title": "NINA simulated RNI payload, patient without RUN",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "simulated", "immunization", "patient"],
+  "properties": {
+    "schema": { "const": "nina.rni-simulated/v2" },
+    "simulated": { "const": true },
+    "immunization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "vaccineCode", "dateAdministered"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "vaccineCode": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "dateAdministered": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
+      }
+    },
+    "patient": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "identification", "firstName", "lastName", "dateOfBirth"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "identification": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "motherId"],
+              "properties": {
+                "type": { "const": "NEWBORN_NO_RUN" },
+                "motherId": { "type": "string", "minLength": 1 }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "documentNumber", "documentCountry"],
+              "properties": {
+                "type": { "const": "FOREIGN_NO_RUN" },
+                "documentNumber": { "type": "string", "minLength": 1, "maxLength": 30 },
+                "documentCountry": { "type": "string", "pattern": "^[A-Z]{2}$" }
+              }
+            }
+          ]
+        },
         "firstName": { "type": "string" },
         "lastName": { "type": "string" },
         "dateOfBirth": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }

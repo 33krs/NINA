@@ -78,7 +78,9 @@ export class SimulatedImmunizationPostgresRepository implements SimulatedImmuniz
   ): Promise<RegisteredImmunization> {
     return this.database.transaction(async (tx) => {
       const [patient] = await tx.queryPayloadPatient(Prisma.sql`
-        SELECT "id", "rut", "firstName", "lastName", "dateOfBirth"
+        SELECT "id", "rut", "firstName", "lastName", "dateOfBirth",
+          "identificationType"::text AS "identificationType", "motherId",
+          "foreignDocumentNumber", "foreignDocumentCountry"
         FROM "Patient" WHERE "id" = ${input.patientId} AND "isSimulated" = true
       `);
       if (!patient)
