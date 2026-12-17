@@ -1051,6 +1051,9 @@ async function main() {
           AND (SELECT count(*) FROM "Encounter" WHERE "patientId" = '${fixtures.patient.id}' AND "appointmentId" = '${fixtures.openAppointments[0].id}' AND "date" = '2026-02-02T14:00:00.000Z' AND "soapSubjective" = 'Guardado lento' AND "status" = 'COMPLETED' AND "soapPlan" IS NULL) = 1
           AND (SELECT count(*) FROM "Encounter" WHERE "patientId" = '${fixtures.patient.id}' AND "appointmentId" = '${fixtures.openAppointments[1].id}' AND "date" = '2026-02-01T14:00:00.000Z' AND "soapSubjective" = 'Segunda abierta' AND "soapObjective" = 'Objetivo de esta pestaña' AND "soapPlan" = 'Plan de la otra pestaña' AND "status" = 'COMPLETED') = 1
           AND (SELECT count(*) FROM "VitalSignsReading") = 2
+          AND (SELECT count(*) FROM "HealthControlRecord") = 2
+          AND (SELECT count(*) FROM "HealthControlRecord" WHERE "patientId" = '${fixtures.patient.id}' AND "patientSimulated" = true AND "recordedById" = '${fixtures.user.id}' AND "encounterId" IS NULL AND "definitionId" = 'practice-adult' AND "definitionVersion" = 1 AND "answers" = '{"smoker": true, "physicalActivity": "NONE", "symptoms": ["DYSPNEA"], "waistCm": 92.5, "nextControlDate": "2027-06-16", "notes": "Control de prueba"}'::jsonb) = 1
+          AND (SELECT count(*) FROM "HealthControlRecord" WHERE "patientId" = '${fixtures.patient.id}' AND "encounterId" IS NULL AND "answers" = '{"smoker": false, "physicalActivity": "REGULAR"}'::jsonb) = 1
           AND (SELECT count(*) FROM "VitalSignsReading" WHERE "patientId" = '${fixtures.patient.id}' AND "patientSimulated" = true AND "recordedById" = '${fixtures.user.id}' AND "encounterId" IS NULL AND "systolicMmHg" = 150 AND "diastolicMmHg" = 95 AND "heartRateBpm" = 110 AND "temperatureC" = 38.5 AND "temperatureSite" = 'AXILLARY' AND "weightKg" = 70.25 AND "heightCm" = 175.5) = 1
           AND (SELECT count(*) FROM "VitalSignsReading" r JOIN "Encounter" e ON e.id = r."encounterId" WHERE r."patientId" = '${fixtures.patient.id}' AND r."recordedById" = '${fixtures.user.id}' AND e."appointmentId" = '${fixtures.openAppointments[1].id}' AND r."heartRateBpm" = 72 AND r."systolicMmHg" IS NULL) = 1
           AND (SELECT count(*) FROM "Encounter") = 3
@@ -1060,7 +1063,7 @@ async function main() {
         assert.equal(
           proof,
           't',
-          'Expected simulated record, audit, refresh, two revoked sessions, the edited encounter, the two encounters of the held save (one completed elsewhere, its refused edit not stored; the other holding what two tabs saved, each its own section, and completed elsewhere after a vital signs reading was saved inside it), the two vital signs readings (the saturation of 101 and the save into the completed encounter not stored) and one created practice patient',
+          'Expected simulated record, audit, refresh, two revoked sessions, the edited encounter, the two encounters of the held save (one completed elsewhere, its refused edit not stored; the other holding what two tabs saved, each its own section, and completed elsewhere after a vital signs reading was saved inside it), the two vital signs readings (the saturation of 101 and the save into the completed encounter not stored), the two health control records (the yes/no answered as text not stored) and one created practice patient',
         );
         console.log('SIMULATION_REAL_BROWSER_PASSED');
       }
