@@ -28,12 +28,18 @@ import {
 import { pageSummary } from '@/lib/patients';
 import { queryKeys, type PageParams } from '@/lib/query-keys';
 import {
+  patientHealthControlsPath,
+  type HealthControlRecord,
+} from '@/lib/health-controls';
+import {
   alertLabel,
   patientVitalSignsPath,
   readingSummary,
   type VitalSignsReading,
 } from '@/lib/vital-signs';
 import { EncounterForm } from './encounter-form';
+import { HealthControlRecorder } from './health-control-form';
+import { HealthControlRecords } from './health-control-records';
 import { OdontogramBlock } from './odontogram-block';
 import { Pager } from './pager';
 import { useKeptPage } from './use-kept-page';
@@ -46,6 +52,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
   const [editing, setEditing] = useState<string | null>(null);
   // A reading of vital signs taken outside any encounter.
   const [recordingVitals, setRecordingVitals] = useState(false);
+  const [recordingControl, setRecordingControl] = useState(false);
   const patient = useQuery({
     queryKey: queryKeys.patients.detail(id),
     queryFn: () => getApiClient().get<PatientDetail>(patientDetailPath(id)),
@@ -157,6 +164,32 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
         {(items) => <VitalSignsList items={items} />}
       </PagedBlock>
 
+      <PagedBlock<HealthControlRecord>
+        title="Controles de salud"
+        empty="Sin controles de salud registrados."
+        failure="No se pudieron cargar los controles de salud."
+        queryKey={(params) => queryKeys.healthControls.forPatient(id, params)}
+        path={(params) => patientHealthControlsPath(id, params)}
+        actions={
+          recordingControl ? (
+            <HealthControlRecorder
+              patientId={id}
+              onDone={() => setRecordingControl(false)}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setRecordingControl(true)}
+              className="self-start rounded border px-3 py-1"
+            >
+              Registrar control de salud
+            </button>
+          )
+        }
+      >
+        {(items) => <HealthControlRecords patientId={id} items={items} />}
+      </PagedBlock>
+
       <PagedBlock<Appointment>
         title="Citas"
         empty="Sin citas registradas."
@@ -251,6 +284,11 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
                     />
                     <VitalSignsForm
                       key={encounter.id}
+                      patientId={id}
+                      encounterId={encounter.id}
+                    />
+                    <HealthControlRecorder
+                      key={`control-${encounter.id}`}
                       patientId={id}
                       encounterId={encounter.id}
                     />
