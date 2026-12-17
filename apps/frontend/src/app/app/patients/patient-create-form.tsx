@@ -10,6 +10,7 @@ import {
   type Patient,
   type PatientFormErrors,
   type PatientFormValues,
+  SEX_OPTIONS,
 } from '@/lib/patients';
 import { generatePracticeRut } from '@/lib/practice-rut';
 import { queryKeys } from '@/lib/query-keys';
@@ -20,6 +21,7 @@ const EMPTY: PatientFormValues = {
   firstName: '',
   lastName: '',
   dateOfBirth: '',
+  sex: '',
 };
 
 /** Registers a simulated patient. The form has no control for the simulated flag: the API forces it. */
@@ -43,7 +45,11 @@ export function PatientCreateForm() {
     },
   });
 
-  function field(name: keyof PatientFormValues, label: string, type = 'text') {
+  function field(
+    name: Exclude<keyof PatientFormValues, 'sex'>,
+    label: string,
+    type = 'text',
+  ) {
     const error = errors[name];
     return (
       <label className="flex flex-col gap-1">
@@ -108,6 +114,37 @@ export function PatientCreateForm() {
       {field('firstName', 'Nombres')}
       {field('lastName', 'Apellidos')}
       {field('dateOfBirth', 'Fecha de nacimiento', 'date')}
+      <label className="flex flex-col gap-1">
+        Sexo
+        <select
+          name="sex"
+          value={values.sex}
+          disabled={create.isPending}
+          aria-invalid={errors.sex ? true : undefined}
+          aria-describedby={errors.sex ? 'sex-error' : undefined}
+          onChange={(event) => {
+            setValues({
+              ...values,
+              sex: event.target.value as PatientFormValues['sex'],
+            });
+            setErrors({ ...errors, sex: undefined });
+            setCreated(null);
+          }}
+          className="rounded border px-3 py-2"
+        >
+          <option value="">Elige una opción</option>
+          {SEX_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        {errors.sex && (
+          <span id="sex-error" className="text-sm text-red-700">
+            {errors.sex}
+          </span>
+        )}
+      </label>
       <button
         type="submit"
         disabled={create.isPending}

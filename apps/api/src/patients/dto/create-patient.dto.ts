@@ -1,15 +1,54 @@
 import {
   IsDateString,
+  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
+  ValidateIf,
 } from 'class-validator';
+import {
+  IDENTIFICATION_TYPES,
+  SEXES,
+  type IdentificationTypeValue,
+  type SexValue,
+} from '../patient-identification';
 
+/**
+ * Each field on its own. Which identifier a type requires, and which it
+ * forbids, is checked by the service (identificationViolations).
+ */
 export class CreatePatientDto {
+  /** RUN when omitted, which is what every client sent before. */
+  @IsOptional()
+  @IsIn(IDENTIFICATION_TYPES)
+  identificationType?: IdentificationTypeValue;
+
+  /** Required for a RUN patient (also when no type is given), as before. */
+  @ValidateIf(
+    (input: CreatePatientDto) =>
+      (input.identificationType ?? 'RUN') === 'RUN' || input.rut !== undefined,
+  )
   @IsString()
   @IsNotEmpty()
-  rut!: string;
+  rut?: string;
+
+  @IsOptional()
+  @IsUUID()
+  motherId?: string;
+
+  /** Trimmed by the service, then 1 to 30 characters. */
+  @IsOptional()
+  @IsString()
+  foreignDocumentNumber?: string;
+
+  @IsOptional()
+  @Matches(/^[A-Z]{2}$/)
+  foreignDocumentCountry?: string;
+
+  @IsIn(SEXES)
+  sex!: SexValue;
 
   @IsString()
   @IsNotEmpty()

@@ -162,6 +162,7 @@ describe('access boundary with verified browser sessions', () => {
     firstName: 'Practice',
     lastName: 'Patient',
     dateOfBirth: '1990-01-01',
+    sex: 'FEMALE' as const,
   };
   const clinicalRoutes: Array<[string, string, unknown, number]> = [
     ['GET', '/patients', undefined, 200],

@@ -111,6 +111,7 @@ describe('patient family link over HTTP', () => {
     firstName: 'Ada',
     lastName: 'Lovelace',
     dateOfBirth: '1990-01-01',
+    sex: 'FEMALE' as const,
   };
   const refusal = (familyId: string) => ({
     status: 400,

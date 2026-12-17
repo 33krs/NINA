@@ -1407,6 +1407,7 @@ try {
       await fill('firstName', 'Ada');
       await fill('lastName', 'Lovelace');
       await fill('dateOfBirth', '1990-01-01');
+      await fill('sex', 'FEMALE');
       await click('Crear paciente');
     };
     await newPatient();

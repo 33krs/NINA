@@ -87,16 +87,27 @@ export function pageShown<T>(
   return current ?? (lastRead?.scope === scope ? lastRead.page : null);
 }
 
+/** ASSUMPTION, as in the API: the values to confirm against the registry NINA imitates. */
+export type Sex = 'FEMALE' | 'MALE' | 'INDETERMINATE';
+
+export const SEX_OPTIONS: ReadonlyArray<{ value: Sex; label: string }> = [
+  { value: 'FEMALE', label: 'Femenino' },
+  { value: 'MALE', label: 'Masculino' },
+  { value: 'INDETERMINATE', label: 'Indeterminado' },
+];
+
 /** What the create form collects. The API derives everything else. */
 export interface PatientFormValues {
   rut: string;
   firstName: string;
   lastName: string;
   dateOfBirth: string;
+  /** Empty until one is chosen. */
+  sex: Sex | '';
 }
 
 /** The body of POST /patients: no simulated flag and no family. */
-export type CreatePatientInput = PatientFormValues;
+export type CreatePatientInput = Omit<PatientFormValues, 'sex'> & { sex: Sex };
 
 export type PatientFormErrors = Partial<
   Record<keyof PatientFormValues, string>
@@ -134,11 +145,13 @@ function isCalendarDate(text: string): boolean {
 export function validatePatientForm(
   values: PatientFormValues,
 ): PatientFormResult {
-  const input: CreatePatientInput = {
+  const sex = SEX_OPTIONS.find((option) => option.value === values.sex)?.value;
+  const input = {
     rut: values.rut.trim(),
     firstName: values.firstName.trim(),
     lastName: values.lastName.trim(),
     dateOfBirth: values.dateOfBirth.trim(),
+    sex,
   };
   const errors: PatientFormErrors = {};
   if (!input.rut) errors.rut = 'Ingresa el RUT.';
@@ -146,8 +159,9 @@ export function validatePatientForm(
   if (!input.lastName) errors.lastName = 'Ingresa los apellidos.';
   if (!isCalendarDate(input.dateOfBirth))
     errors.dateOfBirth = 'Ingresa una fecha de nacimiento válida.';
-  return Object.keys(errors).length === 0
-    ? { ok: true, input }
+  if (!sex) errors.sex = 'Elige el sexo.';
+  return Object.keys(errors).length === 0 && sex
+    ? { ok: true, input: { ...input, sex } }
     : { ok: false, errors };
 }
 

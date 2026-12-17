@@ -109,6 +109,7 @@ describe('the birth date of a patient over HTTP', () => {
       firstName: 'Ada',
       lastName: 'Lovelace',
       dateOfBirth,
+      sex: 'FEMALE',
     });
   const edit = (dateOfBirth: string) =>
     write('PATCH', `/patients/${PATIENT}`, { dateOfBirth });

@@ -236,6 +236,7 @@ const patientBody = JSON.stringify({
   firstName: 'Sim',
   lastName: 'Patient',
   dateOfBirth: '1990-01-01',
+  sex: 'FEMALE' as const,
 });
 
 describe('access boundary with real RS256 access tokens (service doubles)', () => {
