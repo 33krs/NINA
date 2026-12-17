@@ -140,6 +140,44 @@ suite('patient identification against a real database', () => {
     });
   });
 
+  it('a refused RUT assignment leaves the newborn untouched', async () => {
+    const newborn = keep(
+      await service.create({
+        ...names('Waits'),
+        identificationType: 'NEWBORN_NO_RUN',
+        motherId,
+      }),
+    );
+
+    // The mother's RUT is taken.
+    await expect(
+      service.update(newborn.id, { rut: `id-${run}-m` }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      prisma.patient.findUniqueOrThrow({ where: { id: newborn.id } }),
+    ).resolves.toMatchObject({
+      identificationType: 'NEWBORN_NO_RUN',
+      rut: null,
+      motherId,
+    });
+  });
+
+  it('a document freed by a RUT assignment can be registered again', async () => {
+    const document = {
+      identificationType: 'FOREIGN_NO_RUN' as const,
+      foreignDocumentNumber: `F-${run}`,
+      foreignDocumentCountry: 'BO',
+    };
+    const first = keep(
+      await service.create({ ...names('First'), ...document }),
+    );
+    await service.update(first.id, { rut: `id-${run}-f` });
+
+    await expect(
+      service.create({ ...names('Second'), ...document }).then(keep),
+    ).resolves.toMatchObject(document);
+  });
+
   it('the database refuses an identifier that does not match the type', async () => {
     const base = {
       firstName: 'Raw',

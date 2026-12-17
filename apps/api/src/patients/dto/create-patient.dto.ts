@@ -18,10 +18,16 @@ import {
 /**
  * Each field on its own. Which identifier a type requires, and which it
  * forbids, is checked by the service (identificationViolations).
+ *
+ * An absent field is skipped, but an explicit null is validated (and refused),
+ * never passed on to the service as if it were a value.
  */
+const given = (field: keyof CreatePatientDto) => (input: CreatePatientDto) =>
+  input[field] !== undefined;
+
 export class CreatePatientDto {
   /** RUN when omitted, which is what every client sent before. */
-  @IsOptional()
+  @ValidateIf(given('identificationType'))
   @IsIn(IDENTIFICATION_TYPES)
   identificationType?: IdentificationTypeValue;
 
@@ -34,16 +40,17 @@ export class CreatePatientDto {
   @IsNotEmpty()
   rut?: string;
 
-  @IsOptional()
+  @ValidateIf(given('motherId'))
   @IsUUID()
   motherId?: string;
 
   /** Trimmed by the service, then 1 to 30 characters. */
-  @IsOptional()
+  @ValidateIf(given('foreignDocumentNumber'))
   @IsString()
   foreignDocumentNumber?: string;
 
-  @IsOptional()
+  @ValidateIf(given('foreignDocumentCountry'))
+  @IsString()
   @Matches(/^[A-Z]{2}$/)
   foreignDocumentCountry?: string;
 

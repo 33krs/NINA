@@ -165,6 +165,41 @@ describe('patient identification and sex over HTTP', () => {
       });
     });
 
+    it.each([
+      [
+        'foreignDocumentNumber',
+        {
+          identificationType: 'FOREIGN_NO_RUN',
+          foreignDocumentNumber: null,
+          foreignDocumentCountry: 'PE',
+        },
+      ],
+      [
+        'foreignDocumentCountry',
+        {
+          identificationType: 'FOREIGN_NO_RUN',
+          foreignDocumentNumber: 'A1',
+          foreignDocumentCountry: null,
+        },
+      ],
+      [
+        'foreignDocumentNumber',
+        { rut: '12.345.678-5', foreignDocumentNumber: null },
+      ],
+      ['motherId', { identificationType: 'NEWBORN_NO_RUN', motherId: null }],
+      ['identificationType', { identificationType: null, rut: '12.345.678-5' }],
+    ])(
+      'answers 400, never 500, when %s is null',
+      async (field, identification) => {
+        const result = await create({ ...names, ...identification });
+
+        expect(result.status).toBe(400);
+        expect(errorOf(result.body).code).toBe('VALIDATION_FAILED');
+        expect(fields(result.body)).toContain(field);
+        expect(created()).toBeUndefined();
+      },
+    );
+
     it('requires the RUT of a RUN patient', async () => {
       const result = await create({ ...names, identificationType: 'RUN' });
 
