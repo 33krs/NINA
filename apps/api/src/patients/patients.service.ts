@@ -17,7 +17,7 @@ import {
   normalizeIdentification,
 } from './patient-identification';
 import type { PatientListStatus } from './patient-status';
-import { patientPassive } from './patient-write-lock';
+import { lockActivePatient, patientPassive } from './patient-write-lock';
 
 // Every role works only with simulated patients; real patients behave as absent.
 const SIMULATED = { isSimulated: true } as const;
@@ -270,8 +270,8 @@ export class PatientsService {
 
   async update(id: string, input: UpdatePatientDto) {
     const current = await this.requireSimulated(id);
-    // The clear answer. It is not atomic with the write: the write below also
-    // carries the status, so a passivation in between refuses it all the same.
+    // An early answer, before the family lookup. What makes the refusal atomic
+    // with the write is the row lock taken below.
     if (current.status === 'PASSIVE') throw patientPassive();
     const { dateOfBirth, ...patientData } = input;
     if (patientData.familyId != null)
@@ -281,46 +281,31 @@ export class PatientsService {
     const becomesRun =
       patientData.rut !== undefined && current.identificationType !== 'RUN';
     return this.writeUniqueRut(() =>
-      this.updateWhileActive(id, {
-        ...patientData,
-        ...(becomesRun
-          ? {
-              identificationType: 'RUN' as const,
-              motherId: null,
-              foreignDocumentNumber: null,
-              foreignDocumentCountry: null,
-            }
-          : {}),
-        ...(dateOfBirth === undefined
-          ? {}
-          : { dateOfBirth: new Date(dateOfBirth) }),
+      this.prisma.$transaction(async (tx) => {
+        // FOR UPDATE, not SHARE: this transaction writes the row it locks, and
+        // two share locks that both want to write would wait for each other.
+        // Holding the row also keeps a passivation, and its reactivation, from
+        // slipping between the status check and the write.
+        await lockActivePatient(tx, id, { lock: 'UPDATE' });
+        return tx.patient.update({
+          where: { id, ...SIMULATED },
+          data: {
+            ...patientData,
+            ...(becomesRun
+              ? {
+                  identificationType: 'RUN' as const,
+                  motherId: null,
+                  foreignDocumentNumber: null,
+                  foreignDocumentCountry: null,
+                }
+              : {}),
+            ...(dateOfBirth === undefined
+              ? {}
+              : { dateOfBirth: new Date(dateOfBirth) }),
+          },
+        });
       }),
     );
-  }
-
-  // One statement that carries the status it expects: a passivation that
-  // commits between the read of `update` and this write makes it match no row.
-  private async updateWhileActive(id: string, data: Prisma.PatientUpdateInput) {
-    try {
-      return await this.prisma.patient.update({
-        where: { id, ...SIMULATED, status: 'ACTIVE' },
-        data,
-      });
-    } catch (error) {
-      if (
-        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-        error.code !== 'P2025'
-      )
-        throw error;
-      // No row matched: tell a patient that became passive from one that is gone.
-      const now = await this.prisma.patient.findUnique({
-        where: { id, ...SIMULATED },
-        select: { status: true },
-      });
-      if (!now) throw this.patientNotFound(id);
-      if (now.status === 'PASSIVE') throw patientPassive();
-      throw error;
-    }
   }
 
   // Idempotent: a patient already in the target status is returned as it is.

@@ -37,6 +37,8 @@ suite('a passive patient against a real database', () => {
   const actorId = randomUUID();
   const professionalId = `pw-${run}`;
   let prisma: PrismaService;
+  // An independent connection that only watches the database's lock waits.
+  let monitor: PrismaService;
   let patients: PatientsService;
   let vitalSigns: VitalSignsService;
   let healthControls: HealthControlsService;
@@ -165,6 +167,24 @@ suite('a passive patient against a real database', () => {
   };
 
   /**
+   * Waits until a backend is blocked on a lock in a statement about the patient
+   * row, seen from an independent connection. A promise that is still pending
+   * after a while could also mean the write has not started yet, and then the
+   * refusal that follows would pass even without the row lock.
+   */
+  const blockedOnThePatient = async () => {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const [{ waiting }] = await monitor.$queryRaw<{ waiting: number }[]>`
+        SELECT count(*)::int AS "waiting" FROM pg_stat_activity
+        WHERE datname = current_database() AND pid <> pg_backend_pid()
+          AND wait_event_type = 'Lock' AND query LIKE '%"Patient"%'`;
+      if (waiting > 0) return;
+      await delay(50);
+    }
+    throw new Error('no statement ever waited for the patient row lock');
+  };
+
+  /**
    * Holds a transaction on the patient row until `release` is called. The
    * holder gives up on its own after a few seconds, so a failing test cannot
    * keep the row locked for the tests that follow it.
@@ -204,7 +224,9 @@ suite('a passive patient against a real database', () => {
 
   beforeAll(async () => {
     prisma = new PrismaService({ datasourceUrl: url });
+    monitor = new PrismaService({ datasourceUrl: url });
     await prisma.$connect();
+    await monitor.$connect();
     patients = new PatientsService(prisma);
     vitalSigns = new VitalSignsService(prisma);
     healthControls = new HealthControlsService(prisma);
@@ -257,6 +279,7 @@ suite('a passive patient against a real database', () => {
     // the patient and the actor, so those rows stay: this is a private database
     // that is thrown away, like the other opt-in database specs.
     await prisma?.$disconnect();
+    await monitor?.$disconnect();
   });
 
   it.each(writes)(
@@ -312,7 +335,7 @@ suite('a passive patient against a real database', () => {
       const pending = code(write).finally(() => (settled = true));
       try {
         // A write that did not take the patient's row lock would already be done.
-        await delay(400);
+        await blockedOnThePatient();
         expect(settled).toBe(false);
       } finally {
         gate.release();
@@ -333,7 +356,7 @@ suite('a passive patient against a real database', () => {
       settled = true;
     });
     try {
-      await delay(400);
+      await blockedOnThePatient();
       expect(settled).toBe(false);
     } finally {
       gate.release();

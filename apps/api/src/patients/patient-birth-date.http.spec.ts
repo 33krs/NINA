@@ -26,6 +26,12 @@ const PATIENT = '44444444-4444-4444-8444-444444444444';
  */
 describe('the birth date of a patient over HTTP', () => {
   const prisma = {
+    // The row lock a write transaction takes first: an active patient.
+    $queryRaw: jest.fn(async () => [{ status: 'ACTIVE' }]),
+    // The callback form runs against this same double.
+    $transaction: async (
+      work: (tx: unknown) => Promise<unknown>,
+    ): Promise<unknown> => work(prisma),
     patient: {
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
         where.id === PATIENT ? { id: PATIENT, isSimulated: true } : null,

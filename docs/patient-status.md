@@ -42,7 +42,7 @@ Checking the status and then writing leaves a gap: a passivation could commit in
 
 - Passivating updates the same row, so it **waits for the writes in flight**, and a write that starts after it sees `PASSIVE` and is refused.
 - Writes of the same patient share the lock, so they do not wait for each other.
-- `PATCH /patients/:id` is one statement that carries `status = ACTIVE` in its `WHERE`: it matches no row once the patient is passive.
+- `PATCH /patients/:id` writes the row it locks, so it takes `FOR UPDATE` instead: with `FOR SHARE`, two simultaneous edits would each hold a share lock and wait for the other to release it. The edit therefore waits for a passivation in flight, and is refused if the patient ends up passive.
 
 ## Storage
 

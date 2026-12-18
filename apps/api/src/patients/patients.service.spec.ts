@@ -50,6 +50,8 @@ describe('PatientsService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    // The row lock a write transaction takes first: an active patient.
+    prisma.$queryRaw.mockResolvedValue([{ status: 'ACTIVE' }]);
     service = new PatientsService(prisma as never);
   });
 
@@ -144,7 +146,7 @@ describe('PatientsService', () => {
         data: expect.objectContaining({ familyId: null }),
       });
       expect(prisma.patient.update).toHaveBeenCalledWith({
-        where: { id: 'patient-id', isSimulated: true, status: 'ACTIVE' },
+        where: { id: 'patient-id', isSimulated: true },
         data: { familyId: null },
       });
     });
@@ -157,7 +159,7 @@ describe('PatientsService', () => {
       await service.update('patient-id', { familyId: FAMILY_ID });
 
       expect(prisma.patient.update).toHaveBeenCalledWith({
-        where: { id: 'patient-id', isSimulated: true, status: 'ACTIVE' },
+        where: { id: 'patient-id', isSimulated: true },
         data: { familyId: FAMILY_ID },
       });
     });
@@ -639,13 +641,7 @@ describe('PatientsService', () => {
   });
 
   describe('update of a passive patient', () => {
-    const noRow = () =>
-      new Prisma.PrismaClientKnownRequestError('No record', {
-        code: 'P2025',
-        clientVersion: 'test',
-      });
-
-    it('answers 409 PATIENT_PASSIVE from the read, without writing', async () => {
+    it('answers 409 PATIENT_PASSIVE from the read, without opening a transaction', async () => {
       prisma.patient.findUnique.mockResolvedValue({
         ...patient,
         status: 'PASSIVE',
@@ -657,15 +653,33 @@ describe('PatientsService', () => {
       await expect(failure).rejects.toMatchObject({
         response: { code: 'PATIENT_PASSIVE' },
       });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
       expect(prisma.patient.update).not.toHaveBeenCalled();
     });
 
-    it('answers 409 PATIENT_PASSIVE when it became passive after the read', async () => {
-      // Active at the read; the write carries the status, so it matches no row.
-      prisma.patient.findUnique
-        .mockResolvedValueOnce(patient)
-        .mockResolvedValueOnce({ status: 'PASSIVE' });
-      prisma.patient.update.mockRejectedValue(noRow());
+    it('locks the row FOR UPDATE before it writes, inside the transaction', async () => {
+      prisma.patient.findUnique.mockResolvedValue(patient);
+      prisma.patient.update.mockResolvedValue(patient);
+
+      await service.update('patient-id', { firstName: 'Augusta' });
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      const [query, lockedId] = prisma.$queryRaw.mock.calls[0] as unknown as [
+        TemplateStringsArray,
+        string,
+      ];
+      // A share lock would let two edits wait for each other.
+      expect(query.join('?')).toMatch(/FOR UPDATE/);
+      expect(lockedId).toBe('patient-id');
+      expect(prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        prisma.patient.update.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('answers 409 PATIENT_PASSIVE when it became passive after the read, and writes nothing', async () => {
+      // Active at the read, passive at the lock: no later read can disagree.
+      prisma.patient.findUnique.mockResolvedValue(patient);
+      prisma.$queryRaw.mockResolvedValue([{ status: 'PASSIVE' }]);
 
       const failure = service.update('patient-id', { firstName: 'Augusta' });
 
@@ -673,17 +687,17 @@ describe('PatientsService', () => {
       await expect(failure).rejects.toMatchObject({
         response: { code: 'PATIENT_PASSIVE' },
       });
+      expect(prisma.patient.update).not.toHaveBeenCalled();
     });
 
-    it('answers 404 when the patient is gone after the read', async () => {
-      prisma.patient.findUnique
-        .mockResolvedValueOnce(patient)
-        .mockResolvedValueOnce(null);
-      prisma.patient.update.mockRejectedValue(noRow());
+    it('answers 404 when the patient is gone at the lock, and writes nothing', async () => {
+      prisma.patient.findUnique.mockResolvedValue(patient);
+      prisma.$queryRaw.mockResolvedValue([]);
 
       await expect(
         service.update('patient-id', { firstName: 'Augusta' }),
       ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.patient.update).not.toHaveBeenCalled();
     });
   });
 
@@ -696,7 +710,7 @@ describe('PatientsService', () => {
       service.update('patient-id', { firstName: 'Augusta' }),
     ).resolves.toEqual(patient);
     expect(prisma.patient.update).toHaveBeenCalledWith({
-      where: { id: 'patient-id', isSimulated: true, status: 'ACTIVE' },
+      where: { id: 'patient-id', isSimulated: true },
       data: { firstName: 'Augusta' },
     });
     await expect(service.remove('patient-id')).resolves.toEqual(patient);
