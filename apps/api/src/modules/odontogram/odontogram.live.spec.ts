@@ -457,6 +457,49 @@ postgres15(
       ).resolves.toMatchObject({ version: 4 });
     });
 
+    it('refuses a passive patient with 409 PATIENT_PASSIVE and keeps the odontogram and its history as they were', async () => {
+      const patientId = randomUUID();
+      await createPatient(baselineDb, patientId);
+      const first = await services[0].replaceCurrent(
+        patientId,
+        { synthetic: 'first' },
+        0,
+      );
+      await baselineDb.$executeRaw`UPDATE "Patient" SET "status" = 'PASSIVE', "statusChangedAt" = now() WHERE "id" = ${patientId}`;
+
+      await expect(
+        services[1].replaceCurrent(
+          patientId,
+          { synthetic: 'second' },
+          first.version,
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'PATIENT_PASSIVE' },
+      });
+
+      const current = await baselineDb.odontogram.findUniqueOrThrow({
+        where: { patientId },
+      });
+      expect(current.version).toBe(1);
+      expect(current.teethStates).toEqual({ synthetic: 'first' });
+      expect(
+        await baselineDb.odontogramRevision.count({
+          where: { odontogramId: current.id },
+        }),
+      ).toBe(1);
+
+      // Reactivated, the same write goes through.
+      await baselineDb.$executeRaw`UPDATE "Patient" SET "status" = 'ACTIVE' WHERE "id" = ${patientId}`;
+      await expect(
+        services[1].replaceCurrent(
+          patientId,
+          { synthetic: 'second' },
+          first.version,
+        ),
+      ).resolves.toMatchObject({ version: 2 });
+    });
+
     it('lets exactly one of four writers that read the same version win', async () => {
       const patientId = randomUUID();
       await createPatient(baselineDb, patientId);

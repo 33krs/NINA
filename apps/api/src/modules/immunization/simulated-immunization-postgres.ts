@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
+import { patientPassive } from '../../patients/patient-write-lock';
 import { buildRniPayload, type RniPatientSource } from './rni-payload';
 import type { SimulatedImmunizationInput } from './simulated-immunization';
 import type { SimulatedImmunizationRepository } from './simulated-immunization-store';
@@ -9,8 +10,13 @@ import type { SimulatedImmunizationRepository } from './simulated-immunization-s
 export interface SimulationTransaction {
   execute(query: Prisma.Sql): Promise<number>;
   queryPatient(query: Prisma.Sql): Promise<Array<{ isSimulated: boolean }>>;
-  queryPayloadPatient(query: Prisma.Sql): Promise<RniPatientSource[]>;
+  queryPayloadPatient(query: Prisma.Sql): Promise<LockedPatient[]>;
   queryRecord(query: Prisma.Sql): Promise<StoredImmunizationRow[]>;
+}
+
+/** The patient row the registration reads under a share lock. */
+export interface LockedPatient extends RniPatientSource {
+  status: 'ACTIVE' | 'PASSIVE';
 }
 
 export interface StoredImmunizationRow extends SimulatedImmunizationInput {
@@ -80,13 +86,18 @@ export class SimulatedImmunizationPostgresRepository implements SimulatedImmuniz
       const [patient] = await tx.queryPayloadPatient(Prisma.sql`
         SELECT "id", "rut", "firstName", "lastName", "dateOfBirth",
           "identificationType"::text AS "identificationType", "motherId",
-          "foreignDocumentNumber", "foreignDocumentCountry"
+          "foreignDocumentNumber", "foreignDocumentCountry",
+          "status"::text AS "status"
         FROM "Patient" WHERE "id" = ${input.patientId} AND "isSimulated" = true
+        FOR SHARE
       `);
       if (!patient)
         throw new NotFoundException(
           apiError(ApiErrorCode.PATIENT_NOT_FOUND, 'Patient not found'),
         );
+      // The share lock makes this check atomic with the insert below: a
+      // passivation waits for this registration, or is seen by it.
+      if (patient.status === 'PASSIVE') throw patientPassive();
       const recordId =
         requestKey === undefined
           ? randomUUID()

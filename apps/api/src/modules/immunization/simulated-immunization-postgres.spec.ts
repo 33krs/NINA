@@ -18,6 +18,7 @@ const PATIENT = {
   motherId: null,
   foreignDocumentNumber: null,
   foreignDocumentCountry: null,
+  status: 'ACTIVE' as const,
 };
 
 describe('SimulatedImmunizationPostgresRepository', () => {
@@ -55,6 +56,45 @@ describe('SimulatedImmunizationPostgresRepository', () => {
     expect(query.mock.calls[0][0]).toMatchObject({
       values: [record.patientId],
     });
+  });
+  it('refuses a passive patient before writing anything, reading it under a share lock', async () => {
+    const execute = jest.fn(async (query: Prisma.Sql) => {
+      void query;
+      return 1;
+    });
+    const reads: Prisma.Sql[] = [];
+    const repository = new SimulatedImmunizationPostgresRepository({
+      query: async () => [],
+      transaction: async (work) =>
+        work({
+          execute,
+          queryPatient: async () => [],
+          queryPayloadPatient: async (query) => {
+            reads.push(query);
+            return [{ ...PATIENT, status: 'PASSIVE' as const }];
+          },
+          queryRecord: async () => [],
+        }),
+    });
+
+    const refused = await repository
+      .insert(
+        {
+          patientId: 'patient-1',
+          vaccineCode: 'practice-vaccine',
+          dateAdministered: '2026-01-01',
+        },
+        'actor',
+      )
+      .catch((error: unknown) => error);
+
+    expect(refused).toBeInstanceOf(ConflictException);
+    expect((refused as ConflictException).getResponse()).toMatchObject({
+      code: 'PATIENT_PASSIVE',
+    });
+    expect(execute).not.toHaveBeenCalled();
+    // FOR SHARE is what makes the check atomic with the insert.
+    expect(reads[0].sql).toMatch(/FOR SHARE/);
   });
   it('turns the family link constraint into a conflict and writes no event', async () => {
     const execute = jest.fn(async (query: Prisma.Sql) => {

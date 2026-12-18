@@ -34,6 +34,7 @@ describe('simulation audit', () => {
             motherId: null,
             foreignDocumentNumber: null,
             foreignDocumentCountry: null,
+            status: 'ACTIVE' as const,
           },
         ],
         queryRecord: async () => [],

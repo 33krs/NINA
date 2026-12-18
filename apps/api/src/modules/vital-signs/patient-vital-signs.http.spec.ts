@@ -60,6 +60,8 @@ describe('patient vital signs over HTTP', () => {
   const encounterRows = jest.fn<() => Promise<{ status: string }[]>>(
     async () => [],
   );
+  // What the patient row lock reads: the status of the simulated patient.
+  const lock: { status: 'ACTIVE' | 'PASSIVE' } = { status: 'ACTIVE' };
   const prisma = {
     patient: {
       findUnique: jest.fn(async ({ where }: PatientLookup) =>
@@ -80,13 +82,24 @@ describe('patient vital signs over HTTP', () => {
       ]),
       count: jest.fn<(query: unknown) => Promise<number>>(async () => 21),
     },
-    $queryRaw: jest.fn(async () => encounterRows()),
+    // Two queries share this double: the patient's row lock, which every write
+    // transaction runs first, and the encounter lock.
+    $queryRaw: jest.fn(async (strings: TemplateStringsArray) =>
+      strings.join('?').includes('FROM "Patient"')
+        ? [{ status: lock.status }]
+        : encounterRows(),
+    ),
     $transaction: jest.fn(async (work: unknown) =>
       typeof work === 'function'
         ? (work as (tx: unknown) => Promise<unknown>)(prisma)
         : Promise.all(work as Promise<unknown>[]),
     ),
   };
+  // The encounter lock queries, apart from the patient's own row lock.
+  const encounterLockQueries = () =>
+    prisma.$queryRaw.mock.calls.filter(
+      ([strings]) => !strings.join('?').includes('FROM "Patient"'),
+    );
   let app: INestApplication;
   let url: string;
 
@@ -128,6 +141,7 @@ describe('patient vital signs over HTTP', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    lock.status = 'ACTIVE';
     encounterRows.mockImplementation(async () => []);
   });
 
@@ -168,6 +182,25 @@ describe('patient vital signs over HTTP', () => {
   ];
 
   describe('POST /patients/:id/vital-signs', () => {
+    it('answers 409 PATIENT_PASSIVE for a passive patient and never writes', async () => {
+      lock.status = 'PASSIVE';
+
+      const result = await record(SIMULATED, { heartRateBpm: 70 });
+
+      expect(result).toEqual({
+        status: 409,
+        body: {
+          error: {
+            statusCode: 409,
+            code: 'PATIENT_PASSIVE',
+            message:
+              'The patient is passive: reactivate it to record anything new',
+          },
+        },
+      });
+      expect(prisma.vitalSignsReading.create).not.toHaveBeenCalled();
+    });
+
     it('answers 401 without a session and never writes', async () => {
       const result = await record(SIMULATED, { heartRateBpm: 70 }, null);
 
@@ -218,7 +251,7 @@ describe('patient vital signs over HTTP', () => {
             },
           }),
         );
-        expect(prisma.$queryRaw).not.toHaveBeenCalled();
+        expect(encounterLockQueries()).toHaveLength(0);
       },
     );
 
@@ -311,8 +344,8 @@ describe('patient vital signs over HTTP', () => {
         bmi: null,
         alerts: ['TACHYCARDIA'],
       });
-      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
-      const [sql, ...values] = prisma.$queryRaw.mock.calls[0] as unknown as [
+      expect(encounterLockQueries()).toHaveLength(1);
+      const [sql, ...values] = encounterLockQueries()[0] as unknown as [
         TemplateStringsArray,
         ...unknown[],
       ];

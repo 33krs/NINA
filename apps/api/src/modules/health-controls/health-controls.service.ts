@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { EncounterStatus, type Prisma } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
+import { lockActivePatient } from '../../patients/patient-write-lock';
 import { paginated } from '../../common/paginated';
 import type { ValidationDetail } from '../../common/validation-exception';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -111,6 +112,8 @@ export class HealthControlsService {
 
     const encounterId = dto.encounterId ?? null;
     const record = await this.prisma.$transaction(async (tx) => {
+      // First, so a passivation waits for this write or is seen by it.
+      await lockActivePatient(tx, patientId);
       if (encounterId) {
         // FOR SHARE holds the encounter row until this transaction ends, so
         // it cannot become COMPLETED between this check and the insert: a
