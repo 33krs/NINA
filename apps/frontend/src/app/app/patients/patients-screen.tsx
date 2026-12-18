@@ -12,6 +12,12 @@ import {
   type Patient,
 } from '@/lib/patients';
 import { patientSheetHref } from '@/lib/patient-record';
+import {
+  DEFAULT_PATIENT_LIST_STATUS,
+  PATIENT_STATUS_FILTERS,
+  canRecordFor,
+  type PatientListStatus,
+} from '@/lib/patient-status';
 import { queryKeys } from '@/lib/query-keys';
 import { usePatientStore } from '@/stores/patient-store';
 import { PatientCreateForm } from './patient-create-form';
@@ -23,21 +29,26 @@ export function PatientsScreen() {
   const [text, setText] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [status, setStatus] = useState<PatientListStatus>(
+    DEFAULT_PATIENT_LIST_STATUS,
+  );
   const activePatientId = usePatientStore((state) => state.activePatientId);
   const selectPatient = usePatientStore((state) => state.selectPatient);
 
-  const params = patientListParams(search, page);
+  const params = patientListParams(search, page, status);
   const list = useQuery({
     queryKey: queryKeys.patients.list(params),
     queryFn: () => getApiClient().getPage<Patient>(patientsPath(params)),
     placeholderData: keepPreviousData,
   });
-  // The scope is the first page of this search, so the patients found by
-  // another search are never shown under this one.
+  // The scope is the first page of this search and status, so the patients
+  // found by another search are never shown under this one.
   const shown = useKeptPage(
     list.data,
     list.isPlaceholderData,
-    JSON.stringify(queryKeys.patients.list(patientListParams(search, 1))),
+    JSON.stringify(
+      queryKeys.patients.list(patientListParams(search, 1, status)),
+    ),
   );
   const summary = shown ? pageSummary(shown.meta, shown.items.length) : null;
 
@@ -65,6 +76,24 @@ export function PatientsScreen() {
             onChange={(event) => setText(event.target.value)}
             className="rounded border px-3 py-2"
           />
+        </label>
+        <label className="flex flex-col gap-1">
+          Mostrar
+          <select
+            name="status"
+            value={status}
+            onChange={(event) => {
+              setStatus(event.target.value as PatientListStatus);
+              setPage(1);
+            }}
+            className="rounded border px-3 py-2"
+          >
+            {PATIENT_STATUS_FILTERS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
         </label>
         <button
           type="submit"
@@ -104,8 +133,15 @@ export function PatientsScreen() {
                     className="flex items-center justify-between gap-3 px-3 py-2"
                   >
                     <span className="flex flex-col">
-                      <span className="font-medium">
-                        {patient.lastName}, {patient.firstName}
+                      <span className="flex items-center gap-2">
+                        <span className="font-medium">
+                          {patient.lastName}, {patient.firstName}
+                        </span>
+                        {!canRecordFor(patient) && (
+                          <span className="rounded bg-gray-200 px-2 text-sm text-gray-800">
+                            Pasivo
+                          </span>
+                        )}
                       </span>
                       <span className="text-sm text-gray-600">
                         {patientIdentification(patient)}
@@ -164,6 +200,7 @@ function ActivePatient({ id }: Readonly<{ id: string | null }>) {
           <strong>
             {patient.data.lastName}, {patient.data.firstName} ·{' '}
             {patientIdentification(patient.data)}
+            {!canRecordFor(patient.data) && ' · Pasivo'}
           </strong>
         ) : patient.isError ? (
           'no se pudo cargar'

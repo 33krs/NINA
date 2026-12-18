@@ -44,6 +44,14 @@ Checking the status and then writing leaves a gap: a passivation could commit in
 - Writes of the same patient share the lock, so they do not wait for each other.
 - `PATCH /patients/:id` writes the row it locks, so it takes `FOR UPDATE` instead: with `FOR SHARE`, two simultaneous edits would each hold a share lock and wait for the other to release it. The edit therefore waits for a passivation in flight, and is refused if the patient ends up passive.
 
+## In the application
+
+- The patient list shows active patients. A **Mostrar** filter switches it to _Pasivos_ or _Todos_, and a passive row carries a _Pasivo_ badge.
+- The patient sheet shows the badge, a notice that the record is read-only, and the date the status changed. **Pasivar paciente** and **Reactivar paciente** call the two routes above and refresh every patient query.
+- For a passive patient the sheet offers no form to add anything: vital signs, health controls, encounters (new or edited) and the odontogram are read-only. Reading, browsing the odontogram history and cancelling an appointment keep working.
+- A form that was already open when the patient became passive is refused by the API (`409 PATIENT_PASSIVE`) and says so: _El paciente está pasivo. Reactívalo para registrar datos nuevos._
+- The agenda offers only active patients, because it searches with the default list.
+
 ## Storage
 
 Migration `20261218120000_patient_status` adds `status` (default `ACTIVE`) and a nullable `statusChangedAt`. It changes no existing row: every patient is `ACTIVE`, with no change time. A `CHECK` requires `statusChangedAt` for a passive patient. The rollback is in the migration header.

@@ -1530,6 +1530,116 @@ try {
       settled(() => hasSelector('[name=search]')),
       'the patients screen after the switch',
     );
+    // A passive patient, against the real API: a form left open while the
+    // patient is passivated is refused with its own message and saves nothing,
+    // the record turns read-only, the default search no longer finds the
+    // patient but the passive filter does, and reactivating gives the forms back.
+    browserStage = 'patient-status';
+    const changeStatus = async (action) =>
+      JSON.parse(
+        await evalInPage(`(async () => {
+          const response = await fetch('/patients/${lovelaceId}/${action}', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+            body: '{}',
+          });
+          const body = await response.json();
+          return JSON.stringify({ status: response.status, state: body.data?.status });
+        })()`),
+      );
+    const passiveNotice = 'Paciente pasivo: su ficha es de solo lectura';
+    await openSheet(lovelaceId);
+    await seen('the active sheet', 'Lovelace, Ada', 'Pasivar paciente');
+    if (await text(passiveNotice))
+      throw new Error('An active patient was shown as passive');
+    await click('Registrar signos vitales');
+    await until(
+      settled(vitalFormOpen),
+      'the vital signs form of an active patient',
+    );
+    await fill('heartRateBpm', '80');
+    // Someone else passivates the patient while this form is open.
+    const passivated = await changeStatus('passivate');
+    if (passivated.status !== 200 || passivated.state !== 'PASSIVE')
+      throw new Error(
+        `The patient was not passivated: ${JSON.stringify(passivated)}`,
+      );
+    await click('Guardar signos vitales');
+    await seen(
+      'the reading refused for a passive patient',
+      'El paciente está pasivo. Reactívalo para registrar datos nuevos.',
+    );
+    const readingsOfPassive = await evalInPage(
+      "fetch('/patients/" +
+        lovelaceId +
+        "/vital-signs', { credentials: 'include' }).then((response) => response.json()).then((body) => body.data.length)",
+    );
+    if (readingsOfPassive !== 0)
+      throw new Error('A passive patient received a vital signs reading');
+    // The record read again shows it read-only: no form opens, nothing is saved.
+    await dev.call(
+      'Page.navigate',
+      { url: `${origin}/app/patients?id=${lovelaceId}` },
+      id,
+    );
+    await seen(
+      'the passive sheet',
+      'Lovelace, Ada',
+      passiveNotice,
+      'Reactivar paciente',
+      'Sin signos vitales registrados.',
+    );
+    for (const write of [
+      'Registrar signos vitales',
+      'Registrar control de salud',
+      'Guardar odontograma',
+    ])
+      if (
+        await evalInPage(
+          `[...document.querySelectorAll('button')].some((button) => button.textContent.trim() === ${JSON.stringify(write)})`,
+        )
+      )
+        throw new Error(`A passive patient still offers: ${write}`);
+    // The default search leaves the passive patient out; the filter finds it.
+    await clickLink('Volver a pacientes');
+    await until(
+      settled(() => hasSelector('[name=search]')),
+      'the patients list',
+    );
+    await fill('search', 'Lovelace');
+    await click('Buscar');
+    await seen('the active Lovelace left', 'Lovelace, Bebé');
+    if (await text('Lovelace, Ada'))
+      throw new Error('The default search listed a passive patient');
+    await fill('status', 'PASSIVE');
+    await seen('the passive patients', 'Lovelace, Ada', 'Pasivo');
+    if (await text('Lovelace, Bebé'))
+      throw new Error('The passive filter listed an active patient');
+    await fill('status', 'ALL');
+    await seen('every patient', 'Lovelace, Ada', 'Lovelace, Bebé');
+    await fill('status', 'ACTIVE');
+    // Reactivating gives the forms back, and the sheet refreshes by itself.
+    await openSheet(lovelaceId);
+    await seen('the passive sheet again', passiveNotice, 'Reactivar paciente');
+    await click('Reactivar paciente');
+    await seen(
+      'the reactivated sheet',
+      'Pasivar paciente',
+      'Registrar signos vitales',
+    );
+    if (await text(passiveNotice))
+      throw new Error('A reactivated patient is still shown as passive');
+    const reactivated = await changeStatus('reactivate');
+    if (reactivated.status !== 200 || reactivated.state !== 'ACTIVE')
+      throw new Error(
+        `Reactivating twice should keep it active: ${JSON.stringify(reactivated)}`,
+      );
+    await dev.call('Page.navigate', { url: `${origin}/app/patients` }, id);
+    await until(
+      settled(() => hasSelector('[name=search]')),
+      'the patients screen after the status change',
+    );
     // The agenda of the signed-in professional, against the real API: a week of
     // seven days and twenty slots, a reservation for a patient found by name, the
     // same slot taken by someone else while this page still shows it free, and a
