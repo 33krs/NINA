@@ -1,4 +1,5 @@
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
+import { isPassiveRefusal, PASSIVE_REFUSAL_MESSAGE } from './patient-status.ts';
 import { patientDetailPath } from './patient-record.ts';
 import type { PageParams } from './query-keys.ts';
 
@@ -266,6 +267,7 @@ export const patientVitalSignsPath = (id: string, { page }: PageParams) => {
 
 /** What to tell the user when recording a reading fails. */
 export function saveVitalSignsFailureMessage(error: unknown): string {
+  if (isPassiveRefusal(error)) return PASSIVE_REFUSAL_MESSAGE;
   if (error instanceof ApiError) {
     if (error.code === 'ENCOUNTER_COMPLETED')
       return 'El encuentro está completado: ya no admite signos vitales.';

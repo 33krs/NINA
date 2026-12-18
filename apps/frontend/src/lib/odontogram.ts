@@ -1,4 +1,5 @@
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
+import { isPassiveRefusal, PASSIVE_REFUSAL_MESSAGE } from './patient-status.ts';
 import type { OdontogramHistoryParams } from './query-keys.ts';
 
 /**
@@ -220,6 +221,7 @@ export function isVersionConflict(error: unknown): boolean {
 
 /** What to tell the user when saving the odontogram fails. */
 export function saveFailureMessage(error: unknown): string {
+  if (isPassiveRefusal(error)) return PASSIVE_REFUSAL_MESSAGE;
   if (isVersionConflict(error))
     return 'El odontograma cambió mientras lo editabas: se cargó la versión más reciente. Revisa los cambios y vuelve a guardar.';
   if (error instanceof ApiError && error.code === 'PATIENT_NOT_FOUND')

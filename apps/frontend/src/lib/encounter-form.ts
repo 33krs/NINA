@@ -1,4 +1,5 @@
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
+import { isPassiveRefusal, PASSIVE_REFUSAL_MESSAGE } from './patient-status.ts';
 import {
   isUuid,
   type Appointment,
@@ -162,6 +163,7 @@ export function encounterLockReason(
 
 /** What to tell the user when creating or editing an encounter fails. */
 export function saveEncounterFailureMessage(error: unknown): string {
+  if (isPassiveRefusal(error)) return PASSIVE_REFUSAL_MESSAGE;
   if (error instanceof ApiError) {
     if (error.code === 'ENCOUNTER_COMPLETED') return COMPLETED_ENCOUNTER;
     if (error.code === 'ENCOUNTER_NOT_FOUND')
