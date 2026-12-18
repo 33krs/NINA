@@ -15,7 +15,34 @@ RAYEN does not delete patients: it makes them passive and reactivates them. NINA
 - Both operations are **idempotent**: repeating one answers 200 with the patient and changes nothing, not even `statusChangedAt`.
 - A real patient, like an unknown id, answers 404 `PATIENT_NOT_FOUND`.
 - `POST /simulation/patients/list` also lists only active patients.
-- A passive patient is still **read** by id, and so is everything under it (encounters, vital signs, health controls, immunizations, odontogram, appointments).
+- A passive patient is still **read** by id, and so is everything under it (encounters, vital signs, health controls, immunizations, odontogram, appointments). Its existing appointments still show in the agenda.
+
+## What a passive patient refuses
+
+The record of a passive patient is frozen: every write below answers **409 `PATIENT_PASSIVE`** and writes nothing. Reactivate the patient to record again.
+
+| Write                                       | Note                                                                                                               |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `POST /appointments`                        | No new appointment.                                                                                                |
+| `POST /encounters`, `PATCH /encounters/:id` | An appointment that is cancelled or already has an encounter answers its own 409 first.                            |
+| `POST /patients/:id/vital-signs`            |                                                                                                                    |
+| `POST /patients/:id/health-controls`        |                                                                                                                    |
+| `POST /patients/:id/immunizations`          |                                                                                                                    |
+| `POST /simulation/immunizations/register`   | The raw simulation route answers a bare 409 (`Request could not be completed`), as it does for any other conflict. |
+| `PUT /patients/:id/odontogram`              |                                                                                                                    |
+| `PATCH /patients/:id`                       | Edit the data after reactivating.                                                                                  |
+
+Still allowed on a passive patient: `PATCH /appointments/:id/cancel` (it only frees the slot), `POST /patients/:id/reactivate`, and every read. A passive mother does not stop her newborn from being registered: the newborn is a different patient.
+
+**Assumption:** this exact set. RAYEN names the operation, not the rules.
+
+### Why a write cannot slip past a passivation
+
+Checking the status and then writing leaves a gap: a passivation could commit in between, and the write would land on a patient that is already passive. So every write above runs in a transaction that **locks the patient row first** (`SELECT ... FOR SHARE`; the odontogram uses `FOR UPDATE`, which it already took to serialize its own writers) and reads the status under that lock:
+
+- Passivating updates the same row, so it **waits for the writes in flight**, and a write that starts after it sees `PASSIVE` and is refused.
+- Writes of the same patient share the lock, so they do not wait for each other.
+- `PATCH /patients/:id` writes the row it locks, so it takes `FOR UPDATE` instead: with `FOR SHARE`, two simultaneous edits would each hold a share lock and wait for the other to release it. The edit therefore waits for a passivation in flight, and is refused if the patient ends up passive.
 
 ## Storage
 

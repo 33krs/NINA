@@ -17,6 +17,7 @@ import {
   normalizeIdentification,
 } from './patient-identification';
 import type { PatientListStatus } from './patient-status';
+import { lockActivePatient, patientPassive } from './patient-write-lock';
 
 // Every role works only with simulated patients; real patients behave as absent.
 const SIMULATED = { isSimulated: true } as const;
@@ -269,6 +270,9 @@ export class PatientsService {
 
   async update(id: string, input: UpdatePatientDto) {
     const current = await this.requireSimulated(id);
+    // An early answer, before the family lookup. What makes the refusal atomic
+    // with the write is the row lock taken below.
+    if (current.status === 'PASSIVE') throw patientPassive();
     const { dateOfBirth, ...patientData } = input;
     if (patientData.familyId != null)
       await this.assertSimulatedFamily(patientData.familyId);
@@ -277,22 +281,29 @@ export class PatientsService {
     const becomesRun =
       patientData.rut !== undefined && current.identificationType !== 'RUN';
     return this.writeUniqueRut(() =>
-      this.prisma.patient.update({
-        where: { id, ...SIMULATED },
-        data: {
-          ...patientData,
-          ...(becomesRun
-            ? {
-                identificationType: 'RUN' as const,
-                motherId: null,
-                foreignDocumentNumber: null,
-                foreignDocumentCountry: null,
-              }
-            : {}),
-          ...(dateOfBirth === undefined
-            ? {}
-            : { dateOfBirth: new Date(dateOfBirth) }),
-        },
+      this.prisma.$transaction(async (tx) => {
+        // FOR UPDATE, not SHARE: this transaction writes the row it locks, and
+        // two share locks that both want to write would wait for each other.
+        // Holding the row also keeps a passivation, and its reactivation, from
+        // slipping between the status check and the write.
+        await lockActivePatient(tx, id, { lock: 'UPDATE' });
+        return tx.patient.update({
+          where: { id, ...SIMULATED },
+          data: {
+            ...patientData,
+            ...(becomesRun
+              ? {
+                  identificationType: 'RUN' as const,
+                  motherId: null,
+                  foreignDocumentNumber: null,
+                  foreignDocumentCountry: null,
+                }
+              : {}),
+            ...(dateOfBirth === undefined
+              ? {}
+              : { dateOfBirth: new Date(dateOfBirth) }),
+          },
+        });
       }),
     );
   }
