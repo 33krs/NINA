@@ -81,6 +81,24 @@ enum PatientStatus {
   PASSIVE
 }
 
+/// The patient's previsión, as in the RAYEN admission
+/// (docs/patient-insurance.md). ASSUMPTION: these values.
+enum HealthInsurance {
+  FONASA
+  ISAPRE
+  CAPREDENA
+  DIPRECA
+  NONE
+}
+
+/// FONASA's income tier; only a FONASA patient has one.
+enum FonasaTier {
+  A
+  B
+  C
+  D
+}
+
 model Patient {
   id                     String                  @id @default(uuid())
   identificationType     IdentificationType      @default(RUN)
@@ -99,6 +117,10 @@ model Patient {
   status                 PatientStatus           @default(ACTIVE)
   /// Null until the first passivation; the time of the last change after that.
   statusChangedAt        DateTime?
+  /// Null only for patients created before the previsión was recorded.
+  healthInsurance        HealthInsurance?
+  /// Required exactly when healthInsurance is FONASA (database CHECK).
+  fonasaTier             FonasaTier?
   firstName              String
   lastName               String
   dateOfBirth            DateTime

@@ -31,6 +31,7 @@ suite('patient identification against a real database', () => {
     lastName: `Id-${run}`,
     dateOfBirth: '2026-12-01',
     sex: 'FEMALE' as const,
+    healthInsurance: 'NONE' as const,
   });
   const keep = <T extends { id: string }>(patient: T) => {
     created.push(patient.id);

@@ -14,6 +14,12 @@ import {
   type IdentificationTypeValue,
   type SexValue,
 } from '../patient-identification';
+import {
+  FONASA_TIERS,
+  HEALTH_INSURANCES,
+  type FonasaTierValue,
+  type HealthInsuranceValue,
+} from '../patient-insurance';
 
 /**
  * Each field on its own. Which identifier a type requires, and which it
@@ -56,6 +62,14 @@ export class CreatePatientDto {
 
   @IsIn(SEXES)
   sex!: SexValue;
+
+  /** Required; whether the tier goes with it is checked by the service. */
+  @IsIn(HEALTH_INSURANCES)
+  healthInsurance!: HealthInsuranceValue;
+
+  @ValidateIf(given('fonasaTier'))
+  @IsIn(FONASA_TIERS)
+  fonasaTier?: FonasaTierValue;
 
   @IsString()
   @IsNotEmpty()

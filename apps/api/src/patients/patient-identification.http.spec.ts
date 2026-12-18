@@ -155,6 +155,7 @@ describe('patient identification and sex over HTTP', () => {
     lastName: 'Lovelace',
     dateOfBirth: '2026-12-01',
     sex: 'FEMALE',
+    healthInsurance: 'NONE',
   };
 
   describe('POST /patients', () => {
