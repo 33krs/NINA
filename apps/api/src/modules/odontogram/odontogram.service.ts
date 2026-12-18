@@ -11,6 +11,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ApiErrorCode, apiError } from '../../common/api-error';
+import { lockActivePatient } from '../../patients/patient-write-lock';
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
@@ -53,7 +54,8 @@ export class OdontogramService {
     }
 
     return this.prisma.$transaction(async (tx) => {
-      await this.lockPatient(tx, patientId);
+      // FOR UPDATE: it also serializes the writers of this patient's odontogram.
+      await lockActivePatient(tx, patientId, { lock: 'UPDATE' });
       const current = await tx.odontogram.findUnique({ where: { patientId } });
       if (
         expectedVersion !== undefined &&
@@ -136,22 +138,6 @@ export class OdontogramService {
       select: { id: true },
     });
     if (!patient)
-      throw new NotFoundException(
-        apiError(ApiErrorCode.PATIENT_NOT_FOUND, 'Patient not found'),
-      );
-  }
-
-  private async lockPatient(
-    tx: Prisma.TransactionClient,
-    patientId: string,
-  ): Promise<void> {
-    // The patient row serializes first-time and subsequent writes for this patient.
-    const patients = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT "id" FROM "Patient"
-      WHERE "id" = ${patientId} AND "isSimulated" = true
-      FOR UPDATE
-    `;
-    if (patients.length === 0)
       throw new NotFoundException(
         apiError(ApiErrorCode.PATIENT_NOT_FOUND, 'Patient not found'),
       );

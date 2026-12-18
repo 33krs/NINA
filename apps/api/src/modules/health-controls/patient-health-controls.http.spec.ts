@@ -60,6 +60,8 @@ describe('patient health controls over HTTP', () => {
     [ADULT]: '1990-05-10T00:00:00.000Z',
     [CHILD]: '2020-05-10T00:00:00.000Z',
   };
+  // What the patient row lock reads: the status of the simulated patient.
+  const lock: { status: 'ACTIVE' | 'PASSIVE' } = { status: 'ACTIVE' };
   const prisma = {
     patient: {
       findUnique: jest.fn(async ({ where }: PatientLookup) =>
@@ -79,7 +81,13 @@ describe('patient health controls over HTTP', () => {
       ]),
       count: jest.fn<(query: unknown) => Promise<number>>(async () => 21),
     },
-    $queryRaw: jest.fn(async () => encounterRows()),
+    // Two queries share this double: the patient's row lock, which every write
+    // transaction runs first, and the encounter lock.
+    $queryRaw: jest.fn(async (strings: TemplateStringsArray) =>
+      strings.join('?').includes('FROM "Patient"')
+        ? [{ status: lock.status }]
+        : encounterRows(),
+    ),
     $transaction: jest.fn(async (work: unknown) =>
       typeof work === 'function'
         ? (work as (tx: unknown) => Promise<unknown>)(prisma)
@@ -127,6 +135,7 @@ describe('patient health controls over HTTP', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    lock.status = 'ACTIVE';
     encounterRows.mockImplementation(async () => []);
   });
 
@@ -249,6 +258,28 @@ describe('patient health controls over HTTP', () => {
           },
         },
       });
+    });
+
+    it('answers 409 PATIENT_PASSIVE for a passive patient and never writes', async () => {
+      lock.status = 'PASSIVE';
+
+      const result = await record(ADULT, {
+        definitionId: 'practice-adult',
+        answers: ANSWERS,
+      });
+
+      expect(result).toEqual({
+        status: 409,
+        body: {
+          error: {
+            statusCode: 409,
+            code: 'PATIENT_PASSIVE',
+            message:
+              'The patient is passive: reactivate it to record anything new',
+          },
+        },
+      });
+      expect(prisma.healthControlRecord.create).not.toHaveBeenCalled();
     });
 
     it('lets every clinical role record', async () => {

@@ -28,7 +28,7 @@ describe('OdontogramService', () => {
       (
         query: TemplateStringsArray,
         ...values: unknown[]
-      ) => Promise<Array<{ id: string }>>
+      ) => Promise<Array<{ id?: string; status?: 'ACTIVE' | 'PASSIVE' }>>
     >(),
     patient: {
       findUnique: jest.fn<() => Promise<{ id: string } | null>>(),
@@ -262,6 +262,21 @@ describe('OdontogramService', () => {
     await expect(
       service.replaceCurrent(patientId, { tooth: 'filled' }),
     ).rejects.toMatchObject({ response: { code: 'PATIENT_NOT_FOUND' } });
+    expect(tx.odontogram.update).not.toHaveBeenCalled();
+    expect(tx.odontogram.create).not.toHaveBeenCalled();
+    expect(tx.odontogramRevision.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a passive patient with 409 PATIENT_PASSIVE before any write', async () => {
+    tx.$queryRaw.mockResolvedValue([{ status: 'PASSIVE' }]);
+
+    const failure = service.replaceCurrent(patientId, { tooth: 'filled' });
+
+    await expect(failure).rejects.toBeInstanceOf(ConflictException);
+    await expect(failure).rejects.toMatchObject({
+      response: { code: 'PATIENT_PASSIVE' },
+    });
+    expect(tx.odontogram.findUnique).not.toHaveBeenCalled();
     expect(tx.odontogram.update).not.toHaveBeenCalled();
     expect(tx.odontogram.create).not.toHaveBeenCalled();
     expect(tx.odontogramRevision.create).not.toHaveBeenCalled();
