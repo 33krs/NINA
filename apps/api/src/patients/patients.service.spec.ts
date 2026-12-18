@@ -144,7 +144,7 @@ describe('PatientsService', () => {
         data: expect.objectContaining({ familyId: null }),
       });
       expect(prisma.patient.update).toHaveBeenCalledWith({
-        where: { id: 'patient-id', isSimulated: true },
+        where: { id: 'patient-id', isSimulated: true, status: 'ACTIVE' },
         data: { familyId: null },
       });
     });
@@ -157,7 +157,7 @@ describe('PatientsService', () => {
       await service.update('patient-id', { familyId: FAMILY_ID });
 
       expect(prisma.patient.update).toHaveBeenCalledWith({
-        where: { id: 'patient-id', isSimulated: true },
+        where: { id: 'patient-id', isSimulated: true, status: 'ACTIVE' },
         data: { familyId: FAMILY_ID },
       });
     });
@@ -638,6 +638,55 @@ describe('PatientsService', () => {
     });
   });
 
+  describe('update of a passive patient', () => {
+    const noRow = () =>
+      new Prisma.PrismaClientKnownRequestError('No record', {
+        code: 'P2025',
+        clientVersion: 'test',
+      });
+
+    it('answers 409 PATIENT_PASSIVE from the read, without writing', async () => {
+      prisma.patient.findUnique.mockResolvedValue({
+        ...patient,
+        status: 'PASSIVE',
+      });
+
+      const failure = service.update('patient-id', { firstName: 'Augusta' });
+
+      await expect(failure).rejects.toBeInstanceOf(ConflictException);
+      await expect(failure).rejects.toMatchObject({
+        response: { code: 'PATIENT_PASSIVE' },
+      });
+      expect(prisma.patient.update).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 PATIENT_PASSIVE when it became passive after the read', async () => {
+      // Active at the read; the write carries the status, so it matches no row.
+      prisma.patient.findUnique
+        .mockResolvedValueOnce(patient)
+        .mockResolvedValueOnce({ status: 'PASSIVE' });
+      prisma.patient.update.mockRejectedValue(noRow());
+
+      const failure = service.update('patient-id', { firstName: 'Augusta' });
+
+      await expect(failure).rejects.toBeInstanceOf(ConflictException);
+      await expect(failure).rejects.toMatchObject({
+        response: { code: 'PATIENT_PASSIVE' },
+      });
+    });
+
+    it('answers 404 when the patient is gone after the read', async () => {
+      prisma.patient.findUnique
+        .mockResolvedValueOnce(patient)
+        .mockResolvedValueOnce(null);
+      prisma.patient.update.mockRejectedValue(noRow());
+
+      await expect(
+        service.update('patient-id', { firstName: 'Augusta' }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
   it('updates and deletes a patient by id', async () => {
     prisma.patient.findUnique.mockResolvedValue(patient);
     prisma.patient.update.mockResolvedValue(patient);
@@ -647,7 +696,7 @@ describe('PatientsService', () => {
       service.update('patient-id', { firstName: 'Augusta' }),
     ).resolves.toEqual(patient);
     expect(prisma.patient.update).toHaveBeenCalledWith({
-      where: { id: 'patient-id', isSimulated: true },
+      where: { id: 'patient-id', isSimulated: true, status: 'ACTIVE' },
       data: { firstName: 'Augusta' },
     });
     await expect(service.remove('patient-id')).resolves.toEqual(patient);
