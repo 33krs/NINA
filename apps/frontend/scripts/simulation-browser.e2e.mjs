@@ -1408,6 +1408,13 @@ try {
       await fill('lastName', 'Lovelace');
       await fill('dateOfBirth', '1990-01-01');
       await fill('sex', 'FEMALE');
+      // The FONASA tier is asked for only once FONASA is chosen.
+      await fill('healthInsurance', 'FONASA');
+      await until(
+        settled(() => hasSelector('[name=fonasaTier]')),
+        'the FONASA tier field',
+      );
+      await fill('fonasaTier', 'B');
       await click('Crear paciente');
     };
     await newPatient();
@@ -1432,6 +1439,11 @@ try {
       await fill('lastName', 'Quispe');
       await fill('dateOfBirth', '1985-07-10');
       await fill('sex', 'FEMALE');
+      await fill('healthInsurance', 'NONE');
+      await until(
+        settled(async () => !(await hasSelector('[name=fonasaTier]'))),
+        'no FONASA tier for a patient without previsión',
+      );
       await click('Crear paciente');
     };
     await foreigner();
@@ -1464,6 +1476,7 @@ try {
     await fill('lastName', 'Lovelace');
     await fill('dateOfBirth', '2026-03-01');
     await fill('sex', 'INDETERMINATE');
+    await fill('healthInsurance', 'ISAPRE');
     await click('Crear paciente');
     await seen(
       'the created newborn',
@@ -1498,6 +1511,7 @@ try {
       'the second patient sheet',
       'Lovelace, Ada',
       'Sin inmunizaciones registradas.',
+      'FONASA tramo B',
     );
     await openSheet(patientId);
     await seen(
