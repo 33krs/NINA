@@ -6,6 +6,7 @@ import {
 import { AppointmentStatus, EncounterStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ApiErrorCode, apiError } from '../../common/api-error';
+import { lockActivePatient } from '../../patients/patient-write-lock';
 import { paginated } from '../../common/paginated';
 import { CreateEncounterDto } from './create-encounter.dto';
 import { UpdateEncounterDto } from './update-encounter.dto';
@@ -88,18 +89,31 @@ export class EncountersService {
     if (recorded) throw appointmentAlreadyRecorded();
 
     try {
-      return await this.prisma.encounter.create({
-        data: {
-          appointmentId: appointment.id,
-          patientId: appointment.patientId,
-          professionalId: appointment.professionalId,
-          date: appointment.startTime,
-          status: input.status,
-          soapSubjective: input.soapSubjective,
-          soapObjective: input.soapObjective,
-          soapAssessment: input.soapAssessment,
-          soapPlan: input.soapPlan,
-        },
+      return await this.prisma.$transaction(async (tx) => {
+        // Share-locks the patient: a passivation waits for this encounter, and
+        // a passive patient gets none.
+        await lockActivePatient(tx, appointment.patientId, {
+          notFound: () =>
+            new NotFoundException(
+              apiError(
+                ApiErrorCode.APPOINTMENT_NOT_FOUND,
+                'Appointment not found',
+              ),
+            ),
+        });
+        return tx.encounter.create({
+          data: {
+            appointmentId: appointment.id,
+            patientId: appointment.patientId,
+            professionalId: appointment.professionalId,
+            date: appointment.startTime,
+            status: input.status,
+            soapSubjective: input.soapSubjective,
+            soapObjective: input.soapObjective,
+            soapAssessment: input.soapAssessment,
+            soapPlan: input.soapPlan,
+          },
+        });
       });
     } catch (error) {
       if (isRecordedAppointment(error)) throw appointmentAlreadyRecorded();
@@ -135,42 +149,55 @@ export class EncountersService {
     return paginated(items, { total, page, pageSize: ENCOUNTERS_PAGE_SIZE });
   }
 
-  // One guarded write: the filter admits only a non-completed encounter of a
-  // simulated patient, so a concurrent completion cannot slip an edit in
-  // between a check and the write. Only when no row matches does a read tell a
-  // missing or real-patient encounter (404) from a completed one (409).
+  // One guarded write in a transaction that share-locks the patient first: a
+  // passivation waits for it, and a passive patient's encounter is frozen. The
+  // filter admits only a non-completed encounter, so a concurrent completion
+  // cannot slip an edit in between a check and the write. Only when no row
+  // matches does the encounter's status tell a completed one (409) from a
+  // missing one (404).
   async update(id: string, input: UpdateEncounterDto) {
-    try {
-      return await this.prisma.encounter.update({
-        where: {
-          id,
-          status: { not: EncounterStatus.COMPLETED },
-          patient: { isSimulated: true },
-        },
-        data: input,
-      });
-    } catch (error) {
-      if (
-        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-        error.code !== 'P2025'
-      )
-        throw error;
-    }
-    const encounter = await this.prisma.encounter.findUnique({
-      where: { id, patient: { isSimulated: true } },
-      select: { status: true },
-    });
-    // Only a completed encounter explains the rejected write. An open one means
-    // its patient was real when the write ran and was reclassified since.
-    if (encounter?.status !== EncounterStatus.COMPLETED)
-      throw new NotFoundException(
+    const notFound = () =>
+      new NotFoundException(
         apiError(ApiErrorCode.ENCOUNTER_NOT_FOUND, 'Encounter not found'),
       );
-    throw new ConflictException(
-      apiError(
-        ApiErrorCode.ENCOUNTER_COMPLETED,
-        'A completed encounter cannot be edited',
-      ),
-    );
+    return this.prisma.$transaction(async (tx) => {
+      // A real patient's encounter behaves as absent.
+      const encounter = await tx.encounter.findUnique({
+        where: { id, patient: { isSimulated: true } },
+        select: { patientId: true },
+      });
+      if (!encounter) throw notFound();
+      await lockActivePatient(tx, encounter.patientId, { notFound });
+      try {
+        return await tx.encounter.update({
+          where: {
+            id,
+            patient: { isSimulated: true },
+            status: { not: EncounterStatus.COMPLETED },
+          },
+          data: input,
+        });
+      } catch (error) {
+        if (
+          !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+          error.code !== 'P2025'
+        )
+          throw error;
+      }
+      // No row matched. The patient row is locked and active, so only the
+      // encounter's own status tells a completed encounter from an absent one.
+      const found = await tx.encounter.findUnique({
+        where: { id, patient: { isSimulated: true } },
+        select: { status: true },
+      });
+      if (found?.status === EncounterStatus.COMPLETED)
+        throw new ConflictException(
+          apiError(
+            ApiErrorCode.ENCOUNTER_COMPLETED,
+            'A completed encounter cannot be edited',
+          ),
+        );
+      throw notFound();
+    });
   }
 }

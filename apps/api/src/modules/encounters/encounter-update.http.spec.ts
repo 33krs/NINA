@@ -47,7 +47,14 @@ describe('encounter update over HTTP', () => {
     (where.status?.not === undefined || row.status !== where.status.not) &&
     (where.patient?.isSimulated === undefined ||
       row.simulated === where.patient.isSimulated);
+  // What the patient row lock reads: the status of the simulated patient.
+  const lock: { status: 'ACTIVE' | 'PASSIVE' } = { status: 'ACTIVE' };
   const prisma = {
+    // The callback form runs against this same double.
+    $transaction: async (
+      work: (tx: unknown) => Promise<unknown>,
+    ): Promise<unknown> => work(prisma),
+    $queryRaw: jest.fn(async () => [{ status: lock.status }]),
     encounter: {
       findUnique: jest.fn(
         async ({ where }: { where: Where }) =>
@@ -106,6 +113,7 @@ describe('encounter update over HTTP', () => {
   });
 
   beforeEach(() => {
+    lock.status = 'ACTIVE';
     prisma.encounter.update.mockClear();
     prisma.encounter.findUnique.mockClear();
   });
@@ -147,6 +155,25 @@ describe('encounter update over HTTP', () => {
       status: 200,
       body: { data: { id: OPEN, status: 'COMPLETED', soapPlan: 'Rest' } },
     });
+  });
+
+  it('answers 409 PATIENT_PASSIVE for a passive patient and writes nothing', async () => {
+    lock.status = 'PASSIVE';
+
+    const result = await patch(OPEN, { soapPlan: 'Rest' }, 'STUDENT');
+
+    expect(result).toEqual({
+      status: 409,
+      body: {
+        error: {
+          statusCode: 409,
+          code: 'PATIENT_PASSIVE',
+          message:
+            'The patient is passive: reactivate it to record anything new',
+        },
+      },
+    });
+    expect(prisma.encounter.update).not.toHaveBeenCalled();
   });
 
   it('refuses to edit a completed encounter, status included', async () => {
