@@ -359,6 +359,7 @@ suite('passive patients over HTTP against a real database', () => {
         lastName: `Passive-${run}`,
         dateOfBirth: '2026-12-01',
         sex: 'FEMALE',
+        healthInsurance: 'NONE',
       },
     });
     expect(newborn.status).toBe(201);

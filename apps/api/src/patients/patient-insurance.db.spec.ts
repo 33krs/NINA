@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
+import { BadRequestException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { env } from 'node:process';
 import { URL } from 'node:url';
@@ -105,6 +106,32 @@ suite('patient health insurance against a real database', () => {
     expect(moved).toMatchObject({
       healthInsurance: 'DIPRECA',
       fonasaTier: null,
+    });
+  });
+
+  it('keeps the previsión on other edits and refuses a tier sent alone', async () => {
+    const patient = track(
+      await service.create({
+        ...names(),
+        healthInsurance: 'FONASA',
+        fonasaTier: 'A',
+      }),
+    );
+
+    await service.update(patient.id, { lastName: `Kept-${run}` });
+    await expect(
+      service.update(patient.id, { fonasaTier: 'C' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(
+      await prisma.patient.findUniqueOrThrow({
+        where: { id: patient.id },
+        select: { healthInsurance: true, fonasaTier: true, lastName: true },
+      }),
+    ).toEqual({
+      healthInsurance: 'FONASA',
+      fonasaTier: 'A',
+      lastName: `Kept-${run}`,
     });
   });
 

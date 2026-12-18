@@ -40,7 +40,7 @@ export interface PlannedPatient {
 /**
  * The previsión of each patient, by position. ASSUMPTION: a mix that roughly
  * follows Chile's (most people in FONASA, about one in six in an ISAPRE), with
- * every value present at least once in the default 30 patients.
+ * every value present once a run seeds 16 patients or more.
  */
 const INSURANCE_CYCLE: ReadonlyArray<
   readonly [HealthInsuranceValue, FonasaTierValue | null]

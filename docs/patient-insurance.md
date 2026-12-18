@@ -24,7 +24,7 @@ RAYEN's admission requires a patient's _Previsión_. NINA records it with two fi
 
 - **The create form** asks for the "Previsión" and, only when FONASA is chosen, the "Tramo de FONASA". A tier left chosen after switching to another previsión is not sent.
 - **The patient sheet** shows a "Previsión" row: "FONASA tramo B", "ISAPRE", "Sin previsión (particular)", or "Sin registrar".
-- **The seed** gives every simulated patient a previsión by position, so every other seeded value stays as before. **Assumption:** the mix (most patients in FONASA, about one in six in an ISAPRE, every value present at least once).
+- **The seed** gives every simulated patient a previsión by position, so every other seeded value stays as before. **Assumption:** the mix (most patients in FONASA, about one in six in an ISAPRE, every value present once a run seeds 16 patients or more). Patients a seed run already wrote before this change keep no previsión: a repeated run writes nothing new.
 
 **Not modeled:** RAYEN's _Fecha de Vigencia_, _Tipo de Beneficiario_, _Clasificación Beneficiario_ and the admission alerts (PRAIS, Chile Crece Contigo and others), and any effect of the previsión on billing or GES. RAYEN has them, but the manuals give no rules for them.
 
