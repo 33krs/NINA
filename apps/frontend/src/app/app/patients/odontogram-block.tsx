@@ -21,6 +21,7 @@ import {
   type ToothState,
 } from '@/lib/odontogram';
 import { formatDateTime } from '@/lib/patient-record';
+import { PASSIVE_PATIENT_NOTICE } from '@/lib/patient-status';
 import { queryKeys } from '@/lib/query-keys';
 import { OdontogramChart } from './odontogram-chart';
 import { OdontogramHistory } from './odontogram-history';
@@ -34,11 +35,13 @@ interface Draft {
 /**
  * The odontogram of one patient: the chart, its edition and its version history.
  * A save names the version it started from, so a chart someone else saved in
- * the meantime is refused by the API instead of being replaced.
+ * the meantime is refused by the API instead of being replaced. A passive
+ * patient's chart is read-only: its history can still be browsed.
  */
 export function OdontogramBlock({
   patientId,
-}: Readonly<{ patientId: string }>) {
+  readOnly = false,
+}: Readonly<{ patientId: string; readOnly?: boolean }>) {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -101,9 +104,14 @@ export function OdontogramBlock({
   const odontogram = current.data;
   const version = odontogram?.version ?? 0;
   const stored = readTeethStates(odontogram ? odontogram.teethStates : {});
+  // Edits happen on the current version of a patient that takes records.
+  const editable = !readOnly && !viewing;
   const shown = viewing
     ? readTeethStates(viewing.teethStates)
-    : { recognized: stored.recognized, states: draft?.states ?? stored.states };
+    : {
+        recognized: stored.recognized,
+        states: (!readOnly && draft?.states) || stored.states,
+      };
   const dirty = draft !== null && !sameStates(draft.states, stored.states);
 
   const choose = (code: string, state: ToothState | null) => {
@@ -142,13 +150,15 @@ export function OdontogramBlock({
         </p>
       )}
 
+      {readOnly && !viewing && <p role="note">{PASSIVE_PATIENT_NOTICE}</p>}
+
       <OdontogramChart
         states={shown.states}
-        selected={viewing ? null : selected}
-        onSelect={viewing ? undefined : setSelected}
+        selected={editable ? selected : null}
+        onSelect={editable ? setSelected : undefined}
       />
 
-      {!viewing && selected && (
+      {editable && selected && (
         <fieldset className="flex flex-wrap items-center gap-4 rounded border p-3">
           <legend className="px-1">{toothName(selected)}</legend>
           {[null, ...TOOTH_STATES].map((option) => (
@@ -168,7 +178,7 @@ export function OdontogramBlock({
           ))}
         </fieldset>
       )}
-      {!viewing && !selected && (
+      {editable && !selected && (
         <p className="text-gray-600">
           Selecciona una pieza para cambiar su estado.
         </p>
@@ -183,7 +193,7 @@ export function OdontogramBlock({
         <p role="status">Odontograma guardado (versión {save.data.version}).</p>
       )}
 
-      {!viewing && (
+      {editable && (
         <div className="flex gap-2">
           <button
             type="button"

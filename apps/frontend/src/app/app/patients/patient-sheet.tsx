@@ -2,7 +2,9 @@
 
 import {
   keepPreviousData,
+  useMutation,
   useQuery,
+  useQueryClient,
   type QueryKey,
 } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
@@ -27,6 +29,14 @@ import {
   patientSheetHref,
 } from '@/lib/patient-record';
 import { pageSummary, patientIdentification, sexLabel } from '@/lib/patients';
+import {
+  PASSIVE_PATIENT_NOTICE,
+  canRecordFor,
+  changeStatusFailureMessage,
+  patientStatusLabel,
+  patientStatusPath,
+  type PatientStatus,
+} from '@/lib/patient-status';
 import { queryKeys, type PageParams } from '@/lib/query-keys';
 import {
   patientHealthControlsPath,
@@ -83,12 +93,29 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
     );
 
   const { family } = patient.data;
+  // A passive patient's record is read-only until it is reactivated.
+  const passive = !canRecordFor(patient.data);
   return (
     <section className="flex flex-col gap-6">
       <BackLink />
-      <h1 className="text-2xl font-semibold">
-        {patient.data.lastName}, {patient.data.firstName}
-      </h1>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-semibold">
+          {patient.data.lastName}, {patient.data.firstName}
+        </h1>
+        {passive && (
+          <span className="rounded bg-gray-200 px-2 py-0.5 text-sm text-gray-800">
+            Pasivo
+          </span>
+        )}
+      </div>
+      {passive && (
+        <p
+          role="note"
+          className="rounded border border-amber-300 bg-amber-50 px-3 py-2"
+        >
+          {PASSIVE_PATIENT_NOTICE}
+        </p>
+      )}
 
       <Block title="Datos personales">
         <Fields
@@ -98,8 +125,15 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
             ['Apellidos', patient.data.lastName],
             ['Fecha de nacimiento', formatDay(patient.data.dateOfBirth)],
             ['Sexo', sexLabel(patient.data.sex)],
+            [
+              'Estado',
+              passive && patient.data.statusChangedAt
+                ? `${patientStatusLabel(patient.data.status)} desde ${formatDateTime(patient.data.statusChangedAt)}`
+                : patientStatusLabel(patient.data.status),
+            ],
           ]}
         />
+        <StatusControl id={id} status={patient.data.status} />
         {patient.data.motherId && (
           <a
             href={patientSheetHref(patient.data.motherId)}
@@ -155,7 +189,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
         queryKey={(params) => queryKeys.vitalSigns.forPatient(id, params)}
         path={(params) => patientVitalSignsPath(id, params)}
         actions={
-          recordingVitals ? (
+          passive ? undefined : recordingVitals ? (
             <VitalSignsForm
               patientId={id}
               onDone={() => setRecordingVitals(false)}
@@ -181,7 +215,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
         queryKey={(params) => queryKeys.healthControls.forPatient(id, params)}
         path={(params) => patientHealthControlsPath(id, params)}
         actions={
-          recordingControl ? (
+          passive ? undefined : recordingControl ? (
             <HealthControlRecorder
               patientId={id}
               onDone={() => setRecordingControl(false)}
@@ -210,7 +244,9 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
         {(items) => (
           <ul className="flex flex-col divide-y rounded border">
             {items.map((appointment) => {
-              const blocked = encounterBlockReason(appointment);
+              const blocked =
+                encounterBlockReason(appointment) ||
+                (passive ? 'Paciente pasivo' : null);
               return (
                 <li key={appointment.id} className="flex flex-col px-3 py-2">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -263,7 +299,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
                 <p className="flex flex-wrap items-center gap-3">
                   <strong>{formatDateTime(encounter.date)}</strong>
                   <span>{encounterStatusLabel(encounter.status)}</span>
-                  {canEditEncounter(encounter) ? (
+                  {canEditEncounter(encounter) && !passive ? (
                     <button
                       type="button"
                       aria-expanded={editing === encounter.id}
@@ -285,7 +321,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
                     ({ label, text }) => [label, text] as const,
                   )}
                 />
-                {editing === encounter.id && (
+                {editing === encounter.id && !passive && (
                   <>
                     <EncounterForm
                       patientId={id}
@@ -310,7 +346,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
         )}
       </PagedBlock>
 
-      <OdontogramBlock patientId={id} />
+      <OdontogramBlock patientId={id} readOnly={passive} />
     </section>
   );
 }
@@ -339,6 +375,47 @@ function VitalSignsList({ items }: Readonly<{ items: VitalSignsReading[] }>) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * Passivates an active patient or reactivates a passive one. RAYEN does not
+ * delete patients: a passive one is kept, hidden from the default search, and
+ * takes no new records until it is reactivated.
+ */
+function StatusControl({
+  id,
+  status,
+}: Readonly<{ id: string; status: PatientStatus }>) {
+  const queryClient = useQueryClient();
+  const target: PatientStatus = status === 'ACTIVE' ? 'PASSIVE' : 'ACTIVE';
+  const change = useMutation({
+    mutationFn: () =>
+      getApiClient().post<PatientDetail>(patientStatusPath(id, target), {}),
+    // The status shows in the record and in every list: all of them read again.
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.patients.all }),
+  });
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <button
+        type="button"
+        disabled={change.isPending}
+        onClick={() => change.mutate()}
+        className="rounded border px-3 py-1 disabled:opacity-60"
+      >
+        {change.isPending
+          ? 'Guardando…'
+          : target === 'PASSIVE'
+            ? 'Pasivar paciente'
+            : 'Reactivar paciente'}
+      </button>
+      {change.isError && (
+        <p role="alert" className="text-red-700">
+          {changeStatusFailureMessage(change.error)}
+        </p>
+      )}
+    </div>
   );
 }
 
