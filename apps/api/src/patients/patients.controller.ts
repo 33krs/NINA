@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -44,6 +45,21 @@ export class PatientsController {
     @Body() input: UpdatePatientDto,
   ) {
     return this.patientsService.update(id, input);
+  }
+
+  // A patient is never deleted: it is made passive (docs/patient-status.md).
+  @Post(':id/passivate')
+  @Roles(...CLINICAL_ROLES)
+  @HttpCode(200)
+  passivate(@Param('id', ParseUUIDPipe) id: string) {
+    return this.patientsService.passivate(id);
+  }
+
+  @Post(':id/reactivate')
+  @Roles(...CLINICAL_ROLES)
+  @HttpCode(200)
+  reactivate(@Param('id', ParseUUIDPipe) id: string) {
+    return this.patientsService.reactivate(id);
   }
 
   // No roles: deleting simulated patients is undecided (D7), so it stays denied.

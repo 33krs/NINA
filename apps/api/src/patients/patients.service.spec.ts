@@ -16,6 +16,8 @@ describe('PatientsService', () => {
     lastName: 'Lovelace',
     dateOfBirth: new Date('1990-01-01T00:00:00.000Z'),
     familyId: null,
+    status: 'ACTIVE' as const,
+    statusChangedAt: null,
     createdAt: new Date('2024-01-01T00:00:00.000Z'),
     updatedAt: new Date('2024-01-01T00:00:00.000Z'),
   };
@@ -27,6 +29,7 @@ describe('PatientsService', () => {
       count: jest.fn<() => Promise<unknown>>(),
       findUnique: jest.fn<() => Promise<unknown>>(),
       update: jest.fn<() => Promise<unknown>>(),
+      updateMany: jest.fn<() => Promise<unknown>>(),
       delete: jest.fn<() => Promise<unknown>>(),
     },
     family: {
@@ -200,14 +203,27 @@ describe('PatientsService', () => {
         }),
       );
       expect(prisma.patient.findMany).toHaveBeenCalledWith({
-        where: { isSimulated: true },
+        where: { isSimulated: true, status: 'ACTIVE' },
         orderBy: ORDER,
         skip: 0,
         take: PATIENTS_PAGE_SIZE,
       });
       expect(prisma.patient.count).toHaveBeenCalledWith({
-        where: { isSimulated: true },
+        where: { isSimulated: true, status: 'ACTIVE' },
       });
+    });
+
+    it.each<['ACTIVE' | 'PASSIVE' | 'ALL', Record<string, unknown>]>([
+      ['PASSIVE', { isSimulated: true, status: 'PASSIVE' }],
+      ['ALL', { isSimulated: true }],
+      ['ACTIVE', { isSimulated: true, status: 'ACTIVE' }],
+    ])('lists by status %s', async (status, where) => {
+      await service.findAll({ status });
+
+      expect(prisma.patient.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where }),
+      );
+      expect(prisma.patient.count).toHaveBeenCalledWith({ where });
     });
 
     it('reads the page and its total in one repeatable-read transaction', async () => {
@@ -294,7 +310,31 @@ describe('PatientsService', () => {
           'José',
           'José',
         ]);
-        expect(sql.match(/\bAND\b/g)).toHaveLength(2);
+        // Between the two terms, before them (the simulated flag) and after
+        // them (the status).
+        expect(sql.match(/\bAND\b/g)).toHaveLength(3);
+      });
+
+      it('searches the active patients by default, and the others on request', async () => {
+        await service.findAll({ search: 'ada' });
+        const active = pageQuery();
+        expect(active.sql).toContain('p."status" = ');
+        expect(active.values).toContain('ACTIVE');
+
+        prisma.$queryRaw.mockClear();
+        await service.findAll({ search: 'ada', status: 'PASSIVE' });
+        expect(pageQuery().values).toContain('PASSIVE');
+
+        prisma.$queryRaw.mockClear();
+        await service.findAll({ search: 'ada', status: 'ALL' });
+        const all = pageQuery();
+        expect(all.sql).not.toContain('"status"');
+        expect(all.values).not.toContain('ACTIVE');
+        // The total counts the same patients as the page.
+        const total = rawQueries().find((query) =>
+          query.sql.includes('count(*)'),
+        )!;
+        expect(total.sql).not.toContain('"status"');
       });
 
       it('orders like the plain list and pages with a limit and an offset', async () => {
@@ -349,7 +389,9 @@ describe('PatientsService', () => {
 
       expect(prisma.$queryRaw).not.toHaveBeenCalled();
       expect(prisma.patient.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { isSimulated: true } }),
+        expect.objectContaining({
+          where: { isSimulated: true, status: 'ACTIVE' },
+        }),
       );
     });
   });
@@ -523,6 +565,77 @@ describe('PatientsService', () => {
     });
     expect(prisma.patient.update).not.toHaveBeenCalled();
     expect(prisma.patient.delete).not.toHaveBeenCalled();
+  });
+
+  describe('passivating and reactivating', () => {
+    const passive = { ...patient, status: 'PASSIVE' as const };
+
+    it('passivates an active patient and stamps the change', async () => {
+      prisma.patient.findUnique
+        .mockResolvedValueOnce(patient)
+        .mockResolvedValueOnce({ ...passive, family: null });
+      prisma.patient.updateMany.mockResolvedValue({ count: 1 });
+
+      const result = await service.passivate('patient-id');
+
+      // Guarded by the status it read, so two requests cannot both flip it.
+      expect(prisma.patient.updateMany).toHaveBeenCalledWith({
+        where: { id: 'patient-id', isSimulated: true, status: 'ACTIVE' },
+        data: { status: 'PASSIVE', statusChangedAt: expect.any(Date) },
+      });
+      expect(result).toMatchObject({ id: 'patient-id', status: 'PASSIVE' });
+    });
+
+    it('reactivates a passive patient', async () => {
+      prisma.patient.findUnique
+        .mockResolvedValueOnce(passive)
+        .mockResolvedValueOnce({ ...patient, family: null });
+      prisma.patient.updateMany.mockResolvedValue({ count: 1 });
+
+      const result = await service.reactivate('patient-id');
+
+      expect(prisma.patient.updateMany).toHaveBeenCalledWith({
+        where: { id: 'patient-id', isSimulated: true, status: 'PASSIVE' },
+        data: { status: 'ACTIVE', statusChangedAt: expect.any(Date) },
+      });
+      expect(result).toMatchObject({ status: 'ACTIVE' });
+    });
+
+    it.each<['passivate' | 'reactivate', 'ACTIVE' | 'PASSIVE']>([
+      ['passivate', 'PASSIVE'],
+      ['reactivate', 'ACTIVE'],
+    ])(
+      'is idempotent: %s on a patient already %s writes nothing',
+      async (operation, status) => {
+        prisma.patient.findUnique.mockResolvedValue({ ...patient, status });
+
+        await expect(service[operation]('patient-id')).resolves.toMatchObject({
+          status,
+        });
+        expect(prisma.patient.updateMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it('answers with the current patient when another request flipped it first', async () => {
+      prisma.patient.findUnique
+        .mockResolvedValueOnce(patient)
+        .mockResolvedValueOnce({ ...passive, family: null });
+      prisma.patient.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(service.passivate('patient-id')).resolves.toMatchObject({
+        status: 'PASSIVE',
+      });
+    });
+
+    it('treats a real patient as not found', async () => {
+      prisma.patient.findUnique.mockResolvedValue(null);
+
+      for (const operation of ['passivate', 'reactivate'] as const)
+        await expect(service[operation]('real-id')).rejects.toBeInstanceOf(
+          NotFoundException,
+        );
+      expect(prisma.patient.updateMany).not.toHaveBeenCalled();
+    });
   });
 
   it('updates and deletes a patient by id', async () => {

@@ -16,7 +16,7 @@ export class SimulatedPatientPostgresReader implements SimulatedPatientReader {
   async listSimulated(): Promise<SimulatedPatient[]> {
     return this.database.list(Prisma.sql`
       SELECT "id", "firstName", "lastName" FROM "Patient"
-      WHERE "isSimulated" = true ORDER BY "id"
+      WHERE "isSimulated" = true AND "status" = 'ACTIVE' ORDER BY "id"
     `);
   }
 

@@ -168,8 +168,10 @@ describe('patient list and search over HTTP', () => {
     await list('', 'STUDENT');
 
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    // The default list is the active patients: a passive one is left out.
     expect(prisma.patient.findMany.mock.calls[0][0].where).toEqual({
       isSimulated: true,
+      status: 'ACTIVE',
     });
   });
 

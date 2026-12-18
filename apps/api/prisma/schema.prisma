@@ -74,6 +74,13 @@ enum Sex {
   INDETERMINATE
 }
 
+/// A passive patient is frozen: no new clinical writes, and it is left out of
+/// the default list and search. Nothing is ever deleted (docs/patient-status.md).
+enum PatientStatus {
+  ACTIVE
+  PASSIVE
+}
+
 model Patient {
   id                     String                  @id @default(uuid())
   identificationType     IdentificationType      @default(RUN)
@@ -89,6 +96,9 @@ model Patient {
   foreignDocumentCountry String?
   /// Null only for patients created before sex was recorded.
   sex                    Sex?
+  status                 PatientStatus           @default(ACTIVE)
+  /// Null until the first passivation; the time of the last change after that.
+  statusChangedAt        DateTime?
   firstName              String
   lastName               String
   dateOfBirth            DateTime

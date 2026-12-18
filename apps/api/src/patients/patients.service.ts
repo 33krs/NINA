@@ -16,6 +16,7 @@ import {
   identificationViolations,
   normalizeIdentification,
 } from './patient-identification';
+import type { PatientListStatus } from './patient-status';
 
 // Every role works only with simulated patients; real patients behave as absent.
 const SIMULATED = { isSimulated: true } as const;
@@ -30,6 +31,10 @@ const FAMILY_FIELDS = {
 } as const;
 
 export const PATIENTS_PAGE_SIZE = 20;
+
+// A list shows the active patients unless it asks for the passive ones or all.
+const listedWhere = (status: PatientListStatus) =>
+  status === 'ALL' ? SIMULATED : { ...SIMULATED, status };
 
 // The unique indexes on Patient: the RUT (named so by the init migration) and
 // the foreign document (country and number together).
@@ -161,28 +166,28 @@ export class PatientsService {
 
   // Every whitespace-separated term must match the RUT or a name, so a full
   // name finds its patient. The order ends in `id`, which keeps pages stable.
-  async findAll({ search, page = 1 }: ListPatientsQueryDto) {
+  async findAll({ search, page = 1, status = 'ACTIVE' }: ListPatientsQueryDto) {
     const terms = search?.trim().split(/\s+/).filter(Boolean) ?? [];
     const skip = (page - 1) * PATIENTS_PAGE_SIZE;
     const { items, total } =
       terms.length === 0
-        ? await this.listPage(skip)
-        : await this.searchPage(terms, skip);
+        ? await this.listPage(skip, status)
+        : await this.searchPage(terms, skip, status);
     return paginated(items, { total, page, pageSize: PATIENTS_PAGE_SIZE });
   }
 
   // One snapshot, so a concurrent write cannot make the page and its total
   // disagree.
-  private async listPage(skip: number) {
+  private async listPage(skip: number, status: PatientListStatus) {
     const [items, total] = await this.prisma.$transaction(
       [
         this.prisma.patient.findMany({
-          where: SIMULATED,
+          where: listedWhere(status),
           orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }],
           skip,
           take: PATIENTS_PAGE_SIZE,
         }),
-        this.prisma.patient.count({ where: SIMULATED }),
+        this.prisma.patient.count({ where: listedWhere(status) }),
       ],
       { isolationLevel: 'RepeatableRead' },
     );
@@ -197,7 +202,7 @@ export class PatientsService {
   // A term is matched with a plain substring test on folded, lower-cased text,
   // never with a LIKE pattern: `unaccent` turns a full-width `％` into a real
   // `%`, so a pattern built from folded text would become a wildcard.
-  private searchPage(terms: string[], skip: number) {
+  private searchPage(terms: string[], skip: number, status: PatientListStatus) {
     const matches = Prisma.join(
       terms.map(
         (term) => Prisma.sql`(strpos(lower(p."rut"), lower(${term})) > 0
@@ -206,7 +211,11 @@ export class PatientsService {
       ),
       ' AND ',
     );
-    const filter = Prisma.sql`FROM "Patient" p WHERE p."isSimulated" AND ${matches}`;
+    const statusFilter =
+      status === 'ALL'
+        ? Prisma.empty
+        : Prisma.sql` AND p."status" = ${status}::"PatientStatus"`;
+    const filter = Prisma.sql`FROM "Patient" p WHERE p."isSimulated" AND ${matches}${statusFilter}`;
     return this.prisma.$transaction(
       async (tx) => {
         const [{ total }] = await tx.$queryRaw<{ total: number }[]>(
@@ -286,6 +295,27 @@ export class PatientsService {
         },
       }),
     );
+  }
+
+  // Idempotent: a patient already in the target status is returned as it is.
+  // The write is guarded by the status it read, so two requests cannot both
+  // flip it, and it takes the row lock that the writes of a patient wait on.
+  private async changeStatus(id: string, status: 'ACTIVE' | 'PASSIVE') {
+    const current = await this.requireSimulated(id);
+    if (current.status !== status)
+      await this.prisma.patient.updateMany({
+        where: { id, ...SIMULATED, status: current.status },
+        data: { status, statusChangedAt: new Date() },
+      });
+    return this.findOne(id);
+  }
+
+  passivate(id: string) {
+    return this.changeStatus(id, 'PASSIVE');
+  }
+
+  reactivate(id: string) {
+    return this.changeStatus(id, 'ACTIVE');
   }
 
   async remove(id: string) {
