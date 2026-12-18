@@ -141,6 +141,8 @@ suite('creating an encounter against a real database', () => {
       appointment: prisma.appointment,
       patient: prisma.patient,
       encounter,
+      // The write runs in a real transaction, with the patient's row lock.
+      $transaction: prisma.$transaction.bind(prisma),
     } as unknown as PrismaService);
   };
 

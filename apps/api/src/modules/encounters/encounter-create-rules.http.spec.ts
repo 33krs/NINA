@@ -35,7 +35,14 @@ describe('creating an encounter over HTTP', () => {
     [RECORDED]: { id: RECORDED, patientId: SIMULATED, status: 'PENDING' },
     [REAL]: { id: REAL, patientId: 'real-patient', status: 'CANCELLED' },
   };
+  // What the patient row lock reads: the status of the simulated patient.
+  const lock: { status: 'ACTIVE' | 'PASSIVE' } = { status: 'ACTIVE' };
   const prisma = {
+    // The callback form runs against this same double.
+    $transaction: async (
+      work: (tx: unknown) => Promise<unknown>,
+    ): Promise<unknown> => work(prisma),
+    $queryRaw: jest.fn(async () => [{ status: lock.status }]),
     appointment: {
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
         professionalId: 'professional-1',
@@ -98,7 +105,10 @@ describe('creating an encounter over HTTP', () => {
     url = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
   });
 
-  beforeEach(() => prisma.encounter.create.mockClear());
+  beforeEach(() => {
+    lock.status = 'ACTIVE';
+    prisma.encounter.create.mockClear();
+  });
 
   afterAll(async () => app?.close());
 
@@ -121,6 +131,26 @@ describe('creating an encounter over HTTP', () => {
       },
     };
   };
+
+  it.each(ROLES)(
+    'answers 409 PATIENT_PASSIVE to %s for a passive patient and creates nothing',
+    async (role) => {
+      lock.status = 'PASSIVE';
+
+      expect(await create(OPEN, role)).toEqual({
+        status: 409,
+        body: {
+          error: {
+            statusCode: 409,
+            code: 'PATIENT_PASSIVE',
+            message:
+              'The patient is passive: reactivate it to record anything new',
+          },
+        },
+      });
+      expect(prisma.encounter.create).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(ROLES)(
     'answers 409 APPOINTMENT_CANCELLED to %s on a cancelled appointment',

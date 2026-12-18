@@ -13,6 +13,7 @@ import { AppointmentLockService } from './appointment-lock.service';
 import { ListAppointmentsQueryDto } from './list-appointments-query.dto';
 import { ReserveAppointmentDto } from './reserve-appointment.dto';
 import { ApiErrorCode, apiError } from '../../common/api-error';
+import { lockActivePatient } from '../../patients/patient-write-lock';
 import { paginated } from '../../common/paginated';
 
 /** The widest window a calendar read may span. */
@@ -85,14 +86,9 @@ export class AppointmentsService {
       );
     try {
       return await this.prisma.$transaction(async (tx) => {
-        const patient = await tx.patient.findUnique({
-          where: { id: input.patientId, isSimulated: true },
-          select: { id: true },
-        });
-        if (!patient)
-          throw new NotFoundException(
-            apiError(ApiErrorCode.PATIENT_NOT_FOUND, 'Patient not found'),
-          );
+        // Share-locks the patient: a passivation waits for this reservation,
+        // and a passive patient (or a real one) is refused.
+        await lockActivePatient(tx, input.patientId);
         return tx.appointment.create({
           data: { ...input, startTime, endTime },
         });
@@ -105,7 +101,12 @@ export class AppointmentsService {
             'Exact slot is already reserved',
           ),
         );
-      if (error instanceof NotFoundException) throw error;
+      // The patient's own answers: not found, or passive.
+      if (
+        error instanceof NotFoundException ||
+        error instanceof ConflictException
+      )
+        throw error;
       throw new InternalServerErrorException(
         apiError(
           ApiErrorCode.APPOINTMENT_RESERVATION_FAILED,

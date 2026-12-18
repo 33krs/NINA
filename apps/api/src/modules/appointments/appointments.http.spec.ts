@@ -46,7 +46,9 @@ describe('appointment HTTP behavior (dependency doubles; access boundary overrid
     withCommandOptions: jest.fn(),
   };
   const transaction = {
-    patient: { findUnique: jest.fn<() => Promise<unknown>>() },
+    // The lock query every reservation runs first: the patient's status, or no
+    // row for a missing or real patient.
+    $queryRaw: jest.fn<() => Promise<{ status: 'ACTIVE' | 'PASSIVE' }[]>>(),
     appointment: {
       create:
         jest.fn<
@@ -88,7 +90,7 @@ describe('appointment HTTP behavior (dependency doubles; access boundary overrid
         return 1;
       },
     );
-    transaction.patient.findUnique.mockResolvedValue({ id: input.patientId });
+    transaction.$queryRaw.mockResolvedValue([{ status: 'ACTIVE' }]);
     transaction.appointment.create.mockImplementation(async ({ data }) => ({
       id: 'reservation-1',
       ...data,
@@ -125,10 +127,14 @@ describe('appointment HTTP behavior (dependency doubles; access boundary overrid
     expect(redis.set.mock.invocationCallOrder[0]).toBeLessThan(
       prisma.$transaction.mock.invocationCallOrder[0],
     );
-    expect(transaction.patient.findUnique).toHaveBeenCalledWith({
-      where: { id: input.patientId, isSimulated: true },
-      select: { id: true },
-    });
+    // The patient row is share-locked, then the reservation is written.
+    const [query, lockedId] = transaction.$queryRaw.mock
+      .calls[0] as unknown as [TemplateStringsArray, string];
+    expect(query.join('?')).toMatch(/FOR SHARE/);
+    expect(lockedId).toBe(input.patientId);
+    expect(transaction.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      transaction.appointment.create.mock.invocationCallOrder[0],
+    );
     expect(transaction.appointment.create).toHaveBeenCalledWith({
       data: {
         ...input,
@@ -167,10 +173,20 @@ describe('appointment HTTP behavior (dependency doubles; access boundary overrid
   );
 
   it('returns 404 for a missing patient without creating an appointment', async () => {
-    transaction.patient.findUnique.mockResolvedValue(null);
+    transaction.$queryRaw.mockResolvedValue([]);
     const response = await post();
     expect(response.status).toBe(404);
     expect(await errorCode(response)).toBe('PATIENT_NOT_FOUND');
+    expect(transaction.appointment.create).not.toHaveBeenCalled();
+    expect(owners.size).toBe(0);
+  });
+
+  it('returns 409 PATIENT_PASSIVE for a passive patient without creating an appointment', async () => {
+    transaction.$queryRaw.mockResolvedValue([{ status: 'PASSIVE' }]);
+    const response = await post();
+    // Not the generic 500 the reservation maps every unexpected failure to.
+    expect(response.status).toBe(409);
+    expect(await errorCode(response)).toBe('PATIENT_PASSIVE');
     expect(transaction.appointment.create).not.toHaveBeenCalled();
     expect(owners.size).toBe(0);
   });
@@ -215,7 +231,7 @@ describe('appointment HTTP behavior (dependency doubles; access boundary overrid
   it.each([false, true])(
     'release failure preserves durable success or domain failure: %s',
     async (missing) => {
-      if (missing) transaction.patient.findUnique.mockResolvedValue(null);
+      if (missing) transaction.$queryRaw.mockResolvedValue([]);
       redis.eval.mockRejectedValue(new Error('private release details'));
       expect((await post()).status).toBe(missing ? 404 : 201);
     },

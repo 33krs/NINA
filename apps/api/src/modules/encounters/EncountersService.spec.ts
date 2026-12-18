@@ -41,21 +41,22 @@ describe('EncountersService', () => {
       findUnique: jest.fn<() => Promise<{ status: EncounterStatus } | null>>(),
       update: jest.fn<() => Promise<Record<string, unknown>>>(),
     },
+    // The lock query every write transaction runs first.
+    $queryRaw: jest.fn<() => Promise<{ status: 'ACTIVE' | 'PASSIVE' }[]>>(),
     $transaction:
-      jest.fn<
-        (
-          operations: Promise<unknown>[],
-          options?: unknown,
-        ) => Promise<unknown[]>
-      >(),
+      jest.fn<(work: unknown, options?: unknown) => Promise<unknown>>(),
   };
   let service: EncountersService;
 
   beforeEach(() => {
     jest.resetAllMocks();
-    // The array form only awaits its operations, like the real client.
-    prisma.$transaction.mockImplementation(async (operations) =>
-      Promise.all(operations),
+    prisma.$queryRaw.mockResolvedValue([{ status: 'ACTIVE' }]);
+    // The callback form runs against this same double; the array form only
+    // awaits its operations, like the real client.
+    prisma.$transaction.mockImplementation(async (work) =>
+      typeof work === 'function'
+        ? (work as (tx: unknown) => Promise<unknown>)(prisma)
+        : Promise.all(work as Promise<unknown>[]),
     );
     service = new EncountersService(prisma as unknown as PrismaService);
   });
@@ -95,6 +96,28 @@ describe('EncountersService', () => {
         soapSubjective: 'Headache',
       },
     });
+  });
+
+  it('answers 409 PATIENT_PASSIVE and creates nothing for a passive patient', async () => {
+    prisma.appointment.findUnique.mockResolvedValue(appointment);
+    prisma.patient.findUnique.mockResolvedValue({ id: appointment.patientId });
+    prisma.encounter.findFirst.mockResolvedValue(null);
+    prisma.$queryRaw.mockResolvedValue([{ status: 'PASSIVE' }]);
+
+    const failure = service.create({
+      appointmentId: appointment.id,
+      status: EncounterStatus.IN_PROGRESS,
+    });
+
+    await expect(failure).rejects.toBeInstanceOf(ConflictException);
+    await expect(failure).rejects.toMatchObject({
+      response: { code: 'PATIENT_PASSIVE' },
+    });
+    expect(prisma.encounter.create).not.toHaveBeenCalled();
+    const [query] = prisma.$queryRaw.mock.calls[0] as unknown as [
+      TemplateStringsArray,
+    ];
+    expect(query.join('?')).toMatch(/FOR SHARE/);
   });
 
   it('requires the appointment patient to be simulated', async () => {
@@ -409,9 +432,15 @@ describe('EncountersService', () => {
       patient: { isSimulated: true },
       status: { not: EncounterStatus.COMPLETED },
     };
+    // The patient lookup that precedes the lock, then the fallback read.
+    const ownedBy = () =>
+      prisma.encounter.findUnique.mockResolvedValueOnce({
+        patientId: appointment.patientId,
+      } as never);
 
     it('edits the SOAP note and moves the status in one guarded write', async () => {
       const saved = { ...encounter, status: EncounterStatus.COMPLETED };
+      ownedBy();
       prisma.encounter.update.mockResolvedValue(saved);
 
       await expect(
@@ -424,14 +453,45 @@ describe('EncountersService', () => {
         where: open,
         data: { status: EncounterStatus.COMPLETED, soapPlan: 'Rest' },
       });
-      expect(prisma.encounter.findUnique).not.toHaveBeenCalled();
+      // Only the patient lookup: the fallback read is for a rejected write.
+      expect(prisma.encounter.findUnique).toHaveBeenCalledTimes(1);
+    });
+
+    it('share-locks the patient inside the transaction before it writes', async () => {
+      ownedBy();
+      prisma.encounter.update.mockResolvedValue(encounter);
+
+      await service.update('encounter-1', { soapPlan: 'Rest' });
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        prisma.encounter.update.mock.invocationCallOrder[0],
+      );
+      const [query] = prisma.$queryRaw.mock.calls[0] as unknown as [
+        TemplateStringsArray,
+      ];
+      expect(query.join('?')).toMatch(/FOR SHARE/);
+    });
+
+    it('answers 409 PATIENT_PASSIVE and writes nothing for a passive patient', async () => {
+      ownedBy();
+      prisma.$queryRaw.mockResolvedValue([{ status: 'PASSIVE' }]);
+
+      const failure = service.update('encounter-1', { soapPlan: 'Rest' });
+
+      await expect(failure).rejects.toBeInstanceOf(ConflictException);
+      await expect(failure).rejects.toMatchObject({
+        response: { code: 'PATIENT_PASSIVE' },
+      });
+      expect(prisma.encounter.update).not.toHaveBeenCalled();
     });
 
     it('answers 409 when the encounter is already completed', async () => {
+      ownedBy();
       prisma.encounter.update.mockRejectedValue(noRow());
-      prisma.encounter.findUnique.mockResolvedValue({
+      prisma.encounter.findUnique.mockResolvedValueOnce({
         status: EncounterStatus.COMPLETED,
-      });
+      } as never);
 
       const failure = service.update('encounter-1', { soapPlan: 'Rest' });
 
@@ -442,7 +502,6 @@ describe('EncountersService', () => {
     });
 
     it('answers 404 for a missing encounter or one of a real patient', async () => {
-      prisma.encounter.update.mockRejectedValue(noRow());
       prisma.encounter.findUnique.mockResolvedValue(null);
 
       const failure = service.update('encounter-1', { soapPlan: 'Rest' });
@@ -453,18 +512,31 @@ describe('EncountersService', () => {
       });
       expect(prisma.encounter.findUnique).toHaveBeenCalledWith({
         where: { id: 'encounter-1', patient: { isSimulated: true } },
-        select: { status: true },
+        select: { patientId: true },
       });
+      expect(prisma.encounter.update).not.toHaveBeenCalled();
     });
 
-    it('answers 404, not 409, when the encounter is open but its patient was real at the write', async () => {
-      // The guarded write matched nothing because the patient was real; the
-      // patient was reclassified before the fallback read, so only the status
-      // tells that this is not a completed encounter.
-      prisma.encounter.update.mockRejectedValue(noRow());
-      prisma.encounter.findUnique.mockResolvedValue({
-        status: EncounterStatus.IN_PROGRESS,
+    it('answers 404, not a passive 409, when the patient is not simulated at the lock', async () => {
+      // The patient was reclassified between the lookup and the lock.
+      ownedBy();
+      prisma.$queryRaw.mockResolvedValue([]);
+
+      const failure = service.update('encounter-1', { soapPlan: 'Rest' });
+
+      await expect(failure).rejects.toBeInstanceOf(NotFoundException);
+      await expect(failure).rejects.toMatchObject({
+        response: { code: 'ENCOUNTER_NOT_FOUND' },
       });
+      expect(prisma.encounter.update).not.toHaveBeenCalled();
+    });
+
+    it('answers 404, not 409, when the encounter is open but no row matched', async () => {
+      ownedBy();
+      prisma.encounter.update.mockRejectedValue(noRow());
+      prisma.encounter.findUnique.mockResolvedValueOnce({
+        status: EncounterStatus.IN_PROGRESS,
+      } as never);
 
       const failure = service.update('encounter-1', { soapPlan: 'Rest' });
 
@@ -476,10 +548,11 @@ describe('EncountersService', () => {
 
     it('does not hide an unexpected database failure', async () => {
       const failure = new Error('connection lost');
+      ownedBy();
       prisma.encounter.update.mockRejectedValue(failure);
 
       await expect(service.update('encounter-1', {})).rejects.toBe(failure);
-      expect(prisma.encounter.findUnique).not.toHaveBeenCalled();
+      expect(prisma.encounter.findUnique).toHaveBeenCalledTimes(1);
     });
   });
 });
