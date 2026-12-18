@@ -28,6 +28,7 @@ import {
   type PatientDetail,
   patientSheetHref,
 } from '@/lib/patient-record';
+import { insuranceLabel } from '@/lib/patient-insurance';
 import { pageSummary, patientIdentification, sexLabel } from '@/lib/patients';
 import {
   PASSIVE_PATIENT_NOTICE,
@@ -125,6 +126,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
             ['Apellidos', patient.data.lastName],
             ['Fecha de nacimiento', formatDay(patient.data.dateOfBirth)],
             ['Sexo', sexLabel(patient.data.sex)],
+            ['Previsión', insuranceLabel(patient.data)],
             [
               'Estado',
               passive && patient.data.statusChangedAt

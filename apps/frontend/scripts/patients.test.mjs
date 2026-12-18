@@ -114,6 +114,7 @@ const valid = {
   lastName: 'Lovelace',
   dateOfBirth: '1990-01-01',
   sex: 'FEMALE',
+  healthInsurance: 'ISAPRE',
 };
 
 test('a complete form becomes the body of POST /patients, trimmed', () => {
@@ -123,6 +124,7 @@ test('a complete form becomes the body of POST /patients, trimmed', () => {
     lastName: ' Lovelace  ',
     dateOfBirth: '1990-01-01',
     sex: 'FEMALE',
+    healthInsurance: 'ISAPRE',
   });
   assert.deepEqual(result, { ok: true, input: valid });
 });
@@ -137,6 +139,7 @@ test('the body never carries a simulated flag or a family', () => {
   assert.deepEqual(Object.keys(result.input).sort(), [
     'dateOfBirth',
     'firstName',
+    'healthInsurance',
     'lastName',
     'rut',
     'sex',
@@ -150,6 +153,7 @@ test('a blank field is refused with its own message, and all of them are reporte
     lastName: '\t',
     dateOfBirth: '',
     sex: '',
+    healthInsurance: '',
   });
   assert.deepEqual(result, {
     ok: false,
@@ -159,6 +163,7 @@ test('a blank field is refused with its own message, and all of them are reporte
       lastName: 'Ingresa los apellidos.',
       dateOfBirth: 'Ingresa una fecha de nacimiento válida.',
       sex: 'Elige el sexo.',
+      healthInsurance: 'Elige la previsión.',
     },
   });
 });
@@ -293,6 +298,7 @@ const names = {
   lastName: 'Muñoz',
   dateOfBirth: '2026-03-01',
   sex: 'FEMALE',
+  healthInsurance: 'NONE',
 };
 
 test('the form starts as a RUN patient with every field empty', () => {
@@ -306,6 +312,8 @@ test('the form starts as a RUN patient with every field empty', () => {
     lastName: '',
     dateOfBirth: '',
     sex: '',
+    healthInsurance: '',
+    fonasaTier: '',
   });
   assert.deepEqual(
     IDENTIFICATION_OPTIONS.map((option) => [option.value, option.label]),
