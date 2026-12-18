@@ -1,7 +1,11 @@
+import type { PatientListStatus } from './patient-status.ts';
+
 /** Query parameters of GET /patients. */
 export interface PatientListParams {
   search?: string;
   page?: number;
+  /** Left out for the default, active patients. */
+  status?: PatientListStatus;
 }
 /** Query parameters of the paginated patient resources. */
 export interface PageParams {

@@ -1,4 +1,5 @@
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
+import { isPassiveRefusal, PASSIVE_REFUSAL_MESSAGE } from './patient-status.ts';
 import { formatDay, type AppointmentStatus } from './patient-record.ts';
 import type { AppointmentRangeParams } from './query-keys.ts';
 
@@ -223,6 +224,7 @@ export function slotLabel(slot: Slot): string {
 
 /** What to tell the user when a reservation fails. */
 export function reserveFailureMessage(error: unknown): string {
+  if (isPassiveRefusal(error)) return PASSIVE_REFUSAL_MESSAGE;
   if (error instanceof ApiError) {
     if (error.code === 'APPOINTMENT_SLOT_TAKEN')
       return 'Slot tomado: otra persona reservó ese horario. Se actualizó la semana.';

@@ -4,6 +4,11 @@ import {
   type Page,
   type PageMeta,
 } from './api-client.ts';
+import {
+  DEFAULT_PATIENT_LIST_STATUS,
+  type PatientListStatus,
+  type PatientStatus,
+} from './patient-status.ts';
 import type { PatientListParams } from './query-keys.ts';
 
 /** A patient as GET /patients answers it. */
@@ -23,6 +28,10 @@ export interface Patient {
   /** An ISO 8601 timestamp: the day of birth at midnight UTC. */
   dateOfBirth: string;
   familyId: string | null;
+  /** A passive patient is read-only until it is reactivated. */
+  status: PatientStatus;
+  /** When the status last changed; null for a patient that never changed it. */
+  statusChangedAt: string | null;
 }
 
 /** The longest search GET /patients accepts. */
@@ -31,24 +40,32 @@ export const PATIENT_SEARCH_MAX_LENGTH = 100;
 /**
  * The parameters of a list request: the trimmed search, cut to the length the
  * API accepts, and a page only after the first. A blank search and the first
- * page are the plain list, so they are left out and share one cache entry.
+ * page are the plain list, so they are left out and share one cache entry; so
+ * is the active status, which is what the API lists by default.
  */
 export function patientListParams(
   search: string,
   page: number,
+  status: PatientListStatus = DEFAULT_PATIENT_LIST_STATUS,
 ): PatientListParams {
   const text = search.trim().slice(0, PATIENT_SEARCH_MAX_LENGTH).trim();
   return {
     ...(text ? { search: text } : {}),
     ...(Number.isInteger(page) && page > 1 ? { page } : {}),
+    ...(status === DEFAULT_PATIENT_LIST_STATUS ? {} : { status }),
   };
 }
 
 /** The path of GET /patients for these parameters. */
-export function patientsPath({ search, page }: PatientListParams): string {
+export function patientsPath({
+  search,
+  page,
+  status,
+}: PatientListParams): string {
   const query = new globalThis.URLSearchParams();
   if (search !== undefined) query.set('search', search);
   if (page !== undefined) query.set('page', String(page));
+  if (status !== undefined) query.set('status', status);
   const text = query.toString();
   return text ? `/patients?${text}` : '/patients';
 }
