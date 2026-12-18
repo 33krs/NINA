@@ -34,6 +34,8 @@ The record of a passive patient is frozen: every write below answers **409 `PATI
 
 Still allowed on a passive patient: `PATCH /appointments/:id/cancel` (it only frees the slot), `POST /patients/:id/reactivate`, and every read. A passive mother does not stop her newborn from being registered: the newborn is a different patient.
 
+A retry of `POST /simulation/immunizations/register` with the same idempotency key is refused too when the patient was passivated after the first registration landed, although its record exists: the refusal comes before the replay lookup.
+
 **Assumption:** this exact set. RAYEN names the operation, not the rules.
 
 ### Why a write cannot slip past a passivation
