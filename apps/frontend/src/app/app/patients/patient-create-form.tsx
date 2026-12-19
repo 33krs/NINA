@@ -299,6 +299,11 @@ export function PatientCreateForm() {
       {choice('healthInsurance', 'Previsión', HEALTH_INSURANCE_OPTIONS)}
       {values.healthInsurance === 'FONASA' &&
         choice('fonasaTier', 'Tramo de FONASA', FONASA_TIER_OPTIONS)}
+      <fieldset className="flex flex-col gap-3">
+        <legend>Edad gestacional al nacer (opcional)</legend>
+        {field('gestationalWeeksAtBirth', 'Semanas de gestación', 'number')}
+        {field('gestationalDaysAtBirth', 'Días de gestación', 'number')}
+      </fieldset>
       <button
         type="submit"
         disabled={create.isPending}
