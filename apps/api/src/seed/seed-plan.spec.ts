@@ -85,6 +85,37 @@ describe('buildSeedPlan', () => {
       );
   });
 
+  it('records a gestational age for some patients, some of them premature, both numbers or neither', () => {
+    const recorded = plan.patients.filter(
+      (patient) => patient.gestationalWeeksAtBirth !== null,
+    );
+    expect(recorded.length).toBeGreaterThan(0);
+    expect(recorded.length).toBeLessThan(plan.patients.length);
+    expect(
+      recorded.some((patient) => patient.gestationalWeeksAtBirth! < 37),
+    ).toBe(true);
+    expect(
+      recorded.some((patient) => patient.gestationalWeeksAtBirth! >= 37),
+    ).toBe(true);
+    for (const patient of plan.patients) {
+      expect(patient.gestationalDaysAtBirth !== null).toBe(
+        patient.gestationalWeeksAtBirth !== null,
+      );
+      if (patient.gestationalWeeksAtBirth === null) continue;
+      expect(patient.gestationalWeeksAtBirth).toBeGreaterThanOrEqual(22);
+      expect(patient.gestationalWeeksAtBirth).toBeLessThanOrEqual(44);
+      expect(patient.gestationalDaysAtBirth).toBeGreaterThanOrEqual(0);
+      expect(patient.gestationalDaysAtBirth).toBeLessThanOrEqual(6);
+    }
+  });
+
+  it('draws no random number for the gestational age: every other value is unchanged', () => {
+    const { gestationalWeeksAtBirth, gestationalDaysAtBirth } =
+      plan.patients[1];
+    expect([gestationalWeeksAtBirth, gestationalDaysAtBirth]).toEqual([32, 4]);
+    expect(plan.patients[0].gestationalWeeksAtBirth).toBeNull();
+  });
+
   it('makes every patient a practice patient with a valid, unique RUT', () => {
     const ruts = plan.patients.map((patient) => patient.rut);
     expect(new Set(ruts).size).toBe(ruts.length);
