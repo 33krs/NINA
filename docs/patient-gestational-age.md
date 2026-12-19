@@ -24,7 +24,7 @@ A newborn's gestational age at birth decides whether they were premature, and a 
 
 - **The create form** has an optional "Edad gestacional al nacer" group with "Semanas de gestación" and "Días de gestación". Both blank sends nothing; one without the other asks for the missing one.
 - **The patient sheet** shows an "Edad gestacional" row: "32+4 semanas, prematuro", "40+2 semanas", or "Sin registrar". A premature patient under 24 months also gets an "Edad corregida" row, such as "3 meses y 5 días"; before the due date it reads "Aún antes de la fecha probable de parto".
-- **The seed** gives a gestational age to half of the simulated patients by position, so every other seeded value stays as before. **Assumption:** the mix, two in twelve premature. The seeded patients are not newborns, so none shows a corrected age.
+- **The seed** gives a gestational age to half of the simulated patients by position, so every other seeded value stays as before. **Assumption:** the mix, two in twelve premature. Most seeded patients are adults, so almost none shows a corrected age: with the default options only a few of the youngest do.
 
 **Not modeled:** birth weight, pediatric controls, vaccination schedules by corrected age, and any change to the RNI payload.
 
