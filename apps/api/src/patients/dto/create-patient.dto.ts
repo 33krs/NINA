@@ -1,11 +1,14 @@
 import {
   IsDateString,
   IsIn,
+  IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
+  Max,
+  Min,
   ValidateIf,
 } from 'class-validator';
 import {
@@ -14,6 +17,11 @@ import {
   type IdentificationTypeValue,
   type SexValue,
 } from '../patient-identification';
+import {
+  GESTATIONAL_DAYS_MAX,
+  GESTATIONAL_WEEKS_MAX,
+  GESTATIONAL_WEEKS_MIN,
+} from '../patient-gestation';
 import {
   FONASA_TIERS,
   HEALTH_INSURANCES,
@@ -70,6 +78,19 @@ export class CreatePatientDto {
   @ValidateIf(given('fonasaTier'))
   @IsIn(FONASA_TIERS)
   fonasaTier?: FonasaTierValue;
+
+  /** Optional; the service checks that the two travel together. */
+  @ValidateIf(given('gestationalWeeksAtBirth'))
+  @IsInt()
+  @Min(GESTATIONAL_WEEKS_MIN)
+  @Max(GESTATIONAL_WEEKS_MAX)
+  gestationalWeeksAtBirth?: number;
+
+  @ValidateIf(given('gestationalDaysAtBirth'))
+  @IsInt()
+  @Min(0)
+  @Max(GESTATIONAL_DAYS_MAX)
+  gestationalDaysAtBirth?: number;
 
   @IsString()
   @IsNotEmpty()

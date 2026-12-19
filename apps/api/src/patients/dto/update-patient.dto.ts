@@ -1,12 +1,20 @@
 import {
   IsDateString,
   IsIn,
+  IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
+  Min,
   ValidateIf,
 } from 'class-validator';
+import {
+  GESTATIONAL_DAYS_MAX,
+  GESTATIONAL_WEEKS_MAX,
+  GESTATIONAL_WEEKS_MIN,
+} from '../patient-gestation';
 import { SEXES, type SexValue } from '../patient-identification';
 import {
   FONASA_TIERS,
@@ -20,7 +28,7 @@ import {
  * patient without RUN makes it a RUN patient (the service does it), and no
  * update goes the other way. The RUT, the sex and the previsión can be changed,
  * never cleared, so null is refused for them. A tier only travels with its
- * previsión (the service checks it).
+ * previsión, and the gestational weeks with their days (the service checks it).
  */
 export class UpdatePatientDto {
   @ValidateIf((input: UpdatePatientDto) => input.rut !== undefined)
@@ -39,6 +47,22 @@ export class UpdatePatientDto {
   @ValidateIf((input: UpdatePatientDto) => input.fonasaTier !== undefined)
   @IsIn(FONASA_TIERS)
   fonasaTier?: FonasaTierValue;
+
+  @ValidateIf(
+    (input: UpdatePatientDto) => input.gestationalWeeksAtBirth !== undefined,
+  )
+  @IsInt()
+  @Min(GESTATIONAL_WEEKS_MIN)
+  @Max(GESTATIONAL_WEEKS_MAX)
+  gestationalWeeksAtBirth?: number;
+
+  @ValidateIf(
+    (input: UpdatePatientDto) => input.gestationalDaysAtBirth !== undefined,
+  )
+  @IsInt()
+  @Min(0)
+  @Max(GESTATIONAL_DAYS_MAX)
+  gestationalDaysAtBirth?: number;
 
   @IsOptional()
   @IsString()
