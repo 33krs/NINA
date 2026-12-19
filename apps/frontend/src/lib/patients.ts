@@ -9,6 +9,12 @@ import {
   type PatientListStatus,
   type PatientStatus,
 } from './patient-status.ts';
+import {
+  validateInsurance,
+  type FonasaTier,
+  type HealthInsurance,
+  type InsuranceInput,
+} from './patient-insurance.ts';
 import type { PatientListParams } from './query-keys.ts';
 
 /** A patient as GET /patients answers it. */
@@ -23,6 +29,9 @@ export interface Patient {
   foreignDocumentCountry: string | null;
   /** Null for patients created before the sex was recorded. */
   sex: Sex | null;
+  /** Both null for patients created before the previsión was recorded. */
+  healthInsurance: HealthInsurance | null;
+  fonasaTier: FonasaTier | null;
   firstName: string;
   lastName: string;
   /** An ISO 8601 timestamp: the day of birth at midnight UTC. */
@@ -172,6 +181,9 @@ export interface PatientFormValues {
   dateOfBirth: string;
   /** Empty until one is chosen. */
   sex: Sex | '';
+  healthInsurance: HealthInsurance | '';
+  /** Sent only with FONASA. */
+  fonasaTier: FonasaTier | '';
 }
 
 export const EMPTY_PATIENT_FORM: PatientFormValues = {
@@ -184,6 +196,8 @@ export const EMPTY_PATIENT_FORM: PatientFormValues = {
   lastName: '',
   dateOfBirth: '',
   sex: '',
+  healthInsurance: '',
+  fonasaTier: '',
 };
 
 interface PersonInput {
@@ -198,6 +212,7 @@ interface PersonInput {
  * identifier of the chosen type. A RUN patient sends no type, as before.
  */
 export type CreatePatientInput = PersonInput &
+  InsuranceInput &
   (
     | { rut: string }
     | { identificationType: 'NEWBORN_NO_RUN'; motherId: string }
@@ -280,10 +295,17 @@ export function validatePatientForm(
   if (!isCalendarDate(person.dateOfBirth))
     errors.dateOfBirth = 'Ingresa una fecha de nacimiento válida.';
   if (!sex) errors.sex = 'Elige el sexo.';
-  return Object.keys(errors).length === 0 && sex
+  const insurance = validateInsurance(values);
+  Object.assign(errors, insurance.errors);
+  return Object.keys(errors).length === 0 && sex && 'input' in insurance
     ? {
         ok: true,
-        input: { ...identification, ...person, sex } as CreatePatientInput,
+        input: {
+          ...identification,
+          ...person,
+          sex,
+          ...insurance.input,
+        } as CreatePatientInput,
       }
     : { ok: false, errors };
 }

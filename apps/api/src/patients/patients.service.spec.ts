@@ -65,6 +65,7 @@ describe('PatientsService', () => {
         lastName: patient.lastName,
         dateOfBirth: '1990-01-01T00:00:00.000Z',
         sex: 'FEMALE' as const,
+        healthInsurance: 'NONE' as const,
       }),
     ).resolves.toEqual(patient);
     expect(prisma.patient.create).toHaveBeenCalledWith({
@@ -74,6 +75,7 @@ describe('PatientsService', () => {
         firstName: patient.firstName,
         lastName: patient.lastName,
         sex: 'FEMALE',
+        healthInsurance: 'NONE',
         dateOfBirth: new Date('1990-01-01T00:00:00.000Z'),
         isSimulated: true,
       },
@@ -88,6 +90,7 @@ describe('PatientsService', () => {
       lastName: patient.lastName,
       dateOfBirth: '1990-01-01T00:00:00.000Z',
       sex: 'FEMALE' as const,
+      healthInsurance: 'NONE' as const,
     };
 
     it('links a new patient to a simulated family', async () => {
@@ -416,6 +419,7 @@ describe('PatientsService', () => {
       lastName: 'Lovelace',
       dateOfBirth: '1990-01-01',
       sex: 'FEMALE' as const,
+      healthInsurance: 'NONE' as const,
     };
     const violation = (target: unknown, modelName?: string) =>
       new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {

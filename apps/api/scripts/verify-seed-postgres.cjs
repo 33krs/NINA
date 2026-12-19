@@ -138,9 +138,11 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
       AND (SELECT count(*) FROM "Appointment" a JOIN "User" u ON u."id"::text = a."professionalId" WHERE u."username" = '${ACTIVE}') = (SELECT count(*) FROM "Appointment")
       AND NOT EXISTS (SELECT 1 FROM "Encounter" e JOIN "Appointment" a ON a."id" = e."appointmentId" WHERE a."status" = 'CANCELLED' OR a."professionalId" <> e."professionalId" OR a."patientId" <> e."patientId" OR a."startTime" <> e."date")
       AND NOT EXISTS (SELECT 1 FROM "PrescriptionItem" i JOIN (SELECT "prescriptionItemId", sum("quantity") AS delivered FROM "PrescriptionDispensingAllocation" GROUP BY 1) d ON d."prescriptionItemId" = i."id" WHERE d.delivered <> i."quantity")
-      AND (SELECT min("stock") FROM "Batch") >= 0`),
+      AND (SELECT min("stock") FROM "Batch") >= 0
+      AND (SELECT count(*) FROM "Patient" WHERE "healthInsurance" IS NULL) = 0
+      AND (SELECT count(DISTINCT "healthInsurance") FROM "Patient") = 5`),
     't',
-    'every patient and family simulated, appointments of the named account, encounters matching their live appointment, items delivered whole, no negative stock',
+    'every patient and family simulated, appointments of the named account, encounters matching their live appointment, items delivered whole, no negative stock, every patient with a previsión and all five present',
   );
 
   assert.equal(

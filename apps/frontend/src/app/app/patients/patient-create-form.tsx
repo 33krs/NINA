@@ -18,11 +18,18 @@ import {
   type PatientFormValues,
   SEX_OPTIONS,
 } from '@/lib/patients';
+import {
+  FONASA_TIER_OPTIONS,
+  HEALTH_INSURANCE_OPTIONS,
+} from '@/lib/patient-insurance';
 import { generatePracticeRut } from '@/lib/practice-rut';
 import { queryKeys } from '@/lib/query-keys';
 import { usePatientStore } from '@/stores/patient-store';
 
 const EMPTY = EMPTY_PATIENT_FORM;
+
+/** The form fields chosen from a list rather than typed. */
+type ChoiceName = 'sex' | 'healthInsurance' | 'fonasaTier';
 
 /**
  * Finds the mother of a newborn without RUN among the simulated patients: the
@@ -137,8 +144,46 @@ export function PatientCreateForm() {
     },
   });
 
+  function choice(
+    name: ChoiceName,
+    label: string,
+    options: ReadonlyArray<{ value: string; label: string }>,
+  ) {
+    const error = errors[name];
+    return (
+      <label className="flex flex-col gap-1">
+        {label}
+        <select
+          name={name}
+          value={values[name]}
+          disabled={create.isPending}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${name}-error` : undefined}
+          onChange={(event) => {
+            setValues({ ...values, [name]: event.target.value });
+            setErrors({ ...errors, [name]: undefined });
+            setCreated(null);
+          }}
+          className="rounded border px-3 py-2"
+        >
+          <option value="">Elige una opción</option>
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        {error && (
+          <span id={`${name}-error`} className="text-sm text-red-700">
+            {error}
+          </span>
+        )}
+      </label>
+    );
+  }
+
   function field(
-    name: Exclude<keyof PatientFormValues, 'sex' | 'identificationType'>,
+    name: Exclude<keyof PatientFormValues, ChoiceName | 'identificationType'>,
     label: string,
     type = 'text',
   ) {
@@ -250,37 +295,10 @@ export function PatientCreateForm() {
       {field('firstName', 'Nombres')}
       {field('lastName', 'Apellidos')}
       {field('dateOfBirth', 'Fecha de nacimiento', 'date')}
-      <label className="flex flex-col gap-1">
-        Sexo
-        <select
-          name="sex"
-          value={values.sex}
-          disabled={create.isPending}
-          aria-invalid={errors.sex ? true : undefined}
-          aria-describedby={errors.sex ? 'sex-error' : undefined}
-          onChange={(event) => {
-            setValues({
-              ...values,
-              sex: event.target.value as PatientFormValues['sex'],
-            });
-            setErrors({ ...errors, sex: undefined });
-            setCreated(null);
-          }}
-          className="rounded border px-3 py-2"
-        >
-          <option value="">Elige una opción</option>
-          {SEX_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        {errors.sex && (
-          <span id="sex-error" className="text-sm text-red-700">
-            {errors.sex}
-          </span>
-        )}
-      </label>
+      {choice('sex', 'Sexo', SEX_OPTIONS)}
+      {choice('healthInsurance', 'Previsión', HEALTH_INSURANCE_OPTIONS)}
+      {values.healthInsurance === 'FONASA' &&
+        choice('fonasaTier', 'Tramo de FONASA', FONASA_TIER_OPTIONS)}
       <button
         type="submit"
         disabled={create.isPending}

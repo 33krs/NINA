@@ -16,6 +16,7 @@ import {
   identificationViolations,
   normalizeIdentification,
 } from './patient-identification';
+import { insuranceEdit, insuranceViolations } from './patient-insurance';
 import type { PatientListStatus } from './patient-status';
 import { lockActivePatient, patientPassive } from './patient-write-lock';
 
@@ -121,7 +122,10 @@ export class PatientsService {
       ...input,
       identificationType: input.identificationType ?? 'RUN',
     });
-    const violations = identificationViolations(rest);
+    const violations = [
+      ...identificationViolations(rest),
+      ...insuranceViolations(rest),
+    ];
     if (violations.length) refuse(violations);
     if (rest.motherId !== undefined)
       await this.assertSimulatedMother(rest.motherId);
@@ -273,7 +277,9 @@ export class PatientsService {
     // An early answer, before the family lookup. What makes the refusal atomic
     // with the write is the row lock taken below.
     if (current.status === 'PASSIVE') throw patientPassive();
-    const { dateOfBirth, ...patientData } = input;
+    const { dateOfBirth, healthInsurance, fonasaTier, ...patientData } = input;
+    const insurance = insuranceEdit({ healthInsurance, fonasaTier });
+    if (!('data' in insurance)) refuse(insurance.violations);
     if (patientData.familyId != null)
       await this.assertSimulatedFamily(patientData.familyId);
     // A RUT given to a patient without RUN makes it a RUN patient: the mother
@@ -291,6 +297,7 @@ export class PatientsService {
           where: { id, ...SIMULATED },
           data: {
             ...patientData,
+            ...insurance.data,
             ...(becomesRun
               ? {
                   identificationType: 'RUN' as const,

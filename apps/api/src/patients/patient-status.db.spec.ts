@@ -33,6 +33,7 @@ suite('patient status against a real database', () => {
       lastName: `Status-${run}`,
       dateOfBirth: '2026-12-01',
       sex: 'FEMALE',
+      healthInsurance: 'NONE',
     });
     created.push(patient.id);
     return patient;

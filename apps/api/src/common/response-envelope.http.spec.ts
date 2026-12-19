@@ -157,6 +157,7 @@ describe('response envelope over the real application module', () => {
     lastName: 'Patient',
     dateOfBirth: '1990-01-01',
     sex: 'FEMALE' as const,
+    healthInsurance: 'NONE' as const,
   };
 
   describe('success bodies (S1, S2)', () => {
@@ -292,7 +293,14 @@ describe('response envelope over the real application module', () => {
       expect(response.status).toBe(400);
       expect(error.details.length).toBeGreaterThan(1);
       expect(new Set(error.details.map((detail) => detail.field))).toEqual(
-        new Set(['rut', 'sex', 'firstName', 'lastName', 'dateOfBirth']),
+        new Set([
+          'rut',
+          'sex',
+          'healthInsurance',
+          'firstName',
+          'lastName',
+          'dateOfBirth',
+        ]),
       );
       expect(error.message).toBe(
         error.details.map((detail) => detail.message).join('; '),

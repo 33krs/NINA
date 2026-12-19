@@ -67,6 +67,24 @@ describe('buildSeedPlan', () => {
     expect(new Set(sexes)).toEqual(new Set(['FEMALE', 'MALE']));
   });
 
+  it('records a previsión for every patient, mostly FONASA, a tier exactly for FONASA', () => {
+    const insurances = plan.patients.map((patient) => patient.healthInsurance);
+    expect(new Set(insurances)).toEqual(
+      new Set(['FONASA', 'ISAPRE', 'CAPREDENA', 'DIPRECA', 'NONE']),
+    );
+    const fonasa = plan.patients.filter(
+      (patient) => patient.healthInsurance === 'FONASA',
+    );
+    expect(fonasa.length * 2).toBeGreaterThan(plan.patients.length);
+    expect(new Set(fonasa.map((patient) => patient.fonasaTier))).toEqual(
+      new Set(['A', 'B', 'C', 'D']),
+    );
+    for (const patient of plan.patients)
+      expect(patient.fonasaTier !== null).toBe(
+        patient.healthInsurance === 'FONASA',
+      );
+  });
+
   it('makes every patient a practice patient with a valid, unique RUT', () => {
     const ruts = plan.patients.map((patient) => patient.rut);
     expect(new Set(ruts).size).toBe(ruts.length);

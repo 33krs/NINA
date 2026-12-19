@@ -1,4 +1,8 @@
 import { addDays, chileInstant } from './chile-time';
+import type {
+  FonasaTierValue,
+  HealthInsuranceValue,
+} from '../patients/patient-insurance';
 import { createRandom } from './prng';
 import { formatPracticeRut } from './practice-rut';
 import { seedIds } from './seed-ids';
@@ -27,8 +31,41 @@ export interface PlannedPatient {
   readonly dateOfBirth: Date;
   /** Alternates by position, so the random stream, and every other value, stays as before. */
   readonly sex: 'FEMALE' | 'MALE';
+  /** By position too (INSURANCE_CYCLE), for the same reason. */
+  readonly healthInsurance: HealthInsuranceValue;
+  readonly fonasaTier: FonasaTierValue | null;
   readonly familyId: string | null;
 }
+
+/**
+ * The previsión of each patient, by position. ASSUMPTION: a mix that roughly
+ * follows Chile's (most people in FONASA, about one in six in an ISAPRE), with
+ * every value present once a run seeds 16 patients or more.
+ */
+const INSURANCE_CYCLE: ReadonlyArray<
+  readonly [HealthInsuranceValue, FonasaTierValue | null]
+> = [
+  ['FONASA', 'B'],
+  ['FONASA', 'A'],
+  ['ISAPRE', null],
+  ['FONASA', 'C'],
+  ['FONASA', 'D'],
+  ['FONASA', 'B'],
+  ['NONE', null],
+  ['FONASA', 'A'],
+  ['ISAPRE', null],
+  ['FONASA', 'B'],
+  ['CAPREDENA', null],
+  ['FONASA', 'C'],
+  ['FONASA', 'D'],
+  ['ISAPRE', null],
+  ['FONASA', 'B'],
+  ['DIPRECA', null],
+  ['FONASA', 'A'],
+  ['FONASA', 'C'],
+  ['FONASA', 'B'],
+  ['FONASA', 'D'],
+];
 
 export interface PlannedAppointment {
   readonly id: string;
@@ -162,6 +199,8 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
       lastName: `${firstSurname} ${random.pick(SURNAMES)}`,
       dateOfBirth: new Date(anchorDay - random.int(1, 90 * 365) * DAY_MS),
       sex: index % 2 === 0 ? ('FEMALE' as const) : ('MALE' as const),
+      healthInsurance: INSURANCE_CYCLE[index % INSURANCE_CYCLE.length][0],
+      fonasaTier: INSURANCE_CYCLE[index % INSURANCE_CYCLE.length][1],
       familyId: family === null ? null : families[family].id,
     };
   });
