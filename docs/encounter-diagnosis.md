@@ -42,4 +42,11 @@ Rollback of the migration loses every recorded diagnosis (`DROP TABLE "Encounter
 
 Every encounter the API answers (`POST /encounters`, `PATCH /encounters/:id`, `GET /patients/:id/encounters`) has `diagnoses: [{ "code", "name", "isPrincipal" }]`: the principal first, then by code, and `[]` when it has none. The name comes from the catalog when the answer is built, so it is not stored. Nothing else in those answers changes.
 
+## In the app
+
+- **Form** (new encounter and edit): a "Diagnósticos" fieldset lists the chosen diagnoses with a radio that marks the principal and a "Quitar" button each. "Buscar diagnóstico por código o nombre" searches the catalog on the button or on Enter (Enter does not submit the form), and each result has an "Agregar" button, disabled once chosen or when the list has ten.
+- The first diagnosis added is the principal. **Removing the principal leaves none chosen**: which one is the principal is a clinical decision, so the form asks the user to mark one ("Marca cuál es el diagnóstico principal.") and does not save until then. The form checks the same rules as the API (one principal, no repeat, at most ten) before sending.
+- An edit sends `diagnoses` only when the list changed (in any order), so a list saved from another tab is not written back by an edit that only touched the text; a cleared list is sent as `[]`. A new encounter with no diagnoses omits the field.
+- **Sheet:** each encounter of the history shows a "Diagnósticos" row after the SOAP sections, one line per diagnosis (`E11.9 · Diabetes mellitus tipo 2, sin complicaciones (principal)`).
+
 **Not modeled:** GES, REM, the G0-G3 risk derived from the diagnoses, and requiring a diagnosis to complete an encounter.

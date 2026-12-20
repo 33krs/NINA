@@ -1,4 +1,10 @@
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
+import {
+  diagnosesProblem,
+  diagnosisInputs,
+  sameDiagnoses,
+  type EncounterDiagnosis,
+} from './diagnoses.ts';
 import { isPassiveRefusal, PASSIVE_REFUSAL_MESSAGE } from './patient-status.ts';
 import {
   isUuid,
@@ -23,13 +29,14 @@ const SOAP_FIELDS = [
 ] as const;
 type SoapField = (typeof SOAP_FIELDS)[number];
 
-/** What the encounter form collects: the status and the four SOAP sections as text. */
+/** What the encounter form collects: the status, the four SOAP sections as text and the diagnoses. */
 export interface EncounterFormValues {
   status: EncounterStatus;
   soapSubjective: string;
   soapObjective: string;
   soapAssessment: string;
   soapPlan: string;
+  diagnoses: EncounterDiagnosis[];
 }
 
 /** An encounter that is being registered: in progress, with nothing written yet (an assumption of the UI). */
@@ -40,12 +47,16 @@ export function newEncounterForm(): EncounterFormValues {
     soapObjective: '',
     soapAssessment: '',
     soapPlan: '',
+    diagnoses: [],
   };
 }
 
-/** The form of an encounter that exists: its status and its text, empty where it has none. */
+/** The form of an encounter that exists: its status, its text (empty where it has none) and its diagnoses. */
 export function encounterFormOf(
-  encounter: Pick<Encounter, 'status' | (typeof SOAP_FIELDS)[number]>,
+  encounter: Pick<
+    Encounter,
+    'status' | 'diagnoses' | (typeof SOAP_FIELDS)[number]
+  >,
 ): EncounterFormValues {
   return {
     status: encounter.status,
@@ -53,25 +64,34 @@ export function encounterFormOf(
     soapObjective: encounter.soapObjective ?? '',
     soapAssessment: encounter.soapAssessment ?? '',
     soapPlan: encounter.soapPlan ?? '',
+    diagnoses: encounter.diagnoses.map((diagnosis) => ({ ...diagnosis })),
   };
 }
 
 export interface EncounterFormErrors {
   appointmentId?: string;
   status?: string;
+  diagnoses?: string;
 }
 
-/** The body of POST /encounters. A section without text is left out. */
+/** The diagnoses of a write: the code and whether it is the principal, without the name. */
+type DiagnosisBody = ReturnType<typeof diagnosisInputs>;
+
+/** The body of POST /encounters. A section without text, and an empty list of diagnoses, are left out. */
 export type CreateEncounterInput = {
   appointmentId: string;
   status: EncounterStatus;
+  diagnoses?: DiagnosisBody;
 } & Partial<Record<(typeof SOAP_FIELDS)[number], string>>;
 
 /**
  * The body of PATCH /encounters/:id: only what the user changed. An emptied
- * section is sent as empty text, so it can still be emptied.
+ * section is sent as empty text, so it can still be emptied, and the diagnoses
+ * are sent as an empty list to clear them.
  */
-export type UpdateEncounterInput = Partial<EncounterFormValues>;
+export type UpdateEncounterInput = Partial<
+  Omit<EncounterFormValues, 'diagnoses'>
+> & { diagnoses?: DiagnosisBody };
 
 export type EncounterResult<Input> =
   { ok: true; input: Input } | { ok: false; errors: EncounterFormErrors };
@@ -83,8 +103,9 @@ const knownStatus = (status: string): status is EncounterStatus =>
 
 /**
  * The body that creates an encounter from an appointment, checked the way
- * CreateEncounterDto does: a UUID for the appointment and one of the statuses.
- * The SOAP text is sent as written, never trimmed: it is clinical.
+ * CreateEncounterDto does: a UUID for the appointment, one of the statuses and
+ * a list of diagnoses the API would accept. The SOAP text is sent as written,
+ * never trimmed: it is clinical.
  */
 export function createEncounterInput(
   appointmentId: string,
@@ -93,10 +114,14 @@ export function createEncounterInput(
   const errors: EncounterFormErrors = {};
   if (!isUuid(appointmentId)) errors.appointmentId = 'La cita no es válida.';
   if (!knownStatus(values.status)) errors.status = 'Elige un estado válido.';
+  const problem = diagnosesProblem(values.diagnoses);
+  if (problem) errors.diagnoses = problem;
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   const input: CreateEncounterInput = { appointmentId, status: values.status };
   for (const field of SOAP_FIELDS)
     if (hasText(values[field])) input[field] = values[field];
+  if (values.diagnoses.length > 0)
+    input.diagnoses = diagnosisInputs(values.diagnoses);
   return { ok: true, input };
 }
 
@@ -108,7 +133,9 @@ export function createEncounterInput(
  * API leaves out of the write whatever the body leaves out. When both tabs
  * change the same section the last save wins: the API has no version to check.
  * The text is sent as written, never trimmed (it is clinical), and a section
- * with no text counts as empty whichever way it was left. The body is empty when
+ * with no text counts as empty whichever way it was left. The diagnoses are
+ * sent, whole, only when the list changed (in any order), and an unchanged list
+ * is not checked: it is not this form's to refuse. The body is empty when
  * nothing changed.
  */
 export function updateEncounterInput(
@@ -124,6 +151,11 @@ export function updateEncounterInput(
   for (const field of SOAP_FIELDS)
     if (text(values, field) !== text(initial, field))
       input[field] = text(values, field);
+  if (!sameDiagnoses(values.diagnoses, initial.diagnoses)) {
+    const problem = diagnosesProblem(values.diagnoses);
+    if (problem) return { ok: false, errors: { diagnoses: problem } };
+    input.diagnoses = diagnosisInputs(values.diagnoses);
+  }
   return { ok: true, input };
 }
 

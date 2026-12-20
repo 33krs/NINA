@@ -24,7 +24,14 @@ const filled = {
   soapObjective: 'Caries en 36',
   soapAssessment: 'Caries profunda',
   soapPlan: 'Obturación',
+  diagnoses: [],
 };
+const I10 = {
+  code: 'I10',
+  name: 'Hipertensión esencial (primaria)',
+  isPrincipal: true,
+};
+const K30 = { code: 'K30', name: 'Dispepsia', isPrincipal: false };
 
 test('the statuses of an encounter, in the order of its life', () => {
   assert.deepEqual(ENCOUNTER_STATUSES, [
@@ -42,6 +49,7 @@ test('a new form starts in progress with every section empty', () => {
     soapObjective: '',
     soapAssessment: '',
     soapPlan: '',
+    diagnoses: [],
   });
 });
 
@@ -54,6 +62,7 @@ test('the form of an existing encounter has its status and its text, empty where
       soapObjective: null,
       soapAssessment: '',
       soapPlan: '  Control ',
+      diagnoses: [I10, K30],
     }),
     {
       status: 'SCHEDULED',
@@ -61,15 +70,52 @@ test('the form of an existing encounter has its status and its text, empty where
       soapObjective: '',
       soapAssessment: '',
       soapPlan: '  Control ',
+      diagnoses: [I10, K30],
     },
   );
 });
 
+test('the form copies the diagnoses of the encounter, so editing it does not touch the encounter', () => {
+  const encounter = { status: 'SCHEDULED', diagnoses: [I10] };
+  const form = encounterFormOf(encounter);
+  form.diagnoses.push(K30);
+  assert.deepEqual(encounter.diagnoses, [I10]);
+});
+
 test('a new encounter is created from a UUID appointment with its status and the sections that have text', () => {
+  const { diagnoses, ...text } = filled;
+  assert.deepEqual(diagnoses, []);
   assert.deepEqual(createEncounterInput(APPOINTMENT, filled), {
     ok: true,
-    input: { appointmentId: APPOINTMENT, ...filled },
+    input: { appointmentId: APPOINTMENT, ...text },
   });
+});
+
+test('a new encounter sends its diagnoses as codes and principal, and none when it has none', () => {
+  const withDiagnoses = createEncounterInput(APPOINTMENT, {
+    ...filled,
+    diagnoses: [I10, K30],
+  });
+  assert.equal(withDiagnoses.ok, true);
+  assert.deepEqual(withDiagnoses.input.diagnoses, [
+    { code: 'I10', isPrincipal: true },
+    { code: 'K30', isPrincipal: false },
+  ]);
+  const without = createEncounterInput(APPOINTMENT, filled);
+  assert.equal('diagnoses' in without.input, false);
+});
+
+test('a new encounter with a list the API would refuse is refused before it is sent', () => {
+  assert.deepEqual(
+    createEncounterInput(APPOINTMENT, {
+      ...filled,
+      diagnoses: [{ ...I10, isPrincipal: false }, K30],
+    }),
+    {
+      ok: false,
+      errors: { diagnoses: 'Marca cuál es el diagnóstico principal.' },
+    },
+  );
 });
 
 test('a blank section is left out of the body of a new encounter, not sent empty', () => {
@@ -118,6 +164,64 @@ test('an edit that changes nothing sends nothing', () => {
     ok: true,
     input: {},
   });
+});
+
+test('an edit sends the diagnoses only when they changed, in any order', () => {
+  const initial = { ...filled, diagnoses: [I10, K30] };
+  assert.deepEqual(
+    updateEncounterInput({ ...initial, diagnoses: [K30, I10] }, initial),
+    { ok: true, input: {} },
+  );
+  assert.deepEqual(
+    updateEncounterInput(
+      {
+        ...initial,
+        diagnoses: [
+          { ...I10, isPrincipal: false },
+          { ...K30, isPrincipal: true },
+        ],
+      },
+      initial,
+    ),
+    {
+      ok: true,
+      input: {
+        diagnoses: [
+          { code: 'I10', isPrincipal: false },
+          { code: 'K30', isPrincipal: true },
+        ],
+      },
+    },
+  );
+  assert.deepEqual(
+    updateEncounterInput({ ...initial, status: 'COMPLETED' }, initial),
+    { ok: true, input: { status: 'COMPLETED' } },
+  );
+});
+
+test('an edit clears the diagnoses by sending an empty list', () => {
+  const initial = { ...filled, diagnoses: [I10] };
+  assert.deepEqual(
+    updateEncounterInput({ ...initial, diagnoses: [] }, initial),
+    {
+      ok: true,
+      input: { diagnoses: [] },
+    },
+  );
+});
+
+test('an edit with a list the API would refuse is refused, but an unchanged one is not checked', () => {
+  const initial = { ...filled, diagnoses: [I10, K30] };
+  assert.deepEqual(
+    updateEncounterInput({ ...initial, diagnoses: [{ ...K30 }] }, initial),
+    {
+      ok: false,
+      errors: { diagnoses: 'Marca cuál es el diagnóstico principal.' },
+    },
+  );
+  // A list saved before, which this form did not change, is not this form's to refuse.
+  const odd = { ...filled, diagnoses: [{ ...I10, isPrincipal: false }] };
+  assert.deepEqual(updateEncounterInput(odd, odd), { ok: true, input: {} });
 });
 
 test('an edit sends only what changed, so a section edited elsewhere is not written back', () => {

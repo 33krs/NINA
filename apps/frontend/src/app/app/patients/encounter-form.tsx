@@ -1,8 +1,19 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { getApiClient } from '@/lib/api';
+import {
+  DIAGNOSIS_SEARCH_MAX_LENGTH,
+  MAX_ENCOUNTER_DIAGNOSES,
+  addDiagnosis,
+  diagnosesPath,
+  diagnosisLabel,
+  makePrincipal,
+  removeDiagnosis,
+  type Diagnosis,
+  type EncounterDiagnosis,
+} from '@/lib/diagnoses';
 import {
   ENCOUNTER_STATUSES,
   createEncounterInput,
@@ -31,8 +42,157 @@ const SECTIONS = [
 ] as const;
 
 /**
+ * The diagnoses of the encounter: the list chosen so far, with the principal
+ * marked, and a search of the catalog to add more. Like the mother picker, the
+ * search runs on the button or on Enter, which does not submit the form. The
+ * first diagnosis added is the principal; when the principal is removed the user
+ * marks another, as the app does not choose it.
+ */
+function DiagnosisPicker({
+  value,
+  error,
+  disabled,
+  onChange,
+}: Readonly<{
+  value: EncounterDiagnosis[];
+  error?: string;
+  disabled: boolean;
+  onChange: (diagnoses: EncounterDiagnosis[]) => void;
+}>) {
+  const [text, setText] = useState('');
+  const [search, setSearch] = useState<string | null>(null);
+  const found = useQuery({
+    queryKey: queryKeys.diagnoses.search(search ?? ''),
+    queryFn: () => getApiClient().get<Diagnosis[]>(diagnosesPath(search ?? '')),
+    enabled: search !== null,
+  });
+  const full = value.length >= MAX_ENCOUNTER_DIAGNOSES;
+
+  return (
+    <fieldset
+      className="flex flex-col gap-2"
+      aria-describedby={error ? 'diagnoses-error' : undefined}
+    >
+      <legend>Diagnósticos</legend>
+      {value.length === 0 ? (
+        <p className="text-gray-600">Sin diagnósticos.</p>
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {value.map((diagnosis) => (
+            <li
+              key={diagnosis.code}
+              className="flex flex-wrap items-center gap-3"
+            >
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="principalDiagnosis"
+                  value={diagnosis.code}
+                  checked={diagnosis.isPrincipal}
+                  disabled={disabled}
+                  onChange={() =>
+                    onChange(makePrincipal(value, diagnosis.code))
+                  }
+                />
+                {diagnosisLabel(diagnosis)}
+                {diagnosis.isPrincipal && ' (principal)'}
+              </label>
+              <button
+                type="button"
+                disabled={disabled}
+                aria-label={`Quitar ${diagnosisLabel(diagnosis)}`}
+                onClick={() => onChange(removeDiagnosis(value, diagnosis.code))}
+                className="rounded border px-3 py-1 disabled:opacity-60"
+              >
+                Quitar
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-1 flex-col gap-1">
+          Buscar diagnóstico por código o nombre
+          <input
+            type="search"
+            name="diagnosisSearch"
+            value={text}
+            maxLength={DIAGNOSIS_SEARCH_MAX_LENGTH}
+            disabled={disabled}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              // Enter searches here instead of submitting the whole form.
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                setSearch(text);
+              }
+            }}
+            className="rounded border px-3 py-2"
+          />
+        </label>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => setSearch(text)}
+          className="rounded border px-3 py-2 disabled:opacity-60"
+        >
+          Buscar diagnóstico
+        </button>
+      </div>
+      {full && (
+        <p className="text-gray-600">
+          Un encuentro admite hasta {MAX_ENCOUNTER_DIAGNOSES} diagnósticos.
+        </p>
+      )}
+      {found.isError && (
+        <p role="alert" className="text-red-700">
+          No se pudo cargar el catálogo de diagnósticos.
+        </p>
+      )}
+      {found.data &&
+        (found.data.length === 0 ? (
+          <p>No hay diagnósticos que coincidan con la búsqueda.</p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {found.data.map((diagnosis) => {
+              const chosen = value.some(({ code }) => code === diagnosis.code);
+              return (
+                <li
+                  key={diagnosis.code}
+                  className="flex flex-wrap items-center gap-3"
+                >
+                  <span>{diagnosisLabel(diagnosis)}</span>
+                  <button
+                    type="button"
+                    disabled={disabled || chosen || full}
+                    aria-label={`Agregar ${diagnosisLabel(diagnosis)}`}
+                    onClick={() => onChange(addDiagnosis(value, diagnosis))}
+                    className="rounded border px-3 py-1 disabled:opacity-60"
+                  >
+                    {chosen ? 'Agregado' : 'Agregar'}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ))}
+      {error && (
+        <span
+          id="diagnoses-error"
+          role="alert"
+          className="text-sm text-red-700"
+        >
+          {error}
+        </span>
+      )}
+    </fieldset>
+  );
+}
+
+/**
  * Registers an encounter from an appointment, or edits one that exists: the
- * status and the four SOAP sections. Saving refreshes the patient's history.
+ * status, the four SOAP sections and the diagnoses. Saving refreshes the
+ * patient's history.
  */
 export function EncounterForm({
   patientId,
@@ -147,6 +307,12 @@ export function EncounterForm({
           />
         </label>
       ))}
+      <DiagnosisPicker
+        value={values.diagnoses}
+        error={errors.diagnoses}
+        disabled={disabled}
+        onChange={(diagnoses) => setValues({ ...values, diagnoses })}
+      />
       {errors.appointmentId && (
         <p role="alert" className="text-red-700">
           {errors.appointmentId}
