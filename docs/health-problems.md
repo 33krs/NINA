@@ -4,9 +4,9 @@ A patient has a list of **health problems**: CIE-10 conditions that are **active
 
 A problem uses the same practice catalog as the encounter diagnoses (`apps/api/src/modules/encounters/diagnosis-catalog.ts`), which is a subset of frequent primary-care codes, not the whole classification.
 
-The patient also has a G0-G3 risk derived from the active problems (see [Risk](#risk)).
+The patient also has a G0-G3 risk derived from the active problems (see [Risk](#risk)). The active problems that match a GES guarantee are marked (see [GES](#ges)).
 
-Out of scope: the official MINSAL stratification, GES, REM, automatic problems from encounter diagnoses, editing the code or the start day of a problem, reactivating a resolved problem and deleting a problem.
+Out of scope: the official MINSAL stratification, the full GES list, REM, automatic problems from encounter diagnoses, editing the code or the start day of a problem, reactivating a resolved problem and deleting a problem.
 
 ## What the database guarantees
 
@@ -75,6 +75,26 @@ The patient sheet has a **Problemas de salud** block after the immunizations: th
 The chronic codes are also an assumption, a practice choice (`CHRONIC_CODES` in `apps/api/src/modules/health-problems/patient-risk.ts`): `E03.9` hypothyroidism, `E11.9` type 2 diabetes, `E66.9` obesity, `E78.5` hyperlipidaemia, `F32.0` mild depressive episode, `I10` hypertension, `I25.9` chronic ischaemic heart disease, `I50.9` heart failure, `J44.9` COPD and `J45.9` asthma. Acute, symptom and preventive codes (for example `J06.9` or `Z00.0`) are problems too but never count, and a resolved problem does not count.
 
 `conditions` lists the counted problems as `{ "code", "name" }`, ordered by code. Only the clinical roles can read it; an unknown or real patient answers 404 `PATIENT_NOT_FOUND`, a malformed id 400, and a **passive** patient can be read. The read takes no lock, so a passivation in flight never holds it back. No existing answer changed: `GET /patients/:id` does not carry the level.
+
+## GES
+
+`GET /patients/:patientId/ges` answers `{ "data": { "guarantees": [{ "code", "name", "gesProblem" }] } }`: the **GES** (_Garantías Explícitas en Salud_) problems that the **active** problems of the patient match, computed when it is read. Nothing is stored, and resolving or adding a problem changes the answer on the next read. A resolved problem never carries a guarantee. `name` is the diagnosis and `gesProblem` the GES problem it matches; the list is ordered by code.
+
+**ASSUMPTION.** The mapping is a practice subset, **not** the official list of GES problems (87 after the decree of September 2022, 90 in a more recent report), and it carries no GES numbers. The names paraphrase the decree and must be checked against the current one before any real use. Only what the sources found confirm is mapped (`GES_PROBLEMS` in `apps/api/src/modules/health-problems/ges.ts`):
+
+| Code    | GES problem                                                                           | From age         |
+| ------- | ------------------------------------------------------------------------------------- | ---------------- |
+| `I10`   | Hipertensión arterial primaria o esencial en personas de 15 años y más                | 15               |
+| `E11.9` | Diabetes mellitus tipo 2                                                              | no limit modeled |
+| `F32.0` | Depresión en personas de 15 años y más                                                | 15               |
+| `E03.9` | Hipotiroidismo en personas de 15 años y más                                           | 15               |
+| `J18.9` | Neumonía adquirida en la comunidad de manejo ambulatorio en personas de 65 años y más | 65               |
+
+Asthma (`J45.9`) and COPD (`J44.9`) are **not** mapped: their criteria (severity and age) could not be confirmed. Every other code has no guarantee. The pneumonia assumes outpatient care, since the practice is primary care. Sources consulted: the GES decrees of the Biblioteca del Congreso Nacional (for example [Decreto 22 de 2019](https://www.bcn.cl/leychile/Navegar?idNorma=1135882) and [Decreto 29 de 2026](https://www.bcn.cl/leychile/navegar?idNorma=1220430)) and the [Listado de Prestaciones Específico](https://diprece.minsal.cl/wrdprss_minsal/wp-content/uploads/2018/03/Lep_incluye-Decreto-8-de-2018.pdf) of the Ministerio de Salud.
+
+The age is the full years of the patient **today on a Chile clock**, counted from the date of birth. Not modeled: the guaranteed times and deadlines, a suspicion versus a confirmed diagnosis, financial protection and the coverage by insurance (FONASA, ISAPRE).
+
+Only the clinical roles can read it; an unknown or real patient answers 404 `PATIENT_NOT_FOUND`, a malformed id 400, and a **passive** patient can be read. The read takes no lock, so a passivation in flight never holds it back. No existing answer changed: the problem list does not carry the guarantee.
 
 ## How it is proven
 

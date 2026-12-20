@@ -802,4 +802,133 @@ suite('health problems over HTTP against a real database', () => {
       }
     });
   });
+
+  describe('the GES guarantees', () => {
+    interface GesAnswer {
+      guarantees: { code: string; name: string; gesProblem: string }[];
+    }
+    const ges = async (id: string) => {
+      const result = await call('GET', `/patients/${id}/ges`);
+      return {
+        status: result.status,
+        data: result.body.data as unknown as GesAnswer,
+        error: result.body.error,
+      };
+    };
+    const codesOf = (answer: GesAnswer) =>
+      answer.guarantees.map(({ code }) => code);
+    /** The Chile day today, as year, zero-based month and day. */
+    const today = () => {
+      const [year, month, day] = chileDay(new Date()).split('-').map(Number);
+      return { year, month: month - 1, day };
+    };
+    const born = (date: Date) => date.toISOString().slice(0, 10);
+
+    it('follows the active covered problems: added, an acute one adds nothing, resolved it goes', async () => {
+      const id = await patient();
+      expect((await ges(id)).data).toEqual({ guarantees: [] });
+
+      const hypertension = await add(id, {
+        code: 'I10',
+        startedOn: '2026-01-01',
+      });
+      await add(id, { code: 'R51' });
+      await add(id, { code: 'E11.9' });
+      const both = (await ges(id)).data;
+      expect(codesOf(both)).toEqual(['E11.9', 'I10']);
+      expect(both.guarantees[1]).toMatchObject({
+        name: 'Hipertensión esencial (primaria)',
+        gesProblem:
+          'Hipertensión arterial primaria o esencial en personas de 15 años y más',
+      });
+
+      await resolve(id, hypertension.body.data!.id, {
+        resolvedOn: '2026-02-01',
+      });
+      expect(codesOf((await ges(id)).data)).toEqual(['E11.9']);
+    });
+
+    it('does not map asthma or COPD', async () => {
+      const id = await patient();
+      await add(id, { code: 'J45.9' });
+      await add(id, { code: 'J44.9' });
+
+      expect((await ges(id)).data).toEqual({ guarantees: [] });
+    });
+
+    it('applies the age limits on the birthday, on a Chile clock', async () => {
+      const { year, month, day } = today();
+      // Fifteen today (the day is kept inside every month so it always exists),
+      // and fifteen tomorrow, which is still fourteen.
+      const fifteenToday = await patient({
+        born: born(new Date(Date.UTC(year - 15, month, Math.min(day, 28)))),
+      });
+      const fifteenTomorrow = await patient({
+        born: born(new Date(Date.UTC(year - 15, month, day + 1))),
+      });
+      for (const id of [fifteenToday, fifteenTomorrow])
+        await add(id, { code: 'I10', startedOn: chileDay(new Date()) });
+
+      expect(codesOf((await ges(fifteenToday)).data)).toEqual(['I10']);
+      expect((await ges(fifteenTomorrow)).data).toEqual({ guarantees: [] });
+    });
+
+    it('guarantees the pneumonia from 65 years and not before', async () => {
+      const { year, month, day } = today();
+      const sixtyFive = await patient({
+        born: born(new Date(Date.UTC(year - 65, month, Math.min(day, 28)))),
+      });
+      const sixtyFour = await patient({
+        born: born(new Date(Date.UTC(year - 64, month, day))),
+      });
+      for (const id of [sixtyFive, sixtyFour])
+        await add(id, { code: 'J18.9', startedOn: chileDay(new Date()) });
+
+      expect(codesOf((await ges(sixtyFive)).data)).toEqual(['J18.9']);
+      expect((await ges(sixtyFour)).data).toEqual({ guarantees: [] });
+    });
+
+    it('does not count the problems of another patient', async () => {
+      const mine = await patient();
+      const other = await patient();
+      await add(other, { code: 'I10' });
+
+      expect((await ges(mine)).data).toEqual({ guarantees: [] });
+    });
+
+    it('reads a passive patient with the same answer', async () => {
+      const id = await patient();
+      await add(id, { code: 'I10', startedOn: '2026-01-01' });
+      const before = (await ges(id)).data;
+
+      await passivate(id);
+
+      const after = await ges(id);
+      expect(after.status).toBe(200);
+      expect(after.data).toEqual(before);
+    });
+
+    it('is not held back by a passivation in flight: reading the guarantees takes no lock', async () => {
+      const id = await patient();
+      await add(id, { code: 'I10', startedOn: '2026-01-01' });
+
+      const { waited, result } = await withPassivationInFlight(id, () =>
+        ges(id),
+      );
+
+      expect(waited).toBe(false);
+      expect(result.status).toBe(200);
+      expect(codesOf(result.data)).toEqual(['I10']);
+    });
+
+    it('answers 404 PATIENT_NOT_FOUND for a real patient and a missing one', async () => {
+      const real = await patient({ isSimulated: false });
+      for (const id of [real, randomUUID()]) {
+        const result = await ges(id);
+
+        expect(result.status).toBe(404);
+        expect(result.error?.code).toBe('PATIENT_NOT_FOUND');
+      }
+    });
+  });
 });

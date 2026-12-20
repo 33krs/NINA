@@ -10,6 +10,7 @@ import { chileDay } from '../../common/calendar-day';
 import { paginated } from '../../common/paginated';
 import type { ValidationDetail } from '../../common/validation-exception';
 import { lockActivePatient } from '../../patients/patient-write-lock';
+import { ageInYears } from '../health-controls/health-control-definitions';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   HEALTH_PROBLEMS_PAGE_SIZE,
@@ -18,6 +19,7 @@ import {
   healthProblemView,
   resolveProblemViolations,
 } from './health-problems';
+import { gesGuarantees } from './ges';
 import { patientRisk } from './patient-risk';
 
 const ROW_SELECT = {
@@ -203,14 +205,39 @@ export class HealthProblemsService {
     return patientRisk(active);
   }
 
+  /**
+   * The GES guarantees of a patient, computed now from its ACTIVE problems and
+   * its age today on a Chile clock (nothing is stored). A passive patient can
+   * be read, like its problem list, and the read takes no lock.
+   */
+  async guaranteesOf(patientId: string, now = new Date()) {
+    const patient = await this.prisma.patient.findUnique({
+      where: { id: patientId, isSimulated: true },
+      select: { dateOfBirth: true },
+    });
+    if (!patient) throw this.patientNotFound();
+    const active = await this.prisma.healthProblem.findMany({
+      where: { patientId, status: 'ACTIVE' },
+      select: { code: true },
+    });
+    // The Chile day at UTC midnight, so the UTC-day age counts Chile's calendar.
+    const today = new Date(`${chileDay(now)}T00:00:00.000Z`);
+    return {
+      guarantees: gesGuarantees(active, ageInYears(patient.dateOfBirth, today)),
+    };
+  }
+
+  private patientNotFound() {
+    return new NotFoundException(
+      apiError(ApiErrorCode.PATIENT_NOT_FOUND, 'Patient not found'),
+    );
+  }
+
   private async requireSimulatedPatient(patientId: string) {
     const patient = await this.prisma.patient.findUnique({
       where: { id: patientId, isSimulated: true },
       select: { id: true },
     });
-    if (!patient)
-      throw new NotFoundException(
-        apiError(ApiErrorCode.PATIENT_NOT_FOUND, 'Patient not found'),
-      );
+    if (!patient) throw this.patientNotFound();
   }
 }

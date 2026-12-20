@@ -602,4 +602,138 @@ describe('patient health problems over HTTP', () => {
       expect(writes()).toBe(0);
     });
   });
+
+  describe('GET /patients/:id/ges', () => {
+    const CHILD = '11111111-1111-4111-8111-111111111111';
+    const ELDER = '22222222-2222-4222-8222-222222222222';
+    const ges = (id: string, role?: string | null) =>
+      send('GET', `/patients/${id}/ges`, undefined, role);
+    const activeCodes = (...codes: string[]) =>
+      prisma.healthProblem.findMany.mockResolvedValueOnce(
+        codes.map((code) => ({ code })),
+      );
+    /** A birth day this many (fractional) years before today, so the age is its floor. */
+    const bornYearsAgo = (years: number) =>
+      `${daysFromNow(-Math.round(years * 365.25))}T00:00:00.000Z`;
+    const guaranteed = (body: Body) =>
+      (body.data as { guarantees: { code: string }[] }).guarantees.map(
+        ({ code }) => code,
+      );
+
+    it('answers the guarantee of an active covered problem to every clinical role', async () => {
+      for (const role of ROLES) {
+        const result = await ges(ADULT, role);
+
+        expect(result.status).toBe(200);
+        expect(result.body).toEqual({
+          data: {
+            guarantees: [
+              {
+                code: 'I10',
+                name: I10_NAME,
+                gesProblem:
+                  'Hipertensión arterial primaria o esencial en personas de 15 años y más',
+              },
+            ],
+          },
+        });
+      }
+    });
+
+    it('answers the covered problems of an adult, ordered by code, and leaves the others out', async () => {
+      // J18.9 needs 65 years, J45.9 is not mapped and R51 has no guarantee.
+      activeCodes('R51', 'J45.9', 'J18.9', 'I10', 'E11.9');
+
+      const result = await ges(ADULT);
+
+      expect(result.status).toBe(200);
+      expect(guaranteed(result.body)).toEqual(['E11.9', 'I10']);
+    });
+
+    it('answers no guarantees for an adult with no covered problem', async () => {
+      activeCodes('J06.9', 'R51');
+
+      const result = await ges(ADULT);
+
+      expect(result.status).toBe(200);
+      expect(result.body).toEqual({ data: { guarantees: [] } });
+    });
+
+    it('leaves out what the age does not cover: a patient of 14 keeps only diabetes', async () => {
+      births[CHILD] = bornYearsAgo(14.5);
+      try {
+        activeCodes('I10', 'F32.0', 'E03.9', 'E11.9');
+
+        const result = await ges(CHILD);
+
+        expect(result.status).toBe(200);
+        expect(guaranteed(result.body)).toEqual(['E11.9']);
+      } finally {
+        delete births[CHILD];
+      }
+    });
+
+    it('adds the pneumonia from 65 years', async () => {
+      births[ELDER] = bornYearsAgo(70.5);
+      try {
+        activeCodes('J18.9', 'I10');
+
+        const result = await ges(ELDER);
+
+        expect(guaranteed(result.body)).toEqual(['I10', 'J18.9']);
+      } finally {
+        delete births[ELDER];
+      }
+    });
+
+    it('reads only the active problems of that patient', async () => {
+      await ges(ADULT);
+
+      expect(prisma.healthProblem.findMany).toHaveBeenCalledWith({
+        where: { patientId: ADULT, status: 'ACTIVE' },
+        select: { code: true },
+      });
+    });
+
+    it('reads a passive patient without taking any lock or opening a transaction', async () => {
+      lock.status = 'PASSIVE';
+
+      const result = await ges(ADULT);
+
+      expect(result.status).toBe(200);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 PATIENT_NOT_FOUND for a real patient and a missing one, reading no problems', async () => {
+      for (const id of [REAL, MISSING]) {
+        const result = await ges(id);
+
+        expect(result.status).toBe(404);
+        expect(errorOf(result.body).code).toBe('PATIENT_NOT_FOUND');
+      }
+      expect(prisma.healthProblem.findMany).not.toHaveBeenCalled();
+    });
+
+    it('answers 400 for an id that is not a UUID', async () => {
+      const result = await send('GET', '/patients/not-a-uuid/ges');
+
+      expect(result.status).toBe(400);
+      expect(prisma.patient.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('answers 401 without a session', async () => {
+      const result = await ges(ADULT, null);
+
+      expect(result.status).toBe(401);
+      expect(prisma.patient.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('is read-only: no other verb is routed and nothing is written', async () => {
+      const result = await send('POST', `/patients/${ADULT}/ges`, {});
+
+      expect(result.status).toBe(404);
+      expect(writes()).toBe(0);
+    });
+  });
 });

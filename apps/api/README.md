@@ -385,7 +385,11 @@ missing or real patient answers 404. `GET /patients/:id/risk` answers
 `{ "level": "G0" | "G1" | "G2" | "G3", "conditions": [{ "code", "name" }] }` in
 `data`, computed at read time from the active problems (one level per active
 chronic condition, G3 from three; a practice rule, not the MINSAL
-stratification). See `docs/health-problems.md`.
+stratification). `GET /patients/:id/ges` answers
+`{ "guarantees": [{ "code", "name", "gesProblem" }] }` in `data`: the GES
+problems that the active problems of the patient match for its age today (a
+practice subset of five codes, not the official list; asthma and COPD are not
+mapped). See `docs/health-problems.md`.
 
 **Encounter diagnoses.** Every encounter the API answers (`POST /encounters`,
 `PATCH /encounters/:id` and each item of the history) carries
