@@ -1,0 +1,67 @@
+# Patient problems (CIE-10)
+
+A patient has a list of **health problems**: CIE-10 conditions that are **active** or **resolved**. The professional loads each problem by hand, as an explicit clinical act. The diagnoses of a completed encounter do **not** become problems by themselves (see [Encounter diagnoses](encounter-diagnosis.md)).
+
+A problem uses the same practice catalog as the encounter diagnoses (`apps/api/src/modules/encounters/diagnosis-catalog.ts`), which is a subset of frequent primary-care codes, not the whole classification.
+
+Out of scope: the G0-G3 risk derived from the problems, GES, REM, automatic problems from encounter diagnoses, editing the code or the start day of a problem, reactivating a resolved problem and deleting a problem.
+
+## What the database guarantees
+
+The table `HealthProblem` holds `patientId`, `code`, `status` (`ACTIVE` or `RESOLVED`), `startedOn` and `resolvedOn` (calendar days), who recorded it (`recordedById`, `recordedAt`) and who resolved it (`resolvedById`). It is a new table: no existing table or row changes.
+
+- only a simulated patient can own a problem: the composite key `(patientId, patientSimulated)` points at `Patient(id, isSimulated)` and `HealthProblem_patientSimulated_check` requires `patientSimulated = true`, as `HealthControlRecord` does;
+- the code has the CIE-10 shape (a letter, two digits, optionally a dot and one or two digits: `I10`, `E11.9`), checked by `HealthProblem_code_check`;
+- a problem is `ACTIVE` exactly when it has no resolution: `resolvedOn` and `resolvedById` are both null, and both are set when it is `RESOLVED` (`HealthProblem_resolution_check`);
+- a problem is not resolved before it started (`HealthProblem_resolvedOn_check`; the same day is allowed);
+- at most one `ACTIVE` problem per patient and code (`HealthProblem_one_active_key`, a partial unique index that Prisma cannot declare in `schema.prisma`). Resolved problems of the same code may repeat: they are the history;
+- a patient, or a user, with a problem cannot be deleted (`Restrict`).
+
+The checks are pinned against a real PostgreSQL 15 by `health-problem.db.spec.ts` (opt-in like the other real-database specs): removing any one of the constraints above makes it fail.
+
+## Adding a problem
+
+`POST /patients/:patientId/problems` takes `{ "code": "E11.9", "startedOn": "2026-03-01" }` and answers 201 with the problem.
+
+- `code` must be in the catalog (the same one as the encounter diagnoses, case and spelling exact). `startedOn` is optional: a real `YYYY-MM-DD` day, today on a Chile clock (America/Santiago) when it is left out, **not in the future** and **not before the day the patient was born** (an assumption). `null`, a number, a day with a time or an impossible day (`2026-02-30`) is a 400.
+- Every wrong field is named in one 400 `VALIDATION_FAILED` (`code`, `startedOn`), before anything is read or written. Any other key (`status`, `recordedById`) is a 400 too: the author is always the account of the session.
+- A problem already **active** for that code answers 409 `PROBLEM_ALREADY_ACTIVE`. The database decides it, so two adds that race leave one problem and refuse the rest. A **resolved** problem of the same code does not block a new one: it becomes history.
+- A missing or real patient answers 404 `PATIENT_NOT_FOUND`; a **passive** patient answers 409 `PATIENT_PASSIVE`. The write is one transaction that share-locks the patient row first, like every write of the patient, so a passivation in flight is waited for and then seen.
+
+## Resolving a problem
+
+`POST /patients/:patientId/problems/:problemId/resolve` takes `{ "resolvedOn": "2026-04-01" }` (or `{}`) and answers 200 with the problem, now `RESOLVED`. Like every `POST`, it must be sent as JSON.
+
+- `resolvedOn` defaults to today on a Chile clock, is a real day, is **not in the future** and is **not before `startedOn`** (the same day is fine), else 400 `VALIDATION_FAILED` naming `resolvedOn`.
+- A problem already resolved answers 409 `PROBLEM_ALREADY_RESOLVED` and is left as it was; an unknown problem, or one of another patient, answers 404 `PROBLEM_NOT_FOUND`. The transaction share-locks the patient and then locks the problem row (`FOR UPDATE`), so two resolutions of one problem run one after the other: one 200, the rest 409.
+- The patient errors (404 `PATIENT_NOT_FOUND`, 409 `PATIENT_PASSIVE`) come before the problem is looked up.
+- There is no edit and no delete: a mistake is resolved and added again, and the history keeps both.
+
+## Reading the list
+
+`GET /patients/:patientId/problems?page=` answers `{ "data": [...], "meta": { "total", "page", "pageSize": 50 } }`; each item is `{ "id", "code", "name", "status", "startedOn", "resolvedOn" }` with the days as `YYYY-MM-DD` (`resolvedOn` is `null` while active) and the name from the catalog (empty if a stored code left the catalog).
+
+- The **active** problems come first, the latest start first; then the **resolved** ones, the latest resolution first (ties: the later start, then the id).
+- An active code is unique per patient and the catalog has fewer codes than a page (50; a test keeps it so), so the first page always holds every active problem and a later page holds resolved history only; the resolved history is what can run to more pages.
+- A passive patient can still be read. A missing or real patient answers 404 `PATIENT_NOT_FOUND`. `page` follows the rules of every other list (a whole number from 1; anything else, or another parameter, is a 400).
+- All three routes are for the clinical roles (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and answer 401 without a session.
+
+## In the app
+
+The patient sheet has a **Problemas de salud** block after the immunizations: the active problems (code, name, "Desde dd-mm-aaaa") and, under "Resueltos", the history ("Desde … · resuelto el …"). The text is in Spanish.
+
+- **Agregar problema de salud** opens a form: a search of the diagnosis catalog (the same search as the encounter form: by code or name, accents ignored, on the button or on Enter, which does not submit the form), a button **Elegir** on each result, and an optional start day (a date field limited to today and the day of birth; empty means today). The form asks for a diagnosis before sending and says why a day is refused.
+- **Resolver** on an active problem opens a small form with an optional resolution day (empty means today, never before the start); **Confirmar resolución** sends it. The problem moves to "Resueltos".
+- A failed write says why: the patient is passive, the problem is already active or already resolved, or nothing could be confirmed (look at the list before trying again).
+- A **passive** patient shows the block read-only: no button to add or resolve. The sheet already says so at the top.
+- The list is one page of 50 like the other blocks, with the same pager. The first page always holds every active problem (see Reading the list).
+
+## How it is proven
+
+Besides the unit, HTTP and real PostgreSQL specs, the real-browser suite (`node apps/api/scripts/verify-odontogram-postgres.cjs --suite=simulation-real`, which needs the API and the static frontend built) walks the whole flow on a patient against the real API and PostgreSQL 15: the form asks for a diagnosis; a future day and a day before the birth are refused before anything is sent; a problem is added with a chosen day and another with none (today in Chile); the same code again is refused while active; a resolution before the start is refused and an empty day resolves it today; the resolved problem moves to the history; a form left open while the patient is passivated is refused and stores nothing; the passive sheet shows the problems with no button to add or resolve; reactivating gives the buttons back. The runner then reads the rows back in SQL: exactly two problems, the resolved one with its author and both days, the active one with none of the resolution fields.
+
+The seed does not create problems: they are loaded by hand, like in a real record.
+
+## Rolling back
+
+The migration `20261220180000_health_problem` only adds a type and a table. Once a service that does not use them is live, undo it with a new forward migration (`DROP TABLE "HealthProblem"; DROP TYPE "HealthProblemStatus";`), which loses every recorded problem. Dropping the table by hand leaves the migration recorded as applied, so a later `prisma migrate deploy` does not recreate it, and `prisma migrate resolve --rolled-back` refuses a migration that did not fail. Do not edit the applied `migration.sql`: its checksum is recorded.

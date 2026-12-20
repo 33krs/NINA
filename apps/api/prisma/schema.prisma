@@ -14,18 +14,20 @@ enum UserRole {
 }
 
 model User {
-  id                    String                 @id @default(uuid()) @db.Uuid
-  username              String                 @unique @db.VarChar(32)
-  passwordHash          String
-  role                  UserRole
-  isActive              Boolean                @default(true)
-  authVersion           Int                    @default(0)
-  createdAt             DateTime               @default(now()) @db.Timestamp(3)
-  updatedAt             DateTime               @updatedAt @db.Timestamp(3)
-  sessions              AuthSession[]
-  simulationAuditEvents SimulationAuditEvent[]
-  vitalSignsReadings    VitalSignsReading[]
-  healthControlRecords  HealthControlRecord[]
+  id                     String                 @id @default(uuid()) @db.Uuid
+  username               String                 @unique @db.VarChar(32)
+  passwordHash           String
+  role                   UserRole
+  isActive               Boolean                @default(true)
+  authVersion            Int                    @default(0)
+  createdAt              DateTime               @default(now()) @db.Timestamp(3)
+  updatedAt              DateTime               @updatedAt @db.Timestamp(3)
+  sessions               AuthSession[]
+  simulationAuditEvents  SimulationAuditEvent[]
+  vitalSignsReadings     VitalSignsReading[]
+  healthControlRecords   HealthControlRecord[]
+  recordedHealthProblems HealthProblem[]        @relation("HealthProblemRecordedBy")
+  resolvedHealthProblems HealthProblem[]        @relation("HealthProblemResolvedBy")
 }
 
 model AuthSession {
@@ -139,6 +141,7 @@ model Patient {
   odontogram              Odontogram?
   vitalSignsReadings      VitalSignsReading[]
   healthControlRecords    HealthControlRecord[]
+  healthProblems          HealthProblem[]
   createdAt               DateTime                @default(now())
   updatedAt               DateTime                @updatedAt
 
@@ -189,6 +192,40 @@ model EncounterDiagnosis {
   isPrincipal Boolean
 
   @@unique([encounterId, code])
+}
+
+enum HealthProblemStatus {
+  ACTIVE
+  RESOLVED
+}
+
+/// A CIE-10 health problem of a patient, loaded by the professional
+/// (docs/health-problems.md). Three rules live in the migration, which Prisma
+/// cannot express: the shape of the code, an ACTIVE problem is exactly one with
+/// no resolution, and at most one ACTIVE problem per patient and code (a
+/// partial unique index). A resolved problem stays as history.
+model HealthProblem {
+  id               String              @id @default(uuid())
+  patientId        String
+  /// Always true: with the composite relation, only a simulated patient can own a problem.
+  patientSimulated Boolean             @default(true)
+  patient          Patient             @relation(fields: [patientId, patientSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
+  code             String
+  status           HealthProblemStatus @default(ACTIVE)
+  /// A calendar day, answered as YYYY-MM-DD.
+  startedOn        DateTime            @db.Date
+  /// Null while the problem is ACTIVE.
+  resolvedOn       DateTime?           @db.Date
+  recordedById     String              @db.Uuid
+  recordedBy       User                @relation("HealthProblemRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// Null while the problem is ACTIVE.
+  resolvedById     String?             @db.Uuid
+  resolvedBy       User?               @relation("HealthProblemResolvedBy", fields: [resolvedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recordedAt       DateTime            @default(now()) @db.Timestamptz(3)
+
+  @@index([patientId, status])
+  @@index([recordedById])
+  @@index([resolvedById])
 }
 
 enum TemperatureSite {

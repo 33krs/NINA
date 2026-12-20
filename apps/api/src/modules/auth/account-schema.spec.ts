@@ -28,7 +28,12 @@ describe('training account schema foundation', () => {
     expect(userModel).toMatch(/createdAt\s+DateTime\s+@default\(now\(\)\)/);
     expect(userModel).toMatch(/updatedAt\s+DateTime\s+@updatedAt/);
     expect(userModel).toMatch(/^\s*sessions\s+AuthSession\[\]\s*$/m);
-    expect(userModel).not.toMatch(/Patient|professionalId|@relation/);
+    expect(userModel).not.toMatch(/Patient|professionalId/);
+    // The only named relations are the two of a health problem (who recorded
+    // it and who resolved it); the User model never holds a foreign key.
+    expect(userModel).not.toMatch(
+      /@relation\((?!"HealthProblem(Recorded|Resolved)By"\))/,
+    );
     // Exact fields prevent another implicit relation from bypassing this guard.
     expect(
       [...userModel!.matchAll(/^\s*(\w+)\s+\w+/gm)].map((match) => match[1]),
@@ -47,6 +52,9 @@ describe('training account schema foundation', () => {
       'vitalSignsReadings',
       // Who recorded each health control (HealthControlRecord.recordedById, RESTRICT).
       'healthControlRecords',
+      // Who recorded and who resolved each health problem (HealthProblem, RESTRICT).
+      'recordedHealthProblems',
+      'resolvedHealthProblems',
     ]);
   });
 

@@ -369,6 +369,20 @@ answer the same 404 `ENCOUNTER_NOT_FOUND`. The plan names no transition table, s
 only `COMPLETED` is locked (for example `CANCELLED` can still move back to
 `IN_PROGRESS`).
 
+**Health problems.** A patient has a list of CIE-10 health problems, active or
+resolved, loaded by the professional (they are not derived from the encounter
+diagnoses). `POST /patients/:id/problems` with `{ "code", "startedOn"? }` adds
+one (201; the code is in the diagnosis catalog and the day is a real
+`YYYY-MM-DD`, not in the future and not before the birth; 409
+`PROBLEM_ALREADY_ACTIVE` if the code is already active);
+`POST /patients/:id/problems/:problemId/resolve` with `{ "resolvedOn"? }`
+resolves it (200; 409 `PROBLEM_ALREADY_RESOLVED`, 404 `PROBLEM_NOT_FOUND`);
+`GET /patients/:id/problems?page=` lists the active ones first and then the
+resolved history, 50 to a page, each as
+`{ "id", "code", "name", "status", "startedOn", "resolvedOn" }`. A passive
+patient answers 409 `PATIENT_PASSIVE` on both writes and can still be read; a
+missing or real patient answers 404. See `docs/health-problems.md`.
+
 **Encounter diagnoses.** Every encounter the API answers (`POST /encounters`,
 `PATCH /encounters/:id` and each item of the history) carries
 `diagnoses: [{ "code", "name", "isPrincipal" }]`, the principal first and then by

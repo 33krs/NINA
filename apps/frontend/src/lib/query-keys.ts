@@ -81,6 +81,13 @@ export const queryKeys = {
     available: (patientId: string) =>
       [...patientDetail(patientId), 'health-controls-available'] as const,
   },
+  healthProblems: {
+    /** Every page of a patient's problems: what adding or resolving one refreshes. */
+    all: (patientId: string) =>
+      [...patientDetail(patientId), 'health-problems'] as const,
+    forPatient: (patientId: string, params: PageParams) =>
+      [...patientDetail(patientId), 'health-problems', params] as const,
+  },
   appointments: {
     all: APPOINTMENTS,
     range: (params: AppointmentRangeParams) =>
