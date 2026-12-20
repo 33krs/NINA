@@ -396,4 +396,141 @@ suite('encounter diagnoses over HTTP against a real database', () => {
       ),
     ).toContainEqual(final);
   });
+
+  describe('completing an encounter needs a diagnosis', () => {
+    const NEEDED =
+      'diagnoses must have at least one entry to complete the encounter';
+    const refusedAsNeeded = (result: { status: number; body: Body }) => {
+      expect(result.status).toBe(400);
+      expect(result.body.error).toMatchObject({
+        code: 'VALIDATION_FAILED',
+        message: NEEDED,
+        details: [{ field: 'diagnoses', message: NEEDED }],
+      });
+    };
+
+    it('refuses to create a completed encounter with no diagnosis, stores nothing and leaves the appointment free', async () => {
+      const appointmentId = await appointment();
+      for (const diagnoses of [undefined, []]) {
+        refusedAsNeeded(
+          await call('POST', '/encounters', {
+            appointmentId,
+            status: 'COMPLETED',
+            ...(diagnoses === undefined ? {} : { diagnoses }),
+          }),
+        );
+      }
+      expect(await prisma.encounter.count({ where: { appointmentId } })).toBe(
+        0,
+      );
+
+      const created = await call('POST', '/encounters', {
+        appointmentId,
+        status: 'COMPLETED',
+        diagnoses: [principal('I10')],
+      });
+
+      expect(created.status).toBe(201);
+      expect(created.body.data).toMatchObject({ status: 'COMPLETED' });
+      expect(codes(created.body.data?.diagnoses)).toEqual([['I10', true]]);
+      expect(await rows(created.body.data!.id!)).toEqual([['I10', true]]);
+    });
+
+    it('refuses to complete an encounter with no diagnosis and rolls the write back: the status and every column stay', async () => {
+      const created = await encounter();
+      const before = await stored(created.id);
+
+      refusedAsNeeded(
+        await edit(created.id, {
+          status: 'COMPLETED',
+          soapPlan: 'Written with the completion',
+        }),
+      );
+      refusedAsNeeded(
+        await edit(created.id, { status: 'COMPLETED', diagnoses: [] }),
+      );
+
+      expect(await stored(created.id)).toBe(before);
+      expect(await rows(created.id)).toEqual([]);
+      // The encounter is still open: sending the diagnosis with the completion works.
+      const completed = await edit(created.id, {
+        status: 'COMPLETED',
+        diagnoses: [principal('I10')],
+      });
+      expect(completed.status).toBe(200);
+      expect(completed.body.data).toMatchObject({ status: 'COMPLETED' });
+      expect(await rows(created.id)).toEqual([['I10', true]]);
+    });
+
+    it('completes an encounter with the diagnoses it already has, and keeps them', async () => {
+      const created = await encounter([principal('I10'), secondary('K30')]);
+
+      const completed = await edit(created.id, {
+        status: 'COMPLETED',
+        soapPlan: 'Rest',
+      });
+
+      expect(completed.status).toBe(200);
+      expect(completed.body.data).toMatchObject({
+        status: 'COMPLETED',
+        soapPlan: 'Rest',
+      });
+      expect(codes(completed.body.data?.diagnoses)).toEqual([
+        ['I10', true],
+        ['K30', false],
+      ]);
+      expect(await rows(created.id)).toEqual([
+        ['I10', true],
+        ['K30', false],
+      ]);
+    });
+
+    it('asks nothing of an open or cancelled encounter: no diagnosis, a cleared list, any status', async () => {
+      for (const status of ['SCHEDULED', 'IN_PROGRESS', 'CANCELLED']) {
+        const result = await call('POST', '/encounters', {
+          appointmentId: await appointment(),
+          status,
+        });
+        expect(result.status).toBe(201);
+        expect(result.body.data).toMatchObject({ status, diagnoses: [] });
+      }
+      const created = await encounter([principal('I10')]);
+      for (const body of [
+        { diagnoses: [] },
+        { status: 'CANCELLED' },
+        { status: 'SCHEDULED', diagnoses: [] },
+      ])
+        expect((await edit(created.id, body)).status).toBe(200);
+      expect(await rows(created.id)).toEqual([]);
+    });
+
+    it('leaves a completed encounter that has no diagnosis as it is: completed and frozen', async () => {
+      const legacy = (
+        await prisma.encounter.create({
+          data: {
+            patientId,
+            professionalId,
+            date: new Date('2030-01-01T10:00:00.000Z'),
+            status: 'COMPLETED',
+            soapSubjective: 'recorded before the rule',
+          },
+        })
+      ).id;
+      const before = await stored(legacy);
+
+      for (const body of [
+        { status: 'COMPLETED' },
+        { soapPlan: 'late' },
+        { status: 'COMPLETED', diagnoses: [principal('I10')] },
+      ]) {
+        const result = await edit(legacy, body);
+        expect(result.status).toBe(409);
+        expect(result.body.error?.code).toBe('ENCOUNTER_COMPLETED');
+      }
+
+      expect(await stored(legacy)).toBe(before);
+      const history = await call('GET', `/patients/${patientId}/encounters`);
+      expect(history.status).toBe(200);
+    });
+  });
 });

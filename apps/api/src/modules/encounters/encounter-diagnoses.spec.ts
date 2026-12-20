@@ -1,6 +1,8 @@
 import { describe, expect, it } from '@jest/globals';
+import { EncounterStatus } from '@prisma/client';
 import {
   MAX_DIAGNOSES,
+  completionViolations,
   diagnosesView,
   diagnosisViolations,
 } from './encounter-diagnoses';
@@ -117,5 +119,57 @@ describe('how an encounter answers its diagnoses', () => {
     expect(diagnosesView([{ code: 'Z99.9', isPrincipal: true }])).toEqual([
       { code: 'Z99.9', name: '', isPrincipal: true },
     ]);
+  });
+});
+
+describe('the diagnosis a completed encounter needs', () => {
+  const needed = [
+    [
+      'diagnoses',
+      'diagnoses must have at least one entry to complete the encounter',
+    ],
+  ];
+  const violations = (
+    status: EncounterStatus | undefined,
+    list: Parameters<typeof completionViolations>[1],
+  ) =>
+    completionViolations(status, list).map(({ field, message }) => [
+      field,
+      message,
+    ]);
+
+  it('refuses a completed encounter with no list or an empty one', () => {
+    expect(violations(EncounterStatus.COMPLETED, undefined)).toEqual(needed);
+    expect(violations(EncounterStatus.COMPLETED, [])).toEqual(needed);
+  });
+
+  it('accepts a completed encounter with a diagnosis', () => {
+    expect(violations(EncounterStatus.COMPLETED, [principal('I10')])).toEqual(
+      [],
+    );
+    expect(
+      violations(EncounterStatus.COMPLETED, [
+        secondary('K30'),
+        principal('I10'),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('asks nothing of any other status, nor of an edit that sends no status', () => {
+    for (const status of [
+      EncounterStatus.SCHEDULED,
+      EncounterStatus.IN_PROGRESS,
+      EncounterStatus.CANCELLED,
+      undefined,
+    ]) {
+      expect(violations(status, undefined)).toEqual([]);
+      expect(violations(status, [])).toEqual([]);
+    }
+  });
+
+  it('only counts entries: whether the list is well formed is the other rule', () => {
+    expect(violations(EncounterStatus.COMPLETED, [secondary('I10')])).toEqual(
+      [],
+    );
   });
 });

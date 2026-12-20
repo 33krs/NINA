@@ -916,6 +916,44 @@ try {
       settled(() => hasSelector('[name=soapPlan]')),
       'the edit form of an open encounter',
     );
+    // An encounter with no diagnosis cannot be completed: the form refuses the
+    // status before sending anything, and the API still holds it open.
+    await fill('status', 'COMPLETED');
+    await click('Guardar encuentro');
+    await seen(
+      'the completion refused with no diagnosis',
+      'Para completar el encuentro, agrega al menos un diagnóstico.',
+    );
+    const statusOfSlow = () =>
+      evalInPage(`(async () => {
+        const list = await (await fetch('/patients/${patientId}/encounters', { credentials: 'same-origin' })).json();
+        return (list.data.find((item) => item.soapSubjective === 'Guardado lento') || {}).status;
+      })()`);
+    if ((await statusOfSlow()) !== 'IN_PROGRESS')
+      throw new Error('A completion with no diagnosis changed the encounter');
+    if (!(await hasSelector('[name=soapPlan]')))
+      throw new Error('The refused completion closed the form');
+    // The API refuses the same completion by itself, and writes nothing.
+    const apiRefusal = await evalInPage(`(async () => {
+      const list = await (await fetch('/patients/${patientId}/encounters', { credentials: 'same-origin' })).json();
+      const found = list.data.find((item) => item.soapSubjective === 'Guardado lento');
+      const response = await fetch('/encounters/' + found.id, {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+        body: JSON.stringify({ status: 'COMPLETED', soapPlan: 'No debe quedar' }),
+      });
+      return JSON.stringify({ status: response.status, code: (await response.json()).error?.code });
+    })()`);
+    if (
+      apiRefusal !== JSON.stringify({ status: 400, code: 'VALIDATION_FAILED' })
+    )
+      throw new Error(
+        `The API should refuse a completion with no diagnosis: ${apiRefusal}`,
+      );
+    if ((await statusOfSlow()) !== 'IN_PROGRESS')
+      throw new Error('A refused completion changed the encounter');
+    await fill('status', 'IN_PROGRESS');
     const elsewhere = await evalInPage(`(async () => {
       const list = await (await fetch('/patients/${patientId}/encounters', { credentials: 'same-origin' })).json();
       const found = list.data.find((item) => item.soapSubjective === 'Guardado lento');
@@ -924,7 +962,7 @@ try {
         method: 'PATCH',
         credentials: 'same-origin',
         headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
-        body: JSON.stringify({ status: 'COMPLETED' }),
+        body: JSON.stringify({ status: 'COMPLETED', diagnoses: [{ code: 'I10', isPrincipal: true }] }),
       });
       return response.status;
     })()`);
@@ -1167,7 +1205,7 @@ try {
         method: 'PATCH',
         credentials: 'same-origin',
         headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
-        body: JSON.stringify({ status: 'COMPLETED' }),
+        body: JSON.stringify({ status: 'COMPLETED', diagnoses: [{ code: 'I10', isPrincipal: true }] }),
       });
       return response.status;
     })()`);

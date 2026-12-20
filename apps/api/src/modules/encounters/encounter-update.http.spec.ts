@@ -21,6 +21,7 @@ const ROLES = ['ADMIN', 'INSTRUCTOR', 'STUDENT'] as const;
 const token = (role: string) => `${role.toLowerCase()}.access.token`;
 const OPEN = '11111111-1111-4111-8111-111111111111';
 const DONE = '22222222-2222-4222-8222-222222222222';
+const DIAGNOSED = '55555555-5555-4555-8555-555555555555';
 const REAL = '33333333-3333-4333-8333-333333333333';
 const MISSING = '44444444-4444-4444-8444-444444444444';
 
@@ -29,7 +30,12 @@ type Where = {
   status?: { not: string };
   patient?: { isSimulated: boolean };
 };
-type Row = { id: string; status: string; simulated: boolean };
+type Row = {
+  id: string;
+  status: string;
+  simulated: boolean;
+  diagnoses: { code: string; isPrincipal: boolean }[];
+};
 
 /**
  * The real application module and the real service over a database double
@@ -38,9 +44,16 @@ type Row = { id: string; status: string; simulated: boolean };
  */
 describe('encounter update over HTTP', () => {
   const rows: Row[] = [
-    { id: OPEN, status: 'IN_PROGRESS', simulated: true },
-    { id: DONE, status: 'COMPLETED', simulated: true },
-    { id: REAL, status: 'IN_PROGRESS', simulated: false },
+    { id: OPEN, status: 'IN_PROGRESS', simulated: true, diagnoses: [] },
+    { id: DONE, status: 'COMPLETED', simulated: true, diagnoses: [] },
+    { id: REAL, status: 'IN_PROGRESS', simulated: false, diagnoses: [] },
+    // An open encounter that already has its diagnosis: it can be completed.
+    {
+      id: DIAGNOSED,
+      status: 'IN_PROGRESS',
+      simulated: true,
+      diagnoses: [{ code: 'I10', isPrincipal: true }],
+    },
   ];
   const matches = (row: Row, where: Where) =>
     row.id === where.id &&
@@ -68,7 +81,7 @@ describe('encounter update over HTTP', () => {
               code: 'P2025',
               clientVersion: 'test',
             });
-          return { id: row.id, ...data, diagnoses: [] };
+          return { id: row.id, ...data, diagnoses: row.diagnoses };
         },
       ),
     },
@@ -147,7 +160,7 @@ describe('encounter update over HTTP', () => {
   it.each(ROLES)('lets %s edit an open encounter', async (role) => {
     const result = await patch(
       OPEN,
-      { status: 'COMPLETED', soapPlan: 'Rest' },
+      { status: 'IN_PROGRESS', soapPlan: 'Rest' },
       role,
     );
 
@@ -156,12 +169,93 @@ describe('encounter update over HTTP', () => {
       body: {
         data: {
           id: OPEN,
-          status: 'COMPLETED',
+          status: 'IN_PROGRESS',
           soapPlan: 'Rest',
           diagnoses: [],
         },
       },
     });
+  });
+
+  it.each(ROLES)(
+    'lets %s complete an encounter that has a diagnosis',
+    async (role) => {
+      const result = await patch(
+        DIAGNOSED,
+        { status: 'COMPLETED', soapPlan: 'Rest' },
+        role,
+      );
+
+      expect(result).toEqual({
+        status: 200,
+        body: {
+          data: {
+            id: DIAGNOSED,
+            status: 'COMPLETED',
+            soapPlan: 'Rest',
+            diagnoses: [
+              {
+                code: 'I10',
+                name: 'Hipertensión esencial (primaria)',
+                isPrincipal: true,
+              },
+            ],
+          },
+        },
+      });
+    },
+  );
+
+  it('refuses to complete an encounter that has no diagnosis, with the validation 400', async () => {
+    const result = await patch(OPEN, { status: 'COMPLETED' }, 'STUDENT');
+
+    expect(result).toEqual({
+      status: 400,
+      body: {
+        error: {
+          statusCode: 400,
+          code: 'VALIDATION_FAILED',
+          message:
+            'diagnoses must have at least one entry to complete the encounter',
+          details: [
+            {
+              field: 'diagnoses',
+              message:
+                'diagnoses must have at least one entry to complete the encounter',
+            },
+          ],
+        },
+      },
+    });
+  });
+
+  it('still lets an encounter with no diagnosis move to any other status', async () => {
+    for (const status of ['SCHEDULED', 'IN_PROGRESS', 'CANCELLED']) {
+      const result = await patch(OPEN, { status }, 'STUDENT');
+
+      expect(result.status).toBe(200);
+    }
+  });
+
+  it('answers 409 ENCOUNTER_COMPLETED, not the 400, when a completed encounter is completed again', async () => {
+    const result = await patch(DONE, { status: 'COMPLETED' }, 'ADMIN');
+
+    expect(result.status).toBe(409);
+    expect(result.body.error).toMatchObject({ code: 'ENCOUNTER_COMPLETED' });
+  });
+
+  it('answers the 400 before the 409 when the body itself sends an empty list with the completion, like any list that breaks the rules', async () => {
+    for (const diagnoses of [[], [{ code: 'I10', isPrincipal: false }]]) {
+      const result = await patch(
+        DONE,
+        { status: 'COMPLETED', diagnoses },
+        'ADMIN',
+      );
+
+      expect(result.status).toBe(400);
+      expect(result.body.error).toMatchObject({ code: 'VALIDATION_FAILED' });
+    }
+    expect(prisma.encounter.findUnique).not.toHaveBeenCalled();
   });
 
   it('answers 409 PATIENT_PASSIVE for a passive patient and writes nothing', async () => {

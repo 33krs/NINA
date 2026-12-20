@@ -452,7 +452,12 @@ describe('EncountersService', () => {
       } as never);
 
     it('edits the SOAP note and moves the status in one guarded write', async () => {
-      const saved = { ...encounter, status: EncounterStatus.COMPLETED };
+      // Completing needs a diagnosis: this encounter already has one.
+      const saved = {
+        ...encounter,
+        status: EncounterStatus.COMPLETED,
+        diagnoses: [{ code: 'I10', isPrincipal: true }],
+      };
       ownedBy();
       prisma.encounter.update.mockResolvedValue(saved);
 
@@ -461,7 +466,16 @@ describe('EncountersService', () => {
           status: EncounterStatus.COMPLETED,
           soapPlan: 'Rest',
         }),
-      ).resolves.toEqual(saved);
+      ).resolves.toEqual({
+        ...saved,
+        diagnoses: [
+          {
+            code: 'I10',
+            name: 'Hipertensión esencial (primaria)',
+            isPrincipal: true,
+          },
+        ],
+      });
       expect(prisma.encounter.update).toHaveBeenCalledWith({
         where: open,
         data: { status: EncounterStatus.COMPLETED, soapPlan: 'Rest' },
@@ -774,6 +788,190 @@ describe('EncountersService', () => {
         name: 'Diabetes mellitus tipo 2, sin complicaciones',
         isPrincipal: true,
       });
+    });
+  });
+
+  describe('completing an encounter', () => {
+    const list = [{ code: 'I10', isPrincipal: true }];
+    const needed = {
+      details: [
+        {
+          field: 'diagnoses',
+          message:
+            'diagnoses must have at least one entry to complete the encounter',
+        },
+      ],
+    };
+    const ownedBy = () =>
+      prisma.encounter.findUnique.mockResolvedValueOnce({
+        patientId: appointment.patientId,
+      } as never);
+    const scheduled = () => {
+      prisma.appointment.findUnique.mockResolvedValue(appointment);
+      prisma.patient.findUnique.mockResolvedValue({
+        id: appointment.patientId,
+      });
+      prisma.encounter.findFirst.mockResolvedValue(null);
+      prisma.encounter.create.mockResolvedValue(encounter);
+    };
+
+    it('refuses to create a completed encounter with no diagnosis before reading or writing anything', async () => {
+      for (const diagnoses of [undefined, []]) {
+        const failure = service.create({
+          appointmentId: appointment.id,
+          status: EncounterStatus.COMPLETED,
+          diagnoses,
+        });
+
+        await expect(failure).rejects.toBeInstanceOf(BadRequestException);
+        await expect(failure).rejects.toMatchObject({
+          response: needed,
+        });
+      }
+      expect(prisma.appointment.findUnique).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(prisma.encounter.create).not.toHaveBeenCalled();
+    });
+
+    it('creates a completed encounter with its diagnoses', async () => {
+      scheduled();
+      prisma.encounter.create.mockResolvedValue({
+        ...encounter,
+        status: EncounterStatus.COMPLETED,
+        diagnoses: list,
+      } as never);
+
+      const created = await service.create({
+        appointmentId: appointment.id,
+        status: EncounterStatus.COMPLETED,
+        diagnoses: list,
+      });
+
+      expect(created.status).toBe(EncounterStatus.COMPLETED);
+      expect(created.diagnoses.map(({ code }) => code)).toEqual(['I10']);
+    });
+
+    it('still creates an open or cancelled encounter with no diagnosis', async () => {
+      scheduled();
+
+      for (const status of [
+        EncounterStatus.SCHEDULED,
+        EncounterStatus.IN_PROGRESS,
+        EncounterStatus.CANCELLED,
+      ])
+        await expect(
+          service.create({ appointmentId: appointment.id, status }),
+        ).resolves.toBeDefined();
+      expect(prisma.encounter.create).toHaveBeenCalledTimes(3);
+    });
+
+    it('refuses to complete with an empty list before reading anything', async () => {
+      const failure = service.update('encounter-1', {
+        status: EncounterStatus.COMPLETED,
+        diagnoses: [],
+      });
+
+      await expect(failure).rejects.toBeInstanceOf(BadRequestException);
+      await expect(failure).rejects.toMatchObject({ response: needed });
+      expect(prisma.encounter.findUnique).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('completes with a list sent, and with the diagnoses the encounter already has', async () => {
+      ownedBy();
+      prisma.encounter.update.mockResolvedValue({
+        ...encounter,
+        status: EncounterStatus.COMPLETED,
+        diagnoses: list,
+      });
+      prisma.encounterDiagnosis.findMany.mockResolvedValue(list);
+      await expect(
+        service.update('encounter-1', {
+          status: EncounterStatus.COMPLETED,
+          diagnoses: list,
+        }),
+      ).resolves.toMatchObject({ status: EncounterStatus.COMPLETED });
+
+      ownedBy();
+      await expect(
+        service.update('encounter-1', { status: EncounterStatus.COMPLETED }),
+      ).resolves.toMatchObject({
+        status: EncounterStatus.COMPLETED,
+        diagnoses: [{ code: 'I10', isPrincipal: true }],
+      });
+    });
+
+    it('refuses to complete an encounter that has no diagnosis, after the write that locks its row', async () => {
+      ownedBy();
+      prisma.encounter.update.mockResolvedValue({
+        ...encounter,
+        status: EncounterStatus.COMPLETED,
+        diagnoses: [],
+      });
+
+      const failure = service.update('encounter-1', {
+        status: EncounterStatus.COMPLETED,
+      });
+
+      await expect(failure).rejects.toBeInstanceOf(BadRequestException);
+      await expect(failure).rejects.toMatchObject({ response: needed });
+      // The thrown error rolls the transaction back: the status stays. The
+      // count is of the diagnoses that write returns, read after it took the
+      // row lock, so a replacement of the list in flight is waited for.
+      expect(prisma.encounter.update).toHaveBeenCalledTimes(1);
+      expect(prisma.encounterDiagnosis.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 ENCOUNTER_COMPLETED, not this 400, for a completed encounter', async () => {
+      ownedBy();
+      prisma.encounter.update.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('No record', {
+          code: 'P2025',
+          clientVersion: 'test',
+        }),
+      );
+      prisma.encounter.findUnique.mockResolvedValueOnce({
+        status: EncounterStatus.COMPLETED,
+      } as never);
+
+      await expect(
+        service.update('encounter-1', { status: EncounterStatus.COMPLETED }),
+      ).rejects.toMatchObject({ response: { code: 'ENCOUNTER_COMPLETED' } });
+    });
+
+    it('runs an edit at READ COMMITTED, whatever the database defaults to: the check counts committed diagnoses', async () => {
+      ownedBy();
+      prisma.encounter.update.mockResolvedValue({
+        ...encounter,
+        status: EncounterStatus.COMPLETED,
+        diagnoses: list,
+      });
+
+      await service.update('encounter-1', {
+        status: EncounterStatus.COMPLETED,
+      });
+
+      expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+        isolationLevel: 'ReadCommitted',
+      });
+    });
+
+    it('asks nothing of an edit that does not complete: another status, none, or a cleared list', async () => {
+      for (const input of [
+        { status: EncounterStatus.IN_PROGRESS },
+        { status: EncounterStatus.CANCELLED },
+        { soapPlan: 'Rest' },
+        { diagnoses: [] },
+        { status: EncounterStatus.SCHEDULED, diagnoses: [] },
+      ]) {
+        ownedBy();
+        prisma.encounter.update.mockResolvedValue(encounter);
+        prisma.encounterDiagnosis.findMany.mockResolvedValue([]);
+
+        await expect(
+          service.update('encounter-1', input),
+        ).resolves.toBeDefined();
+      }
     });
   });
 });
