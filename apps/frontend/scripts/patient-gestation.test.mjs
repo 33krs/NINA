@@ -93,6 +93,48 @@ test('a day that does not exist in the target month is clamped, not carried over
   );
 });
 
+test('today is the day in Chile, not in UTC', () => {
+  // 01:30 UTC on 12-20 is still 22:30 on 12-19 in Santiago: same as noon on 12-19.
+  assert.equal(
+    correctedAgeLabel(
+      '2026-09-19T00:00:00.000Z',
+      g(32, 4),
+      new Date('2026-12-20T01:30:00Z'),
+    ),
+    correctedAgeLabel('2026-09-19T00:00:00.000Z', g(32, 4), day('2026-12-19')),
+  );
+  // 02:00 UTC on 06-13 is 22:00 on 06-12 in Santiago: not yet 24 months.
+  assert.notEqual(
+    correctedAgeLabel(
+      '2024-06-13T00:00:00.000Z',
+      g(30, 0),
+      new Date('2026-06-13T02:00:00Z'),
+    ),
+    null,
+  );
+});
+
+test('after a corrected birth on the 31st the days run until the month is complete', () => {
+  // 36+0 is 28 days early: corrected birth 2027-01-31. The month after it ends
+  // on 02-28 and the second one on 03-31, so 03-30 is still one month.
+  assert.equal(
+    correctedAgeLabel('2027-01-03T00:00:00.000Z', g(36, 0), day('2027-03-30')),
+    '1 mes y 30 días',
+  );
+  assert.equal(
+    correctedAgeLabel('2027-01-03T00:00:00.000Z', g(36, 0), day('2027-03-31')),
+    '2 meses y 0 días',
+  );
+});
+
+test('a gestational age without its keys reads as not recorded', () => {
+  assert.equal(gestationLabel({}), 'Sin registrar');
+  assert.equal(
+    correctedAgeLabel('2026-01-10T00:00:00.000Z', {}, day('2026-06-12')),
+    null,
+  );
+});
+
 test('the form sends no gestational age when both are blank', () => {
   assert.deepEqual(validateGestation({}), { input: {}, errors: {} });
   assert.deepEqual(
