@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { chileDay } from '@/lib/agenda';
 import { getApiClient } from '@/lib/api';
@@ -15,6 +15,13 @@ import {
   splitProblems,
   type HealthProblem,
 } from '@/lib/health-problems';
+import {
+  gesFailureMessage,
+  gesNote,
+  gesProblemOf,
+  patientGesPath,
+  type GesAnswer,
+} from '@/lib/ges';
 import { queryKeys } from '@/lib/query-keys';
 
 /**
@@ -34,8 +41,15 @@ export function HealthProblemsList({
   passive: boolean;
 }>) {
   const { active, resolved } = splitProblems(items);
+  // The guarantees of the active problems of the patient. Its key sits under
+  // the problems, so adding or resolving one refreshes it.
+  const ges = useQuery({
+    queryKey: queryKeys.healthProblems.ges(patientId),
+    queryFn: () => getApiClient().get<GesAnswer>(patientGesPath(patientId)),
+  });
   return (
     <div className="flex flex-col gap-3">
+      {ges.isError && <p className="text-red-700">{gesFailureMessage()}</p>}
       {active.length === 0 ? (
         showsNoActiveNotice(page, active.length) && (
           <p>Sin problemas activos.</p>
@@ -50,6 +64,7 @@ export function HealthProblemsList({
               key={problem.id}
               patientId={patientId}
               problem={problem}
+              gesProblem={gesProblemOf(ges.data?.guarantees, problem.code)}
               passive={passive}
             />
           ))}
@@ -78,8 +93,15 @@ export function HealthProblemsList({
 function ActiveProblem({
   patientId,
   problem,
+  gesProblem,
   passive,
-}: Readonly<{ patientId: string; problem: HealthProblem; passive: boolean }>) {
+}: Readonly<{
+  patientId: string;
+  problem: HealthProblem;
+  /** The GES problem this one matches, or null when it has no guarantee. */
+  gesProblem: string | null;
+  passive: boolean;
+}>) {
   const queryClient = useQueryClient();
   const [resolving, setResolving] = useState(false);
   const [day, setDay] = useState('');
@@ -102,6 +124,14 @@ function ActiveProblem({
       <div className="flex flex-wrap items-center gap-3">
         <span>{problemLabel(problem)}</span>
         <span className="text-gray-600">{problemDates(problem)}</span>
+        {gesProblem && (
+          <span
+            title={gesProblem}
+            className="rounded bg-blue-100 px-2 text-sm font-medium text-blue-900"
+          >
+            GES
+          </span>
+        )}
         {!passive && !resolving && (
           <button
             type="button"
@@ -113,6 +143,7 @@ function ActiveProblem({
           </button>
         )}
       </div>
+      {gesProblem && <p className="text-sm">{gesNote(gesProblem)}</p>}
       {!passive && resolving && (
         <form
           noValidate
