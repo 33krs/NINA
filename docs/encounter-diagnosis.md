@@ -26,7 +26,7 @@ The table `EncounterDiagnosis` holds `encounterId`, `code` and `isPrincipal`. It
 
 Which codes are valid is the catalog's job, not the database's: a migration is not needed to add one.
 
-Rollback of the migration loses every recorded diagnosis (`DROP TABLE "EncounterDiagnosis"`).
+_Rolling back._ Deploy the revert of the service first, so nothing reads or writes the table. Undoing the migration loses every recorded diagnosis (`DROP TABLE "EncounterDiagnosis"`). Do it with a new forward migration once the revert is live: dropping the table by hand leaves the migration recorded as applied in `_prisma_migrations`, so a later `prisma migrate deploy` answers "No pending migrations" and does not recreate it, and `prisma migrate resolve --rolled-back` is refused (`P3012`) for a migration that was applied, as for `20261212200000_patient_search_unaccent` (see `apps/api/README.md`). The code before this feature runs fine on a database without the table.
 
 ## Writing the list
 
@@ -56,6 +56,6 @@ Every encounter the API answers (`POST /encounters`, `PATCH /encounters/:id`, `G
 - the **principal** is the CIE-10 code of the clinical case that wrote the SOAP text (`SeedCase.diagnosis`, e.g. "Hipertensión arterial en control" → `I10`, "Niño sano" → `Z00.1`);
 - every **third** encounter, by its position in the plan, also gets a secondary from `SECONDARY_DIAGNOSES` (`E78.5`, `E66.9`, `I10`, `K21.9`), rotating, and skipping the one that is already its principal;
 - no random number is drawn, so **every other row and id of the dataset is unchanged** (checked by comparing the plan of three option sets before and after: identical once the new rows are left out). A database seeded before this feature gets just the new rows when the same options run again (`skipDuplicates`, ids by name);
-- the completion line gains `encounterDiagnoses=N` and the isolated PostgreSQL 15 seed suite checks each encounter has exactly one principal, the same assessment has the same principal code, some encounters have a secondary, and a second run writes nothing.
+- the `SEED_COMPLETED` line is unchanged (the diagnoses are not one of its counts), and the isolated PostgreSQL 15 seed suite checks each encounter has exactly one principal, the same assessment has the same principal code, some encounters have a secondary, and a second run writes nothing.
 
 **Not modeled:** GES, REM, the G0-G3 risk derived from the diagnoses, and requiring a diagnosis to complete an encounter.

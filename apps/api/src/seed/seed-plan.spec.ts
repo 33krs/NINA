@@ -46,6 +46,22 @@ describe('buildSeedPlan', () => {
     }
   });
 
+  it('keeps the counts of the completion line as they were before the diagnoses', () => {
+    // The SEED_COMPLETED line prints these keys in this order; the diagnoses are not one of them.
+    expect(Object.keys(planCounts(plan))).toEqual([
+      'families',
+      'patients',
+      'appointments',
+      'encounters',
+      'medications',
+      'batches',
+      'prescriptions',
+      'prescriptionItems',
+      'dispensings',
+      'completedPrescriptions',
+    ]);
+  });
+
   it('creates as many families and patients as asked, and some of everything else', () => {
     const counts = planCounts(plan);
     expect(counts.families).toBe(12);

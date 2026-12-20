@@ -123,7 +123,7 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
     Patient: counts.patients,
     Appointment: counts.appointments,
     Encounter: counts.encounters,
-    EncounterDiagnosis: counts.encounterDiagnoses,
+    EncounterDiagnosis: plan.encounterDiagnoses.length,
     Medication: counts.medications,
     Batch: counts.batches,
     Prescription: counts.prescriptions,

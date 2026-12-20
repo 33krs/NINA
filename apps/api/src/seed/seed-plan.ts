@@ -436,7 +436,6 @@ export function planCounts(plan: SeedPlan) {
     patients: plan.patients.length,
     appointments: plan.appointments.length,
     encounters: plan.encounters.length,
-    encounterDiagnoses: plan.encounterDiagnoses.length,
     medications: plan.medications.length,
     batches: plan.batches.length,
     prescriptions: plan.prescriptions.length,
