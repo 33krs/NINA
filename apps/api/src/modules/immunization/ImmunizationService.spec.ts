@@ -127,4 +127,73 @@ describe('ImmunizationService', () => {
       expect(findMany).not.toHaveBeenCalled();
     });
   });
+
+  describe('scheduleOf', () => {
+    const patientRow = {
+      dateOfBirth: new Date('2026-01-15T00:00:00.000Z'),
+      gestationalWeeksAtBirth: 34,
+    };
+    const dose = (
+      schedule: Awaited<ReturnType<typeof service.scheduleOf>>,
+      code: string,
+      n: number,
+    ) => schedule.doses.find((d) => d.code === code && d.dose === n);
+
+    it('reads the patient and every registration in one snapshot, and computes the calendar from them', async () => {
+      findUnique.mockResolvedValue(patientRow);
+      findMany.mockResolvedValue([
+        { vaccineCode: 'BCG', dateAdministered: '2026-01-16' },
+      ]);
+
+      const schedule = await service.scheduleOf(
+        PATIENT,
+        new Date('2026-03-20T15:00:00.000Z'),
+      );
+
+      expect(findUnique).toHaveBeenCalledWith({
+        where: { id: PATIENT, isSimulated: true },
+        select: { dateOfBirth: true, gestationalWeeksAtBirth: true },
+      });
+      expect(findMany).toHaveBeenCalledWith({
+        where: { patientId: PATIENT },
+        select: { vaccineCode: true, dateAdministered: true },
+      });
+      expect(transaction.mock.calls[0][1]).toEqual({
+        isolationLevel: 'RepeatableRead',
+      });
+      expect(schedule).toMatchObject({ applies: true, premature: true });
+      expect(dose(schedule, 'BCG', 1)).toMatchObject({
+        status: 'DONE',
+        administeredOn: '2026-01-16',
+      });
+      expect(dose(schedule, 'PCV', 3)).toMatchObject({ ageMonths: 6 });
+    });
+
+    it('takes today as the calendar day on a Chile clock, not the UTC day', async () => {
+      findUnique.mockResolvedValue(patientRow);
+      findMany.mockResolvedValue([]);
+
+      // 02:00 UTC on March 15 is still March 14 in Chile.
+      const beforeDue = await service.scheduleOf(
+        PATIENT,
+        new Date('2026-03-15T02:00:00.000Z'),
+      );
+      const onDue = await service.scheduleOf(
+        PATIENT,
+        new Date('2026-03-15T12:00:00.000Z'),
+      );
+
+      expect(dose(beforeDue, 'HEXAVALENT', 1)?.status).toBe('UPCOMING');
+      expect(dose(onDue, 'HEXAVALENT', 1)?.status).toBe('DUE');
+    });
+
+    it('answers 404 PATIENT_NOT_FOUND for a real or missing patient', async () => {
+      findUnique.mockResolvedValue(null);
+
+      await expect(service.scheduleOf(PATIENT)).rejects.toMatchObject({
+        status: 404,
+        response: { code: 'PATIENT_NOT_FOUND' },
+      });
+    });
+  });
 });

@@ -352,7 +352,16 @@ transaction), newest `dateAdministered` first with ties broken by `id`,
 descending. Records registered before the payload existed list `payloadRNI` as
 `null`. A real or missing patient answers 404 `PATIENT_NOT_FOUND`, and an `id`
 that is not a UUID answers 400. No data is sent to the real RNI. The unused
-`Immunization` model is left untouched.
+`Immunization` model is left untouched. `GET /patients/:id/vaccination-schedule`
+answers `{ "applies", "premature", "doses": [{ "code", "name", "dose",
+"ageMonths", "dueOn", "status", "administeredOn" }] }` in `data`: a practice
+subset of the PNI calendar from birth to 36 months, counted from the date of
+birth (never the corrected age), with the extra pneumococcal dose of a premature
+patient; `applies` is false, with no doses, from 6 years of age. A registration
+counts for a dose when its `vaccineCode`, trimmed and
+upper-cased, is a code of the calendar; the registration endpoints still take any
+code. Nothing is stored, and a passive patient can be read. See
+`docs/vaccination-schedule.md`.
 
 **Encounter edit.** `PATCH /encounters/:id` edits the four SOAP fields and moves
 `status` to any `EncounterStatus` (an explicit `null` status is rejected with 400;

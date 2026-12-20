@@ -37,6 +37,13 @@ const PATIENT_ROW = {
 
 type PatientLookup = { where: { id: string; isSimulated?: boolean } };
 
+/** What the vaccination calendar reads of the simulated patient (born in 2026, at term). */
+const CALENDAR_PATIENT = {
+  id: SIMULATED,
+  dateOfBirth: new Date('2026-01-15T00:00:00.000Z'),
+  gestationalWeeksAtBirth: null as number | null,
+};
+
 /**
  * The real application module, service and repository over an in-memory
  * database double: only the simulated patient is found, by the Prisma lookup
@@ -65,7 +72,7 @@ describe('patient immunizations over HTTP', () => {
     patient: {
       findUnique: jest.fn(async ({ where }: PatientLookup) =>
         where.id === SIMULATED && where.isSimulated === true
-          ? { id: SIMULATED }
+          ? CALENDAR_PATIENT
           : null,
       ),
     },
@@ -217,6 +224,120 @@ describe('patient immunizations over HTTP', () => {
 
     it('refuses an id that is not a UUID', async () => {
       const result = await list('not-a-uuid', 'STUDENT');
+
+      expect(result.status).toBe(400);
+      expect(prisma.patient.findUnique).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('GET /patients/:id/vaccination-schedule', () => {
+    const schedule = async (id: string, role?: string) => {
+      const response = await fetch(
+        `${url}/patients/${id}/vaccination-schedule`,
+        {
+          headers: role ? { cookie: `__Host-nina-access=${token(role)}` } : {},
+        },
+      );
+      return {
+        status: response.status,
+        body: (await response.json()) as {
+          data?: {
+            applies: boolean;
+            premature: boolean;
+            doses: Array<{
+              code: string;
+              dose: number;
+              dueOn: string;
+              status: string;
+              administeredOn: string | null;
+            }>;
+          };
+          error?: unknown;
+        },
+      };
+    };
+    const bcg = {
+      ...stored,
+      vaccineCode: 'BCG',
+      dateAdministered: '2026-01-16',
+    };
+
+    it('answers 401 without a session and never reaches the database', async () => {
+      const result = await schedule(SIMULATED);
+
+      expect(result.status).toBe(401);
+      expect(prisma.patient.findUnique).not.toHaveBeenCalled();
+      expect(prisma.simulatedImmunization.findMany).not.toHaveBeenCalled();
+    });
+
+    it.each(ROLES)(
+      'computes the calendar for %s from the patient and its registrations',
+      async (role) => {
+        prisma.simulatedImmunization.findMany.mockResolvedValueOnce([
+          stored,
+          bcg,
+        ]);
+
+        const result = await schedule(SIMULATED, role);
+
+        expect(result.status).toBe(200);
+        expect(result.body.data).toMatchObject({
+          applies: true,
+          premature: false,
+        });
+        const doses = result.body.data?.doses ?? [];
+        expect(doses).toHaveLength(18);
+        expect(doses.find((d) => d.code === 'BCG')).toMatchObject({
+          status: 'DONE',
+          administeredOn: '2026-01-16',
+        });
+        expect(
+          doses.find((d) => d.code === 'HEXAVALENT' && d.dose === 1),
+        ).toMatchObject({ dueOn: '2026-03-15', administeredOn: null });
+        expect(prisma.simulatedImmunization.findMany).toHaveBeenCalledWith({
+          where: { patientId: SIMULATED },
+          select: { vaccineCode: true, dateAdministered: true },
+        });
+      },
+    );
+
+    it('adds the premature dose for a patient born under 37 weeks', async () => {
+      prisma.patient.findUnique.mockResolvedValueOnce({
+        ...CALENDAR_PATIENT,
+        gestationalWeeksAtBirth: 33,
+      });
+
+      const result = await schedule(SIMULATED, 'STUDENT');
+
+      expect(result.body.data).toMatchObject({ premature: true });
+      expect(result.body.data?.doses).toHaveLength(19);
+    });
+
+    it('answers 404 PATIENT_NOT_FOUND for a real patient', async () => {
+      const result = await schedule(REAL, 'ADMIN');
+
+      expect(result.status).toBe(404);
+      expect(result.body).toEqual({
+        error: {
+          statusCode: 404,
+          code: 'PATIENT_NOT_FOUND',
+          message: 'Patient not found',
+        },
+      });
+    });
+
+    it('takes no lock and writes nothing: the read is a snapshot of two reads', async () => {
+      const result = await schedule(SIMULATED, 'INSTRUCTOR');
+
+      expect(result.status).toBe(200);
+      expect(writes()).toBe(0);
+      expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Array), {
+        isolationLevel: 'RepeatableRead',
+      });
+    });
+
+    it('refuses an id that is not a UUID', async () => {
+      const result = await schedule('not-a-uuid', 'STUDENT');
 
       expect(result.status).toBe(400);
       expect(prisma.patient.findUnique).not.toHaveBeenCalled();
