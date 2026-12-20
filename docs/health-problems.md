@@ -19,6 +19,33 @@ The table `HealthProblem` holds `patientId`, `code`, `status` (`ACTIVE` or `RESO
 
 The checks are pinned against a real PostgreSQL 15 by `health-problem.db.spec.ts` (opt-in like the other real-database specs): removing any one of the constraints above makes it fail.
 
+## Adding a problem
+
+`POST /patients/:patientId/problems` takes `{ "code": "E11.9", "startedOn": "2026-03-01" }` and answers 201 with the problem.
+
+- `code` must be in the catalog (the same one as the encounter diagnoses, case and spelling exact). `startedOn` is optional: a real `YYYY-MM-DD` day, today on a Chile clock (America/Santiago) when it is left out, **not in the future** and **not before the day the patient was born** (an assumption). `null`, a number, a day with a time or an impossible day (`2026-02-30`) is a 400.
+- Every wrong field is named in one 400 `VALIDATION_FAILED` (`code`, `startedOn`), before anything is read or written. Any other key (`status`, `recordedById`) is a 400 too: the author is always the account of the session.
+- A problem already **active** for that code answers 409 `PROBLEM_ALREADY_ACTIVE`. The database decides it, so two adds that race leave one problem and refuse the rest. A **resolved** problem of the same code does not block a new one: it becomes history.
+- A missing or real patient answers 404 `PATIENT_NOT_FOUND`; a **passive** patient answers 409 `PATIENT_PASSIVE`. The write is one transaction that share-locks the patient row first, like every write of the patient, so a passivation in flight is waited for and then seen.
+
+## Resolving a problem
+
+`POST /patients/:patientId/problems/:problemId/resolve` takes `{ "resolvedOn": "2026-04-01" }` (or `{}`) and answers 200 with the problem, now `RESOLVED`. Like every `POST`, it must be sent as JSON.
+
+- `resolvedOn` defaults to today on a Chile clock, is a real day, is **not in the future** and is **not before `startedOn`** (the same day is fine), else 400 `VALIDATION_FAILED` naming `resolvedOn`.
+- A problem already resolved answers 409 `PROBLEM_ALREADY_RESOLVED` and is left as it was; an unknown problem, or one of another patient, answers 404 `PROBLEM_NOT_FOUND`. The transaction share-locks the patient and then locks the problem row (`FOR UPDATE`), so two resolutions of one problem run one after the other: one 200, the rest 409.
+- The patient errors (404 `PATIENT_NOT_FOUND`, 409 `PATIENT_PASSIVE`) come before the problem is looked up.
+- There is no edit and no delete: a mistake is resolved and added again, and the history keeps both.
+
+## Reading the list
+
+`GET /patients/:patientId/problems?page=` answers `{ "data": [...], "meta": { "total", "page", "pageSize": 50 } }`; each item is `{ "id", "code", "name", "status", "startedOn", "resolvedOn" }` with the days as `YYYY-MM-DD` (`resolvedOn` is `null` while active) and the name from the catalog (empty if a stored code left the catalog).
+
+- The **active** problems come first, the latest start first; then the **resolved** ones, the latest resolution first (ties: the later start, then the id).
+- An active code is unique per patient and the catalog has 44 codes, so the first page always holds every active problem; the resolved history is what can run to more pages.
+- A passive patient can still be read. A missing or real patient answers 404 `PATIENT_NOT_FOUND`. `page` follows the rules of every other list (a whole number from 1; anything else, or another parameter, is a 400).
+- All three routes are for the clinical roles (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and answer 401 without a session.
+
 ## Rolling back
 
 The migration `20261220180000_patient_problem` only adds a type and a table. Once a service that does not use them is live, undo it with a new forward migration (`DROP TABLE "HealthProblem"; DROP TYPE "HealthProblemStatus";`), which loses every recorded problem. Dropping the table by hand leaves the migration recorded as applied, so a later `prisma migrate deploy` does not recreate it, and `prisma migrate resolve --rolled-back` refuses a migration that did not fail. Do not edit the applied `migration.sql`: its checksum is recorded.
