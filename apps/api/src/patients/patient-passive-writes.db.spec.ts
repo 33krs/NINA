@@ -15,6 +15,7 @@ import { HealthControlsService } from '../modules/health-controls/health-control
 import { SimulatedImmunizationPostgresRepository } from '../modules/immunization/simulated-immunization-postgres';
 import { createSimulatedImmunizationDatabase } from '../modules/immunization/simulated-immunization.module';
 import { OdontogramService } from '../modules/odontogram/odontogram.service';
+import { PharmacyDispensingService } from '../modules/pharmacy/pharmacy-dispensing.service';
 import { VitalSignsService } from '../modules/vital-signs/vital-signs.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PatientsService } from './patients.service';
@@ -46,6 +47,9 @@ suite('a passive patient against a real database', () => {
   let encounters: EncountersService;
   let appointments: AppointmentsService;
   let immunizations: SimulatedImmunizationPostgresRepository;
+  let dispensing: PharmacyDispensingService;
+  let prescriptionId: string;
+  let prescriptionItemId: string;
   let cancellableId: string;
   // One appointment per encounter created: an appointment records one.
   let freshAppointments: string[] = [];
@@ -125,6 +129,16 @@ suite('a passive patient against a real database', () => {
         ),
     ],
     [
+      'dispensing a prescription item',
+      () =>
+        dispensing.dispenseItem({
+          prescriptionId,
+          itemId: prescriptionItemId,
+          quantity: 1,
+          eventId: randomUUID(),
+        }),
+    ],
+    [
       'saving the odontogram',
       () => odontogram.replaceCurrent(patientId, { '11': 'ok' }),
     ],
@@ -149,6 +163,9 @@ suite('a passive patient against a real database', () => {
       where: { patientId },
     }),
     odontograms: await prisma.odontogram.count({ where: { patientId } }),
+    dispensings: await prisma.prescriptionDispensing.count({
+      where: { prescription: { patientId } },
+    }),
     patient: await prisma.patient.findUniqueOrThrow({
       where: { id: patientId },
       select: { firstName: true },
@@ -240,6 +257,7 @@ suite('a passive patient against a real database', () => {
     immunizations = new SimulatedImmunizationPostgresRepository(
       createSimulatedImmunizationDatabase(prisma),
     );
+    dispensing = new PharmacyDispensingService(prisma);
     await prisma.user.create({
       data: {
         id: actorId,
@@ -258,6 +276,31 @@ suite('a passive patient against a real database', () => {
         isSimulated: true,
       },
     });
+    const medication = await prisma.medication.create({
+      data: {
+        code: `PW-${run}`,
+        name: 'Practice medication',
+        activePrinciple: 'practice',
+      },
+    });
+    await prisma.batch.create({
+      data: {
+        medicationId: medication.id,
+        lotNumber: `PW-${run}`,
+        expirationDate: new Date('2099-01-01T00:00:00Z'),
+        stock: 1000,
+      },
+    });
+    const prescription = await prisma.prescription.create({
+      data: {
+        patientId,
+        status: 'ISSUED',
+        items: { create: { medicationId: medication.id, quantity: 1000 } },
+      },
+      include: { items: true },
+    });
+    prescriptionId = prescription.id;
+    prescriptionItemId = prescription.items[0].id;
     cancellableId = (await newAppointment()).id;
     freshAppointments = await Promise.all(
       [1, 2, 3, 4].map(async () => (await newAppointment()).id),
@@ -305,6 +348,37 @@ suite('a passive patient against a real database', () => {
     },
   );
 
+  it('answers the retry of a registration or a delivery made before the passivation', async () => {
+    const key = randomUUID();
+    const record = {
+      patientId,
+      vaccineCode: `PW-${run}-retry`,
+      dateAdministered: '2026-01-01',
+    };
+    const delivery = {
+      prescriptionId,
+      itemId: prescriptionItemId,
+      quantity: 1,
+      eventId: randomUUID(),
+    };
+    const registered = await immunizations.insert(record, actorId, key);
+    const delivered = await dispensing.dispenseItem(delivery);
+    await patients.passivate(patientId);
+    const before = await rowsOfThePatient();
+
+    await expect(immunizations.insert(record, actorId, key)).resolves.toEqual(
+      registered,
+    );
+    await expect(dispensing.dispenseItem(delivery)).resolves.toEqual(delivered);
+    // A new key is a new registration, and that one is refused.
+    expect(
+      await code(() => immunizations.insert(record, actorId, randomUUID())),
+    ).toBe('PATIENT_PASSIVE');
+
+    expect(await rowsOfThePatient()).toEqual(before);
+    await patients.reactivate(patientId);
+  });
+
   it('keeps reading a passive patient and lets its appointments be cancelled', async () => {
     await patients.passivate(patientId);
 
@@ -348,6 +422,46 @@ suite('a passive patient against a real database', () => {
     },
     20_000,
   );
+
+  it('makes a passivation wait for a delivery in flight', async () => {
+    const { medicationId } = await prisma.prescriptionItem.findUniqueOrThrow({
+      where: { id: prescriptionItemId },
+    });
+    // The delivery pauses on the batch lock, after it locked the patient row.
+    const batches = await holdRow(
+      (tx) =>
+        tx.$queryRaw`SELECT "id" FROM "Batch" WHERE "medicationId" = ${medicationId} FOR UPDATE`,
+    );
+    const order: string[] = [];
+    const delivered = dispensing
+      .dispenseItem({
+        prescriptionId,
+        itemId: prescriptionItemId,
+        quantity: 1,
+        eventId: randomUUID(),
+      })
+      .then(() => order.push('delivery'));
+    const passivated = patients
+      .passivate(patientId)
+      .then(() => order.push('passivation'));
+    try {
+      for (let attempt = 0; ; attempt += 1) {
+        const [{ waiting }] = await monitor.$queryRaw<{ waiting: number }[]>`
+          SELECT count(*)::int AS "waiting" FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND query LIKE 'UPDATE "public"."Patient"%'`;
+        if (waiting > 0) break;
+        if (attempt > 100) throw new Error('the passivation never waited');
+        await delay(50);
+      }
+    } finally {
+      batches.release();
+      await batches.finished.catch(() => undefined);
+    }
+    await Promise.all([delivered, passivated]);
+    expect(order).toEqual(['delivery', 'passivation']);
+    await patients.reactivate(patientId);
+  }, 20_000);
 
   it('makes a passivation wait for a write in flight', async () => {
     const gate = await holdWrite();

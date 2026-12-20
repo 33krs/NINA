@@ -626,7 +626,7 @@ postgres15(
       await store.create(record, actorId);
       expect(await patientReader.isSimulated(patientId)).toBe(true);
       expect(await patientReader.isSimulated(otherPatientId)).toBe(false);
-      const simulatedPatients = await patientReader.listSimulated();
+      const simulatedPatients = await patientReader.listSimulated('ACTIVE');
       expect(simulatedPatients.map((patient) => patient.id)).toContain(
         patientId,
       );

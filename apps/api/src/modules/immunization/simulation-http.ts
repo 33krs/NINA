@@ -11,6 +11,10 @@ import {
 import { browserAuthNoStore } from '../auth/browser-auth-no-store.middleware';
 import { BrowserRequestPolicy } from '../auth/browser-request-policy';
 import { BrowserSessionCookieReader } from '../auth/browser-session-cookie-reader';
+import {
+  PATIENT_LIST_STATUSES,
+  type PatientListStatus,
+} from '../../patients/patient-status';
 import type { SimulationOperations } from './simulation-operations';
 import type { SimulatedImmunizationInput } from './simulated-immunization';
 import { isCalendarDate, isVaccineCode } from './simulated-immunization-rules';
@@ -42,6 +46,13 @@ function fields(
 }
 function patientId(value: unknown): value is string {
   return typeof value === 'string' && UUID.test(value);
+}
+/** `{}` lists the active patients; `{ "status": ... }` asks for another status. */
+function listStatus(value: unknown): PatientListStatus | null {
+  if (fields(value, [])) return 'ACTIVE';
+  if (!fields(value, ['status'])) return null;
+  const status = value.status;
+  return PATIENT_LIST_STATUSES.find((known) => known === status) ?? null;
 }
 function registration(value: unknown): value is SimulatedImmunizationInput {
   return (
@@ -85,8 +96,9 @@ export function createSimulationHttpHandlers(
       if (!available(response)) return;
       const body: unknown = request.body;
       if (action === 'listPatients') {
-        if (!fields(body, [])) return deny(response, 400);
-        const patients = await operations.listPatients(token);
+        const status = listStatus(body);
+        if (!status) return deny(response, 400);
+        const patients = await operations.listPatients(token, status);
         if (available(response))
           response.status(200).json({ kind: 'simulation', patients });
       } else if (action === 'register') {

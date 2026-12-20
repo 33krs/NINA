@@ -6,6 +6,7 @@ import {
 } from './api-client.ts';
 import {
   DEFAULT_PATIENT_LIST_STATUS,
+  patientStatusLabel,
   type PatientListStatus,
   type PatientStatus,
 } from './patient-status.ts';
@@ -175,6 +176,33 @@ export function patientIdentification(
   if (patient.identificationType === 'FOREIGN_NO_RUN')
     return `Extranjero sin RUN · documento ${patient.foreignDocumentNumber} (${patient.foreignDocumentCountry})`;
   return `RUT ${patient.rut}`;
+}
+
+/**
+ * The search for the mother of a newborn without RUN: the first page, among
+ * active and passive patients. A passive mother does not stop her newborn from
+ * being registered (docs/patient-status.md), so she can be picked too.
+ */
+export const motherSearchParams = (search: string): PatientListParams =>
+  patientListParams(search, 1, 'ALL');
+
+/** How a candidate mother is offered; a passive one says so. */
+export function motherOptionLabel(
+  patient: Pick<
+    Patient,
+    | 'firstName'
+    | 'lastName'
+    | 'status'
+    | 'identificationType'
+    | 'rut'
+    | 'foreignDocumentNumber'
+    | 'foreignDocumentCountry'
+  >,
+): string {
+  const label = `${patient.lastName}, ${patient.firstName} · ${patientIdentification(patient)}`;
+  return patient.status === 'PASSIVE'
+    ? `${label} · ${patientStatusLabel(patient.status)}`
+    : label;
 }
 
 /** What the create form collects. The API derives everything else. */

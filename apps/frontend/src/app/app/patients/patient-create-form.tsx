@@ -7,9 +7,9 @@ import {
   createPatientFailureMessage,
   EMPTY_PATIENT_FORM,
   IDENTIFICATION_OPTIONS,
+  motherOptionLabel,
+  motherSearchParams,
   PATIENT_SEARCH_MAX_LENGTH,
-  patientIdentification,
-  patientListParams,
   patientsPath,
   validatePatientForm,
   type CreatePatientInput,
@@ -32,8 +32,8 @@ const EMPTY = EMPTY_PATIENT_FORM;
 type ChoiceName = 'sex' | 'healthInsurance' | 'fonasaTier';
 
 /**
- * Finds the mother of a newborn without RUN among the simulated patients: the
- * first page of a search, as the agenda offers patients to reserve for.
+ * Finds the mother of a newborn without RUN among the simulated patients, active
+ * or passive: the first page of a search.
  */
 function MotherPicker({
   value,
@@ -48,7 +48,7 @@ function MotherPicker({
 }>) {
   const [text, setText] = useState('');
   const [search, setSearch] = useState<string | null>(null);
-  const params = patientListParams(search ?? '', 1);
+  const params = motherSearchParams(search ?? '');
   const found = useQuery({
     queryKey: queryKeys.patients.list(params),
     queryFn: () => getApiClient().getPage<Patient>(patientsPath(params)),
@@ -109,8 +109,7 @@ function MotherPicker({
                 disabled={disabled}
                 onChange={() => onChange(patient.id)}
               />
-              {patient.lastName}, {patient.firstName} ·{' '}
-              {patientIdentification(patient)}
+              {motherOptionLabel(patient)}
             </label>
           ))
         ))}

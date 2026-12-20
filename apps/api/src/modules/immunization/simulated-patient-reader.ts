@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import type { PatientListStatus } from '../../patients/patient-status';
 import type {
   SimulatedPatient,
   SimulatedPatientReader,
@@ -13,10 +14,16 @@ export interface SimulatedPatientQueries {
 export class SimulatedPatientPostgresReader implements SimulatedPatientReader {
   constructor(private readonly database: SimulatedPatientQueries) {}
 
-  async listSimulated(): Promise<SimulatedPatient[]> {
+  async listSimulated(status: PatientListStatus): Promise<SimulatedPatient[]> {
+    const byStatus =
+      status === 'ALL'
+        ? Prisma.empty
+        : status === 'PASSIVE'
+          ? Prisma.sql`AND "status" = 'PASSIVE'`
+          : Prisma.sql`AND "status" = 'ACTIVE'`;
     return this.database.list(Prisma.sql`
       SELECT "id", "firstName", "lastName" FROM "Patient"
-      WHERE "isSimulated" = true AND "status" = 'ACTIVE' ORDER BY "id"
+      WHERE "isSimulated" = true ${byStatus} ORDER BY "id"
     `);
   }
 

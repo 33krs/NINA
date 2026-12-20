@@ -1,4 +1,5 @@
 import { NotFoundException, UnauthorizedException } from '@nestjs/common';
+import type { PatientListStatus } from '../../patients/patient-status';
 import type { VerifiedAccessSession } from '../auth/access-credential.service';
 import { SIMULATION_ACTION } from './simulation-access-policy';
 import type {
@@ -18,7 +19,7 @@ export interface SimulationAuthorizer {
   ): Promise<VerifiedAccessSession | null>;
 }
 export interface SimulatedPatientReader {
-  listSimulated(): Promise<SimulatedPatient[]>;
+  listSimulated(status: PatientListStatus): Promise<SimulatedPatient[]>;
   isSimulated(patientId: string): Promise<boolean>;
 }
 export interface SimulationRecordStore {
@@ -51,9 +52,13 @@ export class SimulationOperations {
     return session;
   }
 
-  async listPatients(token: unknown): Promise<SimulatedPatient[]> {
+  /** The active simulated patients unless another status is asked for. */
+  async listPatients(
+    token: unknown,
+    status: PatientListStatus = 'ACTIVE',
+  ): Promise<SimulatedPatient[]> {
     await this.authorize(token, SIMULATION_ACTION.READ);
-    return this.patients.listSimulated();
+    return this.patients.listSimulated(status);
   }
 
   async listImmunizations(

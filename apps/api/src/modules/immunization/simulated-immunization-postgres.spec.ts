@@ -336,4 +336,51 @@ describe('RNI payload on registration', () => {
     expect(replayed.id).toMatch(/^retry:/);
     expect(execute).toHaveBeenCalledTimes(1);
   });
+
+  const passiveRepository = (stored: unknown[]) => {
+    const execute = jest.fn(async (query: Prisma.Sql) => {
+      void query;
+      return 1;
+    });
+    const repository = new SimulatedImmunizationPostgresRepository({
+      query: async () => [],
+      transaction: async (work) =>
+        work({
+          execute,
+          queryPatient: async () => [],
+          queryPayloadPatient: async () => [
+            { ...PATIENT, status: 'PASSIVE' as const },
+          ],
+          queryRecord: async () => stored as never,
+        }),
+    });
+    return { repository, execute };
+  };
+
+  it('answers the replay of a registration made before the passivation, writing nothing', async () => {
+    const stored = { ...record, payloadRNI: { stored: true } };
+    const { repository, execute } = passiveRepository([stored]);
+
+    const replayed = await repository.insert(record, 'actor', 'key');
+
+    expect(replayed).toEqual({ id: replayed.id, ...stored });
+    expect(replayed.id).toMatch(/^retry:/);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('refuses a keyed registration of a passive patient that has no stored record, or a different one', async () => {
+    for (const stored of [[], [{ ...record, vaccineCode: 'other' }]]) {
+      const { repository, execute } = passiveRepository(stored);
+
+      const refused = await repository
+        .insert(record, 'actor', 'key')
+        .catch((error: unknown) => error);
+
+      expect(refused).toBeInstanceOf(ConflictException);
+      expect((refused as ConflictException).getResponse()).toMatchObject({
+        code: 'PATIENT_PASSIVE',
+      });
+      expect(execute).not.toHaveBeenCalled();
+    }
+  });
 });

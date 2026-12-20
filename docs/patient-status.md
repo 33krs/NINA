@@ -14,7 +14,7 @@ RAYEN does not delete patients: it makes them passive and reactivates them. NINA
 
 - Both operations are **idempotent**: repeating one answers 200 with the patient and changes nothing, not even `statusChangedAt`.
 - A real patient, like an unknown id, answers 404 `PATIENT_NOT_FOUND`.
-- `POST /simulation/patients/list` also lists only active patients.
+- `POST /simulation/patients/list` also lists only active patients by default; a body `{ "status": "PASSIVE" }` or `{ "status": "ALL" }` lists the others.
 - A passive patient is still **read** by id, and so is everything under it (encounters, vital signs, health controls, immunizations, odontogram, appointments). Its existing appointments still show in the agenda.
 
 ## What a passive patient refuses
@@ -32,9 +32,11 @@ The record of a passive patient is frozen: every write below answers **409 `PATI
 | `PUT /patients/:id/odontogram`              |                                                                                                                    |
 | `PATCH /patients/:id`                       | Edit the data after reactivating.                                                                                  |
 
-Still allowed on a passive patient: `PATCH /appointments/:id/cancel` (it only frees the slot), `POST /patients/:id/reactivate`, and every read. A passive mother does not stop her newborn from being registered: the newborn is a different patient.
+Still allowed on a passive patient: `PATCH /appointments/:id/cancel` (it only frees the slot), `POST /patients/:id/reactivate`, and every read. A passive mother does not stop her newborn from being registered: the newborn is a different patient. So the create form searches the mother among active and passive patients, and marks a passive one "Pasivo".
 
-A retry of `POST /simulation/immunizations/register` with the same idempotency key is refused too when the patient was passivated after the first registration landed, although its record exists: the refusal comes before the replay lookup.
+A retry of `POST /simulation/immunizations/register` with the same idempotency key, of a registration that landed before the passivation, is answered like any other replay (204) and writes nothing. A new key is a new registration and is refused.
+
+Dispensing a prescription item (`PharmacyDispensingService.dispenseItem`, internal: no HTTP route, only the seed calls it) follows the same rule: a new delivery for a passive patient is refused with `PATIENT_PASSIVE`, and the replay of a delivery made before the passivation answers what it stored. It locks the patient row with `FOR SHARE` in the same statement that locks the prescription.
 
 **Assumption:** this exact set. RAYEN names the operation, not the rules.
 
