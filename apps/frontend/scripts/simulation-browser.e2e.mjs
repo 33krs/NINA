@@ -1777,6 +1777,212 @@ try {
       settled(() => hasSelector('[name=search]')),
       'the patients screen after the status change',
     );
+    // Health problems, against the real API and PostgreSQL: a form without a
+    // diagnosis asks for one, a start day that is future or before the birth is
+    // refused before anything is sent, a problem is added with a chosen day and
+    // another with none (today), a code already active is refused, a resolution
+    // before the start is refused and one without a day resolves it today, the
+    // resolved one moves to the history, and what the API stored is read back.
+    // A form left open while the patient is passivated is refused with its own
+    // message and saves nothing, and the passive sheet shows the problems with
+    // no button to add or resolve.
+    browserStage = 'health-problems';
+    const PROBLEM_I10 = 'I10 · Hipertensión esencial (primaria)';
+    const PROBLEM_E11 = 'E11.9 · Diabetes mellitus tipo 2, sin complicaciones';
+    const PROBLEM_K30 = 'K30 · Dispepsia';
+    const problemsOf = async () =>
+      JSON.parse(
+        await evalInPage(`(async () => {
+          const response = await fetch('/patients/${lovelaceId}/problems', { credentials: 'same-origin' });
+          return JSON.stringify((await response.json()).data);
+        })()`),
+      );
+    const chileToday = await evalInPage(
+      "new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date())",
+    );
+    const openProblemForm = async () => {
+      await click('Agregar problema de salud');
+      await until(
+        settled(() =>
+          hasSelector('form[aria-label="Agregar problema de salud"]'),
+        ),
+        'the health problem form',
+      );
+    };
+    const chooseProblem = async (search, label) => {
+      await searchDiagnosis(search);
+      await until(
+        settled(() => hasSelector(`button[aria-label="Elegir ${label}"]`)),
+        `the search result ${label}`,
+      );
+      await clickLabel(`Elegir ${label}`);
+      await seen(`${label} chosen`, `Elegido: ${label}`);
+    };
+    await openSheet(lovelaceId);
+    await seen(
+      'the sheet without problems',
+      'Lovelace, Ada',
+      'Problemas de salud',
+      'Sin problemas de salud registrados.',
+      'Agregar problema de salud',
+    );
+    await openProblemForm();
+    await click('Agregar problema');
+    await seen(
+      'the form asking for a diagnosis',
+      'Elige un diagnóstico del catálogo.',
+    );
+    await chooseProblem('hipertension', PROBLEM_I10);
+    const futureDay = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    for (const [day, message] of [
+      [futureDay, 'La fecha de inicio no puede ser futura.'],
+      ['1980-01-01', 'La fecha de inicio no puede ser anterior al nacimiento.'],
+    ]) {
+      await fill('startedOn', day);
+      await click('Agregar problema');
+      await seen(`the start day ${day} refused`, message);
+    }
+    if ((await problemsOf()).length !== 0)
+      throw new Error('A refused health problem form stored a problem');
+    await fill('startedOn', '2024-03-01');
+    await click('Agregar problema');
+    await seen('the problem added', PROBLEM_I10, 'Desde 01-03-2024');
+    const afterFirst = await problemsOf();
+    if (
+      afterFirst.length !== 1 ||
+      afterFirst[0].code !== 'I10' ||
+      afterFirst[0].status !== 'ACTIVE' ||
+      afterFirst[0].startedOn !== '2024-03-01' ||
+      afterFirst[0].resolvedOn !== null
+    )
+      throw new Error(
+        `The stored problem is not the one added: ${JSON.stringify(afterFirst)}`,
+      );
+    // The same code again, while it is active, is refused and stores nothing.
+    await openProblemForm();
+    await chooseProblem('hipertension', PROBLEM_I10);
+    await click('Agregar problema');
+    await seen(
+      'the active code refused',
+      'Este problema ya está activo en el paciente.',
+    );
+    if ((await problemsOf()).length !== 1)
+      throw new Error('An active code was stored twice');
+    await click('Cancelar');
+    // Another problem with no day starts today on a Chile clock.
+    await openProblemForm();
+    await chooseProblem('diabetes', PROBLEM_E11);
+    await click('Agregar problema');
+    // The search result shows the name before the save ends: the form closing
+    // is what says the problem was stored.
+    await until(
+      settled(
+        async () =>
+          !(await hasSelector('form[aria-label="Agregar problema de salud"]')),
+      ),
+      'the form closed after the second problem',
+    );
+    await seen(
+      'the second problem',
+      `Desde ${chileToday.split('-').reverse().join('-')}`,
+    );
+    const afterSecond = await problemsOf();
+    if (
+      afterSecond.map((problem) => problem.code).join() !== 'E11.9,I10' ||
+      afterSecond[0].startedOn !== chileToday
+    )
+      throw new Error(
+        `The active problems are not in order or the day is not today: ${JSON.stringify(afterSecond)}`,
+      );
+    // Resolving: a day before the start is refused, an empty day means today.
+    await clickLabel(`Resolver ${PROBLEM_I10}`);
+    await until(
+      settled(() => hasSelector('[name=resolvedOn]')),
+      'the resolution form',
+    );
+    await fill('resolvedOn', '2024-02-28');
+    await click('Confirmar resolución');
+    await seen(
+      'the resolution day refused',
+      'La fecha de resolución no puede ser anterior al inicio.',
+    );
+    if ((await problemsOf()).some((problem) => problem.status === 'RESOLVED'))
+      throw new Error('A refused resolution resolved the problem');
+    await fill('resolvedOn', '');
+    await click('Confirmar resolución');
+    await seen('the problem resolved', 'Resueltos', 'resuelto el');
+    const afterResolve = await problemsOf();
+    const stored = Object.fromEntries(
+      afterResolve.map((problem) => [problem.code, problem]),
+    );
+    if (
+      afterResolve.length !== 2 ||
+      stored['I10']?.status !== 'RESOLVED' ||
+      stored['I10'].startedOn !== '2024-03-01' ||
+      stored['I10'].resolvedOn !== chileToday ||
+      stored['E11.9']?.status !== 'ACTIVE' ||
+      stored['E11.9'].resolvedOn !== null
+    )
+      throw new Error(
+        `The problems after resolving are wrong: ${JSON.stringify(afterResolve)}`,
+      );
+    if (
+      !(await hasSelector(`button[aria-label="Resolver ${PROBLEM_E11}"]`)) ||
+      (await hasSelector(`button[aria-label="Resolver ${PROBLEM_I10}"]`))
+    )
+      throw new Error('Only the active problem should offer to be resolved');
+    // A form left open while someone else passivates the patient.
+    await openProblemForm();
+    await chooseProblem('dispepsia', PROBLEM_K30);
+    const passivatedForProblems = await changeStatus('passivate');
+    if (
+      passivatedForProblems.status !== 200 ||
+      passivatedForProblems.state !== 'PASSIVE'
+    )
+      throw new Error(
+        `The patient was not passivated: ${JSON.stringify(passivatedForProblems)}`,
+      );
+    await click('Agregar problema');
+    await seen(
+      'the problem refused for a passive patient',
+      'El paciente está pasivo. Reactívalo para registrar datos nuevos.',
+    );
+    if ((await problemsOf()).length !== 2)
+      throw new Error('A passive patient received a health problem');
+    await dev.call(
+      'Page.navigate',
+      { url: `${origin}/app/patients?id=${lovelaceId}` },
+      id,
+    );
+    await seen(
+      'the passive sheet with its problems',
+      passiveNotice,
+      PROBLEM_E11,
+      'Resueltos',
+      PROBLEM_I10,
+    );
+    if (
+      (await hasSelector('button[aria-label^="Resolver "]')) ||
+      (await evalInPage(
+        "[...document.querySelectorAll('button')].some((button) => button.textContent.trim() === 'Agregar problema de salud')",
+      ))
+    )
+      throw new Error('A passive patient still offers to add or resolve');
+    // Reactivating gives the buttons back.
+    await click('Reactivar paciente');
+    await seen(
+      'the reactivated sheet with its problems',
+      'Pasivar paciente',
+      'Agregar problema de salud',
+    );
+    await until(
+      settled(() =>
+        hasSelector(`button[aria-label="Resolver ${PROBLEM_E11}"]`),
+      ),
+      'the resolve button of a reactivated patient',
+    );
     // The agenda of the signed-in professional, against the real API: a week of
     // seven days and twenty slots, a reservation for a patient found by name, the
     // same slot taken by someone else while this page still shows it free, and a

@@ -56,6 +56,12 @@ The patient sheet has a **Problemas de salud** block after the immunizations: th
 - A **passive** patient shows the block read-only: no button to add or resolve. The sheet already says so at the top.
 - The list is one page of 50 like the other blocks, with the same pager. The first page always holds every active problem (see Reading the list).
 
+## How it is proven
+
+Besides the unit, HTTP and real PostgreSQL specs, the real-browser suite (`node apps/api/scripts/verify-odontogram-postgres.cjs --suite=simulation-real`, which needs the API and the static frontend built) walks the whole flow on a patient against the real API and PostgreSQL 15: the form asks for a diagnosis; a future day and a day before the birth are refused before anything is sent; a problem is added with a chosen day and another with none (today in Chile); the same code again is refused while active; a resolution before the start is refused and an empty day resolves it today; the resolved problem moves to the history; a form left open while the patient is passivated is refused and stores nothing; the passive sheet shows the problems with no button to add or resolve; reactivating gives the buttons back. The runner then reads the rows back in SQL: exactly two problems, the resolved one with its author and both days, the active one with none of the resolution fields.
+
+The seed does not create problems: they are loaded by hand, like in a real record.
+
 ## Rolling back
 
 The migration `20261220180000_patient_problem` only adds a type and a table. Once a service that does not use them is live, undo it with a new forward migration (`DROP TABLE "HealthProblem"; DROP TYPE "HealthProblemStatus";`), which loses every recorded problem. Dropping the table by hand leaves the migration recorded as applied, so a later `prisma migrate deploy` does not recreate it, and `prisma migrate resolve --rolled-back` refuses a migration that did not fail. Do not edit the applied `migration.sql`: its checksum is recorded.
