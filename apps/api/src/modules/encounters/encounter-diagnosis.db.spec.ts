@@ -108,6 +108,15 @@ suite('encounter diagnoses against a real database', () => {
     '06.9',
     'J06.9 ',
     'J06,9',
+    ' J06',
+    'J06\n',
+    'J06\r',
+    '\nJ06',
+    'J06\nJ07',
+    'x\nJ06',
+    'J06.1.2',
+    'Ñ06',
+    'J٠٦',
   ])('refuses the code %p, which is not a CIE-10 shape', async (code) => {
     const { id } = await encounter();
 
