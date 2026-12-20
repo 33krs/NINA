@@ -173,8 +173,22 @@ model Encounter {
   soapPlan       String?
   vitalSigns     VitalSignsReading[]
   healthControls HealthControlRecord[]
+  diagnoses      EncounterDiagnosis[]
 
   @@index([appointmentId])
+}
+
+/// A CIE-10 diagnosis of an encounter (docs/encounter-diagnosis.md). One
+/// principal at most per encounter: a partial unique index in the migration,
+/// which Prisma cannot express, and a check on the shape of the code.
+model EncounterDiagnosis {
+  id          String    @id @default(uuid())
+  encounterId String
+  encounter   Encounter @relation(fields: [encounterId], references: [id], onDelete: Cascade)
+  code        String
+  isPrincipal Boolean
+
+  @@unique([encounterId, code])
 }
 
 enum TemperatureSite {
