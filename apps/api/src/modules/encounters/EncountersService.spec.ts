@@ -939,6 +939,23 @@ describe('EncountersService', () => {
       ).rejects.toMatchObject({ response: { code: 'ENCOUNTER_COMPLETED' } });
     });
 
+    it('runs an edit at READ COMMITTED, whatever the database defaults to: the check counts committed diagnoses', async () => {
+      ownedBy();
+      prisma.encounter.update.mockResolvedValue({
+        ...encounter,
+        status: EncounterStatus.COMPLETED,
+        diagnoses: list,
+      });
+
+      await service.update('encounter-1', {
+        status: EncounterStatus.COMPLETED,
+      });
+
+      expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+        isolationLevel: 'ReadCommitted',
+      });
+    });
+
     it('asks nothing of an edit that does not complete: another status, none, or a cleared list', async () => {
       for (const input of [
         { status: EncounterStatus.IN_PROGRESS },

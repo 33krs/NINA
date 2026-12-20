@@ -244,6 +244,20 @@ describe('encounter update over HTTP', () => {
     expect(result.body.error).toMatchObject({ code: 'ENCOUNTER_COMPLETED' });
   });
 
+  it('answers the 400 before the 409 when the body itself sends an empty list with the completion, like any list that breaks the rules', async () => {
+    for (const diagnoses of [[], [{ code: 'I10', isPrincipal: false }]]) {
+      const result = await patch(
+        DONE,
+        { status: 'COMPLETED', diagnoses },
+        'ADMIN',
+      );
+
+      expect(result.status).toBe(400);
+      expect(result.body.error).toMatchObject({ code: 'VALIDATION_FAILED' });
+    }
+    expect(prisma.encounter.findUnique).not.toHaveBeenCalled();
+  });
+
   it('answers 409 PATIENT_PASSIVE for a passive patient and writes nothing', async () => {
     lock.status = 'PASSIVE';
 

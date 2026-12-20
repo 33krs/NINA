@@ -355,7 +355,8 @@ that is not a UUID answers 400. No data is sent to the real RNI. The unused
 `Immunization` model is left untouched.
 
 **Encounter edit.** `PATCH /encounters/:id` edits the four SOAP fields and moves
-`status` to any `EncounterStatus` (an explicit `null` status is rejected with 400).
+`status` to any `EncounterStatus` (an explicit `null` status is rejected with 400;
+`COMPLETED` needs a diagnosis, see **Encounter diagnoses** below).
 A body may carry any of them: what it leaves out stays as it was, and a section is
 emptied by sending it as empty text. The frontend sends only what the user
 changed, so a section saved from another tab is not written back. There is no

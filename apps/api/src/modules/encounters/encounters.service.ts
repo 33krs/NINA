@@ -22,6 +22,17 @@ import {
 export const ENCOUNTERS_PAGE_SIZE = 20;
 
 /**
+ * What the completion check of an edit relies on: the diagnoses read after the
+ * row lock are the committed ones, so a clear of the list in flight is waited
+ * for. PostgreSQL does that by default; the level is set so a database whose
+ * default is stricter (REPEATABLE READ keeps the snapshot of the first read)
+ * cannot let a completion count a list that was cleared meanwhile.
+ */
+const READ_COMMITTED = {
+  isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+};
+
+/**
  * The partial unique index on Encounter.appointmentId rejected the write: the
  * appointment already has an encounter. Any other unique violation is not that.
  */
@@ -281,6 +292,6 @@ export class EncountersService {
           ),
         );
       throw notFound();
-    });
+    }, READ_COMMITTED);
   }
 }
