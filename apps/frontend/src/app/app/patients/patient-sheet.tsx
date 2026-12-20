@@ -224,8 +224,13 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
           )
         }
       >
-        {(items) => (
-          <HealthProblemsList patientId={id} items={items} passive={passive} />
+        {(items, page) => (
+          <HealthProblemsList
+            patientId={id}
+            items={items}
+            page={page}
+            passive={passive}
+          />
         )}
       </PagedBlock>
 
@@ -539,7 +544,8 @@ function PagedBlock<T>({
   path: (params: PageParams) => string;
   /** Shown above the list whatever its state, such as a form to add an item. */
   actions?: ReactNode;
-  children: (items: T[]) => ReactNode;
+  /** Receives the items of the page shown and its number (1 for the first). */
+  children: (items: T[], page: number) => ReactNode;
 }>) {
   const [page, setPage] = useState(1);
   const params = pageParams(page);
@@ -577,7 +583,11 @@ function PagedBlock<T>({
           className="flex flex-col gap-3"
           aria-busy={list.isPlaceholderData || list.isPending}
         >
-          {shown.items.length === 0 ? <p>{empty}</p> : children(shown.items)}
+          {shown.items.length === 0 ? (
+            <p>{empty}</p>
+          ) : (
+            children(shown.items, shown.meta.page)
+          )}
           <Pager
             summary={pageSummary(shown.meta, shown.items.length)}
             // The page asked for is the one that failed: ask for it again.

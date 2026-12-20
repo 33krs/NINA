@@ -13,6 +13,7 @@ import {
   resolveHealthProblemInput,
   resolveHealthProblemPath,
   saveHealthProblemFailureMessage,
+  showsNoActiveNotice,
   splitProblems,
 } from '../src/lib/health-problems.ts';
 import { PASSIVE_REFUSAL_MESSAGE } from '../src/lib/patient-status.ts';
@@ -161,6 +162,15 @@ test('the list splits into active and resolved keeping the order', () => {
   const c = problem({ id: 'c', code: 'E11.9' });
   assert.deepEqual(splitProblems([a, b, c]), { active: [a, c], resolved: [b] });
   assert.deepEqual(splitProblems([]), { active: [], resolved: [] });
+});
+
+test('"no active problems" is only said on the first page, where every active problem lives', () => {
+  // Active problems always come first, so a later page holds resolved ones only:
+  // saying there are no active problems there would be false.
+  assert.equal(showsNoActiveNotice(1, 0), true);
+  assert.equal(showsNoActiveNotice(1, 2), false);
+  assert.equal(showsNoActiveNotice(2, 0), false);
+  assert.equal(showsNoActiveNotice(3, 0), false);
 });
 
 test('a failed add says why, in Spanish', () => {

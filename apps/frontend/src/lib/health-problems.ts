@@ -137,6 +137,17 @@ export function splitProblems(items: readonly HealthProblem[]): {
   };
 }
 
+/**
+ * Whether to say there are no active problems. Every active problem is on the
+ * first page, so a later page (resolved history only) must not say it.
+ */
+export function showsNoActiveNotice(
+  page: number,
+  activeCount: number,
+): boolean {
+  return page === 1 && activeCount === 0;
+}
+
 /** What to tell the user when adding a problem fails. */
 export function saveHealthProblemFailureMessage(error: unknown): string {
   if (isPassiveRefusal(error)) return PASSIVE_REFUSAL_MESSAGE;

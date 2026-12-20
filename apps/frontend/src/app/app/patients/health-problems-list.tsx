@@ -11,6 +11,7 @@ import {
   resolveHealthProblemFailureMessage,
   resolveHealthProblemInput,
   resolveHealthProblemPath,
+  showsNoActiveNotice,
   splitProblems,
   type HealthProblem,
 } from '@/lib/health-problems';
@@ -23,17 +24,22 @@ import { queryKeys } from '@/lib/query-keys';
 export function HealthProblemsList({
   patientId,
   items,
+  page,
   passive,
 }: Readonly<{
   patientId: string;
   items: HealthProblem[];
+  /** The page shown: the active problems are all on the first one. */
+  page: number;
   passive: boolean;
 }>) {
   const { active, resolved } = splitProblems(items);
   return (
     <div className="flex flex-col gap-3">
       {active.length === 0 ? (
-        <p>Sin problemas activos.</p>
+        showsNoActiveNotice(page, active.length) && (
+          <p>Sin problemas activos.</p>
+        )
       ) : (
         <ul
           aria-label="Problemas activos"
