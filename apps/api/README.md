@@ -1547,7 +1547,7 @@ PostgreSQL, and cleans up. It does not use your running app or personal browser 
 
 The seed fills a local database with a synthetic population, the dataset that
 BI reads (plan decision D4): families, simulated patients, appointments, SOAP
-encounters, medications with their batches, prescriptions and deliveries. Build
+encounters with their CIE-10 diagnoses, medications with their batches, prescriptions and deliveries. Build
 the API, then name one or more existing accounts as the professionals:
 
 ```sh
@@ -1566,7 +1566,7 @@ npm --workspace @nina/api run seed -- --professional <username> [--professional 
 It reads `DATABASE_URL` and refuses any host other than this machine
 (`localhost`, `127.x.x.x` or `::1`), and a `host` query parameter. On success it
 prints one line, `SEED_COMPLETED families=… patients=… appointments=…
-encounters=… medications=… batches=… prescriptions=… prescriptionItems=…
+encounters=… encounterDiagnoses=… medications=… batches=… prescriptions=… prescriptionItems=…
 dispensings=… completedPrescriptions=…`, with the rows of the dataset.
 
 - **Deterministic.** The same options always build the same rows, ids included
@@ -1583,6 +1583,14 @@ dispensings=… completedPrescriptions=…`, with the rows of the dataset.
 - **Agenda grid.** Appointments sit on weekdays, in 30-minute slots from 08:00 to
   17:30, never two live ones in the same slot of a professional. Each live
   appointment before the anchor has one completed encounter.
+- **Diagnoses.** Each encounter gets the CIE-10 code of its clinical case as the
+  principal diagnosis (for example "Diabetes mellitus tipo 2 en control" gets
+  `E11.9`), and one in three also gets a secondary comorbidity from a short list
+  (`E78.5`, `E66.9`, `I10`, `K21.9`) chosen by its position, never repeating the
+  principal. No random number is drawn for them, so the dataset a seed produced
+  before diagnoses existed is the same one now: every other row and id is
+  unchanged, and a database seeded earlier gets only the new rows when the same
+  options are run again.
 - **Pharmacy.** Deliveries go through `PharmacyDispensingService`, one item at a
   time, so stock, FIFO allocations and the outbox stay consistent; some
   prescriptions are delivered whole, some in part, some not at all. That service
@@ -1594,8 +1602,9 @@ and runs `scripts/verify-odontogram-postgres.cjs --suite=seed`. In a
 runner-owned PostgreSQL 15 container with every migration it runs the compiled
 command: an unknown account, an inactive account and a remote `DATABASE_URL` are
 refused and write nothing; a run creates exactly the rows of the plan (every
-patient and family simulated, appointments of the named account, each delivered
-item allocated whole, the stock reduced by exactly what was delivered, one
+patient and family simulated, appointments of the named account, every
+encounter with exactly one principal diagnosis and some with a secondary, each
+delivered item allocated whole, the stock reduced by exactly what was delivered, one
 outbox row per completed prescription); a second run with the same options
 prints the same line and leaves every count and the stock as they were; and a
 run with another `--seed` is refused as overlapping. CI runs this suite in the

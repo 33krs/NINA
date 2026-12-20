@@ -23,6 +23,7 @@ const TABLES = [
   'patient',
   'appointment',
   'encounter',
+  'encounterDiagnosis',
   'medication',
   'batch',
   'prescription',
@@ -169,6 +170,7 @@ describe('writeSeed', () => {
       'patient',
       'appointment',
       'encounter',
+      'encounterDiagnosis',
       'medication',
       'batch',
       'prescription',
@@ -202,6 +204,22 @@ describe('writeSeed', () => {
     );
     expect(rows('encounter').map((row) => row.professionalId)).toEqual(
       plan.encounters.map((e) => `id-${e.professional}`),
+    );
+  });
+
+  it('writes the planned diagnoses of the encounters, with their planned ids', async () => {
+    const { db, calls, written } = fakeDatabase();
+    const { service } = fakeDispensing(written);
+    await writeSeed(db, service, plan);
+    const rows = creates(calls)
+      .filter((call) => call.table === 'encounterDiagnosis')
+      .flatMap((call) => call.args.data);
+    expect(rows).toEqual(plan.encounterDiagnoses);
+    expect(rows.length).toBeGreaterThan(0);
+    // After the encounters they point at, before anything that follows them.
+    const order = creates(calls).map((call) => call.table);
+    expect(order.indexOf('encounterDiagnosis')).toBeGreaterThan(
+      order.indexOf('encounter'),
     );
   });
 

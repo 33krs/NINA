@@ -198,10 +198,24 @@ export interface SeedCase {
   readonly subjective: string;
   readonly objective: string;
   readonly assessment: string;
+  /** The CIE-10 code of the assessment, a code of the encounter diagnosis catalog. */
+  readonly diagnosis: string;
   readonly plan: string;
   /** Medications prescribed for this case, with the units of each. */
   readonly medications: readonly { key: string; quantity: number }[];
 }
+
+/**
+ * Comorbidities some encounters carry as a secondary diagnosis, in the order
+ * they are offered: the encounter in position N takes one by its position, with
+ * no random draw, skipping the one that is already its principal.
+ */
+export const SECONDARY_DIAGNOSES: readonly string[] = [
+  'E78.5',
+  'E66.9',
+  'I10',
+  'K21.9',
+];
 
 export const CASES: readonly SeedCase[] = [
   {
@@ -209,6 +223,7 @@ export const CASES: readonly SeedCase[] = [
     objective:
       'Temperatura 38,2 °C, faringe congestiva, murmullo pulmonar conservado',
     assessment: 'Infección respiratoria alta',
+    diagnosis: 'J06.9',
     plan: 'Paracetamol cada 8 horas por 3 días; consultar si la fiebre persiste',
     medications: [{ key: 'PARACETAMOL-500', quantity: 9 }],
   },
@@ -216,6 +231,7 @@ export const CASES: readonly SeedCase[] = [
     subjective: 'Dolor de garganta y fiebre',
     objective: 'Amígdalas con exudado, adenopatías cervicales sensibles',
     assessment: 'Faringoamigdalitis bacteriana',
+    diagnosis: 'J03.9',
     plan: 'Amoxicilina por 10 días y paracetamol si hay fiebre',
     medications: [
       { key: 'AMOXICILINA-500', quantity: 30 },
@@ -226,6 +242,7 @@ export const CASES: readonly SeedCase[] = [
     subjective: 'Control de hipertensión, sin síntomas',
     objective: 'Presión arterial 138/86 mmHg, frecuencia cardiaca 72',
     assessment: 'Hipertensión arterial en control',
+    diagnosis: 'I10',
     plan: 'Mantener losartán; control en 3 meses',
     medications: [{ key: 'LOSARTAN-50', quantity: 30 }],
   },
@@ -233,6 +250,7 @@ export const CASES: readonly SeedCase[] = [
     subjective: 'Control de diabetes, refiere buena adherencia',
     objective: 'Glicemia capilar 142 mg/dL, peso estable',
     assessment: 'Diabetes mellitus tipo 2 en control',
+    diagnosis: 'E11.9',
     plan: 'Mantener metformina y atorvastatina; exámenes en 3 meses',
     medications: [
       { key: 'METFORMINA-850', quantity: 60 },
@@ -243,6 +261,7 @@ export const CASES: readonly SeedCase[] = [
     subjective: 'Dolor lumbar después de un esfuerzo',
     objective: 'Contractura paravertebral, sin déficit neurológico',
     assessment: 'Lumbago mecánico agudo',
+    diagnosis: 'M54.5',
     plan: 'Ibuprofeno por 5 días, calor local y reposo relativo',
     medications: [{ key: 'IBUPROFENO-400', quantity: 15 }],
   },
@@ -250,6 +269,7 @@ export const CASES: readonly SeedCase[] = [
     subjective: 'Estornudos y picazón nasal en primavera',
     objective: 'Mucosa nasal pálida, sin fiebre',
     assessment: 'Rinitis alérgica estacional',
+    diagnosis: 'J30.2',
     plan: 'Loratadina diaria por 30 días',
     medications: [{ key: 'LORATADINA-10', quantity: 30 }],
   },
@@ -257,6 +277,7 @@ export const CASES: readonly SeedCase[] = [
     subjective: 'Silbido al respirar y tos nocturna',
     objective: 'Sibilancias espiratorias, saturación 96 %',
     assessment: 'Crisis asmática leve',
+    diagnosis: 'J45.9',
     plan: 'Salbutamol 2 inhalaciones cada 6 horas; control en 48 horas',
     medications: [{ key: 'SALBUTAMOL-100', quantity: 1 }],
   },
@@ -264,6 +285,7 @@ export const CASES: readonly SeedCase[] = [
     subjective: 'Ardor en el estómago después de comer',
     objective: 'Dolor epigástrico leve a la palpación',
     assessment: 'Dispepsia',
+    diagnosis: 'K30',
     plan: 'Omeprazol por 30 días y medidas dietéticas',
     medications: [{ key: 'OMEPRAZOL-20', quantity: 30 }],
   },
@@ -271,6 +293,7 @@ export const CASES: readonly SeedCase[] = [
     subjective: 'Control de hipotiroidismo',
     objective: 'Paciente sin signos clínicos de disfunción tiroidea',
     assessment: 'Hipotiroidismo en tratamiento',
+    diagnosis: 'E03.9',
     plan: 'Mantener levotiroxina; TSH en 6 meses',
     medications: [{ key: 'LEVOTIROXINA-100', quantity: 30 }],
   },
@@ -278,6 +301,7 @@ export const CASES: readonly SeedCase[] = [
     subjective: 'Ánimo bajo y dificultad para dormir hace un mes',
     objective: 'Afecto disminuido, sin ideación de riesgo',
     assessment: 'Episodio depresivo leve',
+    diagnosis: 'F32.0',
     plan: 'Sertralina y derivación a psicología; control en 4 semanas',
     medications: [{ key: 'SERTRALINA-50', quantity: 30 }],
   },
@@ -285,6 +309,7 @@ export const CASES: readonly SeedCase[] = [
     subjective: 'Control cardiovascular, sin molestias',
     objective: 'Presión arterial 128/80 mmHg',
     assessment: 'Prevención secundaria cardiovascular',
+    diagnosis: 'I25.9',
     plan: 'Mantener ácido acetilsalicílico, enalapril y amlodipino',
     medications: [
       { key: 'AAS-100', quantity: 30 },
@@ -297,6 +322,7 @@ export const CASES: readonly SeedCase[] = [
     objective:
       'Peso y talla en percentiles normales, desarrollo acorde a la edad',
     assessment: 'Niño sano',
+    diagnosis: 'Z00.1',
     plan: 'Control según calendario; refuerzo de alimentación saludable',
     medications: [],
   },
@@ -304,6 +330,7 @@ export const CASES: readonly SeedCase[] = [
     subjective: 'Control preventivo del adulto',
     objective: 'Examen físico sin hallazgos',
     assessment: 'Adulto sano',
+    diagnosis: 'Z00.0',
     plan: 'Exámenes preventivos y control anual',
     medications: [],
   },
@@ -311,6 +338,7 @@ export const CASES: readonly SeedCase[] = [
     subjective: 'Picazón ocular y lagrimeo',
     objective: 'Conjuntiva levemente hiperémica, sin secreción',
     assessment: 'Conjuntivitis alérgica',
+    diagnosis: 'H10.1',
     plan: 'Clorfenamina por 5 días; consultar si hay secreción',
     medications: [{ key: 'CLORFENAMINA-4', quantity: 15 }],
   },

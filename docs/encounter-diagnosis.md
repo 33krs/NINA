@@ -49,4 +49,13 @@ Every encounter the API answers (`POST /encounters`, `PATCH /encounters/:id`, `G
 - An edit sends `diagnoses` only when the list changed (in any order), so a list saved from another tab is not written back by an edit that only touched the text; a cleared list is sent as `[]`. A new encounter with no diagnoses omits the field.
 - **Sheet:** each encounter of the history shows a "Diagnósticos" row after the SOAP sections, one line per diagnosis (`E11.9 · Diabetes mellitus tipo 2, sin complicaciones (principal)`).
 
+## Seed
+
+`npm --workspace @nina/api run seed` (`apps/api/src/seed`) gives every seeded encounter its diagnoses (S8):
+
+- the **principal** is the CIE-10 code of the clinical case that wrote the SOAP text (`SeedCase.diagnosis`, e.g. "Hipertensión arterial en control" → `I10`, "Niño sano" → `Z00.1`);
+- every **third** encounter, by its position in the plan, also gets a secondary from `SECONDARY_DIAGNOSES` (`E78.5`, `E66.9`, `I10`, `K21.9`), rotating, and skipping the one that is already its principal;
+- no random number is drawn, so **every other row and id of the dataset is unchanged** (checked by comparing the plan of three option sets before and after: identical once the new rows are left out). A database seeded before this feature gets just the new rows when the same options run again (`skipDuplicates`, ids by name);
+- the completion line gains `encounterDiagnoses=N` and the isolated PostgreSQL 15 seed suite checks each encounter has exactly one principal, the same assessment has the same principal code, some encounters have a secondary, and a second run writes nothing.
+
 **Not modeled:** GES, REM, the G0-G3 risk derived from the diagnoses, and requiring a diagnosis to complete an encounter.
