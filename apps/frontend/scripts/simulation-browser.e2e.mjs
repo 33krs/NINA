@@ -1790,6 +1790,14 @@ try {
     const PROBLEM_I10 = 'I10 · Hipertensión esencial (primaria)';
     const PROBLEM_E11 = 'E11.9 · Diabetes mellitus tipo 2, sin complicaciones';
     const PROBLEM_K30 = 'K30 · Dispepsia';
+    // The risk line: one level per active chronic condition, named by code order.
+    const RISK_G0 = 'Riesgo G0 · Sin condiciones crónicas activas';
+    const RISK_G1_HYPERTENSION =
+      'Riesgo G1 · 1 condición crónica activa: Hipertensión esencial (primaria)';
+    const RISK_G2 =
+      'Riesgo G2 · 2 condiciones crónicas activas: Diabetes mellitus tipo 2, sin complicaciones, Hipertensión esencial (primaria)';
+    const RISK_G1_DIABETES =
+      'Riesgo G1 · 1 condición crónica activa: Diabetes mellitus tipo 2, sin complicaciones';
     const problemsOf = async () =>
       JSON.parse(
         await evalInPage(`(async () => {
@@ -1825,6 +1833,7 @@ try {
       'Problemas de salud',
       'Sin problemas de salud registrados.',
       'Agregar problema de salud',
+      RISK_G0,
     );
     await openProblemForm();
     await click('Agregar problema');
@@ -1848,7 +1857,12 @@ try {
       throw new Error('A refused health problem form stored a problem');
     await fill('startedOn', '2024-03-01');
     await click('Agregar problema');
-    await seen('the problem added', PROBLEM_I10, 'Desde 01-03-2024');
+    await seen(
+      'the problem added',
+      PROBLEM_I10,
+      'Desde 01-03-2024',
+      RISK_G1_HYPERTENSION,
+    );
     const afterFirst = await problemsOf();
     if (
       afterFirst.length !== 1 ||
@@ -1887,6 +1901,7 @@ try {
     await seen(
       'the second problem',
       `Desde ${chileToday.split('-').reverse().join('-')}`,
+      RISK_G2,
     );
     const afterSecond = await problemsOf();
     if (
@@ -1912,7 +1927,14 @@ try {
       throw new Error('A refused resolution resolved the problem');
     await fill('resolvedOn', '');
     await click('Confirmar resolución');
-    await seen('the problem resolved', 'Resueltos', 'resuelto el');
+    await seen(
+      'the problem resolved',
+      'Resueltos',
+      'resuelto el',
+      RISK_G1_DIABETES,
+    );
+    if (await text('Riesgo G2'))
+      throw new Error('The risk still counts a resolved problem');
     const afterResolve = await problemsOf();
     const stored = Object.fromEntries(
       afterResolve.map((problem) => [problem.code, problem]),
@@ -1962,6 +1984,7 @@ try {
       PROBLEM_E11,
       'Resueltos',
       PROBLEM_I10,
+      RISK_G1_DIABETES,
     );
     if (
       (await hasSelector('button[aria-label^="Resolver "]')) ||
@@ -1976,6 +1999,7 @@ try {
       'the reactivated sheet with its problems',
       'Pasivar paciente',
       'Agregar problema de salud',
+      RISK_G1_DIABETES,
     );
     await until(
       settled(() =>

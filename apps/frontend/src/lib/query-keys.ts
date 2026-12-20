@@ -87,6 +87,9 @@ export const queryKeys = {
       [...patientDetail(patientId), 'health-problems'] as const,
     forPatient: (patientId: string, params: PageParams) =>
       [...patientDetail(patientId), 'health-problems', params] as const,
+    /** The risk derived from the problems: under `all`, so it refreshes with them. */
+    risk: (patientId: string) =>
+      [...patientDetail(patientId), 'health-problems', 'risk'] as const,
   },
   appointments: {
     all: APPOINTMENTS,

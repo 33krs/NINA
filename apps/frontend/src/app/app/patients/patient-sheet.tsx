@@ -67,6 +67,7 @@ import { HealthControlRecorder } from './health-control-form';
 import { HealthControlRecords } from './health-control-records';
 import { OdontogramBlock } from './odontogram-block';
 import { Pager } from './pager';
+import { PatientRiskLine } from './patient-risk-line';
 import { useKeptPage } from './use-kept-page';
 import { VitalSignsForm } from './vital-signs-form';
 
@@ -207,21 +208,24 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
         queryKey={(params) => queryKeys.healthProblems.forPatient(id, params)}
         path={(params) => patientHealthProblemsPath(id, params)}
         actions={
-          passive ? undefined : addingProblem ? (
-            <HealthProblemForm
-              patientId={id}
-              born={patient.data.dateOfBirth.slice(0, 10)}
-              onDone={() => setAddingProblem(false)}
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setAddingProblem(true)}
-              className="self-start rounded border px-3 py-1"
-            >
-              Agregar problema de salud
-            </button>
-          )
+          <>
+            <PatientRiskLine patientId={id} />
+            {passive ? null : addingProblem ? (
+              <HealthProblemForm
+                patientId={id}
+                born={patient.data.dateOfBirth.slice(0, 10)}
+                onDone={() => setAddingProblem(false)}
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAddingProblem(true)}
+                className="self-start rounded border px-3 py-1"
+              >
+                Agregar problema de salud
+              </button>
+            )}
+          </>
         }
       >
         {(items, page) => (
