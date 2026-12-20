@@ -6,10 +6,12 @@ All operations require a valid NINA browser access session, the configured same 
 
 | Operation | Path | JSON body | Roles |
 | --- | --- | --- | --- |
-| List simulated patients | `/simulation/patients/list` | `{}` | Student, instructor, administrator |
+| List simulated patients | `/simulation/patients/list` | `{}`, or `status` (`ACTIVE`, `PASSIVE` or `ALL`) | Student, instructor, administrator |
 | Classify a patient as simulated | `/simulation/patients/classify` | `patientId` | Administrator |
 | List simulated immunizations | `/simulation/immunizations/list` | `patientId` | Student, instructor, administrator |
 | Register simulated immunization | `/simulation/immunizations/register` | `patientId`, `vaccineCode`, `dateAdministered` (`YYYY-MM-DD`) | Student, instructor, administrator |
+
+The patient list holds the active patients by default; `{ "status": "PASSIVE" }` or `{ "status": "ALL" }` lists the others. Any other body answers 400.
 
 Classification answers HTTP 409 when the patient is linked to a family of a different kind (decision D8); the patient stays unchanged and no audit event is written.
 

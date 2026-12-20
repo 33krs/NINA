@@ -408,6 +408,50 @@ describe('PharmacyDispensingService', () => {
     expect(tx.prescription.findUniqueOrThrow).not.toHaveBeenCalled();
   });
 
+  it('reads the patient under a share lock together with the prescription lock', async () => {
+    await service.dispenseItem(request);
+    const [parent] = tx.$queryRaw.mock.calls[0];
+    expect(parent.join('')).toContain('JOIN "Patient"');
+    expect(parent.join('')).toMatch(/FOR UPDATE OF "pr"\s+FOR SHARE OF "p"/);
+  });
+
+  it('refuses a new delivery for a passive patient before touching stock', async () => {
+    tx.$queryRaw
+      .mockReset()
+      .mockResolvedValueOnce([
+        { id: prescription.id, patientStatus: 'PASSIVE' } as never,
+      ])
+      .mockResolvedValue([batch()]);
+    const refused = await service
+      .dispenseItem(request)
+      .catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(ConflictException);
+    expect((refused as ConflictException).getResponse()).toMatchObject({
+      code: 'PATIENT_PASSIVE',
+    });
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(tx.batch.updateMany).not.toHaveBeenCalled();
+    expect(tx.prescriptionDispensing.create).not.toHaveBeenCalled();
+    expect(tx.prescription.update).not.toHaveBeenCalled();
+  });
+
+  it('answers the replay of a delivery made before the passivation', async () => {
+    tx.$queryRaw
+      .mockReset()
+      .mockResolvedValueOnce([
+        { id: prescription.id, patientStatus: 'PASSIVE' } as never,
+      ]);
+    tx.prescriptionDispensing.findUnique.mockResolvedValue(event);
+    tx.prescriptionDispensingAllocation.findMany.mockResolvedValue([
+      allocation(2),
+    ]);
+    await expect(service.dispenseItem(request)).resolves.toEqual({
+      eventId: request.eventId,
+      allocations: [{ batchId: 'batch', quantity: 2 }],
+    });
+    expect(tx.batch.updateMany).not.toHaveBeenCalled();
+  });
+
   it('rejects an item belonging to another prescription', async () => {
     await expect(
       service.dispenseItem({ ...request, itemId: 'foreign' }),

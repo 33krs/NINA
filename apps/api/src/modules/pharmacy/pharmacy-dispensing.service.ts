@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, PrescriptionStatus } from '@prisma/client';
+import { patientPassive } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
 import { allocateStock, type StockAllocation } from './allocate-stock';
 import { calculateDispensingBalance } from './dispensing-balance';
@@ -56,12 +57,20 @@ export class PharmacyDispensingService {
 
     return this.prisma.$transaction(
       async (tx) => {
-        const locked = await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT "id" FROM "Prescription"
-          WHERE "id" = ${request.prescriptionId} FOR UPDATE
+        // The patient row is read under a share lock in the same statement, so
+        // its status is atomic with the delivery: a passivation waits for it,
+        // or is seen by it (docs/patient-status.md).
+        const locked = await tx.$queryRaw<
+          Array<{ id: string; patientStatus: string }>
+        >`
+          SELECT "pr"."id", "p"."status"::text AS "patientStatus"
+          FROM "Prescription" "pr" JOIN "Patient" "p" ON "p"."id" = "pr"."patientId"
+          WHERE "pr"."id" = ${request.prescriptionId}
+          FOR UPDATE OF "pr" FOR SHARE OF "p"
         `;
         if (!locked.length)
           throw new NotFoundException('Prescription not found');
+        const patientPassiveNow = locked[0].patientStatus === 'PASSIVE';
         const prescription = await tx.prescription.findUniqueOrThrow({
           where: { id: request.prescriptionId },
           include: { items: true },
@@ -139,6 +148,8 @@ export class PharmacyDispensingService {
             })),
           };
         }
+        // A replay above writes nothing, so it is answered even then.
+        if (patientPassiveNow) throw patientPassive();
         if (prescription.status !== PrescriptionStatus.ISSUED) {
           throw new ConflictException(
             'Prescription does not admit new deliveries',

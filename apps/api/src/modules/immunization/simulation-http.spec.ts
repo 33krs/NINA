@@ -24,9 +24,13 @@ const verifySession = jest.fn(async (value: unknown) =>
 );
 const create = jest.fn(async () => undefined);
 const classify = jest.fn(async () => true);
+const listSimulated = jest.fn(async (status: unknown) => {
+  void status;
+  return [];
+});
 const operations = new SimulationOperations(
   new SimulationAccessPolicy({ verifySession }),
-  { listSimulated: async () => [], isSimulated: async () => true },
+  { listSimulated, isSimulated: async () => true },
   { findByPatient: async () => [], create },
   { markPatientSimulated: classify },
 );
@@ -91,6 +95,40 @@ describe('simulation HTTP admission', () => {
       (await post('/classify', JSON.stringify({ patientId }))).status,
     ).toBe(401);
     expect(classify).not.toHaveBeenCalled();
+  });
+  it('lists the active patients by default, and the passive or all of them when asked', async () => {
+    role = 'STUDENT';
+    listSimulated.mockClear();
+    for (const body of [
+      {},
+      { status: 'ACTIVE' },
+      { status: 'PASSIVE' },
+      { status: 'ALL' },
+    ])
+      expect((await post('/patients', JSON.stringify(body))).status).toBe(200);
+    expect(listSimulated.mock.calls.map((call) => call[0])).toEqual([
+      'ACTIVE',
+      'ACTIVE',
+      'PASSIVE',
+      'ALL',
+    ]);
+    for (const body of [
+      { status: 'active' },
+      { status: null },
+      { status: 'ALL', page: 1 },
+      { other: 'ALL' },
+    ])
+      expect((await post('/patients', JSON.stringify(body))).status).toBe(400);
+    for (const body of [
+      '[]',
+      '"ALL"',
+      'null',
+      '1',
+      '{"status":["ALL"]}',
+      '{"status":" ALL"}',
+    ])
+      expect((await post('/patients', body)).status).toBe(400);
+    expect(listSimulated).toHaveBeenCalledTimes(4);
   });
   it('uses the verified actor, never a request body actor', async () => {
     role = 'STUDENT';

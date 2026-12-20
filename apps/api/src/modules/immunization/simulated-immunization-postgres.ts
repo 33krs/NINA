@@ -95,15 +95,33 @@ export class SimulatedImmunizationPostgresRepository implements SimulatedImmuniz
         throw new NotFoundException(
           apiError(ApiErrorCode.PATIENT_NOT_FOUND, 'Patient not found'),
         );
-      // The share lock makes this check atomic with the insert below: a
-      // passivation waits for this registration, or is seen by it.
-      if (patient.status === 'PASSIVE') throw patientPassive();
       const recordId =
         requestKey === undefined
           ? randomUUID()
           : `retry:${createHash('sha256')
               .update(JSON.stringify([actorId, requestKey]))
               .digest('hex')}`;
+      const replay = async () => {
+        const [previous] = await tx.queryRecord(Prisma.sql`
+          SELECT "patientId", "vaccineCode", "dateAdministered", "payloadRNI" FROM "SimulatedImmunization" WHERE "id" = ${recordId}
+        `);
+        const same =
+          previous !== undefined &&
+          previous.patientId === input.patientId &&
+          previous.vaccineCode === input.vaccineCode &&
+          previous.dateAdministered === input.dateAdministered;
+        // A replay answers with what the first registration stored.
+        return same ? { id: recordId, ...previous } : null;
+      };
+      // The share lock makes this check atomic with the insert below: a
+      // passivation waits for this registration, or is seen by it. A retry of
+      // a registration that landed before the passivation writes nothing, so
+      // it is answered like any other replay.
+      if (patient.status === 'PASSIVE') {
+        const replayed = requestKey === undefined ? null : await replay();
+        if (replayed) return replayed;
+        throw patientPassive();
+      }
       const payloadRNI = buildRniPayload(
         {
           id: recordId,
@@ -118,19 +136,9 @@ export class SimulatedImmunizationPostgresRepository implements SimulatedImmuniz
         ON CONFLICT ("id") DO NOTHING
       `);
       if (inserted === 0) {
-        const existing = await tx.queryRecord(Prisma.sql`
-          SELECT "patientId", "vaccineCode", "dateAdministered", "payloadRNI" FROM "SimulatedImmunization" WHERE "id" = ${recordId}
-        `);
-        const previous = existing[0];
-        if (
-          !previous ||
-          previous.patientId !== input.patientId ||
-          previous.vaccineCode !== input.vaccineCode ||
-          previous.dateAdministered !== input.dateAdministered
-        )
-          throw new ConflictException();
-        // A replay answers with what the first registration stored.
-        return { id: recordId, ...previous };
+        const replayed = await replay();
+        if (!replayed) throw new ConflictException();
+        return replayed;
       }
       await tx.execute(Prisma.sql`
         INSERT INTO "SimulationAuditEvent" ("id", "actorId", "patientId", "action", "immunizationId", "vaccineCode", "dateAdministered")
