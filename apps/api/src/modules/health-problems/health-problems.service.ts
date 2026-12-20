@@ -18,6 +18,7 @@ import {
   healthProblemView,
   resolveProblemViolations,
 } from './health-problems';
+import { patientRisk } from './patient-risk';
 
 const ROW_SELECT = {
   id: true,
@@ -187,6 +188,19 @@ export class HealthProblemsService {
       page,
       pageSize: HEALTH_PROBLEMS_PAGE_SIZE,
     });
+  }
+
+  /**
+   * The risk of a patient, computed now from its ACTIVE problems (nothing is
+   * stored). A passive patient can be read, like its problem list.
+   */
+  async riskOf(patientId: string) {
+    await this.requireSimulatedPatient(patientId);
+    const active = await this.prisma.healthProblem.findMany({
+      where: { patientId, status: 'ACTIVE' },
+      select: { code: true },
+    });
+    return patientRisk(active);
   }
 
   private async requireSimulatedPatient(patientId: string) {
