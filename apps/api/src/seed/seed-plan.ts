@@ -34,6 +34,9 @@ export interface PlannedPatient {
   /** By position too (INSURANCE_CYCLE), for the same reason. */
   readonly healthInsurance: HealthInsuranceValue;
   readonly fonasaTier: FonasaTierValue | null;
+  /** By position as well (GESTATION_CYCLE); both null when not recorded. */
+  readonly gestationalWeeksAtBirth: number | null;
+  readonly gestationalDaysAtBirth: number | null;
   readonly familyId: string | null;
 }
 
@@ -65,6 +68,28 @@ const INSURANCE_CYCLE: ReadonlyArray<
   ['FONASA', 'C'],
   ['FONASA', 'B'],
   ['FONASA', 'D'],
+];
+
+/**
+ * The gestational age at birth of each patient, by position, as [weeks, days]
+ * or null when not recorded. ASSUMPTION: half the patients have one, two in
+ * twelve of them premature (under 37 weeks). By position, not drawn, so the
+ * random stream and every other seeded value stay as before. The patients are
+ * not newborns, so the sheet shows the gestational age but no corrected age.
+ */
+const GESTATION_CYCLE: ReadonlyArray<readonly [number, number] | null> = [
+  null,
+  [32, 4],
+  null,
+  [39, 2],
+  null,
+  [40, 0],
+  null,
+  [36, 6],
+  null,
+  [38, 5],
+  null,
+  [41, 1],
 ];
 
 export interface PlannedAppointment {
@@ -201,6 +226,10 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
       sex: index % 2 === 0 ? ('FEMALE' as const) : ('MALE' as const),
       healthInsurance: INSURANCE_CYCLE[index % INSURANCE_CYCLE.length][0],
       fonasaTier: INSURANCE_CYCLE[index % INSURANCE_CYCLE.length][1],
+      gestationalWeeksAtBirth:
+        GESTATION_CYCLE[index % GESTATION_CYCLE.length]?.[0] ?? null,
+      gestationalDaysAtBirth:
+        GESTATION_CYCLE[index % GESTATION_CYCLE.length]?.[1] ?? null,
       familyId: family === null ? null : families[family].id,
     };
   });

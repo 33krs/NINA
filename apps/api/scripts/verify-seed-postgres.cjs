@@ -140,9 +140,13 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
       AND NOT EXISTS (SELECT 1 FROM "PrescriptionItem" i JOIN (SELECT "prescriptionItemId", sum("quantity") AS delivered FROM "PrescriptionDispensingAllocation" GROUP BY 1) d ON d."prescriptionItemId" = i."id" WHERE d.delivered <> i."quantity")
       AND (SELECT min("stock") FROM "Batch") >= 0
       AND (SELECT count(*) FROM "Patient" WHERE "healthInsurance" IS NULL) = 0
-      AND (SELECT count(DISTINCT "healthInsurance") FROM "Patient") = 5`),
+      AND (SELECT count(DISTINCT "healthInsurance") FROM "Patient") = 5
+      AND (SELECT count(*) FROM "Patient" WHERE "gestationalWeeksAtBirth" IS NOT NULL AND "gestationalWeeksAtBirth" < 37) > 0
+      AND (SELECT count(*) FROM "Patient" WHERE "gestationalWeeksAtBirth" >= 37) > 0
+      AND (SELECT count(*) FROM "Patient" WHERE "gestationalWeeksAtBirth" IS NULL) > 0
+      AND (SELECT count(*) FROM "Patient" WHERE ("gestationalWeeksAtBirth" IS NULL) <> ("gestationalDaysAtBirth" IS NULL)) = 0`),
     't',
-    'every patient and family simulated, appointments of the named account, encounters matching their live appointment, items delivered whole, no negative stock, every patient with a previsión and all five present',
+    'every patient and family simulated, appointments of the named account, encounters matching their live appointment, items delivered whole, no negative stock, every patient with a previsión and all five present, a gestational age on some (premature and term) and both numbers or neither',
   );
 
   assert.equal(

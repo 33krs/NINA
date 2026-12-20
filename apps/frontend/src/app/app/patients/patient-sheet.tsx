@@ -28,8 +28,14 @@ import {
   type PatientDetail,
   patientSheetHref,
 } from '@/lib/patient-record';
+import { correctedAgeLabel, gestationLabel } from '@/lib/patient-gestation';
 import { insuranceLabel } from '@/lib/patient-insurance';
-import { pageSummary, patientIdentification, sexLabel } from '@/lib/patients';
+import {
+  pageSummary,
+  patientIdentification,
+  sexLabel,
+  type Patient,
+} from '@/lib/patients';
 import {
   PASSIVE_PATIENT_NOTICE,
   canRecordFor,
@@ -127,6 +133,8 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
             ['Fecha de nacimiento', formatDay(patient.data.dateOfBirth)],
             ['Sexo', sexLabel(patient.data.sex)],
             ['Previsión', insuranceLabel(patient.data)],
+            ['Edad gestacional', gestationLabel(patient.data)],
+            ...correctedAgeRows(patient.data),
             [
               'Estado',
               passive && patient.data.statusChangedAt
@@ -439,6 +447,17 @@ function Block({
       {children}
     </section>
   );
+}
+
+/** The corrected age row, only while it applies (a premature patient under 24 months). */
+function correctedAgeRows(
+  patient: Pick<
+    Patient,
+    'dateOfBirth' | 'gestationalWeeksAtBirth' | 'gestationalDaysAtBirth'
+  >,
+): ReadonlyArray<readonly [string, string]> {
+  const label = correctedAgeLabel(patient.dateOfBirth, patient, new Date());
+  return label ? [['Edad corregida', label] as const] : [];
 }
 
 function Fields({

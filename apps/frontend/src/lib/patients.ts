@@ -15,6 +15,11 @@ import {
   type HealthInsurance,
   type InsuranceInput,
 } from './patient-insurance.ts';
+import {
+  validateGestation,
+  type GestationInput,
+  type PatientGestation,
+} from './patient-gestation.ts';
 import type { PatientListParams } from './query-keys.ts';
 
 /** A patient as GET /patients answers it. */
@@ -32,6 +37,9 @@ export interface Patient {
   /** Both null for patients created before the previsión was recorded. */
   healthInsurance: HealthInsurance | null;
   fonasaTier: FonasaTier | null;
+  /** Both null for patients created before the gestational age was recorded. */
+  gestationalWeeksAtBirth: PatientGestation['gestationalWeeksAtBirth'];
+  gestationalDaysAtBirth: PatientGestation['gestationalDaysAtBirth'];
   firstName: string;
   lastName: string;
   /** An ISO 8601 timestamp: the day of birth at midnight UTC. */
@@ -184,6 +192,9 @@ export interface PatientFormValues {
   healthInsurance: HealthInsurance | '';
   /** Sent only with FONASA. */
   fonasaTier: FonasaTier | '';
+  /** Blank when not recorded; both or neither are sent. */
+  gestationalWeeksAtBirth: string;
+  gestationalDaysAtBirth: string;
 }
 
 export const EMPTY_PATIENT_FORM: PatientFormValues = {
@@ -198,6 +209,8 @@ export const EMPTY_PATIENT_FORM: PatientFormValues = {
   sex: '',
   healthInsurance: '',
   fonasaTier: '',
+  gestationalWeeksAtBirth: '',
+  gestationalDaysAtBirth: '',
 };
 
 interface PersonInput {
@@ -213,6 +226,7 @@ interface PersonInput {
  */
 export type CreatePatientInput = PersonInput &
   InsuranceInput &
+  GestationInput &
   (
     | { rut: string }
     | { identificationType: 'NEWBORN_NO_RUN'; motherId: string }
@@ -297,7 +311,12 @@ export function validatePatientForm(
   if (!sex) errors.sex = 'Elige el sexo.';
   const insurance = validateInsurance(values);
   Object.assign(errors, insurance.errors);
-  return Object.keys(errors).length === 0 && sex && 'input' in insurance
+  const gestation = validateGestation(values);
+  Object.assign(errors, gestation.errors);
+  return Object.keys(errors).length === 0 &&
+    sex &&
+    'input' in insurance &&
+    'input' in gestation
     ? {
         ok: true,
         input: {
@@ -305,6 +324,7 @@ export function validatePatientForm(
           ...person,
           sex,
           ...insurance.input,
+          ...gestation.input,
         } as CreatePatientInput,
       }
     : { ok: false, errors };

@@ -100,43 +100,47 @@ enum FonasaTier {
 }
 
 model Patient {
-  id                     String                  @id @default(uuid())
-  identificationType     IdentificationType      @default(RUN)
+  id                      String                  @id @default(uuid())
+  identificationType      IdentificationType      @default(RUN)
   /// Required exactly when identificationType is RUN (database CHECK).
-  rut                    String?                 @unique
+  rut                     String?                 @unique
   /// Only for NEWBORN_NO_RUN: the mother, a patient of the same kind.
-  motherId               String?
-  mother                 Patient?                @relation("PatientMother", fields: [motherId, isSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
-  children               Patient[]               @relation("PatientMother")
+  motherId                String?
+  mother                  Patient?                @relation("PatientMother", fields: [motherId, isSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
+  children                Patient[]               @relation("PatientMother")
   /// Only for FOREIGN_NO_RUN, both together.
-  foreignDocumentNumber  String?
+  foreignDocumentNumber   String?
   /// ISO 3166-1 alpha-2.
-  foreignDocumentCountry String?
+  foreignDocumentCountry  String?
   /// Null only for patients created before sex was recorded.
-  sex                    Sex?
-  status                 PatientStatus           @default(ACTIVE)
+  sex                     Sex?
+  status                  PatientStatus           @default(ACTIVE)
   /// Null until the first passivation; the time of the last change after that.
-  statusChangedAt        DateTime?
+  statusChangedAt         DateTime?
   /// Null only for patients created before the previsión was recorded.
-  healthInsurance        HealthInsurance?
+  healthInsurance         HealthInsurance?
   /// Required exactly when healthInsurance is FONASA (database CHECK).
-  fonasaTier             FonasaTier?
-  firstName              String
-  lastName               String
-  dateOfBirth            DateTime
-  familyId               String?
-  family                 Family?                 @relation(fields: [familyId, isSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
-  encounters             Encounter[]
-  prescriptions          Prescription[]
-  immunizations          Immunization[]
-  isSimulated            Boolean                 @default(false)
-  simulatedImmunizations SimulatedImmunization[]
-  simulationAuditEvents  SimulationAuditEvent[]
-  odontogram             Odontogram?
-  vitalSignsReadings     VitalSignsReading[]
-  healthControlRecords   HealthControlRecord[]
-  createdAt              DateTime                @default(now())
-  updatedAt              DateTime                @updatedAt
+  fonasaTier              FonasaTier?
+  /// Completed weeks of gestation at birth (22-44); null when not recorded.
+  gestationalWeeksAtBirth Int?
+  /// Days beyond the completed weeks (0-6); null exactly when the weeks are.
+  gestationalDaysAtBirth  Int?
+  firstName               String
+  lastName                String
+  dateOfBirth             DateTime
+  familyId                String?
+  family                  Family?                 @relation(fields: [familyId, isSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
+  encounters              Encounter[]
+  prescriptions           Prescription[]
+  immunizations           Immunization[]
+  isSimulated             Boolean                 @default(false)
+  simulatedImmunizations  SimulatedImmunization[]
+  simulationAuditEvents   SimulationAuditEvent[]
+  odontogram              Odontogram?
+  vitalSignsReadings      VitalSignsReading[]
+  healthControlRecords    HealthControlRecord[]
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
 
   @@unique([id, isSimulated])
   @@unique([foreignDocumentCountry, foreignDocumentNumber])

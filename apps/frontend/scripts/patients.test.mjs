@@ -314,6 +314,8 @@ test('the form starts as a RUN patient with every field empty', () => {
     sex: '',
     healthInsurance: '',
     fonasaTier: '',
+    gestationalWeeksAtBirth: '',
+    gestationalDaysAtBirth: '',
   });
   assert.deepEqual(
     IDENTIFICATION_OPTIONS.map((option) => [option.value, option.label]),

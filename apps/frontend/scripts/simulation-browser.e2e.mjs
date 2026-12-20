@@ -1415,6 +1415,9 @@ try {
         'the FONASA tier field',
       );
       await fill('fonasaTier', 'B');
+      // Optional, and both or neither: a premature patient born long ago.
+      await fill('gestationalWeeksAtBirth', '32');
+      await fill('gestationalDaysAtBirth', '4');
       await click('Crear paciente');
     };
     await newPatient();
@@ -1440,6 +1443,9 @@ try {
       await fill('dateOfBirth', '1985-07-10');
       await fill('sex', 'FEMALE');
       await fill('healthInsurance', 'NONE');
+      // The failed attempt before this one kept what was typed; blank means not recorded.
+      await fill('gestationalWeeksAtBirth', '');
+      await fill('gestationalDaysAtBirth', '');
       await until(
         settled(async () => !(await hasSelector('[name=fonasaTier]'))),
         'no FONASA tier for a patient without previsión',
@@ -1474,9 +1480,15 @@ try {
     await evalInPage("document.querySelector('[name=motherId]').click()");
     await fill('firstName', 'Bebé');
     await fill('lastName', 'Lovelace');
-    await fill('dateOfBirth', '2026-03-01');
+    // Born three months ago, so the corrected age applies whatever the date.
+    await fill(
+      'dateOfBirth',
+      new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10),
+    );
     await fill('sex', 'INDETERMINATE');
     await fill('healthInsurance', 'ISAPRE');
+    await fill('gestationalWeeksAtBirth', '30');
+    await fill('gestationalDaysAtBirth', '2');
     await click('Crear paciente');
     await seen(
       'the created newborn',
@@ -1512,6 +1524,22 @@ try {
       'Lovelace, Ada',
       'Sin inmunizaciones registradas.',
       'FONASA tramo B',
+      '32+4 semanas, prematuro',
+    );
+    // Born in 1990: premature, but far past the 24 months of corrected age.
+    if (await text('Edad corregida'))
+      throw new Error('An adult showed a corrected age');
+    const newbornId = await evalInPage(
+      "fetch('/patients?search=Lovelace', { credentials: 'include' }).then((response) => response.json()).then((body) => (body.data.find((patient) => patient.firstName === 'Bebé') || {}).id)",
+    );
+    if (typeof newbornId !== 'string')
+      throw new Error('The newborn was not found for its sheet');
+    await openSheet(newbornId);
+    await seen(
+      'the newborn sheet',
+      'Lovelace, Bebé',
+      '30+2 semanas, prematuro',
+      'Edad corregida',
     );
     await openSheet(patientId);
     await seen(
