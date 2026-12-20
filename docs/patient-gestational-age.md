@@ -20,6 +20,10 @@ A newborn's gestational age at birth decides whether they were premature, and a 
 
 `corrected age = chronological age - (40 weeks - gestational age)`, shown in months and days, only for a premature patient younger than 24 months of chronological age. It is a display on the patient sheet; no schedule, control or RNI payload uses it.
 
+- **Today** is the calendar day in Chile (America/Santiago), whatever the zone of the browser, so the label and the 24-month end change at midnight in Chile.
+- **Months** end on the same day of the month as the corrected birth, or on the last day of a shorter month: after a corrected birth on January 31, March 30 reads "1 mes y 30 días" and March 31 "2 meses y 0 días".
+- **A missing gestational age**, whether null or absent from the data, reads "Sin registrar" and shows no corrected age.
+
 ## In the application
 
 - **The create form** has an optional "Edad gestacional al nacer" group with "Semanas de gestación" and "Días de gestación". Both blank sends nothing; one without the other asks for the missing one.

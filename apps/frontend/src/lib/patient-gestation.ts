@@ -4,6 +4,8 @@
  * fewer than 37 completed weeks, and the age is corrected until 24 months.
  */
 
+import { chileDay } from './agenda.ts';
+
 /** Both null for a patient created before the gestational age was recorded. */
 export interface PatientGestation {
   gestationalWeeksAtBirth: number | null;
@@ -21,14 +23,14 @@ const CORRECTED_UNTIL_MONTHS = 24;
 export function isPremature({
   gestationalWeeksAtBirth: weeks,
 }: PatientGestation): boolean {
-  return weeks !== null && weeks < PREMATURE_BELOW_WEEKS;
+  return weeks != null && weeks < PREMATURE_BELOW_WEEKS;
 }
 
 /** The gestational age as the sheet shows it, for example "32+4 semanas, prematuro". */
 export function gestationLabel(gestation: PatientGestation): string {
   const { gestationalWeeksAtBirth: weeks, gestationalDaysAtBirth: days } =
     gestation;
-  if (weeks === null || days === null) return 'Sin registrar';
+  if (weeks == null || days == null) return 'Sin registrar';
   const age = `${weeks}+${days} semanas`;
   return isPremature(gestation) ? `${age}, prematuro` : age;
 }
@@ -68,7 +70,10 @@ const plural = (count: number, one: string, many: string) =>
  * The corrected age, or null when it does not apply: a patient born at term,
  * without a recorded gestational age, or already 24 months old. The age is
  * counted from the day the patient would have been born at 40 weeks, so before
- * that day it has not started.
+ * that day it has not started. Today is the calendar day in Chile, whatever the
+ * zone of the browser; the date of birth is a calendar day already. After a
+ * corrected birth on a day the next month lacks (the 31st), a month ends on
+ * that month's last day, so the days left over can reach 30.
  */
 export function correctedAgeLabel(
   dateOfBirth: string,
@@ -77,9 +82,9 @@ export function correctedAgeLabel(
 ): string | null {
   const { gestationalWeeksAtBirth: weeks, gestationalDaysAtBirth: days } =
     gestation;
-  if (weeks === null || days === null || !isPremature(gestation)) return null;
+  if (weeks == null || days == null || !isPremature(gestation)) return null;
   const born = dayStart(new Date(dateOfBirth));
-  const now = dayStart(today);
+  const now = Date.parse(`${chileDay(today)}T00:00:00Z`);
   if (monthsAndDays(born, now).months >= CORRECTED_UNTIL_MONTHS) return null;
   const dueDate = born + (TERM_DAYS - (weeks * 7 + days)) * 864e5;
   if (now < dueDate) return 'Aún antes de la fecha probable de parto';

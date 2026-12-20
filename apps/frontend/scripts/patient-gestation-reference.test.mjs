@@ -132,7 +132,7 @@ test('S4: hand-computed corrected ages, the due date and the 24-month boundary',
   assert.equal(gestationLabel(g(37, 0)), '37+0 semanas');
 });
 
-test('S4: the corrected age equals an independent reference on every day, at any hour of that day', () => {
+test('S4: the corrected age equals an independent reference on every day, at any hour of that day in Chile', () => {
   const births = [
     [2023, 12, 31],
     [2024, 1, 31],
@@ -152,21 +152,24 @@ test('S4: the corrected age equals an independent reference on every day, at any
     [37, 0],
     [null, null],
   ];
-  const hours = ['00:00:00.000', '12:00:00.000', '23:59:59.999'];
+  // A day in Chile (UTC-3 or UTC-4) starts at 03:00 or 04:00 UTC and ends
+  // before 03:00 or 04:00 UTC of the next day: these instants fall inside it
+  // whatever the offset, from its first hour to its last.
+  const HOUR = 3_600_000;
+  const instantsAfterUtcMidnight = [4 * HOUR, 15 * HOUR, 27 * HOUR - 1];
   const mismatches = [];
   for (const born of births)
     for (const gestation of gestations)
       for (let offset = -3; offset <= 800; offset += 1) {
         const nowNumber = dayNumber(born) + offset;
-        for (const hour of hours) {
-          const got = correctedAgeLabel(
-            iso(born),
-            g(...gestation),
-            new Date(iso(fromDayNumber(nowNumber), hour)),
+        for (const after of instantsAfterUtcMidnight) {
+          const instant = new Date(
+            Date.parse(iso(fromDayNumber(nowNumber))) + after,
           );
+          const got = correctedAgeLabel(iso(born), g(...gestation), instant);
           const want = referenceLabel(born, gestation, nowNumber);
           if (got !== want)
-            mismatches.push({ born, gestation, nowNumber, hour, got, want });
+            mismatches.push({ born, gestation, nowNumber, instant, got, want });
         }
       }
   assert.deepEqual(mismatches.slice(0, 5), []);
