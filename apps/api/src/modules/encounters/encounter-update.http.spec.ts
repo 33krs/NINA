@@ -68,7 +68,7 @@ describe('encounter update over HTTP', () => {
               code: 'P2025',
               clientVersion: 'test',
             });
-          return { id: row.id, ...data };
+          return { id: row.id, ...data, diagnoses: [] };
         },
       ),
     },
@@ -153,7 +153,14 @@ describe('encounter update over HTTP', () => {
 
     expect(result).toEqual({
       status: 200,
-      body: { data: { id: OPEN, status: 'COMPLETED', soapPlan: 'Rest' } },
+      body: {
+        data: {
+          id: OPEN,
+          status: 'COMPLETED',
+          soapPlan: 'Rest',
+          diagnoses: [],
+        },
+      },
     });
   });
 

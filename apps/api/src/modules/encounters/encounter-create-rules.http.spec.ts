@@ -60,9 +60,11 @@ describe('creating an encounter over HTTP', () => {
         async ({ where }: { where: { appointmentId: string } }) =>
           where.appointmentId === RECORDED ? { id: 'encounter-1' } : null,
       ),
+      // The real database also answers the relation asked with `include`.
       create: jest.fn(async (query: { data: object }) => ({
         id: 'new',
         ...query.data,
+        diagnoses: [],
       })),
     },
   };

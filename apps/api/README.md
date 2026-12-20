@@ -369,6 +369,23 @@ answer the same 404 `ENCOUNTER_NOT_FOUND`. The plan names no transition table, s
 only `COMPLETED` is locked (for example `CANCELLED` can still move back to
 `IN_PROGRESS`).
 
+**Encounter diagnoses.** Every encounter the API answers (`POST /encounters`,
+`PATCH /encounters/:id` and each item of the history) carries
+`diagnoses: [{ "code", "name", "isPrincipal" }]`, the principal first and then by
+code; an encounter without diagnoses answers `[]`. `POST /encounters` and
+`PATCH /encounters/:id` accept an optional `diagnoses` list of
+`{ "code", "isPrincipal" }` that **replaces** the whole list: `[]` clears it, and
+leaving it out keeps it (`null` is a 400). A non-empty list has exactly one
+principal, no repeated code, at most 10 entries, and every code in the catalog
+that `GET /diagnoses?search=` searches; any other list answers 400
+`VALIDATION_FAILED` naming the field (`diagnoses.1.code`), before anything is
+read or written. The diagnoses follow the encounter's rules: a completed
+encounter answers 409 `ENCOUNTER_COMPLETED` and a passive patient 409
+`PATIENT_PASSIVE`, with the list unchanged. Replacing is one transaction under the
+patient row lock and a lock on the encounter row, so two replacements of the same
+encounter run one after the other. The catalog, the database guarantees and the
+rollback are in `docs/encounter-diagnosis.md`.
+
 **Appointment calendar.** `GET /appointments?professionalId=&from=&to=` returns the
 appointments of one professional as `{ "data": [...] }`, earliest `startTime`
 first (ties on `id`). All three parameters are required: `professionalId` is

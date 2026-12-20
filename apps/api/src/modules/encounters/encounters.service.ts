@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -10,6 +11,11 @@ import { lockActivePatient } from '../../patients/patient-write-lock';
 import { paginated } from '../../common/paginated';
 import { CreateEncounterDto } from './create-encounter.dto';
 import { UpdateEncounterDto } from './update-encounter.dto';
+import {
+  diagnosesView,
+  diagnosisViolations,
+  type DiagnosisInput,
+} from './encounter-diagnoses';
 
 export const ENCOUNTERS_PAGE_SIZE = 20;
 
@@ -32,6 +38,23 @@ function isRecordedAppointment(error: unknown): boolean {
   );
 }
 
+/** Refuses a list of diagnoses that breaks the rules, before anything is read or written. */
+function checkDiagnoses(diagnoses: readonly DiagnosisInput[] | undefined) {
+  const violations = diagnosisViolations(diagnoses);
+  if (violations.length)
+    throw new BadRequestException({
+      message: violations.map((violation) => violation.message),
+      details: violations,
+    });
+}
+
+/** An encounter as the API answers it: its diagnoses, named and ordered. */
+function withDiagnoses<T extends { diagnoses: readonly DiagnosisInput[] }>(
+  encounter: T,
+) {
+  return { ...encounter, diagnoses: diagnosesView(encounter.diagnoses) };
+}
+
 function appointmentAlreadyRecorded() {
   return new ConflictException(
     apiError(
@@ -46,6 +69,7 @@ export class EncountersService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(input: CreateEncounterDto) {
+    checkDiagnoses(input.diagnoses);
     const appointment = await this.prisma.appointment.findUnique({
       where: { id: input.appointmentId },
       select: {
@@ -101,7 +125,7 @@ export class EncountersService {
               ),
             ),
         });
-        return tx.encounter.create({
+        const created = await tx.encounter.create({
           data: {
             appointmentId: appointment.id,
             patientId: appointment.patientId,
@@ -112,8 +136,20 @@ export class EncountersService {
             soapObjective: input.soapObjective,
             soapAssessment: input.soapAssessment,
             soapPlan: input.soapPlan,
+            ...(input.diagnoses?.length
+              ? {
+                  diagnoses: {
+                    create: input.diagnoses.map(({ code, isPrincipal }) => ({
+                      code,
+                      isPrincipal,
+                    })),
+                  },
+                }
+              : {}),
           },
+          include: { diagnoses: true },
         });
+        return withDiagnoses(created);
       });
     } catch (error) {
       if (isRecordedAppointment(error)) throw appointmentAlreadyRecorded();
@@ -141,12 +177,17 @@ export class EncountersService {
           orderBy: [{ date: 'desc' }, { id: 'desc' }],
           skip: (page - 1) * ENCOUNTERS_PAGE_SIZE,
           take: ENCOUNTERS_PAGE_SIZE,
+          include: { diagnoses: true },
         }),
         this.prisma.encounter.count({ where }),
       ],
       { isolationLevel: 'RepeatableRead' },
     );
-    return paginated(items, { total, page, pageSize: ENCOUNTERS_PAGE_SIZE });
+    return paginated(items.map(withDiagnoses), {
+      total,
+      page,
+      pageSize: ENCOUNTERS_PAGE_SIZE,
+    });
   }
 
   // One guarded write in a transaction that share-locks the patient first: a
@@ -156,6 +197,8 @@ export class EncountersService {
   // matches does the encounter's status tell a completed one (409) from a
   // missing one (404).
   async update(id: string, input: UpdateEncounterDto) {
+    const { diagnoses, ...fields } = input;
+    checkDiagnoses(diagnoses);
     const notFound = () =>
       new NotFoundException(
         apiError(ApiErrorCode.ENCOUNTER_NOT_FOUND, 'Encounter not found'),
@@ -168,14 +211,36 @@ export class EncountersService {
       });
       if (!encounter) throw notFound();
       await lockActivePatient(tx, encounter.patientId, { notFound });
+      // Replacing the list is a delete and an insert, so two replacements of
+      // the same encounter must not interleave: the encounter row is locked
+      // (the lock an UPDATE takes), and the second one waits for the first.
+      if (diagnoses !== undefined)
+        await tx.$queryRaw`SELECT "id" FROM "Encounter" WHERE "id" = ${id} FOR NO KEY UPDATE`;
       try {
-        return await tx.encounter.update({
+        const updated = await tx.encounter.update({
           where: {
             id,
             patient: { isSimulated: true },
             status: { not: EncounterStatus.COMPLETED },
           },
-          data: input,
+          data: fields,
+          include: { diagnoses: true },
+        });
+        if (diagnoses === undefined) return withDiagnoses(updated);
+        await tx.encounterDiagnosis.deleteMany({ where: { encounterId: id } });
+        if (diagnoses.length)
+          await tx.encounterDiagnosis.createMany({
+            data: diagnoses.map(({ code, isPrincipal }) => ({
+              encounterId: id,
+              code,
+              isPrincipal,
+            })),
+          });
+        return withDiagnoses({
+          ...updated,
+          diagnoses: await tx.encounterDiagnosis.findMany({
+            where: { encounterId: id },
+          }),
         });
       } catch (error) {
         if (

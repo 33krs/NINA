@@ -27,3 +27,19 @@ The table `EncounterDiagnosis` holds `encounterId`, `code` and `isPrincipal`. It
 Which codes are valid is the catalog's job, not the database's: a migration is not needed to add one.
 
 Rollback of the migration loses every recorded diagnosis (`DROP TABLE "EncounterDiagnosis"`).
+
+## Writing the list
+
+`POST /encounters` and `PATCH /encounters/:id` take an optional `diagnoses`: a list of `{ "code": "E11.9", "isPrincipal": true }`.
+
+- It **replaces** the whole list the encounter has. `[]` clears it; leaving it out keeps it as it was; `null` is a 400.
+- A non-empty list has **exactly one principal**, no repeated code, and at most **10** entries (an assumption); every code is in the catalog.
+- A list that breaks a rule answers 400 `VALIDATION_FAILED` and names the field (`diagnoses.1.code`, or `diagnoses`), before anything is read or written. A body of the wrong shape (an item without `code`, `isPrincipal` as text, another key) is a 400 too.
+- The rules of the encounter hold: a **completed** encounter answers 409 `ENCOUNTER_COMPLETED`, a **passive** patient 409 `PATIENT_PASSIVE`, and the list stays as it was. An edit may complete the encounter and write its diagnoses at once; after that both are frozen.
+- The write is one transaction. It share-locks the patient row first, like every write of the patient, and then locks the encounter row (`FOR NO KEY UPDATE`, the lock an `UPDATE` takes), so two replacements of the same encounter run one after the other instead of interleaving a delete and an insert.
+
+## Reading it
+
+Every encounter the API answers (`POST /encounters`, `PATCH /encounters/:id`, `GET /patients/:id/encounters`) has `diagnoses: [{ "code", "name", "isPrincipal" }]`: the principal first, then by code, and `[]` when it has none. The name comes from the catalog when the answer is built, so it is not stored. Nothing else in those answers changes.
+
+**Not modeled:** GES, REM, the G0-G3 risk derived from the diagnoses, and requiring a diagnosis to complete an encounter.
