@@ -692,4 +692,114 @@ suite('health problems over HTTP against a real database', () => {
       expect(await statusOf(racing)).toBe('PASSIVE');
     });
   });
+
+  describe('the risk', () => {
+    interface RiskAnswer {
+      level: string;
+      conditions: { code: string; name: string }[];
+    }
+    const risk = async (id: string) => {
+      const result = await call('GET', `/patients/${id}/risk`);
+      return {
+        status: result.status,
+        data: result.body.data as unknown as RiskAnswer,
+        error: result.body.error,
+      };
+    };
+    const codesOf = (answer: RiskAnswer) =>
+      answer.conditions.map(({ code }) => code);
+
+    it('follows the active chronic problems: G0, G1, G2, and G1 again once one is resolved', async () => {
+      const id = await patient();
+      expect((await risk(id)).data).toEqual({ level: 'G0', conditions: [] });
+
+      const hypertension = await add(id, {
+        code: 'I10',
+        startedOn: '2026-01-01',
+      });
+      expect((await risk(id)).data).toMatchObject({ level: 'G1' });
+
+      // An acute diagnosis is a problem too, but it adds nothing to the risk.
+      await add(id, { code: 'J06.9' });
+      expect((await risk(id)).data).toMatchObject({ level: 'G1' });
+
+      await add(id, { code: 'E11.9' });
+      const two = (await risk(id)).data;
+      expect(two.level).toBe('G2');
+      expect(codesOf(two)).toEqual(['E11.9', 'I10']);
+
+      await resolve(id, hypertension.body.data!.id, {
+        resolvedOn: '2026-02-01',
+      });
+      const one = (await risk(id)).data;
+      expect(one.level).toBe('G1');
+      expect(codesOf(one)).toEqual(['E11.9']);
+    });
+
+    it('counts a resolved code again once it is active again', async () => {
+      const id = await patient();
+      const first = await add(id, { code: 'I10', startedOn: '2026-01-01' });
+      await resolve(id, first.body.data!.id, { resolvedOn: '2026-02-01' });
+      expect((await risk(id)).data.level).toBe('G0');
+
+      await add(id, { code: 'I10', startedOn: '2026-03-01' });
+
+      expect((await risk(id)).data).toMatchObject({ level: 'G1' });
+    });
+
+    it('reaches G3 from three chronic problems', async () => {
+      const id = await patient();
+      for (const code of ['I10', 'E11.9', 'J45.9'])
+        await add(id, { code, startedOn: '2026-01-01' });
+
+      const answer = (await risk(id)).data;
+
+      expect(answer.level).toBe('G3');
+      expect(codesOf(answer)).toEqual(['E11.9', 'I10', 'J45.9']);
+    });
+
+    it('does not count the problems of another patient', async () => {
+      const mine = await patient();
+      const other = await patient();
+      await add(other, { code: 'I10' });
+      await add(other, { code: 'E11.9' });
+
+      expect((await risk(mine)).data).toEqual({ level: 'G0', conditions: [] });
+    });
+
+    it('reads a passive patient with the same answer', async () => {
+      const id = await patient();
+      await add(id, { code: 'I10', startedOn: '2026-01-01' });
+      const before = (await risk(id)).data;
+
+      await passivate(id);
+
+      const after = await risk(id);
+      expect(after.status).toBe(200);
+      expect(after.data).toEqual(before);
+    });
+
+    it('is not held back by a passivation in flight: reading the risk takes no lock', async () => {
+      const id = await patient();
+      await add(id, { code: 'I10', startedOn: '2026-01-01' });
+
+      const { waited, result } = await withPassivationInFlight(id, () =>
+        risk(id),
+      );
+
+      expect(waited).toBe(false);
+      expect(result.status).toBe(200);
+      expect(result.data.level).toBe('G1');
+    });
+
+    it('answers 404 PATIENT_NOT_FOUND for a real patient and a missing one', async () => {
+      const real = await patient({ isSimulated: false });
+      for (const id of [real, randomUUID()]) {
+        const result = await risk(id);
+
+        expect(result.status).toBe(404);
+        expect(result.error?.code).toBe('PATIENT_NOT_FOUND');
+      }
+    });
+  });
 });

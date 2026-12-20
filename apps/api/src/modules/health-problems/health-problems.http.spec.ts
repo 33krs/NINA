@@ -506,4 +506,100 @@ describe('patient health problems over HTTP', () => {
       expect((await list(ADULT, '', null)).status).toBe(401);
     });
   });
+
+  describe('GET /patients/:id/risk', () => {
+    const risk = (id: string, role?: string | null) =>
+      send('GET', `/patients/${id}/risk`, undefined, role);
+    const activeCodes = (...codes: string[]) =>
+      prisma.healthProblem.findMany.mockResolvedValueOnce(
+        codes.map((code) => ({ code })),
+      );
+
+    it('answers the level and the counted conditions to every clinical role', async () => {
+      for (const role of ROLES) {
+        const result = await risk(ADULT, role);
+
+        expect(result.status).toBe(200);
+        expect(result.body).toEqual({
+          data: {
+            level: 'G1',
+            conditions: [{ code: 'I10', name: I10_NAME }],
+          },
+        });
+      }
+    });
+
+    it('answers G0 with no conditions when no chronic problem is active', async () => {
+      activeCodes('J06.9', 'R51');
+
+      const result = await risk(ADULT);
+
+      expect(result.status).toBe(200);
+      expect(result.body).toEqual({ data: { level: 'G0', conditions: [] } });
+    });
+
+    it('answers G3 from three chronic problems, ordered by code', async () => {
+      activeCodes('J45.9', 'I10', 'E11.9', 'R51');
+
+      const result = await risk(ADULT);
+
+      expect(result.status).toBe(200);
+      expect(result.body.data).toMatchObject({ level: 'G3' });
+      expect(
+        (result.body.data as { conditions: { code: string }[] }).conditions.map(
+          ({ code }) => code,
+        ),
+      ).toEqual(['E11.9', 'I10', 'J45.9']);
+    });
+
+    it('reads only the active problems of that patient', async () => {
+      await risk(ADULT);
+
+      expect(prisma.healthProblem.findMany).toHaveBeenCalledWith({
+        where: { patientId: ADULT, status: 'ACTIVE' },
+        select: { code: true },
+      });
+    });
+
+    it('reads a passive patient without taking any lock or opening a transaction', async () => {
+      lock.status = 'PASSIVE';
+
+      const result = await risk(ADULT);
+
+      expect(result.status).toBe(200);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 PATIENT_NOT_FOUND for a real patient and a missing one, reading no problems', async () => {
+      for (const id of [REAL, MISSING]) {
+        const result = await risk(id);
+
+        expect(result.status).toBe(404);
+        expect(errorOf(result.body).code).toBe('PATIENT_NOT_FOUND');
+      }
+      expect(prisma.healthProblem.findMany).not.toHaveBeenCalled();
+    });
+
+    it('answers 400 for an id that is not a UUID', async () => {
+      const result = await send('GET', '/patients/not-a-uuid/risk');
+
+      expect(result.status).toBe(400);
+      expect(prisma.patient.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('answers 401 without a session', async () => {
+      const result = await risk(ADULT, null);
+
+      expect(result.status).toBe(401);
+      expect(prisma.patient.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('is read-only: no other verb is routed and nothing is written', async () => {
+      const result = await send('POST', `/patients/${ADULT}/risk`, {});
+
+      expect(result.status).toBe(404);
+      expect(writes()).toBe(0);
+    });
+  });
 });

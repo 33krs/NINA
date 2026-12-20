@@ -4,7 +4,9 @@ A patient has a list of **health problems**: CIE-10 conditions that are **active
 
 A problem uses the same practice catalog as the encounter diagnoses (`apps/api/src/modules/encounters/diagnosis-catalog.ts`), which is a subset of frequent primary-care codes, not the whole classification.
 
-Out of scope: the G0-G3 risk derived from the problems, GES, REM, automatic problems from encounter diagnoses, editing the code or the start day of a problem, reactivating a resolved problem and deleting a problem.
+The patient also has a G0-G3 risk derived from the active problems (see [Risk](#risk)).
+
+Out of scope: the official MINSAL stratification, GES, REM, automatic problems from encounter diagnoses, editing the code or the start day of a problem, reactivating a resolved problem and deleting a problem.
 
 ## What the database guarantees
 
@@ -53,12 +55,30 @@ The patient sheet has a **Problemas de salud** block after the immunizations: th
 - **Agregar problema de salud** opens a form: a search of the diagnosis catalog (the same search as the encounter form: by code or name, accents ignored, on the button or on Enter, which does not submit the form), a button **Elegir** on each result, and an optional start day (a date field limited to today and the day of birth; empty means today). The form asks for a diagnosis before sending and says why a day is refused.
 - **Resolver** on an active problem opens a small form with an optional resolution day (empty means today, never before the start); **Confirmar resolución** sends it. The problem moves to "Resueltos".
 - A failed write says why: the patient is passive, the problem is already active or already resolved, or nothing could be confirmed (look at the list before trying again).
+- Above the list, one line shows the **risk** ([Risk](#risk)): `Riesgo G0 · Sin condiciones crónicas activas`, or the level, how many active chronic conditions it comes from and their names (`Riesgo G2 · 2 condiciones crónicas activas: …`; from three it says `3 o más`). It is shown for a passive patient too, and it refreshes by itself when a problem is added or resolved. A failed read shows `No se pudo cargar el riesgo.`
 - A **passive** patient shows the block read-only: no button to add or resolve. The sheet already says so at the top.
 - The list is one page of 50 like the other blocks, with the same pager. The first page always holds every active problem (see Reading the list).
 
+## Risk
+
+`GET /patients/:patientId/risk` answers `{ "data": { "level", "conditions" } }`: the **risk G0 to G3** of the patient, computed when it is read from its **active** problems. Nothing is stored: there is no column and no migration, and resolving or adding a problem changes the answer on the next read.
+
+**ASSUMPTION.** The rule is a simplified practice rule, **not** the official MINSAL stratification (its criteria are not in this repository, and neither are age, sex or other factors). It counts the active problems whose code is one of the **chronic conditions** of the catalog and gives one level per condition:
+
+| Active chronic conditions | Level |
+| ------------------------- | ----- |
+| 0                         | `G0`  |
+| 1                         | `G1`  |
+| 2                         | `G2`  |
+| 3 or more                 | `G3`  |
+
+The chronic codes are also an assumption, a practice choice (`CHRONIC_CODES` in `apps/api/src/modules/health-problems/patient-risk.ts`): `E03.9` hypothyroidism, `E11.9` type 2 diabetes, `E66.9` obesity, `E78.5` hyperlipidaemia, `F32.0` mild depressive episode, `I10` hypertension, `I25.9` chronic ischaemic heart disease, `I50.9` heart failure, `J44.9` COPD and `J45.9` asthma. Acute, symptom and preventive codes (for example `J06.9` or `Z00.0`) are problems too but never count, and a resolved problem does not count.
+
+`conditions` lists the counted problems as `{ "code", "name" }`, ordered by code. Only the clinical roles can read it; an unknown or real patient answers 404 `PATIENT_NOT_FOUND`, a malformed id 400, and a **passive** patient can be read. The read takes no lock, so a passivation in flight never holds it back. No existing answer changed: `GET /patients/:id` does not carry the level.
+
 ## How it is proven
 
-Besides the unit, HTTP and real PostgreSQL specs, the real-browser suite (`node apps/api/scripts/verify-odontogram-postgres.cjs --suite=simulation-real`, which needs the API and the static frontend built) walks the whole flow on a patient against the real API and PostgreSQL 15: the form asks for a diagnosis; a future day and a day before the birth are refused before anything is sent; a problem is added with a chosen day and another with none (today in Chile); the same code again is refused while active; a resolution before the start is refused and an empty day resolves it today; the resolved problem moves to the history; a form left open while the patient is passivated is refused and stores nothing; the passive sheet shows the problems with no button to add or resolve; reactivating gives the buttons back. The runner then reads the rows back in SQL: exactly two problems, the resolved one with its author and both days, the active one with none of the resolution fields.
+Besides the unit, HTTP and real PostgreSQL specs, the real-browser suite (`node apps/api/scripts/verify-odontogram-postgres.cjs --suite=simulation-real`, which needs the API and the static frontend built) walks the whole flow on a patient against the real API and PostgreSQL 15: the form asks for a diagnosis; a future day and a day before the birth are refused before anything is sent; a problem is added with a chosen day and another with none (today in Chile); the same code again is refused while active; a resolution before the start is refused and an empty day resolves it today; the resolved problem moves to the history; a form left open while the patient is passivated is refused and stores nothing; the passive sheet shows the problems with no button to add or resolve; reactivating gives the buttons back. The risk line follows each step: G0 with no problems, G1 after the first chronic one, G2 after the second, G1 again after resolving one (a resolved problem does not count), also on the passive sheet. That an acute code adds nothing is proven against the API and PostgreSQL (`health-problems-http.db.spec.ts`), not in the browser. The runner then reads the rows back in SQL: exactly two problems, the resolved one with its author and both days, the active one with none of the resolution fields.
 
 The seed does not create problems: they are loaded by hand, like in a real record.
 

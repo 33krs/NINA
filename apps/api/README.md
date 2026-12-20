@@ -381,7 +381,11 @@ resolves it (200; 409 `PROBLEM_ALREADY_RESOLVED`, 404 `PROBLEM_NOT_FOUND`);
 resolved history, 50 to a page, each as
 `{ "id", "code", "name", "status", "startedOn", "resolvedOn" }`. A passive
 patient answers 409 `PATIENT_PASSIVE` on both writes and can still be read; a
-missing or real patient answers 404. See `docs/health-problems.md`.
+missing or real patient answers 404. `GET /patients/:id/risk` answers
+`{ "level": "G0" | "G1" | "G2" | "G3", "conditions": [{ "code", "name" }] }` in
+`data`, computed at read time from the active problems (one level per active
+chronic condition, G3 from three; a practice rule, not the MINSAL
+stratification). See `docs/health-problems.md`.
 
 **Encounter diagnoses.** Every encounter the API answers (`POST /encounters`,
 `PATCH /encounters/:id` and each item of the history) carries
