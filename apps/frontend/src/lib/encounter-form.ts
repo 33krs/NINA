@@ -101,6 +101,23 @@ const hasText = (text: string) => text.trim() !== '';
 const knownStatus = (status: string): status is EncounterStatus =>
   (ENCOUNTER_STATUSES as readonly string[]).includes(status);
 
+const COMPLETION_NEEDS_DIAGNOSIS =
+  'Para completar el encuentro, agrega al menos un diagnóstico.';
+
+/**
+ * Why a status cannot be saved with this list, or null when it can: the API
+ * completes an encounter only when it has a diagnosis, and a completed one is
+ * then frozen (docs/encounter-diagnosis.md). The other statuses need none.
+ */
+function completionProblem(
+  status: EncounterStatus,
+  diagnoses: readonly EncounterDiagnosis[],
+): string | null {
+  return status === 'COMPLETED' && diagnoses.length === 0
+    ? COMPLETION_NEEDS_DIAGNOSIS
+    : null;
+}
+
 /**
  * The body that creates an encounter from an appointment, checked the way
  * CreateEncounterDto does: a UUID for the appointment, one of the statuses and
@@ -114,7 +131,11 @@ export function createEncounterInput(
   const errors: EncounterFormErrors = {};
   if (!isUuid(appointmentId)) errors.appointmentId = 'La cita no es válida.';
   if (!knownStatus(values.status)) errors.status = 'Elige un estado válido.';
-  const problem = diagnosesProblem(values.diagnoses);
+  const problem =
+    diagnosesProblem(values.diagnoses) ??
+    (knownStatus(values.status)
+      ? completionProblem(values.status, values.diagnoses)
+      : null);
   if (problem) errors.diagnoses = problem;
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   const input: CreateEncounterInput = { appointmentId, status: values.status };
@@ -156,6 +177,13 @@ export function updateEncounterInput(
     if (problem) return { ok: false, errors: { diagnoses: problem } };
     input.diagnoses = diagnosisInputs(values.diagnoses);
   }
+  // Only an edit that completes is asked for a diagnosis, whether or not the
+  // list changed: the list sent, or the one saved, is what the API counts.
+  const completing =
+    input.status === undefined
+      ? null
+      : completionProblem(input.status, values.diagnoses);
+  if (completing) return { ok: false, errors: { diagnoses: completing } };
   return { ok: true, input };
 }
 
@@ -193,6 +221,19 @@ export function encounterLockReason(
   return canEditEncounter(encounter) ? null : COMPLETED_ENCOUNTER;
 }
 
+/** Whether the 400 details say the encounter was completed with no diagnosis (the API's own message). */
+function refusesCompletion(details: unknown): boolean {
+  return (
+    Array.isArray(details) &&
+    details.some(
+      (detail: { field?: unknown; message?: unknown } | null) =>
+        detail?.field === 'diagnoses' &&
+        detail.message ===
+          'diagnoses must have at least one entry to complete the encounter',
+    )
+  );
+}
+
 /** What to tell the user when creating or editing an encounter fails. */
 export function saveEncounterFailureMessage(error: unknown): string {
   if (isPassiveRefusal(error)) return PASSIVE_REFUSAL_MESSAGE;
@@ -206,7 +247,9 @@ export function saveEncounterFailureMessage(error: unknown): string {
     if (error.code === 'ENCOUNTER_ALREADY_RECORDED')
       return RECORDED_APPOINTMENT;
     if (error.status === 400)
-      return 'Revisa los datos del formulario e inténtalo de nuevo.';
+      return refusesCompletion(error.details)
+        ? COMPLETION_NEEDS_DIAGNOSIS
+        : 'Revisa los datos del formulario e inténtalo de nuevo.';
   }
   if (error instanceof SubmissionUnconfirmedError)
     return 'No se pudo confirmar si el encuentro quedó guardado. Revisa el historial antes de intentarlo de nuevo.';

@@ -232,8 +232,14 @@ test('an edit sends only what changed, so a section edited elsewhere is not writ
     ),
     { ok: true, input: { soapObjective: 'Caries en 36 y 37' } },
   );
+  // Another status needs no diagnosis; completing needs one (it has it here).
   assert.deepEqual(
-    updateEncounterInput({ ...filled, status: 'COMPLETED' }, filled),
+    updateEncounterInput({ ...filled, status: 'CANCELLED' }, filled),
+    { ok: true, input: { status: 'CANCELLED' } },
+  );
+  const diagnosed = { ...filled, diagnoses: [I10] };
+  assert.deepEqual(
+    updateEncounterInput({ ...diagnosed, status: 'COMPLETED' }, diagnosed),
     { ok: true, input: { status: 'COMPLETED' } },
   );
 });
@@ -284,16 +290,17 @@ test('a section that had no text and still has none is not sent, however it was 
 });
 
 test('an edit never carries the fields that are fixed when the encounter is created', () => {
+  const diagnosed = { ...filled, diagnoses: [I10] };
   const result = updateEncounterInput(
     {
-      ...filled,
+      ...diagnosed,
       status: 'COMPLETED',
       soapPlan: 'Control',
       patientId: 'p',
       appointmentId: APPOINTMENT,
       date: '2026-01-01',
     },
-    filled,
+    diagnosed,
   );
   assert.deepEqual(Object.keys(result.input).sort(), ['soapPlan', 'status']);
 });
@@ -313,14 +320,113 @@ test('an edit with an unknown status is refused, changed or not', () => {
   );
 });
 
-test('every status is accepted by both bodies', () => {
+test('every status is accepted by both bodies, once the encounter has a diagnosis', () => {
+  const diagnosed = { ...filled, diagnoses: [I10] };
   for (const status of ENCOUNTER_STATUSES) {
+    assert.equal(
+      createEncounterInput(APPOINTMENT, { ...diagnosed, status }).ok,
+      true,
+    );
+    assert.equal(
+      updateEncounterInput({ ...diagnosed, status }, diagnosed).ok,
+      true,
+    );
+  }
+});
+
+const NEEDS_DIAGNOSIS =
+  'Para completar el encuentro, agrega al menos un diagnóstico.';
+
+test('a new encounter cannot be completed with no diagnosis, and the other statuses can be saved with none', () => {
+  assert.deepEqual(
+    createEncounterInput(APPOINTMENT, { ...filled, status: 'COMPLETED' }),
+    { ok: false, errors: { diagnoses: NEEDS_DIAGNOSIS } },
+  );
+  for (const status of ['SCHEDULED', 'IN_PROGRESS', 'CANCELLED'])
     assert.equal(
       createEncounterInput(APPOINTMENT, { ...filled, status }).ok,
       true,
     );
-    assert.equal(updateEncounterInput({ ...filled, status }, filled).ok, true);
-  }
+  const completed = createEncounterInput(APPOINTMENT, {
+    ...filled,
+    status: 'COMPLETED',
+    diagnoses: [I10],
+  });
+  assert.equal(completed.ok, true);
+  assert.deepEqual(completed.input.diagnoses, [
+    { code: 'I10', isPrincipal: true },
+  ]);
+});
+
+test('a completed encounter with a list the API would refuse is told that first', () => {
+  assert.deepEqual(
+    createEncounterInput(APPOINTMENT, {
+      ...filled,
+      status: 'COMPLETED',
+      diagnoses: [{ ...K30 }],
+    }),
+    {
+      ok: false,
+      errors: { diagnoses: 'Marca cuál es el diagnóstico principal.' },
+    },
+  );
+});
+
+test('an edit cannot complete an encounter that has no diagnosis, even when the list did not change', () => {
+  assert.deepEqual(
+    updateEncounterInput({ ...filled, status: 'COMPLETED' }, filled),
+    { ok: false, errors: { diagnoses: NEEDS_DIAGNOSIS } },
+  );
+  // Completing while clearing the list is the same refusal.
+  const initial = { ...filled, diagnoses: [I10] };
+  assert.deepEqual(
+    updateEncounterInput(
+      { ...initial, status: 'COMPLETED', diagnoses: [] },
+      initial,
+    ),
+    { ok: false, errors: { diagnoses: NEEDS_DIAGNOSIS } },
+  );
+});
+
+test('an edit completes an encounter that has a diagnosis, the saved one or one added now', () => {
+  const initial = { ...filled, diagnoses: [I10] };
+  // The list was not changed: only the status is sent, the API counts the saved one.
+  assert.deepEqual(
+    updateEncounterInput({ ...initial, status: 'COMPLETED' }, initial),
+    { ok: true, input: { status: 'COMPLETED' } },
+  );
+  assert.deepEqual(
+    updateEncounterInput(
+      { ...filled, status: 'COMPLETED', diagnoses: [I10] },
+      filled,
+    ),
+    {
+      ok: true,
+      input: {
+        status: 'COMPLETED',
+        diagnoses: [{ code: 'I10', isPrincipal: true }],
+      },
+    },
+  );
+});
+
+test('an edit that does not complete asks for no diagnosis, and clearing the list stays possible', () => {
+  const initial = { ...filled, diagnoses: [I10] };
+  assert.deepEqual(
+    updateEncounterInput({ ...initial, diagnoses: [] }, initial),
+    { ok: true, input: { diagnoses: [] } },
+  );
+  for (const status of ['SCHEDULED', 'CANCELLED'])
+    assert.deepEqual(updateEncounterInput({ ...filled, status }, filled), {
+      ok: true,
+      input: { status },
+    });
+  // An encounter already completed that nobody changes is not this form's to refuse.
+  const legacy = { ...filled, status: 'COMPLETED' };
+  assert.deepEqual(updateEncounterInput(legacy, legacy), {
+    ok: true,
+    input: {},
+  });
 });
 
 test('an appointment without an encounter that is not cancelled takes one', () => {
@@ -385,8 +491,8 @@ test('only a completed encounter is locked', () => {
     assert.equal(canEditEncounter({ status }), true, status);
 });
 
-const apiError = (statusCode, code) =>
-  new ApiError({ statusCode, code, message: 'refused' });
+const apiError = (statusCode, code, details) =>
+  new ApiError({ statusCode, code, message: 'refused', details });
 
 test('each way saving an encounter fails has its message', () => {
   assert.equal(
@@ -411,6 +517,28 @@ test('each way saving an encounter fails has its message', () => {
   );
   assert.equal(
     saveEncounterFailureMessage(apiError(400, 'VALIDATION_FAILED')),
+    'Revisa los datos del formulario e inténtalo de nuevo.',
+  );
+  // The API refuses a completion because the list was cleared from another tab.
+  const needed =
+    'diagnoses must have at least one entry to complete the encounter';
+  assert.equal(
+    saveEncounterFailureMessage(
+      apiError(400, 'VALIDATION_FAILED', [
+        { field: 'diagnoses', message: needed },
+      ]),
+    ),
+    'Para completar el encuentro, agrega al menos un diagnóstico.',
+  );
+  assert.equal(
+    saveEncounterFailureMessage(
+      apiError(400, 'VALIDATION_FAILED', [
+        {
+          field: 'diagnoses',
+          message: 'diagnoses must have exactly one principal diagnosis',
+        },
+      ]),
+    ),
     'Revisa los datos del formulario e inténtalo de nuevo.',
   );
   assert.equal(
