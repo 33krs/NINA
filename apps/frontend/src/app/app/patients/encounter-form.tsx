@@ -1,17 +1,14 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
-  DIAGNOSIS_SEARCH_MAX_LENGTH,
   MAX_ENCOUNTER_DIAGNOSES,
   addDiagnosis,
-  diagnosesPath,
   diagnosisLabel,
   makePrincipal,
   removeDiagnosis,
-  type Diagnosis,
   type EncounterDiagnosis,
 } from '@/lib/diagnoses';
 import {
@@ -29,6 +26,7 @@ import {
 } from '@/lib/encounter-form';
 import { encounterStatusLabel, type Encounter } from '@/lib/patient-record';
 import { queryKeys } from '@/lib/query-keys';
+import { DiagnosisSearch } from './diagnosis-search';
 
 type Target =
   | Readonly<{ appointmentId: string; encounter?: undefined }>
@@ -59,13 +57,6 @@ function DiagnosisPicker({
   disabled: boolean;
   onChange: (diagnoses: EncounterDiagnosis[]) => void;
 }>) {
-  const [text, setText] = useState('');
-  const [search, setSearch] = useState<string | null>(null);
-  const found = useQuery({
-    queryKey: queryKeys.diagnoses.search(search ?? ''),
-    queryFn: () => getApiClient().get<Diagnosis[]>(diagnosesPath(search ?? '')),
-    enabled: search !== null,
-  });
   const full = value.length >= MAX_ENCOUNTER_DIAGNOSES;
 
   return (
@@ -110,72 +101,21 @@ function DiagnosisPicker({
           ))}
         </ul>
       )}
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="flex flex-1 flex-col gap-1">
-          Buscar diagnóstico por código o nombre
-          <input
-            type="search"
-            name="diagnosisSearch"
-            value={text}
-            maxLength={DIAGNOSIS_SEARCH_MAX_LENGTH}
-            disabled={disabled}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              // Enter searches here instead of submitting the whole form.
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                setSearch(text);
-              }
-            }}
-            className="rounded border px-3 py-2"
-          />
-        </label>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => setSearch(text)}
-          className="rounded border px-3 py-2 disabled:opacity-60"
-        >
-          Buscar diagnóstico
-        </button>
-      </div>
-      {full && (
-        <p className="text-gray-600">
-          Un encuentro admite hasta {MAX_ENCOUNTER_DIAGNOSES} diagnósticos.
-        </p>
-      )}
-      {found.isError && (
-        <p role="alert" className="text-red-700">
-          No se pudo cargar el catálogo de diagnósticos.
-        </p>
-      )}
-      {found.data &&
-        (found.data.length === 0 ? (
-          <p>No hay diagnósticos que coincidan con la búsqueda.</p>
-        ) : (
-          <ul className="flex flex-col gap-1">
-            {found.data.map((diagnosis) => {
-              const chosen = value.some(({ code }) => code === diagnosis.code);
-              return (
-                <li
-                  key={diagnosis.code}
-                  className="flex flex-wrap items-center gap-3"
-                >
-                  <span>{diagnosisLabel(diagnosis)}</span>
-                  <button
-                    type="button"
-                    disabled={disabled || chosen || full}
-                    aria-label={`Agregar ${diagnosisLabel(diagnosis)}`}
-                    onClick={() => onChange(addDiagnosis(value, diagnosis))}
-                    className="rounded border px-3 py-1 disabled:opacity-60"
-                  >
-                    {chosen ? 'Agregado' : 'Agregar'}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        ))}
+      <DiagnosisSearch
+        disabled={disabled}
+        isChosen={({ code }) =>
+          value.some((diagnosis) => diagnosis.code === code)
+        }
+        isBlocked={full}
+        notice={
+          full && (
+            <p className="text-gray-600">
+              Un encuentro admite hasta {MAX_ENCOUNTER_DIAGNOSES} diagnósticos.
+            </p>
+          )
+        }
+        onChoose={(diagnosis) => onChange(addDiagnosis(value, diagnosis))}
+      />
       {error && (
         <span
           id="diagnoses-error"

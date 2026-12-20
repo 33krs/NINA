@@ -51,12 +51,18 @@ import {
   type HealthControlRecord,
 } from '@/lib/health-controls';
 import {
+  patientHealthProblemsPath,
+  type HealthProblem,
+} from '@/lib/health-problems';
+import {
   alertLabel,
   patientVitalSignsPath,
   readingSummary,
   type VitalSignsReading,
 } from '@/lib/vital-signs';
 import { EncounterForm } from './encounter-form';
+import { HealthProblemForm } from './health-problem-form';
+import { HealthProblemsList } from './health-problems-list';
 import { HealthControlRecorder } from './health-control-form';
 import { HealthControlRecords } from './health-control-records';
 import { OdontogramBlock } from './odontogram-block';
@@ -72,6 +78,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
   // A reading of vital signs taken outside any encounter.
   const [recordingVitals, setRecordingVitals] = useState(false);
   const [recordingControl, setRecordingControl] = useState(false);
+  const [addingProblem, setAddingProblem] = useState(false);
   const patient = useQuery({
     queryKey: queryKeys.patients.detail(id),
     queryFn: () => getApiClient().get<PatientDetail>(patientDetailPath(id)),
@@ -190,6 +197,35 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
               </li>
             ))}
           </ul>
+        )}
+      </PagedBlock>
+
+      <PagedBlock<HealthProblem>
+        title="Problemas de salud"
+        empty="Sin problemas de salud registrados."
+        failure="No se pudieron cargar los problemas de salud."
+        queryKey={(params) => queryKeys.healthProblems.forPatient(id, params)}
+        path={(params) => patientHealthProblemsPath(id, params)}
+        actions={
+          passive ? undefined : addingProblem ? (
+            <HealthProblemForm
+              patientId={id}
+              born={patient.data.dateOfBirth.slice(0, 10)}
+              onDone={() => setAddingProblem(false)}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAddingProblem(true)}
+              className="self-start rounded border px-3 py-1"
+            >
+              Agregar problema de salud
+            </button>
+          )
+        }
+      >
+        {(items) => (
+          <HealthProblemsList patientId={id} items={items} passive={passive} />
         )}
       </PagedBlock>
 

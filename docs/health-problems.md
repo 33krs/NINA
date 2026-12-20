@@ -46,6 +46,16 @@ The checks are pinned against a real PostgreSQL 15 by `health-problem.db.spec.ts
 - A passive patient can still be read. A missing or real patient answers 404 `PATIENT_NOT_FOUND`. `page` follows the rules of every other list (a whole number from 1; anything else, or another parameter, is a 400).
 - All three routes are for the clinical roles (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and answer 401 without a session.
 
+## In the app
+
+The patient sheet has a **Problemas de salud** block after the immunizations: the active problems (code, name, "Desde dd-mm-aaaa") and, under "Resueltos", the history ("Desde … · resuelto el …"). The text is in Spanish.
+
+- **Agregar problema de salud** opens a form: a search of the diagnosis catalog (the same search as the encounter form: by code or name, accents ignored, on the button or on Enter, which does not submit the form), a button **Elegir** on each result, and an optional start day (a date field limited to today and the day of birth; empty means today). The form asks for a diagnosis before sending and says why a day is refused.
+- **Resolver** on an active problem opens a small form with an optional resolution day (empty means today, never before the start); **Confirmar resolución** sends it. The problem moves to "Resueltos".
+- A failed write says why: the patient is passive, the problem is already active or already resolved, or nothing could be confirmed (look at the list before trying again).
+- A **passive** patient shows the block read-only: no button to add or resolve. The sheet already says so at the top.
+- The list is one page of 50 like the other blocks, with the same pager. The first page always holds every active problem (see Reading the list).
+
 ## Rolling back
 
 The migration `20261220180000_patient_problem` only adds a type and a table. Once a service that does not use them is live, undo it with a new forward migration (`DROP TABLE "HealthProblem"; DROP TYPE "HealthProblemStatus";`), which loses every recorded problem. Dropping the table by hand leaves the migration recorded as applied, so a later `prisma migrate deploy` does not recreate it, and `prisma migrate resolve --rolled-back` refuses a migration that did not fail. Do not edit the applied `migration.sql`: its checksum is recorded.
