@@ -731,6 +731,37 @@ try {
       );
     if ((await registerButtons()) !== 3)
       throw new Error('Only the open appointments should offer an encounter');
+    // The diagnoses of the encounter forms (docs/encounter-diagnosis.md): a
+    // button is found by its aria-label, a search runs on its own button, and
+    // what the API stored is read back the way another tab would.
+    const clickLabel = (label) =>
+      evalInPage(
+        `(document.querySelector(${JSON.stringify(`button[aria-label="${label}"]`)}) || {}).click?.()`,
+      );
+    const searchDiagnosis = async (search) => {
+      await fill('diagnosisSearch', search);
+      await click('Buscar diagnóstico');
+    };
+    const addDiagnosis = async (search, label) => {
+      await searchDiagnosis(search);
+      await until(
+        settled(() => hasSelector(`button[aria-label="Agregar ${label}"]`)),
+        `the search result ${label}`,
+      );
+      await clickLabel(`Agregar ${label}`);
+      await until(
+        settled(() => hasSelector(`button[aria-label="Quitar ${label}"]`)),
+        `${label} in the form`,
+      );
+    };
+    const storedDiagnoses = (subjective) =>
+      evalInPage(`(async () => {
+        const list = await (await fetch('/patients/${patientId}/encounters', { credentials: 'same-origin' })).json();
+        const found = list.data.find((item) => item.soapSubjective === ${JSON.stringify(subjective)});
+        return found ? JSON.stringify(found.diagnoses) : 'missing';
+      })()`);
+    const E11 = 'E11.9 · Diabetes mellitus tipo 2, sin complicaciones';
+    const I10 = 'I10 · Hipertensión esencial (primaria)';
     await click('Registrar encuentro');
     await until(
       settled(() => hasSelector('[name=soapSubjective]')),
@@ -740,6 +771,31 @@ try {
     await fill('soapObjective', 'Caries en 36');
     await fill('soapAssessment', 'Caries profunda');
     await fill('soapPlan', 'Obturación');
+    // The diagnoses: a search ignores accents and Enter does not submit the form;
+    // the first one added is the principal; removing the principal leaves none,
+    // and the form refuses to save until the user marks another.
+    if (!(await text('Sin diagnósticos.')))
+      throw new Error('A new encounter form should start without diagnoses');
+    await addDiagnosis('diabetes', E11);
+    await addDiagnosis('hipertension', I10);
+    await seen('the principal marked', `${E11} (principal)`);
+    if (await text(`${I10} (principal)`))
+      throw new Error('Only the first diagnosis added should be the principal');
+    await clickLabel(`Quitar ${E11}`);
+    await click('Guardar encuentro');
+    await seen(
+      'the form asking for a principal',
+      'Marca cuál es el diagnóstico principal.',
+    );
+    if (!(await hasSelector('[name=soapSubjective]')))
+      throw new Error('A list without a principal should not be saved');
+    if ((await storedDiagnoses('Dolor al masticar')) !== 'missing')
+      throw new Error('Nothing should have been sent without a principal');
+    await addDiagnosis('diabetes', E11);
+    await evalInPage(
+      `document.querySelector('input[name=principalDiagnosis][value="E11.9"]').click()`,
+    );
+    await seen('the principal changed', `${E11} (principal)`);
     await click('Guardar encuentro');
     await seen(
       'the new encounter',
@@ -762,6 +818,30 @@ try {
       settled(() => hasSelector('[name=soapPlan]')),
       'the edit form',
     );
+    // The form opens with the diagnoses the encounter has; an edit that does not
+    // touch them leaves them, and removing one is saved with the rest.
+    for (const label of [E11, I10])
+      await until(
+        settled(() => hasSelector(`button[aria-label="Quitar ${label}"]`)),
+        `${label} in the edit form`,
+      );
+    if (
+      (await storedDiagnoses('Dolor al masticar')) !==
+      JSON.stringify([
+        {
+          code: 'E11.9',
+          name: 'Diabetes mellitus tipo 2, sin complicaciones',
+          isPrincipal: true,
+        },
+        {
+          code: 'I10',
+          name: 'Hipertensión esencial (primaria)',
+          isPrincipal: false,
+        },
+      ])
+    )
+      throw new Error('The API should hold the diagnoses chosen in the form');
+    await clickLabel(`Quitar ${I10}`);
     await fill('status', 'COMPLETED');
     await fill('soapPlan', 'Control en 7 días');
     await click('Guardar encuentro');
@@ -770,7 +850,22 @@ try {
       'Control en 7 días',
       'Completado',
       'Solo lectura',
+      'Diagnósticos',
+      `${E11} (principal)`,
     );
+    if (await text(I10))
+      throw new Error('The removed diagnosis is still shown on the sheet');
+    if (
+      (await storedDiagnoses('Dolor al masticar')) !==
+      JSON.stringify([
+        {
+          code: 'E11.9',
+          name: 'Diabetes mellitus tipo 2, sin complicaciones',
+          isPrincipal: true,
+        },
+      ])
+    )
+      throw new Error('The API should hold the list that was saved');
     // A save that outlives its form must not close another form opened
     // meanwhile. The save of the first open appointment is held 2.5 seconds, the
     // form of the second one is opened and typed into, and it has to still be

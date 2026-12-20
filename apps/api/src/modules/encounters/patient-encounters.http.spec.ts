@@ -34,6 +34,7 @@ describe('patient encounter history over HTTP', () => {
     patientId: SIMULATED,
     date: '2026-10-10T10:00:00.000Z',
     status: 'COMPLETED',
+    diagnoses: [],
   };
   const prisma = {
     patient: {
@@ -133,6 +134,7 @@ describe('patient encounter history over HTTP', () => {
         orderBy: [{ date: 'desc' }, { id: 'desc' }],
         skip: 0,
         take: 20,
+        include: { diagnoses: true },
       });
     },
   );

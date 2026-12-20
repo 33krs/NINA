@@ -1,4 +1,5 @@
 import { ApiError } from './api-client.ts';
+import type { EncounterDiagnosis } from './diagnoses.ts';
 import type { Patient } from './patients.ts';
 import type { PageParams } from './query-keys.ts';
 
@@ -32,6 +33,8 @@ export interface Encounter {
   soapObjective: string | null;
   soapAssessment: string | null;
   soapPlan: string | null;
+  /** The principal first, then by code; empty when the encounter has none. */
+  diagnoses: EncounterDiagnosis[];
 }
 
 export type AppointmentStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED';

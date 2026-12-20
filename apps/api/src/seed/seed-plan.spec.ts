@@ -1,6 +1,8 @@
 import { describe, expect, it } from '@jest/globals';
+import { diagnosisByCode } from '../modules/encounters/diagnosis-catalog';
 import { chileWallClock, weekdayOf } from './chile-time';
 import { rutCheckDigit } from './practice-rut';
+import { CASES, SECONDARY_DIAGNOSES } from './seed-dictionary';
 import { buildSeedPlan, planCounts, type SeedPlan } from './seed-plan';
 import { SEED_DEFAULTS, type SeedOptions } from './seed-options';
 
@@ -20,6 +22,7 @@ function ids(value: SeedPlan): string[] {
     ...value.patients,
     ...value.appointments,
     ...value.encounters,
+    ...value.encounterDiagnoses,
     ...value.medications,
     ...value.batches,
     ...value.prescriptions,
@@ -41,6 +44,22 @@ describe('buildSeedPlan', () => {
       const other = buildSeedPlan(changed);
       expect(ids(other).some((id) => ids(plan).includes(id))).toBe(false);
     }
+  });
+
+  it('keeps the counts of the completion line as they were before the diagnoses', () => {
+    // The SEED_COMPLETED line prints these keys in this order; the diagnoses are not one of them.
+    expect(Object.keys(planCounts(plan))).toEqual([
+      'families',
+      'patients',
+      'appointments',
+      'encounters',
+      'medications',
+      'batches',
+      'prescriptions',
+      'prescriptionItems',
+      'dispensings',
+      'completedPrescriptions',
+    ]);
   });
 
   it('creates as many families and patients as asked, and some of everything else', () => {
@@ -194,6 +213,61 @@ describe('buildSeedPlan', () => {
       expect(encounter.soapSubjective.length).toBeGreaterThan(0);
       expect(encounter.soapPlan.length).toBeGreaterThan(0);
     }
+  });
+
+  it('gives every encounter the CIE-10 of its clinical case as the principal diagnosis', () => {
+    expect(plan.encounters.length).toBeGreaterThan(0);
+    for (const encounter of plan.encounters) {
+      const chosen = CASES.find(
+        (candidate) => candidate.assessment === encounter.soapAssessment,
+      )!;
+      const rows = plan.encounterDiagnoses.filter(
+        (row) => row.encounterId === encounter.id,
+      );
+      const principals = rows.filter((row) => row.isPrincipal);
+      expect(principals.map((row) => row.code)).toEqual([chosen.diagnosis]);
+      expect(new Set(rows.map((row) => row.code)).size).toBe(rows.length);
+      expect(rows.length).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('gives some encounters a secondary diagnosis, never the principal again, and not all of them', () => {
+    const secondary = plan.encounterDiagnoses.filter((row) => !row.isPrincipal);
+    const withSecondary = new Set(secondary.map((row) => row.encounterId));
+    expect(withSecondary.size).toBeGreaterThan(0);
+    expect(withSecondary.size).toBeLessThan(plan.encounters.length);
+    for (const row of secondary)
+      expect(SECONDARY_DIAGNOSES).toContain(row.code);
+    expect(plan.encounterDiagnoses.length).toBe(
+      plan.encounters.length + secondary.length,
+    );
+  });
+
+  it('only uses diagnoses of the catalog, and plans rows only for planned encounters', () => {
+    const encounterIds = new Set(plan.encounters.map((row) => row.id));
+    for (const row of plan.encounterDiagnoses) {
+      expect(diagnosisByCode(row.code)).toBeDefined();
+      expect(encounterIds.has(row.encounterId)).toBe(true);
+    }
+    for (const chosen of CASES)
+      expect(diagnosisByCode(chosen.diagnosis)).toBeDefined();
+    for (const code of SECONDARY_DIAGNOSES)
+      expect(diagnosisByCode(code)).toBeDefined();
+  });
+
+  it('draws no random number for the diagnoses: every value after them is unchanged', () => {
+    // Taken from the plan of these options before the diagnoses existed: a draw
+    // in the encounter loop would move every prescription and delivery after it.
+    expect(plan.encounters).toHaveLength(57);
+    expect(plan.prescriptions).toHaveLength(32);
+    expect(plan.dispenses).toHaveLength(29);
+    expect(plan.dispenses.reduce((sum, row) => sum + row.quantity, 0)).toBe(
+      707,
+    );
+    expect(plan.encounters[0].soapAssessment).toBe('Crisis asmática leve');
+    expect(plan.dispenses.at(-1)!.eventId).toBe(
+      'ac6ed860-77b3-54c9-86f9-e0ad723926db',
+    );
   });
 
   it('prescribes only after an encounter, with planned medications', () => {

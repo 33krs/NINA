@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { getApiClient } from '@/lib/api';
+import { diagnosisSummary } from '@/lib/diagnoses';
 import { canEditEncounter, encounterBlockReason } from '@/lib/encounter-form';
 import {
   appointmentStatusLabel,
@@ -327,9 +328,19 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
                   )}
                 </p>
                 <Fields
-                  rows={soapSections(encounter).map(
-                    ({ label, text }) => [label, text] as const,
-                  )}
+                  rows={[
+                    ...soapSections(encounter).map(
+                      ({ label, text }) => [label, text] as const,
+                    ),
+                    ...(encounter.diagnoses.length > 0
+                      ? [
+                          [
+                            'Diagnósticos',
+                            diagnosisSummary(encounter.diagnoses),
+                          ] as const,
+                        ]
+                      : []),
+                  ]}
                 />
                 {editing === encounter.id && !passive && (
                   <>

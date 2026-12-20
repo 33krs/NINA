@@ -159,6 +159,7 @@ type Table =
   | 'patient'
   | 'appointment'
   | 'encounter'
+  | 'encounterDiagnosis'
   | 'medication'
   | 'batch'
   | 'prescription'
@@ -198,8 +199,8 @@ async function countPresent(
 }
 
 /**
- * Writes the plan: families, patients, appointments, SOAP encounters,
- * medications and batches, prescriptions, then deliveries through the
+ * Writes the plan: families, patients, appointments, SOAP encounters and their
+ * diagnoses, medications and batches, prescriptions, then deliveries through the
  * dispensing service (so stock, FIFO allocations and the outbox stay
  * consistent). Every row has the id the plan gave it, so running the same plan
  * again writes nothing new and replays each delivery as already made.
@@ -242,6 +243,7 @@ export async function writeSeed(
       professionalId: professionalIds.get(professional)!,
     })),
   );
+  await insert(db, 'encounterDiagnosis', plan.encounterDiagnoses);
   await insert(db, 'medication', plan.medications);
   await insert(db, 'batch', plan.batches);
   await insert(
@@ -279,6 +281,7 @@ export async function writeSeed(
     ['patient', plan.patients.map((row) => row.id)],
     ['appointment', plan.appointments.map((row) => row.id)],
     ['encounter', plan.encounters.map((row) => row.id)],
+    ['encounterDiagnosis', plan.encounterDiagnoses.map((row) => row.id)],
     ['medication', plan.medications.map((row) => row.id)],
     ['batch', plan.batches.map((row) => row.id)],
     ['prescription', plan.prescriptions.map((row) => row.id)],

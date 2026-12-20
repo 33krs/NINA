@@ -11,6 +11,7 @@ import {
   CASES,
   FIRST_NAMES,
   MEDICATIONS,
+  SECONDARY_DIAGNOSES,
   SECTORS,
   STREETS,
   SURNAMES,
@@ -115,6 +116,13 @@ export interface PlannedEncounter {
   readonly soapPlan: string;
 }
 
+export interface PlannedEncounterDiagnosis {
+  readonly id: string;
+  readonly encounterId: string;
+  readonly code: string;
+  readonly isPrincipal: boolean;
+}
+
 export interface PlannedMedication {
   readonly id: string;
   readonly code: string;
@@ -156,6 +164,7 @@ export interface SeedPlan {
   readonly patients: readonly PlannedPatient[];
   readonly appointments: readonly PlannedAppointment[];
   readonly encounters: readonly PlannedEncounter[];
+  readonly encounterDiagnoses: readonly PlannedEncounterDiagnosis[];
   readonly medications: readonly PlannedMedication[];
   readonly batches: readonly PlannedBatch[];
   readonly prescriptions: readonly PlannedPrescription[];
@@ -174,6 +183,38 @@ const SLOT_MINUTES = 30;
 const MAX_BOOKED_SHARE = 0.6;
 
 const pad = (value: number, size: number) => String(value).padStart(size, '0');
+
+/** One encounter in this many carries a secondary diagnosis besides the principal. */
+const SECONDARY_EVERY = 3;
+
+/**
+ * The diagnoses of the encounter in this position: the CIE-10 of its case as
+ * the principal and, for every third one, a comorbidity chosen by position. No
+ * random number is drawn, so every other value of the dataset is unchanged.
+ */
+function diagnosesOf(
+  id: (kind: string, key: string | number) => string,
+  encounterId: string,
+  principal: string,
+  position: number,
+): PlannedEncounterDiagnosis[] {
+  const row = (code: string, isPrincipal: boolean) => ({
+    id: id('encounter-diagnosis', `${encounterId}:${code}`),
+    encounterId,
+    code,
+    isPrincipal,
+  });
+  const rows = [row(principal, true)];
+  if (position % SECONDARY_EVERY === 0) {
+    const start = (position / SECONDARY_EVERY) % SECONDARY_DIAGNOSES.length;
+    const secondary = [
+      ...SECONDARY_DIAGNOSES.slice(start),
+      ...SECONDARY_DIAGNOSES.slice(0, start),
+    ].find((code) => code !== principal);
+    if (secondary) rows.push(row(secondary, false));
+  }
+  return rows;
+}
 
 /**
  * The whole dataset, computed from the options alone: no clock, no database.
@@ -287,6 +328,7 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
   );
 
   const encounters: PlannedEncounter[] = [];
+  const encounterDiagnoses: PlannedEncounterDiagnosis[] = [];
   const prescriptions: PlannedPrescription[] = [];
   const dispenses: PlannedDispense[] = [];
   for (const appointment of appointments) {
@@ -297,6 +339,9 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
       continue;
     const chosen = random.pick(CASES);
     const encounterId = id('encounter', appointment.id);
+    encounterDiagnoses.push(
+      ...diagnosesOf(id, encounterId, chosen.diagnosis, encounters.length),
+    );
     encounters.push({
       id: encounterId,
       appointmentId: appointment.id,
@@ -375,6 +420,7 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
     patients,
     appointments,
     encounters,
+    encounterDiagnoses,
     medications,
     batches,
     prescriptions,

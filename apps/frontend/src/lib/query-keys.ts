@@ -51,6 +51,10 @@ export const queryKeys = {
     forPatient: (patientId: string, params: PageParams) =>
       [...patientEncounters(patientId), params] as const,
   },
+  diagnoses: {
+    /** One search of the catalog: the same for every patient, so it is not under a patient. */
+    search: (search: string) => ['diagnoses', search] as const,
+  },
   odontogram: {
     current: patientOdontogram,
     history: (patientId: string, params: OdontogramHistoryParams) =>

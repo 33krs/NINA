@@ -18,6 +18,18 @@ const enabled =
   new URL(url).hostname === '127.0.0.1';
 const suite = enabled ? describe : describe.skip;
 
+/** The stored row has no `diagnoses`: the answer carries the (empty) list besides it. */
+const withoutDiagnoses = ({
+  diagnoses,
+  ...rest
+}: {
+  diagnoses: unknown;
+  [key: string]: unknown;
+}) => {
+  expect(diagnoses).toEqual([]);
+  return rest;
+};
+
 suite('encounter edit guard against a real database', () => {
   const run = randomUUID();
   const simulatedId = randomUUID();
@@ -90,7 +102,7 @@ suite('encounter edit guard against a real database', () => {
         soapPlan: 'Rest',
         status: 'COMPLETED',
       });
-      expect(await row(encounter.id)).toEqual(updated);
+      expect(await row(encounter.id)).toEqual(withoutDiagnoses(updated));
     },
   );
 
@@ -121,7 +133,7 @@ suite('encounter edit guard against a real database', () => {
       soapAssessment: 'assessment',
       soapPlan: 'plan',
     });
-    expect(await row(encounter.id)).toEqual(updated);
+    expect(await row(encounter.id)).toEqual(withoutDiagnoses(updated));
   });
 
   it('empties a section only when it is sent as empty text', async () => {
@@ -130,7 +142,7 @@ suite('encounter edit guard against a real database', () => {
     const updated = await service.update(encounter.id, { soapPlan: '' });
 
     expect(updated).toMatchObject({ status: 'IN_PROGRESS', soapPlan: '' });
-    expect(await row(encounter.id)).toEqual(updated);
+    expect(await row(encounter.id)).toEqual(withoutDiagnoses(updated));
   });
 
   it('refuses a completed encounter with 409 and leaves the row untouched', async () => {

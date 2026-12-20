@@ -1,4 +1,8 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { AppointmentStatus, EncounterStatus, Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -25,6 +29,7 @@ describe('EncountersService', () => {
     soapObjective: null,
     soapAssessment: null,
     soapPlan: null,
+    diagnoses: [] as Array<{ code: string; isPrincipal: boolean }>,
   };
   const prisma = {
     appointment: {
@@ -40,6 +45,11 @@ describe('EncountersService', () => {
       count: jest.fn<() => Promise<number>>(),
       findUnique: jest.fn<() => Promise<{ status: EncounterStatus } | null>>(),
       update: jest.fn<() => Promise<Record<string, unknown>>>(),
+    },
+    encounterDiagnosis: {
+      deleteMany: jest.fn<(args: unknown) => Promise<unknown>>(),
+      createMany: jest.fn<(args: unknown) => Promise<unknown>>(),
+      findMany: jest.fn<(args: unknown) => Promise<unknown[]>>(),
     },
     // The lock query every write transaction runs first.
     $queryRaw: jest.fn<() => Promise<{ status: 'ACTIVE' | 'PASSIVE' }[]>>(),
@@ -95,6 +105,7 @@ describe('EncountersService', () => {
         status: EncounterStatus.IN_PROGRESS,
         soapSubjective: 'Headache',
       },
+      include: { diagnoses: true },
     });
   });
 
@@ -123,6 +134,7 @@ describe('EncountersService', () => {
   it('requires the appointment patient to be simulated', async () => {
     prisma.appointment.findUnique.mockResolvedValue(appointment);
     prisma.patient.findUnique.mockResolvedValue({ id: appointment.patientId });
+    prisma.encounter.create.mockResolvedValue(encounter);
 
     await service.create({
       appointmentId: appointment.id,
@@ -357,6 +369,7 @@ describe('EncountersService', () => {
         orderBy: [{ date: 'desc' }, { id: 'desc' }],
         skip: 0,
         take: ENCOUNTERS_PAGE_SIZE,
+        include: { diagnoses: true },
       });
       expect(prisma.encounter.count).toHaveBeenCalledWith({
         where: { patientId: 'patient-1' },
@@ -452,6 +465,7 @@ describe('EncountersService', () => {
       expect(prisma.encounter.update).toHaveBeenCalledWith({
         where: open,
         data: { status: EncounterStatus.COMPLETED, soapPlan: 'Rest' },
+        include: { diagnoses: true },
       });
       // Only the patient lookup: the fallback read is for a rejected write.
       expect(prisma.encounter.findUnique).toHaveBeenCalledTimes(1);
@@ -553,6 +567,213 @@ describe('EncountersService', () => {
 
       await expect(service.update('encounter-1', {})).rejects.toBe(failure);
       expect(prisma.encounter.findUnique).toHaveBeenCalledTimes(1);
+    });
+  });
+  describe('diagnoses', () => {
+    const list = [
+      { code: 'K30', isPrincipal: false },
+      { code: 'E11.9', isPrincipal: true },
+    ];
+    const open = {
+      id: 'encounter-1',
+      patient: { isSimulated: true },
+      status: { not: EncounterStatus.COMPLETED },
+    };
+    const ownedBy = () =>
+      prisma.encounter.findUnique.mockResolvedValueOnce({
+        patientId: appointment.patientId,
+      } as never);
+
+    it('creates the diagnoses with the encounter, in the same write', async () => {
+      prisma.appointment.findUnique.mockResolvedValue(appointment);
+      prisma.patient.findUnique.mockResolvedValue({
+        id: appointment.patientId,
+      });
+      prisma.encounter.findFirst.mockResolvedValue(null);
+      prisma.encounter.create.mockResolvedValue({
+        ...encounter,
+        diagnoses: list,
+      });
+
+      const created = await service.create({
+        appointmentId: appointment.id,
+        status: EncounterStatus.IN_PROGRESS,
+        diagnoses: list,
+      });
+
+      expect(prisma.encounter.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            diagnoses: { create: list },
+          }),
+          include: { diagnoses: true },
+        }),
+      );
+      expect(created.diagnoses).toEqual([
+        {
+          code: 'E11.9',
+          name: 'Diabetes mellitus tipo 2, sin complicaciones',
+          isPrincipal: true,
+        },
+        { code: 'K30', name: 'Dispepsia', isPrincipal: false },
+      ]);
+    });
+
+    it('sends no nested write when the encounter is created without diagnoses or with none', async () => {
+      prisma.appointment.findUnique.mockResolvedValue(appointment);
+      prisma.patient.findUnique.mockResolvedValue({
+        id: appointment.patientId,
+      });
+      prisma.encounter.findFirst.mockResolvedValue(null);
+      prisma.encounter.create.mockResolvedValue(encounter);
+
+      await service.create({
+        appointmentId: appointment.id,
+        status: EncounterStatus.IN_PROGRESS,
+      });
+      await service.create({
+        appointmentId: appointment.id,
+        status: EncounterStatus.IN_PROGRESS,
+        diagnoses: [],
+      });
+
+      for (const [call] of prisma.encounter.create.mock.calls as unknown as [
+        { data: object },
+      ][])
+        expect(call.data).not.toHaveProperty('diagnoses');
+    });
+
+    it('refuses a bad list before reading or writing anything', async () => {
+      const failure = service.create({
+        appointmentId: appointment.id,
+        status: EncounterStatus.IN_PROGRESS,
+        diagnoses: [{ code: 'Z99.9', isPrincipal: true }],
+      });
+
+      await expect(failure).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        service.update('encounter-1', {
+          diagnoses: [{ code: 'I10', isPrincipal: false }],
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.appointment.findUnique).not.toHaveBeenCalled();
+      expect(prisma.encounter.findUnique).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('replaces the list under the patient lock and the encounter lock, then answers it named', async () => {
+      ownedBy();
+      prisma.encounter.update.mockResolvedValue(encounter);
+      prisma.encounterDiagnosis.findMany.mockResolvedValue(list);
+
+      const saved = await service.update('encounter-1', { diagnoses: list });
+
+      expect(prisma.encounter.update).toHaveBeenCalledWith({
+        where: open,
+        data: {},
+        include: { diagnoses: true },
+      });
+      expect(prisma.encounterDiagnosis.deleteMany).toHaveBeenCalledWith({
+        where: { encounterId: 'encounter-1' },
+      });
+      expect(prisma.encounterDiagnosis.createMany).toHaveBeenCalledWith({
+        data: list.map((diagnosis) => ({
+          encounterId: 'encounter-1',
+          ...diagnosis,
+        })),
+      });
+      const order = [
+        prisma.$queryRaw.mock.invocationCallOrder[0],
+        prisma.$queryRaw.mock.invocationCallOrder[1],
+        prisma.encounter.update.mock.invocationCallOrder[0],
+        prisma.encounterDiagnosis.deleteMany.mock.invocationCallOrder[0],
+        prisma.encounterDiagnosis.createMany.mock.invocationCallOrder[0],
+        prisma.encounterDiagnosis.findMany.mock.invocationCallOrder[0],
+      ];
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      const [, rowLock] = prisma.$queryRaw.mock.calls as unknown as [
+        unknown,
+        [TemplateStringsArray],
+      ];
+      expect(rowLock[0].join('?')).toMatch(
+        /FROM "Encounter" WHERE "id" = \? FOR NO KEY UPDATE/,
+      );
+      expect(saved.diagnoses.map((diagnosis) => diagnosis.code)).toEqual([
+        'E11.9',
+        'K30',
+      ]);
+    });
+
+    it('clears the list with an empty one, writing no row', async () => {
+      ownedBy();
+      prisma.encounter.update.mockResolvedValue(encounter);
+      prisma.encounterDiagnosis.findMany.mockResolvedValue([]);
+
+      const saved = await service.update('encounter-1', { diagnoses: [] });
+
+      expect(prisma.encounterDiagnosis.deleteMany).toHaveBeenCalledTimes(1);
+      expect(prisma.encounterDiagnosis.createMany).not.toHaveBeenCalled();
+      expect(saved.diagnoses).toEqual([]);
+    });
+
+    it('does not touch the diagnoses, nor lock the encounter row, when the edit does not send them', async () => {
+      ownedBy();
+      prisma.encounter.update.mockResolvedValue(encounter);
+
+      await service.update('encounter-1', { soapPlan: 'Rest' });
+
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(prisma.encounterDiagnosis.deleteMany).not.toHaveBeenCalled();
+      expect(prisma.encounterDiagnosis.createMany).not.toHaveBeenCalled();
+      expect(prisma.encounterDiagnosis.findMany).not.toHaveBeenCalled();
+    });
+
+    it('keeps the diagnoses of a completed encounter: the guarded write finds no row and nothing else runs', async () => {
+      ownedBy();
+      prisma.encounter.update.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('No record', {
+          code: 'P2025',
+          clientVersion: 'test',
+        }),
+      );
+      prisma.encounter.findUnique.mockResolvedValueOnce({
+        status: EncounterStatus.COMPLETED,
+      });
+
+      await expect(
+        service.update('encounter-1', { diagnoses: list }),
+      ).rejects.toMatchObject({ response: { code: 'ENCOUNTER_COMPLETED' } });
+      expect(prisma.encounterDiagnosis.deleteMany).not.toHaveBeenCalled();
+      expect(prisma.encounterDiagnosis.createMany).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 PATIENT_PASSIVE and writes no diagnosis for a passive patient', async () => {
+      ownedBy();
+      prisma.$queryRaw.mockResolvedValue([{ status: 'PASSIVE' }]);
+
+      await expect(
+        service.update('encounter-1', { diagnoses: list }),
+      ).rejects.toMatchObject({ response: { code: 'PATIENT_PASSIVE' } });
+      expect(prisma.encounter.update).not.toHaveBeenCalled();
+      expect(prisma.encounterDiagnosis.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('lists each encounter of the history with its diagnoses named', async () => {
+      prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
+      prisma.encounter.findMany.mockResolvedValue([
+        { ...encounter, diagnoses: list },
+        encounter,
+      ]);
+      prisma.encounter.count.mockResolvedValue(2);
+
+      const page = await service.listForPatient('patient-1');
+
+      expect(page.items.map((item) => item.diagnoses.length)).toEqual([2, 0]);
+      expect(page.items[0].diagnoses[0]).toEqual({
+        code: 'E11.9',
+        name: 'Diabetes mellitus tipo 2, sin complicaciones',
+        isPrincipal: true,
+      });
     });
   });
 });

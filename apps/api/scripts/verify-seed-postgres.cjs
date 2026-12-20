@@ -15,6 +15,7 @@ const TABLES = [
   'Patient',
   'Appointment',
   'Encounter',
+  'EncounterDiagnosis',
   'Medication',
   'Batch',
   'Prescription',
@@ -107,6 +108,11 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
 
   assert.equal(await runSeed(args), completed);
   const first = await snapshot(psql);
+  const principalCodes = new Set(
+    plan.encounterDiagnoses
+      .filter((diagnosis) => diagnosis.isPrincipal)
+      .map((diagnosis) => diagnosis.code),
+  ).size;
   const stock = plan.batches.reduce((sum, batch) => sum + batch.stock, 0);
   const delivered = plan.dispenses.reduce(
     (sum, item) => sum + item.quantity,
@@ -117,6 +123,7 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
     Patient: counts.patients,
     Appointment: counts.appointments,
     Encounter: counts.encounters,
+    EncounterDiagnosis: plan.encounterDiagnoses.length,
     Medication: counts.medications,
     Batch: counts.batches,
     Prescription: counts.prescriptions,
@@ -144,9 +151,15 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
       AND (SELECT count(*) FROM "Patient" WHERE "gestationalWeeksAtBirth" IS NOT NULL AND "gestationalWeeksAtBirth" < 37) > 0
       AND (SELECT count(*) FROM "Patient" WHERE "gestationalWeeksAtBirth" >= 37) > 0
       AND (SELECT count(*) FROM "Patient" WHERE "gestationalWeeksAtBirth" IS NULL) > 0
-      AND (SELECT count(*) FROM "Patient" WHERE ("gestationalWeeksAtBirth" IS NULL) <> ("gestationalDaysAtBirth" IS NULL)) = 0`),
+      AND (SELECT count(*) FROM "Patient" WHERE ("gestationalWeeksAtBirth" IS NULL) <> ("gestationalDaysAtBirth" IS NULL)) = 0
+      AND NOT EXISTS (SELECT 1 FROM "Encounter" e WHERE (SELECT count(*) FROM "EncounterDiagnosis" d WHERE d."encounterId" = e."id" AND d."isPrincipal") <> 1)
+      AND NOT EXISTS (SELECT 1 FROM "EncounterDiagnosis" d LEFT JOIN "Encounter" e ON e."id" = d."encounterId" WHERE e."id" IS NULL)
+      AND (SELECT count(*) FROM "EncounterDiagnosis" WHERE NOT "isPrincipal") > 0
+      AND (SELECT count(*) FROM "EncounterDiagnosis" WHERE NOT "isPrincipal") < (SELECT count(*) FROM "Encounter")
+      AND NOT EXISTS (SELECT 1 FROM "Encounter" e JOIN "EncounterDiagnosis" d ON d."encounterId" = e."id" AND d."isPrincipal" GROUP BY e."soapAssessment" HAVING count(DISTINCT d."code") > 1)
+      AND (SELECT count(DISTINCT d."code") FROM "EncounterDiagnosis" d WHERE d."isPrincipal") = ${principalCodes}`),
     't',
-    'every patient and family simulated, appointments of the named account, encounters matching their live appointment, items delivered whole, no negative stock, every patient with a previsión and all five present, a gestational age on some (premature and term) and both numbers or neither',
+    'every patient and family simulated, appointments of the named account, encounters matching their live appointment, items delivered whole, no negative stock, every patient with a previsión and all five present, a gestational age on some (premature and term) and both numbers or neither, every encounter with exactly one principal diagnosis (the same code for the same assessment, as many codes as the plan has) and some with a secondary, none without its encounter',
   );
 
   assert.equal(
@@ -172,7 +185,7 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
     'a refused run must write nothing',
   );
 
-  return `SEED_SUITE_PASSED families=${first.Family} patients=${first.Patient} appointments=${first.Appointment} encounters=${first.Encounter} prescriptions=${first.Prescription} dispensings=${first.PrescriptionDispensing} runs=2 refusals=4`;
+  return `SEED_SUITE_PASSED families=${first.Family} patients=${first.Patient} appointments=${first.Appointment} encounters=${first.Encounter} diagnoses=${first.EncounterDiagnosis} prescriptions=${first.Prescription} dispensings=${first.PrescriptionDispensing} runs=2 refusals=4`;
 }
 
 module.exports = { verifySeed };
