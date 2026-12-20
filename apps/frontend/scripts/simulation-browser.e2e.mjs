@@ -1798,6 +1798,11 @@ try {
       'Riesgo G2 · 2 condiciones crónicas activas: Diabetes mellitus tipo 2, sin complicaciones, Hipertensión esencial (primaria)';
     const RISK_G1_DIABETES =
       'Riesgo G1 · 1 condición crónica activa: Diabetes mellitus tipo 2, sin complicaciones';
+    // The GES mark of an active problem that matches a guarantee (a practice
+    // subset, computed by the API from the code and the age today).
+    const GES_HYPERTENSION =
+      'Garantía GES: Hipertensión arterial primaria o esencial en personas de 15 años y más';
+    const GES_DIABETES = 'Garantía GES: Diabetes mellitus tipo 2';
     const problemsOf = async () =>
       JSON.parse(
         await evalInPage(`(async () => {
@@ -1835,6 +1840,8 @@ try {
       'Agregar problema de salud',
       RISK_G0,
     );
+    if (await text('Garantía GES'))
+      throw new Error('A patient with no problems shows a GES guarantee');
     await openProblemForm();
     await click('Agregar problema');
     await seen(
@@ -1862,7 +1869,12 @@ try {
       PROBLEM_I10,
       'Desde 01-03-2024',
       RISK_G1_HYPERTENSION,
+      GES_HYPERTENSION,
     );
+    if (await text(GES_DIABETES))
+      throw new Error(
+        'A guarantee shows for a problem the patient does not have',
+      );
     const afterFirst = await problemsOf();
     if (
       afterFirst.length !== 1 ||
@@ -1902,6 +1914,8 @@ try {
       'the second problem',
       `Desde ${chileToday.split('-').reverse().join('-')}`,
       RISK_G2,
+      GES_HYPERTENSION,
+      GES_DIABETES,
     );
     const afterSecond = await problemsOf();
     if (
@@ -1935,6 +1949,12 @@ try {
     );
     if (await text('Riesgo G2'))
       throw new Error('The risk still counts a resolved problem');
+    // The guarantee goes with the problem that was resolved; the other keeps it.
+    await seen('the guarantee of the other problem kept', GES_DIABETES);
+    await until(
+      settled(async () => !(await text(GES_HYPERTENSION))),
+      'the guarantee of the resolved problem to disappear',
+    );
     const afterResolve = await problemsOf();
     const stored = Object.fromEntries(
       afterResolve.map((problem) => [problem.code, problem]),
@@ -1985,7 +2005,12 @@ try {
       'Resueltos',
       PROBLEM_I10,
       RISK_G1_DIABETES,
+      GES_DIABETES,
     );
+    if (await text(GES_HYPERTENSION))
+      throw new Error(
+        'The passive sheet shows the guarantee of a resolved problem',
+      );
     if (
       (await hasSelector('button[aria-label^="Resolver "]')) ||
       (await evalInPage(

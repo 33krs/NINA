@@ -4,9 +4,9 @@ A patient has a list of **health problems**: CIE-10 conditions that are **active
 
 A problem uses the same practice catalog as the encounter diagnoses (`apps/api/src/modules/encounters/diagnosis-catalog.ts`), which is a subset of frequent primary-care codes, not the whole classification.
 
-The patient also has a G0-G3 risk derived from the active problems (see [Risk](#risk)).
+The patient also has a G0-G3 risk derived from the active problems (see [Risk](#risk)). The active problems that match a GES guarantee are marked (see [GES](#ges)).
 
-Out of scope: the official MINSAL stratification, GES, REM, automatic problems from encounter diagnoses, editing the code or the start day of a problem, reactivating a resolved problem and deleting a problem.
+Out of scope: the official MINSAL stratification, the full GES list, REM, automatic problems from encounter diagnoses, editing the code or the start day of a problem, reactivating a resolved problem and deleting a problem.
 
 ## What the database guarantees
 
@@ -76,9 +76,29 @@ The chronic codes are also an assumption, a practice choice (`CHRONIC_CODES` in 
 
 `conditions` lists the counted problems as `{ "code", "name" }`, ordered by code. Only the clinical roles can read it; an unknown or real patient answers 404 `PATIENT_NOT_FOUND`, a malformed id 400, and a **passive** patient can be read. The read takes no lock, so a passivation in flight never holds it back. No existing answer changed: `GET /patients/:id` does not carry the level.
 
+## GES
+
+`GET /patients/:patientId/ges` answers `{ "data": { "guarantees": [{ "code", "name", "gesProblem" }] } }`: the **GES** (_Garantías Explícitas en Salud_) problems that the **active** problems of the patient match, computed when it is read. Nothing is stored, and resolving or adding a problem changes the answer on the next read. A resolved problem never carries a guarantee. `name` is the diagnosis and `gesProblem` the GES problem it matches; the list is ordered by code.
+
+**ASSUMPTION.** The mapping is a practice subset, **not** the official list of GES problems (87 after the decree of September 2022, 90 in a more recent report), and it carries no GES numbers. The names paraphrase the decree and must be checked against the current one before any real use. Only what the sources found confirm is mapped (`GES_PROBLEMS` in `apps/api/src/modules/health-problems/ges.ts`):
+
+| Code    | GES problem                                                                           | From age         |
+| ------- | ------------------------------------------------------------------------------------- | ---------------- |
+| `I10`   | Hipertensión arterial primaria o esencial en personas de 15 años y más                | 15               |
+| `E11.9` | Diabetes mellitus tipo 2                                                              | no limit modeled |
+| `F32.0` | Depresión en personas de 15 años y más                                                | 15               |
+| `E03.9` | Hipotiroidismo en personas de 15 años y más                                           | 15               |
+| `J18.9` | Neumonía adquirida en la comunidad de manejo ambulatorio en personas de 65 años y más | 65               |
+
+Asthma (`J45.9`) and COPD (`J44.9`) are **not** mapped: their criteria (severity and age) could not be confirmed. Every other code has no guarantee. The pneumonia assumes outpatient care, since the practice is primary care. Sources consulted: the GES decrees of the Biblioteca del Congreso Nacional (for example [Decreto 22 de 2019](https://www.bcn.cl/leychile/Navegar?idNorma=1135882) and [Decreto 29 de 2026](https://www.bcn.cl/leychile/navegar?idNorma=1220430)) and the [Listado de Prestaciones Específico](https://diprece.minsal.cl/wrdprss_minsal/wp-content/uploads/2018/03/Lep_incluye-Decreto-8-de-2018.pdf) of the Ministerio de Salud.
+
+The age is the full years of the patient **today on a Chile clock**, counted from the date of birth. Not modeled: the guaranteed times and deadlines, a suspicion versus a confirmed diagnosis, financial protection and the coverage by insurance (FONASA, ISAPRE).
+
+Only the clinical roles can read it; an unknown or real patient answers 404 `PATIENT_NOT_FOUND`, a malformed id 400, and a **passive** patient can be read. The read takes no lock, so a passivation in flight never holds it back. No existing answer changed: the problem list does not carry the guarantee. On the patient sheet every **active** problem that has a guarantee shows a `GES` mark and the line `Garantía GES: <GES problem>`; a resolved problem and a problem with no guarantee show nothing, and a passive sheet shows it too. The guarantees are read with their own query under the problems, so adding or resolving a problem refreshes them.
+
 ## How it is proven
 
-Besides the unit, HTTP and real PostgreSQL specs, the real-browser suite (`node apps/api/scripts/verify-odontogram-postgres.cjs --suite=simulation-real`, which needs the API and the static frontend built) walks the whole flow on a patient against the real API and PostgreSQL 15: the form asks for a diagnosis; a future day and a day before the birth are refused before anything is sent; a problem is added with a chosen day and another with none (today in Chile); the same code again is refused while active; a resolution before the start is refused and an empty day resolves it today; the resolved problem moves to the history; a form left open while the patient is passivated is refused and stores nothing; the passive sheet shows the problems with no button to add or resolve; reactivating gives the buttons back. The risk line follows each step: G0 with no problems, G1 after the first chronic one, G2 after the second, G1 again after resolving one (a resolved problem does not count), also on the passive sheet. That an acute code adds nothing is proven against the API and PostgreSQL (`health-problems-http.db.spec.ts`), not in the browser. The runner then reads the rows back in SQL: exactly two problems, the resolved one with its author and both days, the active one with none of the resolution fields.
+Besides the unit, HTTP and real PostgreSQL specs, the real-browser suite (`node apps/api/scripts/verify-odontogram-postgres.cjs --suite=simulation-real`, which needs the API and the static frontend built) walks the whole flow on a patient against the real API and PostgreSQL 15: the form asks for a diagnosis; a future day and a day before the birth are refused before anything is sent; a problem is added with a chosen day and another with none (today in Chile); the same code again is refused while active; a resolution before the start is refused and an empty day resolves it today; the resolved problem moves to the history; a form left open while the patient is passivated is refused and stores nothing; the passive sheet shows the problems with no button to add or resolve; reactivating gives the buttons back. The risk line follows each step: G0 with no problems, G1 after the first chronic one, G2 after the second, G1 again after resolving one (a resolved problem does not count), also on the passive sheet. The GES mark follows too: none with no problems, the hypertension and the type 2 diabetes guarantees after each is added, only the diabetes one after the hypertension is resolved, and the diabetes one on the passive sheet. The age limits (15 and 65 years, on the birthday) are proven against the API and PostgreSQL (`health-problems-http.db.spec.ts`), since the practice patient of the browser is an adult. That an acute code adds nothing is proven against the API and PostgreSQL (`health-problems-http.db.spec.ts`), not in the browser. The runner then reads the rows back in SQL: exactly two problems, the resolved one with its author and both days, the active one with none of the resolution fields.
 
 The seed does not create problems: they are loaded by hand, like in a real record.
 

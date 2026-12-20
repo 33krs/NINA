@@ -90,6 +90,9 @@ export const queryKeys = {
     /** The risk derived from the problems: under `all`, so it refreshes with them. */
     risk: (patientId: string) =>
       [...patientDetail(patientId), 'health-problems', 'risk'] as const,
+    /** The GES guarantees of the active problems: under `all`, so they refresh with them. */
+    ges: (patientId: string) =>
+      [...patientDetail(patientId), 'health-problems', 'ges'] as const,
   },
   appointments: {
     all: APPOINTMENTS,
