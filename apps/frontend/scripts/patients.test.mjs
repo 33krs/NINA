@@ -9,6 +9,8 @@ import {
   patientsPath,
   EMPTY_PATIENT_FORM,
   IDENTIFICATION_OPTIONS,
+  motherOptionLabel,
+  motherSearchParams,
   patientIdentification,
   SEX_OPTIONS,
   sexLabel,
@@ -455,5 +457,36 @@ test('a repeated foreign document and a refused mother have their own messages',
   assert.equal(
     createPatientFailureMessage(apiError(400, 'INVALID_MOTHER_REFERENCE')),
     'La madre elegida no es un paciente simulado registrado.',
+  );
+});
+
+test('the mother of a newborn is searched among active and passive patients', () => {
+  assert.deepEqual(motherSearchParams('  ana  '), {
+    search: 'ana',
+    status: 'ALL',
+  });
+  assert.equal(
+    patientsPath(motherSearchParams('ana')),
+    '/patients?search=ana&status=ALL',
+  );
+});
+
+test('a passive mother is offered, and marked as passive', () => {
+  const mother = {
+    firstName: 'Ana',
+    lastName: 'Pérez',
+    identificationType: 'RUN',
+    rut: '11.111.111-1',
+    motherId: null,
+    foreignDocumentNumber: null,
+    foreignDocumentCountry: null,
+  };
+  assert.equal(
+    motherOptionLabel({ ...mother, status: 'ACTIVE' }),
+    'Pérez, Ana · RUT 11.111.111-1',
+  );
+  assert.equal(
+    motherOptionLabel({ ...mother, status: 'PASSIVE' }),
+    'Pérez, Ana · RUT 11.111.111-1 · Pasivo',
   );
 });
