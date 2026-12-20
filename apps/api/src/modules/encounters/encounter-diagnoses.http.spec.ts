@@ -183,4 +183,55 @@ describe('encounter diagnoses refused over HTTP', () => {
       expect(result.status).toBe(400);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+
+  describe('completing an encounter with no diagnosis', () => {
+    const NEEDED =
+      'diagnoses must have at least one entry to complete the encounter';
+    const complete = (method: 'POST' | 'PATCH', diagnoses?: unknown) =>
+      method === 'POST'
+        ? send('POST', '/encounters', {
+            appointmentId: APPOINTMENT,
+            status: 'COMPLETED',
+            ...(diagnoses === undefined ? {} : { diagnoses }),
+          })
+        : send('PATCH', `/encounters/${ENCOUNTER}`, {
+            status: 'COMPLETED',
+            diagnoses,
+          });
+
+    const REFUSED: Array<[string, 'POST' | 'PATCH', unknown]> = [
+      ['creates with no list', 'POST', undefined],
+      ['creates with an empty list', 'POST', []],
+      ['edits with an empty list', 'PATCH', []],
+    ];
+    it.each(REFUSED)(
+      'refuses with 400 a completed encounter that %s, before any database access',
+      async (_name, method, diagnoses) => {
+        const result = await complete(method, diagnoses);
+
+        expect(result.status).toBe(400);
+        expect(result.body.error).toEqual({
+          statusCode: 400,
+          code: 'VALIDATION_FAILED',
+          message: NEEDED,
+          details: [{ field: 'diagnoses', message: NEEDED }],
+        });
+        expect(prisma.appointment.findUnique).not.toHaveBeenCalled();
+        expect(prisma.encounter.findUnique).not.toHaveBeenCalled();
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+      },
+    );
+
+    it('keeps the other rules of the list first: a bad list is told as that, not as an empty one', async () => {
+      const result = await complete('POST', [secondary('I10')]);
+
+      expect(result.status).toBe(400);
+      expect(result.body.error?.details?.map((detail) => detail.field)).toEqual(
+        ['diagnoses'],
+      );
+      expect(result.body.error).toMatchObject({
+        message: 'diagnoses must have exactly one principal diagnosis',
+      });
+    });
+  });
 });

@@ -9,9 +9,11 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { ApiErrorCode, apiError } from '../../common/api-error';
 import { lockActivePatient } from '../../patients/patient-write-lock';
 import { paginated } from '../../common/paginated';
+import type { ValidationDetail } from '../../common/validation-exception';
 import { CreateEncounterDto } from './create-encounter.dto';
 import { UpdateEncounterDto } from './update-encounter.dto';
 import {
+  completionViolations,
   diagnosesView,
   diagnosisViolations,
   type DiagnosisInput,
@@ -38,14 +40,18 @@ function isRecordedAppointment(error: unknown): boolean {
   );
 }
 
-/** Refuses a list of diagnoses that breaks the rules, before anything is read or written. */
-function checkDiagnoses(diagnoses: readonly DiagnosisInput[] | undefined) {
-  const violations = diagnosisViolations(diagnoses);
+/** Answers 400 with the validation shape of the API when there is anything wrong. */
+function refuse(violations: readonly ValidationDetail[]) {
   if (violations.length)
     throw new BadRequestException({
       message: violations.map((violation) => violation.message),
       details: violations,
     });
+}
+
+/** Refuses a list of diagnoses that breaks the rules, before anything is read or written. */
+function checkDiagnoses(diagnoses: readonly DiagnosisInput[] | undefined) {
+  refuse(diagnosisViolations(diagnoses));
 }
 
 /** An encounter as the API answers it: its diagnoses, named and ordered. */
@@ -70,6 +76,8 @@ export class EncountersService {
 
   async create(input: CreateEncounterDto) {
     checkDiagnoses(input.diagnoses);
+    // A completed encounter is frozen: it is born with its diagnosis or not at all.
+    refuse(completionViolations(input.status, input.diagnoses));
     const appointment = await this.prisma.appointment.findUnique({
       where: { id: input.appointmentId },
       select: {
@@ -199,6 +207,9 @@ export class EncountersService {
   async update(id: string, input: UpdateEncounterDto) {
     const { diagnoses, ...fields } = input;
     checkDiagnoses(diagnoses);
+    // A list sent is known now; one not sent is read below, from the write.
+    if (diagnoses !== undefined)
+      refuse(completionViolations(fields.status, diagnoses));
     const notFound = () =>
       new NotFoundException(
         apiError(ApiErrorCode.ENCOUNTER_NOT_FOUND, 'Encounter not found'),
@@ -226,7 +237,14 @@ export class EncountersService {
           data: fields,
           include: { diagnoses: true },
         });
-        if (diagnoses === undefined) return withDiagnoses(updated);
+        if (diagnoses === undefined) {
+          // Completing with no list sent: the diagnoses the encounter already
+          // has. They come with the write, read after it took the row lock, so
+          // a replacement of the list that is in flight is waited for, and the
+          // error rolls the transaction back: the status stays as it was.
+          refuse(completionViolations(fields.status, updated.diagnoses));
+          return withDiagnoses(updated);
+        }
         await tx.encounterDiagnosis.deleteMany({ where: { encounterId: id } });
         if (diagnoses.length)
           await tx.encounterDiagnosis.createMany({

@@ -405,8 +405,14 @@ read or written. The diagnoses follow the encounter's rules: a completed
 encounter answers 409 `ENCOUNTER_COMPLETED` and a passive patient 409
 `PATIENT_PASSIVE`, with the list unchanged. Replacing is one transaction under the
 patient row lock and a lock on the encounter row, so two replacements of the same
-encounter run one after the other. The catalog, the database guarantees and the
-rollback are in `docs/encounter-diagnosis.md`.
+encounter run one after the other. **Completing needs a diagnosis:** a write
+that leaves an encounter `COMPLETED` (`POST /encounters` or `PATCH /encounters/:id`
+with `status: "COMPLETED"`) must leave it with at least one diagnosis, the list
+it sends or, when it sends none, the ones the encounter already has; otherwise it
+answers 400 `VALIDATION_FAILED` on `diagnoses` and writes nothing. Completed
+encounters that have none (recorded before the rule) are left as they are. The
+catalog, the database guarantees and the rollback are in
+`docs/encounter-diagnosis.md`.
 
 **Appointment calendar.** `GET /appointments?professionalId=&from=&to=` returns the
 appointments of one professional as `{ "data": [...] }`, earliest `startTime`

@@ -1,3 +1,4 @@
+import { EncounterStatus } from '@prisma/client';
 import type { ValidationDetail } from '../../common/validation-exception';
 import { diagnosisByCode } from './diagnosis-catalog';
 
@@ -54,6 +55,29 @@ export function diagnosisViolations(
       message: 'diagnoses must have exactly one principal diagnosis',
     });
   return violations;
+}
+
+/**
+ * What a write that leaves an encounter COMPLETED must carry: at least one
+ * diagnosis (docs/encounter-diagnosis.md). A list not sent counts as none, so
+ * the caller asks only when the diagnoses the encounter will have are known:
+ * the list of a create or of an edit that sends one, and the stored ones for
+ * an edit that does not. Whether the entries are well formed is
+ * `diagnosisViolations`. Any other status, or no status, asks nothing.
+ */
+export function completionViolations(
+  status: EncounterStatus | undefined,
+  diagnoses: readonly DiagnosisInput[] | undefined,
+): ValidationDetail[] {
+  if (status !== EncounterStatus.COMPLETED || (diagnoses?.length ?? 0) > 0)
+    return [];
+  return [
+    {
+      field: 'diagnoses',
+      message:
+        'diagnoses must have at least one entry to complete the encounter',
+    },
+  ];
 }
 
 /**

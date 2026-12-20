@@ -51,6 +51,14 @@ suite('encounter edit guard against a real database', () => {
         soapPlan,
       },
     });
+  /** An open encounter that already has its diagnosis: completing needs one. */
+  const diagnosed = async (patientId: string, status: EncounterStatus) => {
+    const encounter = await open(patientId, status);
+    await prisma.encounterDiagnosis.create({
+      data: { encounterId: encounter.id, code: 'I10', isPrincipal: true },
+    });
+    return encounter;
+  };
   const row = (id: string) =>
     prisma.encounter.findUniqueOrThrow({ where: { id } });
   const failure = async (action: () => Promise<unknown>) =>
@@ -90,7 +98,7 @@ suite('encounter edit guard against a real database', () => {
   it.each(['SCHEDULED', 'IN_PROGRESS'] as const)(
     'edits the note and the status of a %s encounter of a simulated patient',
     async (status) => {
-      const encounter = await open(simulatedId, status);
+      const encounter = await diagnosed(simulatedId, status);
 
       const updated = await service.update(encounter.id, {
         soapPlan: 'Rest',
@@ -101,8 +109,18 @@ suite('encounter edit guard against a real database', () => {
         id: encounter.id,
         soapPlan: 'Rest',
         status: 'COMPLETED',
+        diagnoses: [
+          {
+            code: 'I10',
+            name: 'Hipertensión esencial (primaria)',
+            isPrincipal: true,
+          },
+        ],
       });
-      expect(await row(encounter.id)).toEqual(withoutDiagnoses(updated));
+      expect(await row(encounter.id)).toEqual(
+        // The stored row has no `diagnoses`: the answer carries them besides it.
+        { ...updated, diagnoses: undefined },
+      );
     },
   );
 
@@ -213,7 +231,7 @@ suite('encounter edit guard against a real database', () => {
     const rounds = 100;
     let refused = 0;
     for (let round = 0; round < rounds; round++) {
-      const encounter = await open(simulatedId, 'IN_PROGRESS');
+      const encounter = await diagnosed(simulatedId, 'IN_PROGRESS');
       const [edit, completion] = await Promise.allSettled([
         service.update(encounter.id, { soapPlan: 'edit' }),
         service.update(encounter.id, {

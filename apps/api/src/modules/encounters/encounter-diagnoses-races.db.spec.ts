@@ -302,4 +302,123 @@ suite('encounter diagnoses under concurrency against a real database', () => {
     expect(result.body.error?.code).toBe('PATIENT_PASSIVE');
     expect(await prisma.encounter.count({ where: { appointmentId } })).toBe(0);
   });
+
+  /** Holds the row of an encounter and a clear of its list open (not committed) while `during` runs. */
+  const withClearInFlight = async <T>(
+    encounterId: string,
+    during: () => Promise<T>,
+  ) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started!: () => void;
+    const open = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const clearing = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "Encounter" WHERE "id" = ${encounterId} FOR NO KEY UPDATE`;
+        await tx.$executeRaw`DELETE FROM "EncounterDiagnosis" WHERE "encounterId" = ${encounterId}`;
+        started();
+        await held;
+      },
+      { timeout: 20_000 },
+    );
+    await open;
+    let settled = false;
+    const pending = during().then((result) => {
+      settled = true;
+      return result;
+    });
+    await delay(600);
+    const waited = !settled;
+    release();
+    await clearing;
+    return { waited, result: await pending };
+  };
+
+  it('waits for a clear of the list in flight and then refuses to complete: the encounter stays open', async () => {
+    const created = await encounter([principal('I10')]);
+
+    const { waited, result } = await withClearInFlight(created.id, () =>
+      edit(created.id, { status: 'COMPLETED' }),
+    );
+
+    expect(waited).toBe(true);
+    expect(result.status).toBe(400);
+    expect(result.body.error).toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(await rows(created.id)).toEqual([]);
+    const row = await prisma.encounter.findUniqueOrThrow({
+      where: { id: created.id },
+    });
+    expect(row.status).toBe('IN_PROGRESS');
+  });
+
+  it('never leaves a completed encounter with no diagnosis when a completion races a clear of the list', async () => {
+    const anomalies: unknown[] = [];
+    for (let round = 0; round < 25; round++) {
+      const created = await encounter([principal('I10')]);
+      const [completing, clearing] = await Promise.all([
+        edit(created.id, { status: 'COMPLETED' }),
+        edit(created.id, { diagnoses: [] }),
+      ]);
+      const row = await prisma.encounter.findUniqueOrThrow({
+        where: { id: created.id },
+      });
+      const kept = await rows(created.id);
+      // Either the completion won (200) and the clear finds it completed (409),
+      // or the clear won (200) and the completion is refused (400).
+      const ok =
+        (completing.status === 200 &&
+          clearing.status === 409 &&
+          row.status === 'COMPLETED' &&
+          kept.length === 1) ||
+        (completing.status === 400 &&
+          clearing.status === 200 &&
+          row.status === 'IN_PROGRESS' &&
+          kept.length === 0);
+      if (!ok)
+        anomalies.push({
+          completing: completing.status,
+          clearing: clearing.status,
+          status: row.status,
+          kept,
+        });
+    }
+
+    expect(anomalies).toEqual([]);
+  });
+
+  it('completes with the list a racing replacement wrote, never with a mixed one', async () => {
+    const anomalies: unknown[] = [];
+    for (let round = 0; round < 20; round++) {
+      const created = await encounter([principal('J00')]);
+      const [completing, replacing] = await Promise.all([
+        edit(created.id, { status: 'COMPLETED' }),
+        edit(created.id, { diagnoses: [principal('K30')] }),
+      ]);
+      const kept = await rows(created.id);
+      const row = await prisma.encounter.findUniqueOrThrow({
+        where: { id: created.id },
+      });
+      const ok =
+        row.status === 'COMPLETED' &&
+        completing.status === 200 &&
+        ((replacing.status === 200 &&
+          kept.length === 1 &&
+          kept[0][0] === 'K30') ||
+          (replacing.status === 409 &&
+            kept.length === 1 &&
+            kept[0][0] === 'J00'));
+      if (!ok)
+        anomalies.push({
+          completing: completing.status,
+          replacing: replacing.status,
+          kept,
+        });
+    }
+
+    expect(anomalies).toEqual([]);
+  });
 });
