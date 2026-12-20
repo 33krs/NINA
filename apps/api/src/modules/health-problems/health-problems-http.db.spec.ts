@@ -576,5 +576,120 @@ suite('health problems over HTTP against a real database', () => {
       expect(result.body.error?.code).toBe('PATIENT_PASSIVE');
       expect(await stored(problem.body.data!.id)).toBe(before);
     });
+
+    /**
+     * The other direction: a write that holds the patient lock while it waits on
+     * something else keeps a passivation waiting, and the passivation then
+     * lands after the write instead of overtaking it.
+     */
+    const passivationWaitsFor = async (
+      patientToPassivate: string,
+      blocker: () => Promise<{ release: () => void; done: Promise<unknown> }>,
+      write: () => Promise<{ status: number }>,
+    ) => {
+      const { release, done } = await blocker();
+      let writeSettled = false;
+      const writing = write().then((result) => {
+        writeSettled = true;
+        return result;
+      });
+      await delay(300);
+      let passivated = false;
+      const passivating = passivate(patientToPassivate).then(() => {
+        passivated = true;
+      });
+      await delay(700);
+      const heldBack = !writeSettled && !passivated;
+      release();
+      await done;
+      const result = await writing;
+      await passivating;
+      return { heldBack, result };
+    };
+    const statusOf = async (id: string) =>
+      (await prisma.patient.findUniqueOrThrow({ where: { id } })).status;
+
+    it('holds a passivation back while an add waits on the unique index, and the add lands first', async () => {
+      const racing = await patient();
+      const blocker = async () => {
+        let release!: () => void;
+        const held = new Promise<void>((done) => {
+          release = done;
+        });
+        let started!: () => void;
+        const open = new Promise<void>((done) => {
+          started = done;
+        });
+        // An uncommitted ACTIVE row of the same code: the add blocks on it.
+        const done = prisma
+          .$transaction(
+            async (tx) => {
+              await tx.$executeRaw`INSERT INTO "HealthProblem" ("id", "patientId", "code", "status", "startedOn", "recordedById") VALUES (${randomUUID()}::uuid, ${racing}::uuid, 'I10', 'ACTIVE'::"HealthProblemStatus", '2020-01-01', ${userId}::uuid)`;
+              started();
+              await held;
+              throw new Error('roll the blocker back');
+            },
+            { timeout: 20_000 },
+          )
+          .catch((error: Error) => {
+            if (error.message !== 'roll the blocker back') throw error;
+          });
+        // A blocker that failed to set up fails the test now, not at its timeout.
+        await Promise.race([open, done]);
+        return { release, done };
+      };
+
+      const { heldBack, result } = await passivationWaitsFor(
+        racing,
+        blocker,
+        () => add(racing, { code: 'I10', startedOn: '2026-01-01' }),
+      );
+
+      expect(heldBack).toBe(true);
+      expect(result.status).toBe(201);
+      expect(await rows(racing)).toEqual([['I10', 'ACTIVE']]);
+      expect(await statusOf(racing)).toBe('PASSIVE');
+    });
+
+    it('holds a passivation back while a resolution waits on the problem row, and the resolution lands first', async () => {
+      const racing = await patient();
+      const problem = await add(racing, {
+        code: 'I10',
+        startedOn: '2026-01-01',
+      });
+      const problemId = problem.body.data!.id;
+      const blocker = async () => {
+        let release!: () => void;
+        const held = new Promise<void>((done) => {
+          release = done;
+        });
+        let started!: () => void;
+        const open = new Promise<void>((done) => {
+          started = done;
+        });
+        // The problem row locked by someone else: the resolution blocks on it.
+        const done = prisma.$transaction(
+          async (tx) => {
+            await tx.$queryRaw`SELECT 1 FROM "HealthProblem" WHERE "id" = ${problemId} FOR UPDATE`;
+            started();
+            await held;
+          },
+          { timeout: 20_000 },
+        );
+        await Promise.race([open, done]);
+        return { release, done };
+      };
+
+      const { heldBack, result } = await passivationWaitsFor(
+        racing,
+        blocker,
+        () => resolve(racing, problemId, { resolvedOn: '2026-02-01' }),
+      );
+
+      expect(heldBack).toBe(true);
+      expect(result.status).toBe(200);
+      expect(await rows(racing)).toEqual([['I10', 'RESOLVED']]);
+      expect(await statusOf(racing)).toBe('PASSIVE');
+    });
   });
 });
