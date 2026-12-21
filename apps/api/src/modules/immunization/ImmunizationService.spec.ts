@@ -132,6 +132,7 @@ describe('ImmunizationService', () => {
     const patientRow = {
       dateOfBirth: new Date('2026-01-15T00:00:00.000Z'),
       gestationalWeeksAtBirth: 34,
+      birthWeightGrams: null as number | null,
     };
     const dose = (
       schedule: Awaited<ReturnType<typeof service.scheduleOf>>,
@@ -152,7 +153,11 @@ describe('ImmunizationService', () => {
 
       expect(findUnique).toHaveBeenCalledWith({
         where: { id: PATIENT, isSimulated: true },
-        select: { dateOfBirth: true, gestationalWeeksAtBirth: true },
+        select: {
+          dateOfBirth: true,
+          gestationalWeeksAtBirth: true,
+          birthWeightGrams: true,
+        },
       });
       expect(findMany).toHaveBeenCalledWith({
         where: { patientId: PATIENT },
@@ -167,6 +172,19 @@ describe('ImmunizationService', () => {
         administeredOn: '2026-01-16',
       });
       expect(dose(schedule, 'PCV', 3)).toMatchObject({ ageMonths: 6 });
+    });
+
+    it('passes the birth weight of the patient to the calendar: the BCG waits under 2000 g', async () => {
+      findMany.mockResolvedValue([]);
+      const today = new Date('2026-03-20T15:00:00.000Z');
+
+      findUnique.mockResolvedValue({ ...patientRow, birthWeightGrams: 1800 });
+      const light = await service.scheduleOf(PATIENT, today);
+      findUnique.mockResolvedValue({ ...patientRow, birthWeightGrams: 2000 });
+      const usual = await service.scheduleOf(PATIENT, today);
+
+      expect(dose(light, 'BCG', 1)?.status).toBe('DEFERRED');
+      expect(dose(usual, 'BCG', 1)?.status).toBe('OVERDUE');
     });
 
     it('takes today as the calendar day on a Chile clock, not the UTC day', async () => {

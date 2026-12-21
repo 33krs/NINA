@@ -6,7 +6,7 @@ The patient sheet shows which doses of a **practice subset of Chile's national i
 
 A premature infant in stable condition is vaccinated at the **chronological** age, the same as one born at term: the schedule is not corrected for prematurity. That is what the Australian Immunisation Handbook, the Canadian Immunization Guide, Safer Care Victoria and the 2020 review of Revista Médica Clínica Las Condes say, and vaccinating by corrected age is the usual cause of a premature infant's delayed doses. The [corrected age](patient-gestational-age.md) stays a display for follow-up of development and plays no part in this calendar.
 
-Prematurity does matter in one place: it adds a dose (see the table).
+Prematurity does matter in one place: it adds a dose (see the table). The birth weight matters in another: it can defer the BCG (see below).
 
 ## The calendar
 
@@ -42,6 +42,25 @@ The **due date** is the date of birth plus the age in months; a month ends on th
 - `UPCOMING`: before the due date.
 - `DUE`: from the due date.
 - `OVERDUE`: from one month after the due date. **Assumption:** the PNI states ages, not windows.
+- `DEFERRED`: the dose waits for a condition the calendar cannot see. Today only the BCG of a patient who weighed under 2000 g at birth (next section).
+
+## The BCG and the birth weight
+
+The Norma Técnica N° 218 (Minsal, 2021) gives the BCG to a "RN ≥2000 g de peso, antes de egresar de la maternidad", lists "RN con menos de 2.000 g de peso, (al alcanzar este peso se debe vacunar)" among its contraindications, and puts the "menores de un año no vacunados al nacer" in its target population (Tabla III-15: "BCG: RN con peso ≥ 2000 g"). So a newborn under 2000 g is not vaccinated at birth, but when that weight is reached. NINA records only the [birth weight](patient-birth-weight.md), not the weight today, so it cannot say when that is: it would call the dose overdue while the baby is simply still too small.
+
+The BCG dose of a patient is `DEFERRED` when **all** of these hold:
+
+- the recorded birth weight is under 2000 g (exactly 2000 g is not deferred, and a patient without a recorded weight keeps the usual statuses);
+- no BCG is registered for them (a registered BCG is `DONE`, whatever the weight and the age);
+- they are under a year old. **Assumption:** the norm names the unvaccinated "menores de un año", so the deferral ends on the first birthday (a month ends on the last day of a shorter one) and the dose then follows the usual rules, overdue as before. The norm says nothing else about a late BCG, and the contacts of tuberculosis under 5 years are not modeled.
+
+Only the BCG changes: every other dose and field of the answer is the one of a patient of usual weight, and `dueOn` stays the date of birth. A premature patient under 2000 g gets both the deferred BCG and the extra pneumococcal dose.
+
+## The hepatitis B at birth
+
+The weight does **not** change it, on purpose. Tabla III-15 says that a newborn under 2000 g who is medically stable gets it "bajo criterio médico, dentro de las 24 horas", and only an unstable one waits for "peso > 2000 gramos" and stabilization: a clinical state NINA does not record.
+
+**Not modeled yet:** the time limit of that dose. The norm says a hospitalized newborn "podrá recibir la vacuna hasta los 7 días post nacimiento. Pasado los 7 días deberá continuar con esquema de vacunación hexavalente a los 2, 4, 6 y 18 meses" (72 hours after an out-of-hospital birth), so the birth dose should stop reading as overdue after that, which today it does.
 
 ## The endpoint
 
@@ -67,10 +86,10 @@ The **due date** is the date of birth plus the age in months; a month ends on th
 }
 ```
 
-in age order (and within an age, in the order of the table). A real or missing patient answers 404 `PATIENT_NOT_FOUND` and an `id` that is not a UUID answers 400. Nothing is stored: the calendar is computed on every read from the date of birth, the gestational age and the registrations, which are read in one repeatable-read snapshot. A passive patient can be read, like its immunizations, and the read takes no lock.
+`status` is one of `DONE`, `UPCOMING`, `DUE`, `OVERDUE` and `DEFERRED`, in age order (and within an age, in the order of the table). A real or missing patient answers 404 `PATIENT_NOT_FOUND` and an `id` that is not a UUID answers 400. Nothing is stored: the calendar is computed on every read from the date of birth, the gestational age and the registrations, which are read in one repeatable-read snapshot. A passive patient can be read, like its immunizations, and the read takes no lock.
 
 ## In the app
 
 The sheet shows a "Calendario de vacunación" block under the immunizations while the calendar applies. A line sums it up ("Al día", or how many doses are overdue and due) and names the next dose; a note says that the ages count from birth, also for a premature patient, and mentions its extra dose; each dose is listed with its vaccine, dose number, age and status, with the day it was given or was due.
 
-**Not modeled:** the doses given by school grade, campaigns (influenza, COVID-19), the weight or maternal conditions of the BCG and hepatitis B doses, contraindications and minimum intervals, a form to register a dose, a catalog on the registration endpoints, and any change to the RNI payload.
+**Not modeled:** the doses given by school grade, campaigns (influenza, COVID-19), the maternal conditions of the BCG and hepatitis B doses (a mother with hepatitis B surface antigen follows 0-2-4-6), the weight today (so when a deferred BCG becomes due), the hepatitis B time limit above, a BCG of a child of one year or more, contraindications and minimum intervals, a form to register a dose, a catalog on the registration endpoints, and any change to the RNI payload.

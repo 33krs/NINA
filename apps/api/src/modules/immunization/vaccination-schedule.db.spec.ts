@@ -198,6 +198,34 @@ suite('the vaccination calendar over HTTP against a real database', () => {
     });
   });
 
+  it('defers the BCG of a patient who weighed under 2000 g at birth, and only that dose', async () => {
+    const light = await read(await patient({ birthWeightGrams: 1800 }));
+    const usual = await read(await patient({ birthWeightGrams: 2000 }));
+    const none = await read(await patient());
+
+    expect(light.pick('BCG', 1)).toMatchObject({
+      status: 'DEFERRED',
+      administeredOn: null,
+    });
+    expect(usual.pick('BCG', 1)?.status).toBe('OVERDUE');
+    expect(none.pick('BCG', 1)?.status).toBe('OVERDUE');
+    expect(light.pick('HEPB', 1)?.status).toBe('OVERDUE');
+    const others = (doses: Dose[]) => doses.filter((d) => d.code !== 'BCG');
+    expect(others(light.doses)).toEqual(others(usual.doses));
+  });
+
+  it('marks the BCG done when it is registered, whatever the birth weight', async () => {
+    const id = await patient({ birthWeightGrams: 1800 });
+    await register(id, 'BCG', '2026-02-02');
+
+    const { pick } = await read(id);
+
+    expect(pick('BCG', 1)).toMatchObject({
+      status: 'DONE',
+      administeredOn: '2026-02-02',
+    });
+  });
+
   it('reads a passive patient, which takes no lock', async () => {
     const id = await patient({
       status: 'PASSIVE',

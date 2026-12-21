@@ -357,7 +357,9 @@ answers `{ "applies", "premature", "doses": [{ "code", "name", "dose",
 "ageMonths", "dueOn", "status", "administeredOn" }] }` in `data`: a practice
 subset of the PNI calendar from birth to 36 months, counted from the date of
 birth (never the corrected age), with the extra pneumococcal dose of a premature
-patient; `applies` is false, with no doses, from 6 years of age. A registration
+patient; `applies` is false, with no doses, from 6 years of age. A `status` is
+`DONE`, `UPCOMING`, `DUE`, `OVERDUE` or `DEFERRED`: the last is the BCG of a
+patient who weighed under 2000 g at birth, until they are a year old. A registration
 counts for a dose when its `vaccineCode`, trimmed and
 upper-cased, is a code of the calendar; the registration endpoints still take any
 code. Nothing is stored, and a passive patient can be read. See

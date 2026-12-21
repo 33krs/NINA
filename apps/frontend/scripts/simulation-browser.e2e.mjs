@@ -1691,17 +1691,21 @@ try {
       'Edad corregida',
       '1400 g, muy bajo peso',
     );
-    // Born premature three months ago: the calendar counts from birth, so it
-    // lists the extra pneumococcal dose at 6 months, and the BCG, due at birth,
-    // is overdue whatever day this runs.
+    // Born premature three months ago, at 1400 g: the calendar counts from birth,
+    // so it lists the extra pneumococcal dose at 6 months. The BCG is not given
+    // under 2000 g, so it is deferred rather than overdue, while the hepatitis
+    // B, due at birth, is overdue whatever day this runs (the hexavalent at
+    // 2 months may or may not be, so the count is read without its number).
     await seen(
       'the vaccination calendar of the newborn',
       'Calendario de vacunación',
       'Las edades se cuentan desde el nacimiento, también en un prematuro.',
       'Neumocócica conjugada, dosis 3',
       'Hexavalente, dosis 2',
-      'dosis vencidas',
+      'dosis vencida',
       'Vencida: correspondía el',
+      '1 dosis aplazada por el peso al nacer',
+      'Aplazada: se aplica al alcanzar los 2000 g',
     );
     // A registration made through the API, with the code in lower case, turns
     // the BCG dose into a done one the next time the sheet is opened.

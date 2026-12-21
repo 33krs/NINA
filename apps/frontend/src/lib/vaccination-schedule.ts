@@ -1,6 +1,11 @@
 import { formatDay, patientDetailPath } from './patient-record.ts';
 
-export type DoseStatus = 'DONE' | 'UPCOMING' | 'DUE' | 'OVERDUE';
+/**
+ * `DEFERRED`: the dose waits for a condition the calendar cannot see. Today only
+ * the BCG of a patient who weighed under 2000 g at birth, until that weight is
+ * reached (docs/vaccination-schedule.md).
+ */
+export type DoseStatus = 'DONE' | 'UPCOMING' | 'DUE' | 'OVERDUE' | 'DEFERRED';
 
 /** One dose of the calendar, as GET /patients/:id/vaccination-schedule answers it. */
 export interface ScheduledDose {
@@ -66,13 +71,16 @@ export function doseStatusLabel({
       return `Corresponde desde el ${formatDay(dueOn)}`;
     case 'OVERDUE':
       return `Vencida: correspondía el ${formatDay(dueOn)}`;
+    case 'DEFERRED':
+      return 'Aplazada: se aplica al alcanzar los 2000 g';
   }
 }
 
-/** One line for the sheet: what is overdue and due, or that it is up to date, and the next dose. */
+/** One line for the sheet: what is overdue, due and deferred, or that it is up to date, and the next dose. */
 export function scheduleSummary({ doses }: VaccinationSchedule): string {
   const overdue = doses.filter((d) => d.status === 'OVERDUE').length;
   const due = doses.filter((d) => d.status === 'DUE').length;
+  const deferred = doses.filter((d) => d.status === 'DEFERRED').length;
   const next = doses.find((d) => d.status === 'UPCOMING');
   const parts: string[] = [];
   if (overdue > 0)
@@ -80,6 +88,14 @@ export function scheduleSummary({ doses }: VaccinationSchedule): string {
   if (due > 0)
     parts.push(
       plural(due, 'dosis corresponde ahora', 'dosis corresponden ahora'),
+    );
+  if (deferred > 0)
+    parts.push(
+      plural(
+        deferred,
+        'dosis aplazada por el peso al nacer',
+        'dosis aplazadas por el peso al nacer',
+      ),
     );
   if (parts.length === 0) parts.push(next ? 'Al día' : 'Calendario completo');
   if (next)
