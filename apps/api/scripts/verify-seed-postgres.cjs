@@ -152,6 +152,11 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
       AND (SELECT count(*) FROM "Patient" WHERE "gestationalWeeksAtBirth" >= 37) > 0
       AND (SELECT count(*) FROM "Patient" WHERE "gestationalWeeksAtBirth" IS NULL) > 0
       AND (SELECT count(*) FROM "Patient" WHERE ("gestationalWeeksAtBirth" IS NULL) <> ("gestationalDaysAtBirth" IS NULL)) = 0
+      AND (SELECT count(*) FROM "Patient" WHERE "birthWeightGrams" IS NULL) > 0
+      AND (SELECT count(*) FROM "Patient" WHERE "birthWeightGrams" < 2500) > 0
+      AND (SELECT count(*) FROM "Patient" WHERE "birthWeightGrams" >= 2500 AND "birthWeightGrams" < 4000) > 0
+      AND (SELECT count(*) FROM "Patient" WHERE "birthWeightGrams" >= 4000) > 0
+      AND (SELECT count(*) FROM "Patient" WHERE "gestationalWeeksAtBirth" < 37 AND ("birthWeightGrams" IS NULL OR "birthWeightGrams" >= 2500)) = 0
       AND NOT EXISTS (SELECT 1 FROM "Encounter" e WHERE (SELECT count(*) FROM "EncounterDiagnosis" d WHERE d."encounterId" = e."id" AND d."isPrincipal") <> 1)
       AND NOT EXISTS (SELECT 1 FROM "EncounterDiagnosis" d LEFT JOIN "Encounter" e ON e."id" = d."encounterId" WHERE e."id" IS NULL)
       AND (SELECT count(*) FROM "EncounterDiagnosis" WHERE NOT "isPrincipal") > 0
@@ -159,7 +164,7 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
       AND NOT EXISTS (SELECT 1 FROM "Encounter" e JOIN "EncounterDiagnosis" d ON d."encounterId" = e."id" AND d."isPrincipal" GROUP BY e."soapAssessment" HAVING count(DISTINCT d."code") > 1)
       AND (SELECT count(DISTINCT d."code") FROM "EncounterDiagnosis" d WHERE d."isPrincipal") = ${principalCodes}`),
     't',
-    'every patient and family simulated, appointments of the named account, encounters matching their live appointment, items delivered whole, no negative stock, every patient with a previsión and all five present, a gestational age on some (premature and term) and both numbers or neither, every encounter with exactly one principal diagnosis (the same code for the same assessment, as many codes as the plan has) and some with a secondary, none without its encounter',
+    'every patient and family simulated, appointments of the named account, encounters matching their live appointment, items delivered whole, no negative stock, every patient with a previsión and all five present, a gestational age on some (premature and term) and both numbers or neither, a birth weight on some (low, usual and macrosomia, none for others, every premature one under 2500 g), every encounter with exactly one principal diagnosis (the same code for the same assessment, as many codes as the plan has) and some with a secondary, none without its encounter',
   );
 
   assert.equal(

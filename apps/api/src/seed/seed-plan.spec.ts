@@ -1,5 +1,9 @@
 import { describe, expect, it } from '@jest/globals';
 import { diagnosisByCode } from '../modules/encounters/diagnosis-catalog';
+import {
+  BIRTH_WEIGHT_GRAMS_MAX,
+  BIRTH_WEIGHT_GRAMS_MIN,
+} from '../patients/patient-birth-weight';
 import { chileWallClock, weekdayOf } from './chile-time';
 import { rutCheckDigit } from './practice-rut';
 import { CASES, SECONDARY_DIAGNOSES } from './seed-dictionary';
@@ -133,6 +137,42 @@ describe('buildSeedPlan', () => {
       plan.patients[1];
     expect([gestationalWeeksAtBirth, gestationalDaysAtBirth]).toEqual([32, 4]);
     expect(plan.patients[0].gestationalWeeksAtBirth).toBeNull();
+  });
+
+  it('records a birth weight for some patients: low, usual and macrosomia, all in the accepted range', () => {
+    const recorded = plan.patients.filter(
+      (patient) => patient.birthWeightGrams !== null,
+    );
+    expect(recorded.length).toBeGreaterThan(0);
+    expect(recorded.length).toBeLessThan(plan.patients.length);
+    const grams = recorded.map((patient) => patient.birthWeightGrams!);
+    expect(grams.some((value) => value < 2500)).toBe(true);
+    expect(grams.some((value) => value >= 2500 && value < 4000)).toBe(true);
+    expect(grams.some((value) => value >= 4000)).toBe(true);
+    for (const value of grams) {
+      expect(Number.isInteger(value)).toBe(true);
+      expect(value).toBeGreaterThanOrEqual(BIRTH_WEIGHT_GRAMS_MIN);
+      expect(value).toBeLessThanOrEqual(BIRTH_WEIGHT_GRAMS_MAX);
+    }
+  });
+
+  it('keeps the weight plausible for the gestational age: every premature patient weighs under 2500 g', () => {
+    const premature = plan.patients.filter(
+      (patient) =>
+        patient.gestationalWeeksAtBirth !== null &&
+        patient.gestationalWeeksAtBirth < 37,
+    );
+    expect(premature.length).toBeGreaterThan(0);
+    for (const patient of premature) {
+      expect(patient.birthWeightGrams).not.toBeNull();
+      expect(patient.birthWeightGrams!).toBeLessThan(2500);
+    }
+  });
+
+  it('draws no random number for the birth weight: every other value is unchanged', () => {
+    expect(plan.patients[0].birthWeightGrams).toBe(3450);
+    expect(plan.patients[1].birthWeightGrams).toBe(1850);
+    expect(plan.patients[2].birthWeightGrams).toBeNull();
   });
 
   it('makes every patient a practice patient with a valid, unique RUT', () => {
