@@ -71,6 +71,6 @@ in age order (and within an age, in the order of the table). A real or missing p
 
 ## In the app
 
-The sheet shows a "Calendario de vacunación" block under the immunizations while the calendar applies. A line sums it up ("Al día", or how many doses are overdue and due) and each dose is listed with its vaccine, dose number, age, due date and status.
+The sheet shows a "Calendario de vacunación" block under the immunizations while the calendar applies. A line sums it up ("Al día", or how many doses are overdue and due) and names the next dose; a note says that the ages count from birth, also for a premature patient, and mentions its extra dose; each dose is listed with its vaccine, dose number, age and status, with the day it was given or was due.
 
 **Not modeled:** the doses given by school grade, campaigns (influenza, COVID-19), the weight or maternal conditions of the BCG and hepatitis B doses, contraindications and minimum intervals, a form to register a dose, a catalog on the registration endpoints, and any change to the RNI payload.

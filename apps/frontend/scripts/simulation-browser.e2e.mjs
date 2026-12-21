@@ -1662,6 +1662,17 @@ try {
     // Born in 1990: premature, but far past the 24 months of corrected age.
     if (await text('Edad corregida'))
       throw new Error('An adult showed a corrected age');
+    // The vaccination calendar stops applying at 6 years: the API says so and the
+    // sheet of an adult shows no block, however premature the adult was.
+    const adultSchedule = await evalInPage(
+      `fetch(${JSON.stringify(`/patients/${lovelaceId}/vaccination-schedule`)}, { credentials: 'include' }).then((response) => response.json())`,
+    );
+    if (adultSchedule?.data?.applies !== false)
+      throw new Error(
+        `The calendar applied to an adult: ${JSON.stringify(adultSchedule)}`,
+      );
+    if (await text('Calendario de vacunación'))
+      throw new Error('An adult showed a vaccination calendar');
     const newbornId = await evalInPage(
       "fetch('/patients?search=Lovelace', { credentials: 'include' }).then((response) => response.json()).then((body) => (body.data.find((patient) => patient.firstName === 'Bebé') || {}).id)",
     );
@@ -1673,6 +1684,34 @@ try {
       'Lovelace, Bebé',
       '30+2 semanas, prematuro',
       'Edad corregida',
+    );
+    // Born premature three months ago: the calendar counts from birth, so it
+    // lists the extra pneumococcal dose at 6 months, and the BCG, due at birth,
+    // is overdue whatever day this runs.
+    await seen(
+      'the vaccination calendar of the newborn',
+      'Calendario de vacunación',
+      'Las edades se cuentan desde el nacimiento, también en un prematuro.',
+      'Neumocócica conjugada, dosis 3',
+      'Hexavalente, dosis 2',
+      'dosis vencidas',
+      'Vencida: correspondía el',
+    );
+    // A registration made through the API, with the code in lower case, turns
+    // the BCG dose into a done one the next time the sheet is opened.
+    const bcgDay = new Date(Date.now() - 89 * 864e5).toISOString().slice(0, 10);
+    const bcgRegistered = await evalInPage(
+      `fetch(${JSON.stringify(`/patients/${newbornId}/immunizations`)}, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' }, body: JSON.stringify({ vaccineCode: 'bcg', dateAdministered: ${JSON.stringify(bcgDay)} }) }).then((response) => response.status)`,
+    );
+    if (bcgRegistered !== 201)
+      throw new Error(`The BCG was not registered: ${bcgRegistered}`);
+    await openSheet(lovelaceId);
+    await seen('the adult sheet again', 'Lovelace, Ada');
+    await openSheet(newbornId);
+    await seen(
+      'the BCG dose done',
+      'Lovelace, Bebé',
+      `Aplicada el ${bcgDay.split('-').reverse().join('-')}`,
     );
     await openSheet(patientId);
     await seen(

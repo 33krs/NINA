@@ -1,0 +1,88 @@
+'use client';
+
+import { useQuery } from '@tanstack/react-query';
+import { getApiClient } from '@/lib/api';
+import { queryKeys } from '@/lib/query-keys';
+import {
+  doseAgeLabel,
+  doseStatusLabel,
+  doseTitle,
+  scheduleFailureMessage,
+  scheduleNote,
+  scheduleSummary,
+  vaccinationSchedulePath,
+  type DoseStatus,
+  type VaccinationSchedule,
+} from '@/lib/vaccination-schedule';
+
+const STATUS_STYLE: Record<DoseStatus, string> = {
+  DONE: 'text-green-800',
+  UPCOMING: 'text-gray-600',
+  DUE: 'text-amber-800 font-medium',
+  OVERDUE: 'text-red-700 font-medium',
+};
+
+/**
+ * The vaccination calendar of a patient (docs/vaccination-schedule.md): a line
+ * that sums it up and every dose with its status. Nothing shows from 6 years
+ * of age, where the calendar does not apply.
+ */
+export function VaccinationScheduleBlock({
+  patientId,
+}: Readonly<{ patientId: string }>) {
+  const schedule = useQuery({
+    queryKey: queryKeys.immunizations.schedule(patientId),
+    queryFn: () =>
+      getApiClient().get<VaccinationSchedule>(
+        vaccinationSchedulePath(patientId),
+      ),
+  });
+  if (schedule.isError && !schedule.data)
+    return (
+      <section className="flex flex-col gap-2">
+        <h2 className="text-lg font-medium">Calendario de vacunación</h2>
+        <div role="alert" className="flex flex-col items-start gap-2">
+          <p className="text-red-700">{scheduleFailureMessage()}</p>
+          <button
+            type="button"
+            onClick={() => void schedule.refetch()}
+            className="rounded border px-3 py-2"
+          >
+            Reintentar
+          </button>
+        </div>
+      </section>
+    );
+  if (!schedule.data?.applies) return null;
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-lg font-medium">Calendario de vacunación</h2>
+      <p className="font-medium" aria-live="polite">
+        {scheduleSummary(schedule.data)}
+      </p>
+      <p className="text-sm text-gray-600">{scheduleNote(schedule.data)}</p>
+      <ul
+        aria-label="Dosis del calendario"
+        className="flex flex-col divide-y rounded border"
+      >
+        {schedule.data.doses.map((dose) => (
+          <li
+            key={`${dose.code}-${dose.dose}`}
+            className="flex flex-wrap justify-between gap-x-3 px-3 py-2"
+          >
+            <span>
+              {doseTitle(dose)}
+              <span className="text-gray-600">
+                {' '}
+                · {doseAgeLabel(dose.ageMonths)}
+              </span>
+            </span>
+            <span className={STATUS_STYLE[dose.status]}>
+              {doseStatusLabel(dose)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

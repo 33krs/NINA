@@ -63,6 +63,9 @@ export const queryKeys = {
   immunizations: {
     forPatient: (patientId: string, params: PageParams) =>
       [...patientDetail(patientId), 'immunizations', params] as const,
+    /** The vaccination calendar: under the immunizations, so a new registration refreshes it. */
+    schedule: (patientId: string) =>
+      [...patientDetail(patientId), 'immunizations', 'schedule'] as const,
   },
   vitalSigns: {
     /** Every page of a patient's readings: what a new reading refreshes. */

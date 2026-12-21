@@ -1,0 +1,140 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  doseAgeLabel,
+  doseStatusLabel,
+  doseTitle,
+  scheduleFailureMessage,
+  scheduleNote,
+  scheduleSummary,
+  vaccinationSchedulePath,
+} from '../src/lib/vaccination-schedule.ts';
+
+const dose = (over = {}) => ({
+  code: 'HEXAVALENT',
+  name: 'Hexavalente',
+  dose: 1,
+  ageMonths: 2,
+  dueOn: '2026-03-15',
+  status: 'UPCOMING',
+  administeredOn: null,
+  ...over,
+});
+const schedule = (doses, over = {}) => ({
+  applies: true,
+  premature: false,
+  doses,
+  ...over,
+});
+
+test('the calendar is read from the route of the patient', () => {
+  assert.equal(
+    vaccinationSchedulePath('abc-123'),
+    '/patients/abc-123/vaccination-schedule',
+  );
+});
+
+test('an age in months reads as at birth, months, or years and months', () => {
+  assert.equal(doseAgeLabel(0), 'Al nacer');
+  assert.equal(doseAgeLabel(1), '1 mes');
+  assert.equal(doseAgeLabel(2), '2 meses');
+  assert.equal(doseAgeLabel(12), '1 año');
+  assert.equal(doseAgeLabel(18), '1 año y 6 meses');
+  assert.equal(doseAgeLabel(24), '2 años');
+  assert.equal(doseAgeLabel(36), '3 años');
+});
+
+test('a dose is titled with its vaccine and its number', () => {
+  assert.equal(doseTitle(dose({ dose: 3 })), 'Hexavalente, dosis 3');
+});
+
+test('each status says what it means with the day that matters', () => {
+  assert.equal(
+    doseStatusLabel(dose({ status: 'DONE', administeredOn: '2026-03-20' })),
+    'Aplicada el 20-03-2026',
+  );
+  assert.equal(
+    doseStatusLabel(dose({ status: 'UPCOMING' })),
+    'Próxima: desde el 15-03-2026',
+  );
+  assert.equal(
+    doseStatusLabel(dose({ status: 'DUE' })),
+    'Corresponde desde el 15-03-2026',
+  );
+  assert.equal(
+    doseStatusLabel(dose({ status: 'OVERDUE' })),
+    'Vencida: correspondía el 15-03-2026',
+  );
+});
+
+test('the summary counts the overdue and due doses and names the next one', () => {
+  const doses = [
+    dose({ status: 'OVERDUE', dose: 1 }),
+    dose({ status: 'OVERDUE', code: 'PCV', name: 'Neumocócica conjugada' }),
+    dose({ status: 'DUE', code: 'MENB', name: 'Meningocócica B' }),
+    dose({
+      status: 'DONE',
+      code: 'BCG',
+      name: 'BCG',
+      administeredOn: '2026-01-02',
+    }),
+    dose({ status: 'UPCOMING', dose: 2, dueOn: '2026-05-15' }),
+    dose({ status: 'UPCOMING', dose: 3, dueOn: '2026-07-15' }),
+  ];
+  assert.equal(
+    scheduleSummary(schedule(doses)),
+    '2 dosis vencidas · 1 dosis corresponde ahora · Próxima: Hexavalente, dosis 2, el 15-05-2026',
+  );
+});
+
+test('one overdue dose is said in the singular, and several due ones in the plural', () => {
+  assert.equal(
+    scheduleSummary(schedule([dose({ status: 'OVERDUE' })])),
+    '1 dosis vencida',
+  );
+  assert.equal(
+    scheduleSummary(
+      schedule([dose({ status: 'DUE' }), dose({ status: 'DUE', code: 'PCV' })]),
+    ),
+    '2 dosis corresponden ahora',
+  );
+});
+
+test('with nothing overdue or due the patient is up to date, with the next dose', () => {
+  assert.equal(
+    scheduleSummary(
+      schedule([
+        dose({ status: 'DONE', administeredOn: '2026-03-20' }),
+        dose({ status: 'UPCOMING', dose: 2, dueOn: '2026-05-15' }),
+      ]),
+    ),
+    'Al día · Próxima: Hexavalente, dosis 2, el 15-05-2026',
+  );
+});
+
+test('with every dose done the calendar is complete', () => {
+  assert.equal(
+    scheduleSummary(
+      schedule([dose({ status: 'DONE', administeredOn: '2026-03-20' })]),
+    ),
+    'Calendario completo',
+  );
+});
+
+test('the note says the ages count from birth, and the extra dose of a premature patient', () => {
+  assert.equal(
+    scheduleNote(schedule([])),
+    'Las edades se cuentan desde el nacimiento.',
+  );
+  assert.equal(
+    scheduleNote(schedule([], { premature: true })),
+    'Las edades se cuentan desde el nacimiento, también en un prematuro. Por ser prematuro, el calendario incluye una dosis adicional de neumocócica a los 6 meses.',
+  );
+});
+
+test('a failure says the calendar could not be loaded', () => {
+  assert.equal(
+    scheduleFailureMessage(),
+    'No se pudo cargar el calendario de vacunación.',
+  );
+});
