@@ -100,6 +100,57 @@ test('one overdue dose is said in the singular, and several due ones in the plur
   );
 });
 
+test('a deferred dose says it waits for the weight of 2000 g', () => {
+  assert.equal(
+    doseStatusLabel(
+      dose({
+        status: 'DEFERRED',
+        code: 'BCG',
+        name: 'BCG',
+        ageMonths: 0,
+        dueOn: '2026-01-15',
+      }),
+    ),
+    'Aplazada: se aplica al alcanzar los 2000 g',
+  );
+});
+
+test('the summary counts a deferred dose after the overdue and due ones', () => {
+  const doses = [
+    dose({ status: 'OVERDUE', dose: 1 }),
+    dose({ status: 'DUE', code: 'MENB', name: 'Meningocócica B' }),
+    dose({ status: 'DEFERRED', code: 'BCG', name: 'BCG', ageMonths: 0 }),
+    dose({ status: 'UPCOMING', dose: 2, dueOn: '2026-05-15' }),
+  ];
+  assert.equal(
+    scheduleSummary(schedule(doses)),
+    '1 dosis vencida · 1 dosis corresponde ahora · 1 dosis aplazada por el peso al nacer · Próxima: Hexavalente, dosis 2, el 15-05-2026',
+  );
+});
+
+test('a deferred dose keeps the patient from reading as up to date or complete', () => {
+  const deferred = dose({ status: 'DEFERRED', code: 'BCG', name: 'BCG' });
+  assert.equal(
+    scheduleSummary(
+      schedule([
+        deferred,
+        dose({ status: 'UPCOMING', dose: 2, dueOn: '2026-05-15' }),
+      ]),
+    ),
+    '1 dosis aplazada por el peso al nacer · Próxima: Hexavalente, dosis 2, el 15-05-2026',
+  );
+  assert.equal(
+    scheduleSummary(schedule([deferred])),
+    '1 dosis aplazada por el peso al nacer',
+  );
+  assert.equal(
+    scheduleSummary(
+      schedule([deferred, dose({ status: 'DEFERRED', code: 'X' })]),
+    ),
+    '2 dosis aplazadas por el peso al nacer',
+  );
+});
+
 test('with nothing overdue or due the patient is up to date, with the next dose', () => {
   assert.equal(
     scheduleSummary(
