@@ -1,3 +1,5 @@
+import { addDays, addMonths } from '../../common/calendar-day';
+
 /**
  * A practice subset of Chile's national immunization calendar for the first
  * years of life (docs/vaccination-schedule.md). It is NINA's own training
@@ -118,30 +120,6 @@ export interface RegisteredVaccine {
   vaccineCode: string;
   /** YYYY-MM-DD. */
   dateAdministered: string;
-}
-
-/** The day of birth plus whole months, ending on a shorter month's last day (YYYY-MM-DD). */
-function addMonths(dateOfBirth: Date, months: number): string {
-  const target = dateOfBirth.getUTCMonth() + months;
-  const lastDay = new Date(
-    Date.UTC(dateOfBirth.getUTCFullYear(), target + 1, 0),
-  ).getUTCDate();
-  return new Date(
-    Date.UTC(
-      dateOfBirth.getUTCFullYear(),
-      target,
-      Math.min(dateOfBirth.getUTCDate(), lastDay),
-    ),
-  )
-    .toISOString()
-    .slice(0, 10);
-}
-
-/** The day of birth plus whole days (YYYY-MM-DD). */
-function addDays(dateOfBirth: Date, days: number): string {
-  return new Date(dateOfBirth.getTime() + days * 864e5)
-    .toISOString()
-    .slice(0, 10);
 }
 
 /** The registered days of each calendar vaccine, earliest first. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { chileDay, isCalendarDay } from './calendar-day';
+import { addDays, addMonths, chileDay, isCalendarDay } from './calendar-day';
 
 describe('isCalendarDay', () => {
   it.each(['2026-12-20', '2024-02-29', '2000-02-29', '1980-01-01'])(
@@ -51,5 +51,47 @@ describe('chileDay', () => {
   it('keeps the year and month across a new year', () => {
     expect(chileDay(new Date('2027-01-01T02:59:59.999Z'))).toBe('2026-12-31');
     expect(chileDay(new Date('2027-01-01T03:00:00.000Z'))).toBe('2027-01-01');
+  });
+});
+
+const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
+
+describe('addMonths', () => {
+  it.each([
+    ['2026-01-15', 0, '2026-01-15'],
+    ['2026-01-15', 2, '2026-03-15'],
+    ['2026-01-15', 13, '2027-02-15'],
+    ['2026-01-15', 72, '2032-01-15'],
+  ])('adds whole months to %s: %i gives %s', (from, months, expected) => {
+    expect(addMonths(day(from), months)).toBe(expected);
+  });
+
+  it.each([
+    ['2026-01-31', 1, '2026-02-28'],
+    ['2024-01-31', 1, '2024-02-29'],
+    ['2024-02-29', 12, '2025-02-28'],
+    ['2026-12-31', 2, '2027-02-28'],
+    ['2026-03-31', 1, '2026-04-30'],
+  ])(
+    'ends on the last day of a shorter month: %s plus %i gives %s',
+    (from, months, expected) => {
+      expect(addMonths(day(from), months)).toBe(expected);
+    },
+  );
+});
+
+describe('addDays', () => {
+  it.each([
+    ['2026-01-15', 0, '2026-01-15'],
+    ['2026-01-15', 7, '2026-01-22'],
+    ['2026-01-31', 8, '2026-02-08'],
+    ['2026-12-25', 10, '2027-01-04'],
+  ])('adds whole days to %s: %i gives %s', (from, days, expected) => {
+    expect(addDays(day(from), days)).toBe(expected);
+  });
+
+  it('counts a leap day only in a leap year', () => {
+    expect(addDays(day('2024-02-25'), 7)).toBe('2024-03-03');
+    expect(addDays(day('2025-02-25'), 7)).toBe('2025-03-04');
   });
 });

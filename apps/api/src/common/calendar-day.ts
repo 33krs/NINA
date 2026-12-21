@@ -33,3 +33,21 @@ export function isCalendarDay(value: unknown): value is string {
     !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
   );
 }
+
+/** A day plus whole months, ending on a shorter month's last day (YYYY-MM-DD). */
+export function addMonths(day: Date, months: number): string {
+  const target = day.getUTCMonth() + months;
+  const lastDay = new Date(
+    Date.UTC(day.getUTCFullYear(), target + 1, 0),
+  ).getUTCDate();
+  return new Date(
+    Date.UTC(day.getUTCFullYear(), target, Math.min(day.getUTCDate(), lastDay)),
+  )
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** A day plus whole days (YYYY-MM-DD). */
+export function addDays(day: Date, days: number): string {
+  return new Date(day.getTime() + days * 864e5).toISOString().slice(0, 10);
+}
