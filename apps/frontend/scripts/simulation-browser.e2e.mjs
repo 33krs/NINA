@@ -1616,10 +1616,12 @@ try {
     await evalInPage("document.querySelector('[name=motherId]').click()");
     await fill('firstName', 'Bebé');
     await fill('lastName', 'Lovelace');
-    // Born three months ago, so the corrected age applies whatever the date.
+    // Born 100 days ago, so the corrected age applies whatever the date, the
+    // 7 days of the hepatitis B at birth have passed, and the three doses of 2
+    // months are overdue on any day (a month and a half is at most 92 days).
     await fill(
       'dateOfBirth',
-      new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10),
+      new Date(Date.now() - 100 * 864e5).toISOString().slice(0, 10),
     );
     await fill('sex', 'INDETERMINATE');
     await fill('healthInsurance', 'ISAPRE');
@@ -1691,25 +1693,24 @@ try {
       'Edad corregida',
       '1400 g, muy bajo peso',
     );
-    // Born premature three months ago, at 1400 g: the calendar counts from birth,
-    // so it lists the extra pneumococcal dose at 6 months. The BCG is not given
-    // under 2000 g, so it is deferred rather than overdue, while the hepatitis
-    // B, due at birth, is overdue whatever day this runs (the hexavalent at
-    // 2 months may or may not be, so the count is read without its number).
+    // Born premature 100 days ago, at 1400 g: the calendar counts from birth, so
+    // it lists the extra pneumococcal dose at 6 months. The BCG is not given
+    // under 2000 g, so it is deferred rather than overdue; the hepatitis B at
+    // birth is past its 7 days, so it no longer applies and is not counted; and
+    // the three doses of 2 months are overdue, which is the whole count.
     await seen(
       'the vaccination calendar of the newborn',
       'Calendario de vacunación',
       'Las edades se cuentan desde el nacimiento, también en un prematuro.',
       'Neumocócica conjugada, dosis 3',
-      'Hexavalente, dosis 2',
-      'dosis vencida',
+      '3 dosis vencidas · 1 dosis aplazada por el peso al nacer · Próxima: Hexavalente, dosis 2',
       'Vencida: correspondía el',
-      '1 dosis aplazada por el peso al nacer',
       'Aplazada: se aplica al alcanzar los 2000 g',
+      'Ya no corresponde: pasaron más de 7 días del nacimiento; se sigue con la hexavalente',
     );
     // A registration made through the API, with the code in lower case, turns
     // the BCG dose into a done one the next time the sheet is opened.
-    const bcgDay = new Date(Date.now() - 89 * 864e5).toISOString().slice(0, 10);
+    const bcgDay = new Date(Date.now() - 99 * 864e5).toISOString().slice(0, 10);
     const bcgRegistered = await evalInPage(
       `fetch(${JSON.stringify(`/patients/${newbornId}/immunizations`)}, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' }, body: JSON.stringify({ vaccineCode: 'bcg', dateAdministered: ${JSON.stringify(bcgDay)} }) }).then((response) => response.status)`,
     );

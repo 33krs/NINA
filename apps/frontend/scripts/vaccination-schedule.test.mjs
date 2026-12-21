@@ -151,6 +151,60 @@ test('a deferred dose keeps the patient from reading as up to date or complete',
   );
 });
 
+test('a lapsed dose says its window passed and the hexavalent goes on', () => {
+  assert.equal(
+    doseStatusLabel(
+      dose({
+        status: 'LAPSED',
+        code: 'HEPB',
+        name: 'Hepatitis B',
+        ageMonths: 0,
+        dueOn: '2026-01-15',
+      }),
+    ),
+    'Ya no corresponde: pasaron más de 7 días del nacimiento; se sigue con la hexavalente',
+  );
+});
+
+test('the summary does not count a lapsed dose: it is neither pending nor a gap', () => {
+  const lapsed = dose({
+    status: 'LAPSED',
+    code: 'HEPB',
+    name: 'Hepatitis B',
+    ageMonths: 0,
+  });
+  const next = dose({ status: 'UPCOMING', dose: 2, dueOn: '2026-05-15' });
+  assert.equal(
+    scheduleSummary(schedule([lapsed, next])),
+    'Al día · Próxima: Hexavalente, dosis 2, el 15-05-2026',
+  );
+  assert.equal(
+    scheduleSummary(
+      schedule([
+        lapsed,
+        dose({ status: 'DONE', administeredOn: '2026-03-20' }),
+      ]),
+    ),
+    'Calendario completo',
+  );
+  assert.equal(scheduleSummary(schedule([lapsed])), 'Calendario completo');
+  assert.equal(
+    scheduleSummary(
+      schedule([lapsed, dose({ status: 'OVERDUE', dose: 1 }), next]),
+    ),
+    '1 dosis vencida · Próxima: Hexavalente, dosis 2, el 15-05-2026',
+  );
+  assert.equal(
+    scheduleSummary(
+      schedule([
+        lapsed,
+        dose({ status: 'DEFERRED', code: 'BCG', name: 'BCG', ageMonths: 0 }),
+      ]),
+    ),
+    '1 dosis aplazada por el peso al nacer',
+  );
+});
+
 test('with nothing overdue or due the patient is up to date, with the next dose', () => {
   assert.equal(
     scheduleSummary(

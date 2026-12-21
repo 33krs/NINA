@@ -21,6 +21,7 @@ const STATUS_STYLE: Record<DoseStatus, string> = {
   DUE: 'text-amber-800 font-medium',
   OVERDUE: 'text-red-700 font-medium',
   DEFERRED: 'text-gray-700 font-medium',
+  LAPSED: 'text-gray-500',
 };
 
 /**
