@@ -68,9 +68,13 @@ export const queryKeys = {
       [...patientDetail(patientId), 'immunizations', 'schedule'] as const,
   },
   supervision: {
-    /** The health supervision calendar, under the patient so it refreshes with the sheet. */
+    /** The health supervision calendar: under the health controls, so a new record refreshes it. */
     calendar: (patientId: string) =>
-      [...patientDetail(patientId), 'supervision-calendar'] as const,
+      [
+        ...patientDetail(patientId),
+        'health-controls',
+        'supervision-calendar',
+      ] as const,
   },
   vitalSigns: {
     /** Every page of a patient's readings: what a new reading refreshes. */

@@ -1,11 +1,16 @@
 import { formatDay, patientDetailPath } from './patient-record.ts';
 
 /**
- * `IN_PERIOD`: in the ideal period, or in the only one the norm gives. `LATE`:
- * in the "Tardío" period. `CLOSED`: the periods are over, and NINA does not
- * record yet whether the control was done (docs/supervision-calendar.md).
+ * `UPCOMING`, `IN_PERIOD` (the ideal period, or the only one the norm gives)
+ * and `LATE` (the "Tardío" period) are for a control with no record. `DONE`: a
+ * record says it was done. `NOT_RECORDED`: the periods are over and there is no
+ * record (docs/supervision-calendar.md).
  */
-export type ControlStatus = 'UPCOMING' | 'IN_PERIOD' | 'LATE' | 'CLOSED';
+export type ControlStatus =
+  'UPCOMING' | 'IN_PERIOD' | 'LATE' | 'DONE' | 'NOT_RECORDED';
+
+/** Whether a done control was done up to the last day of its ideal period or after it. */
+export type ControlTiming = 'IDEAL' | 'LATE';
 
 /** One control of the calendar, as GET /patients/:id/supervision-calendar answers it. */
 export interface SupervisionControl {
@@ -20,6 +25,9 @@ export interface SupervisionControl {
   /** YYYY-MM-DD: the last day of the late period, or null when the norm gives none. */
   lateTo: string | null;
   status: ControlStatus;
+  /** YYYY-MM-DD: the day a `DONE` control was done; null otherwise. */
+  performedOn: string | null;
+  timing: ControlTiming | null;
 }
 
 /**
@@ -38,15 +46,17 @@ const NEXT_CONTROLS_SHOWN = 3;
 export const supervisionCalendarPath = (id: string) =>
   `${patientDetailPath(id)}/supervision-calendar`;
 
-/** Where today is against the periods of a control, with the days that matter. */
+/** Where a control stands: against its periods, or the day it was done. */
 export function controlStatusLabel({
   status,
   periodFrom,
   periodTo,
   lateTo,
+  performedOn,
+  timing,
 }: Pick<
   SupervisionControl,
-  'status' | 'periodFrom' | 'periodTo' | 'lateTo'
+  'status' | 'periodFrom' | 'periodTo' | 'lateTo' | 'performedOn' | 'timing'
 >): string {
   switch (status) {
     case 'UPCOMING':
@@ -57,12 +67,16 @@ export function controlStatusLabel({
         : `Corresponde ahora, hasta el ${formatDay(periodTo)}`;
     case 'LATE':
       return `En período tardío, hasta el ${formatDay(lateTo ?? periodTo)}`;
-    case 'CLOSED':
-      return `Período cerrado el ${formatDay(lateTo ?? periodTo)}`;
+    case 'NOT_RECORDED':
+      return `Sin registro, período cerrado el ${formatDay(lateTo ?? periodTo)}`;
+    case 'DONE':
+      return `Hecho el ${formatDay(performedOn ?? '')}, ${
+        timing === 'LATE' ? 'después del' : 'dentro del'
+      } período ideal`;
   }
 }
 
-/** What the sheet lists: what corresponds now, and the next controls; never the closed ones. */
+/** What the sheet lists up front: what corresponds now, and the next controls; the others are in their own lists. */
 export function visibleControls({
   controls,
 }: SupervisionCalendar): SupervisionControl[] {
@@ -76,15 +90,50 @@ export function visibleControls({
   );
 }
 
-/** The closed periods are counted, not listed, and are not a gap: NINA does not know if they were done. */
-export function closedControlsLine({
+/** The controls recorded as done, in age order. */
+export function doneControls({
   controls,
-}: SupervisionCalendar): string | null {
-  const closed = controls.filter((c) => c.status === 'CLOSED').length;
-  if (closed === 0) return null;
-  return closed === 1
-    ? '1 control de una edad anterior: aún no se registra si se hizo'
-    : `${closed} controles de edades anteriores: aún no se registra si se hicieron`;
+}: SupervisionCalendar): SupervisionControl[] {
+  return controls.filter((c) => c.status === 'DONE');
+}
+
+/** The controls whose periods are over with no record, in age order: not a gap, NINA only knows what was recorded. */
+export function unrecordedControls({
+  controls,
+}: SupervisionCalendar): SupervisionControl[] {
+  return controls.filter((c) => c.status === 'NOT_RECORDED');
+}
+
+export function doneControlsLine(calendar: SupervisionCalendar): string | null {
+  const done = doneControls(calendar).length;
+  if (done === 0) return null;
+  return done === 1 ? '1 control hecho' : `${done} controles hechos`;
+}
+
+export function unrecordedControlsLine(
+  calendar: SupervisionCalendar,
+): string | null {
+  const unrecorded = unrecordedControls(calendar).length;
+  if (unrecorded === 0) return null;
+  return unrecorded === 1
+    ? '1 control de una edad anterior sin registro'
+    : `${unrecorded} controles de edades anteriores sin registro`;
+}
+
+/** A control can be recorded from the day its period starts, and while it has no record. */
+export function canRecordControl({ status }: SupervisionControl): boolean {
+  return (
+    status === 'IN_PERIOD' || status === 'LATE' || status === 'NOT_RECORDED'
+  );
+}
+
+/** The days the API accepts for a control, said where the date is asked. */
+export function recordHint({
+  periodFrom,
+  periodTo,
+  lateTo,
+}: SupervisionControl): string {
+  return `La fecha debe estar entre el ${formatDay(periodFrom)} y el ${formatDay(lateTo ?? periodTo)}, los períodos de este control, y no ser futura.`;
 }
 
 /** One line for the sheet: what corresponds now, what is late, and the next control. */
@@ -100,15 +149,15 @@ export function supervisionSummary({ controls }: SupervisionCalendar): string {
   const parts: string[] = [];
   if (now) parts.push(`Corresponde ahora: ${now}`);
   if (late) parts.push(`En período tardío: ${late}`);
-  if (parts.length === 0) parts.push('Ningún control corresponde ahora');
+  if (parts.length === 0) parts.push('Ningún control pendiente ahora');
   if (next)
     parts.push(`Próximo: ${next.name}, desde el ${formatDay(next.periodFrom)}`);
   return parts.join(' · ');
 }
 
-/** The rule the calendar follows, said for a student, and what it does not know yet. */
+/** The rule the calendar follows, said for a student, and what it knows about what was done. */
 export function supervisionNote(): string {
-  return 'Los períodos se cuentan desde el nacimiento, también en un prematuro. La ficha todavía no registra qué controles se hicieron: solo muestra cuáles corresponden por edad.';
+  return 'Los períodos se cuentan desde el nacimiento, también en un prematuro. Un control figura como hecho cuando se registra su fecha; sin registro, la ficha no sabe si se hizo.';
 }
 
 /** What to tell the user when the calendar cannot be read. */
