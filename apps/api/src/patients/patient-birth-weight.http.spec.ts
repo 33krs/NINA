@@ -114,11 +114,9 @@ describe('patient birth weight over HTTP', () => {
 
   afterAll(async () => app?.close());
 
-  const write = async (
-    method: 'POST' | 'PATCH',
-    path: string,
-    body: unknown,
-  ) => {
+  // The text is sent as it is, so a JSON literal that JSON.stringify never
+  // produces (1e3, 3250.0) reaches the application as a client can write it.
+  const send = async (method: 'POST' | 'PATCH', path: string, text: string) => {
     const response = await fetch(`${url}${path}`, {
       method,
       headers: {
@@ -127,10 +125,12 @@ describe('patient birth weight over HTTP', () => {
         'x-nina-csrf-protection': '1',
         'content-type': 'application/json',
       },
-      body: JSON.stringify(body),
+      body: text,
     });
     return { status: response.status, body: (await response.json()) as Body };
   };
+  const write = (method: 'POST' | 'PATCH', path: string, body: unknown) =>
+    send(method, path, JSON.stringify(body));
   const create = (body: unknown) => write('POST', '/patients', body);
   const edit = (id: string, body: unknown) =>
     write('PATCH', `/patients/${id}`, body);
@@ -252,5 +252,116 @@ describe('patient birth weight over HTTP', () => {
       expect(result.status).toBe(200);
       expect(updatedData()).toEqual({ firstName: 'Augusta' });
     });
+  });
+
+  // What a client can really write: raw JSON literals, not JS values.
+  describe('as written on the wire', () => {
+    const person =
+      '"rut":"12.345.678-5","firstName":"Ada","lastName":"Lovelace","dateOfBirth":"2026-12-01","sex":"FEMALE","healthInsurance":"NONE"';
+
+    it.each([
+      ['3250.0', 3250],
+      ['1e3', 1000],
+      ['1E3', 1000],
+      ['3.25e3', 3250],
+    ])('stores %s as %i g on POST and PATCH', async (literal, grams) => {
+      const created = await send(
+        'POST',
+        '/patients',
+        `{${person},"birthWeightGrams":${literal}}`,
+      );
+      const edited = await send(
+        'PATCH',
+        `/patients/${WEIGHED_PATIENT}`,
+        `{"birthWeightGrams":${literal}}`,
+      );
+
+      expect([created.status, edited.status]).toEqual([201, 200]);
+      expect(createdData()).toMatchObject({ birthWeightGrams: grams });
+      expect(updatedData()).toMatchObject({ birthWeightGrams: grams });
+    });
+
+    it.each([
+      '-0',
+      '7000.5',
+      '199.5',
+      '1e-1',
+      '1e5',
+      '1e20',
+      '2147483648',
+      '99999999999999999999999',
+      '""',
+      '" "',
+      '[3250]',
+      '[]',
+      '{}',
+      '{"a":3250}',
+      'true',
+      'false',
+    ])('refuses %s on POST and PATCH without writing', async (literal) => {
+      const created = await send(
+        'POST',
+        '/patients',
+        `{${person},"birthWeightGrams":${literal}}`,
+      );
+      const edited = await send(
+        'PATCH',
+        `/patients/${WEIGHED_PATIENT}`,
+        `{"birthWeightGrams":${literal}}`,
+      );
+
+      for (const answer of [created, edited]) {
+        expect(answer.status).toBe(400);
+        expect(errorOf(answer.body).code).toBe('VALIDATION_FAILED');
+        expect(fields(answer.body)).toEqual(['birthWeightGrams']);
+      }
+      expect(prisma.patient.create).not.toHaveBeenCalled();
+      expect(prisma.patient.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses a valid weight next to half a gestational age, and writes nothing', async () => {
+      const created = await send(
+        'POST',
+        '/patients',
+        `{${person},"birthWeightGrams":2000,"gestationalWeeksAtBirth":30}`,
+      );
+      const edited = await send(
+        'PATCH',
+        `/patients/${WEIGHED_PATIENT}`,
+        '{"birthWeightGrams":2000,"gestationalDaysAtBirth":2}',
+      );
+
+      expect([created.status, edited.status]).toEqual([400, 400]);
+      expect(prisma.patient.create).not.toHaveBeenCalled();
+      expect(prisma.patient.update).not.toHaveBeenCalled();
+    });
+
+    it.each(['"foo":1', '"sex":"X"'])(
+      'refuses a valid weight next to %s, and writes nothing',
+      async (other) => {
+        const edited = await send(
+          'PATCH',
+          `/patients/${WEIGHED_PATIENT}`,
+          `{"birthWeightGrams":2000,${other}}`,
+        );
+
+        expect(edited.status).toBe(400);
+        expect(prisma.patient.update).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(['birthweightgrams', 'birth_weight_grams', 'birthWeightKg'])(
+      'refuses the unknown key %s',
+      async (key) => {
+        const edited = await send(
+          'PATCH',
+          `/patients/${WEIGHED_PATIENT}`,
+          `{"${key}":3200}`,
+        );
+
+        expect(edited.status).toBe(400);
+        expect(prisma.patient.update).not.toHaveBeenCalled();
+      },
+    );
   });
 });

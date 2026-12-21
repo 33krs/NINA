@@ -10,7 +10,7 @@ A newborn's weight at birth is one of the first facts of a pediatric record: it 
 
 ## Rules
 
-- **It is optional on `POST /patients`.** A missing field stores `null`. Out-of-range, non-integer, string or `null` values answer 400 `VALIDATION_FAILED` with one detail on `birthWeightGrams`.
+- **It is optional on `POST /patients`.** A missing field stores `null`. Out-of-range, non-integer, string or `null` values answer 400 `VALIDATION_FAILED` with details on `birthWeightGrams` (one per rule the value breaks).
 - **It can be changed** with `PATCH /patients/:id`, never cleared: `null` is refused. An edit that does not mention it leaves it as it is. A passive patient answers 409 `PATIENT_PASSIVE`, like every other edit (docs/patient-status.md).
 - **Patients created before this change** have no birth weight recorded (`null`).
 - **It is independent of the gestational age.** The two are not cross-checked: a weight that is large or small for the gestational age is not flagged.

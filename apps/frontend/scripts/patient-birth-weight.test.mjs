@@ -50,6 +50,11 @@ test('the form leaves the weight out when it is blank', () => {
     errors: {},
   });
   assert.deepEqual(validateBirthWeight({}), { input: {}, errors: {} });
+  for (const text of ['\t', '\n'])
+    assert.deepEqual(validateBirthWeight({ birthWeightGrams: text }), {
+      input: {},
+      errors: {},
+    });
 });
 
 test('the form sends the grams as a number, trimmed', () => {
@@ -63,24 +68,83 @@ test('the form sends the grams as a number, trimmed', () => {
   assert.deepEqual(validateBirthWeight({ birthWeightGrams: '7000' }).input, {
     birthWeightGrams: 7000,
   });
+  assert.deepEqual(validateBirthWeight({ birthWeightGrams: '0200' }).input, {
+    birthWeightGrams: 200,
+  });
 });
 
-test('the form refuses what the API refuses', () => {
-  for (const text of [
+test('the form refuses what the API refuses, with the message of the range', () => {
+  const refused = [
     '199',
     '7001',
     '0',
+    '00',
     '-3250',
-    '32.5',
-    '3250.5',
-    '1e3',
+    '+3250',
+    '3250.0',
+    '3250.',
+    '.5',
+    '3 250',
     '3,250',
+    '1e3',
+    '1E3',
+    '0x7D0',
+    'NaN',
+    'Infinity',
+    '3250 g',
     'abc',
-  ]) {
-    const result = validateBirthWeight({ birthWeightGrams: text });
-    assert.ok(result.errors.birthWeightGrams, `${text} should be refused`);
-    assert.equal('input' in result, false);
+    '３２５０',
+    '٣٢٥٠',
+    '\u200B3250',
+    '99999999999999999999999',
+    '2147483648',
+  ];
+  for (const text of refused)
+    assert.deepEqual(
+      validateBirthWeight({ birthWeightGrams: text }),
+      {
+        errors: {
+          birthWeightGrams:
+            'El peso es un número entero de gramos, de 200 a 7000.',
+        },
+      },
+      JSON.stringify(text),
+    );
+});
+
+test('the form never sends a weight the API refuses: a whole number from 200 to 7000', () => {
+  for (let grams = -50; grams <= 7100; grams++) {
+    const result = validateBirthWeight({ birthWeightGrams: String(grams) });
+    if ('input' in result)
+      assert.ok(
+        grams >= 200 &&
+          grams <= 7000 &&
+          result.input.birthWeightGrams === grams,
+        `${grams} wrongly sent`,
+      );
+    else assert.ok(grams < 200 || grams > 7000, `${grams} wrongly refused`);
   }
+});
+
+test('a refused weight does not hide the other errors of the form', () => {
+  const result = validatePatientForm({
+    ...EMPTY_PATIENT_FORM,
+    birthWeightGrams: '7001',
+  });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.birthWeightGrams);
+  assert.ok(result.errors.rut);
+  assert.ok(result.errors.firstName);
+});
+
+test('the sheet label has the same wording at every boundary', () => {
+  const label = (grams) => birthWeightLabel({ birthWeightGrams: grams });
+  assert.equal(label(1499), '1499 g, muy bajo peso');
+  assert.equal(label(1500), '1500 g, bajo peso');
+  assert.equal(label(2499), '2499 g, bajo peso');
+  assert.equal(label(2500), '2500 g');
+  assert.equal(label(3999), '3999 g');
+  assert.equal(label(4000), '4000 g, macrosomía');
 });
 
 test('creating a patient carries the birth weight only when it is filled in', () => {

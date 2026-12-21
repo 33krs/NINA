@@ -35,6 +35,11 @@ suite('patient birth weight against a real database', () => {
     created.push(patient.id);
     return patient;
   };
+  const rowOf = async (id: string) =>
+    (
+      await prisma.$queryRaw<{ row: Record<string, unknown> }[]>`
+        SELECT row_to_json(p) AS row FROM "Patient" p WHERE p."id" = ${id}`
+    )[0].row;
   const setRaw = (id: string, grams: number | null) =>
     prisma.$executeRaw`UPDATE "Patient"
       SET "birthWeightGrams" = ${grams}::integer
@@ -103,5 +108,72 @@ suite('patient birth weight against a real database', () => {
     );
 
     await expect(setRaw(patient.id, null)).resolves.toBe(1);
+  });
+
+  it('an edit of the weight changes that column and updatedAt, and nothing else', async () => {
+    const patient = track(
+      await service.create({
+        ...names(),
+        gestationalWeeksAtBirth: 32,
+        gestationalDaysAtBirth: 4,
+        birthWeightGrams: 3250,
+      }),
+    );
+    const before = await rowOf(patient.id);
+
+    await service.update(patient.id, { birthWeightGrams: 2222 });
+    const after = await rowOf(patient.id);
+
+    const changed = Object.keys(after).filter(
+      (column) =>
+        JSON.stringify(before[column]) !== JSON.stringify(after[column]),
+    );
+    expect(changed.sort()).toEqual(['birthWeightGrams', 'updatedAt']);
+    expect(after.birthWeightGrams).toBe(2222);
+  });
+
+  it('is independent of the gestational age: the extremes of both are stored together', async () => {
+    const tiny = track(
+      await service.create({
+        ...names(),
+        gestationalWeeksAtBirth: 44,
+        gestationalDaysAtBirth: 6,
+        birthWeightGrams: 200,
+      }),
+    );
+    const huge = track(
+      await service.create({
+        ...names(),
+        gestationalWeeksAtBirth: 22,
+        gestationalDaysAtBirth: 0,
+        birthWeightGrams: 7000,
+      }),
+    );
+
+    expect(tiny).toMatchObject({
+      gestationalWeeksAtBirth: 44,
+      birthWeightGrams: 200,
+    });
+    expect(huge).toMatchObject({
+      gestationalWeeksAtBirth: 22,
+      birthWeightGrams: 7000,
+    });
+  });
+
+  it('an edit of the gestational age or the insurance keeps the weight', async () => {
+    const patient = track(
+      await service.create({ ...names(), birthWeightGrams: 1850 }),
+    );
+
+    await service.update(patient.id, {
+      gestationalWeeksAtBirth: 30,
+      gestationalDaysAtBirth: 0,
+    });
+    const edited = await service.update(patient.id, {
+      healthInsurance: 'FONASA',
+      fonasaTier: 'A',
+    });
+
+    expect(edited).toMatchObject({ birthWeightGrams: 1850 });
   });
 });
