@@ -1680,6 +1680,20 @@ try {
       );
     if (await text('Calendario de vacunación'))
       throw new Error('An adult showed a vaccination calendar');
+    // The health supervision calendar stops at 9 years 11 months 29 days: the API
+    // says so and the sheet of an adult shows no block either.
+    const adultSupervision = await evalInPage(
+      `fetch(${JSON.stringify(`/patients/${lovelaceId}/supervision-calendar`)}, { credentials: 'include' }).then((response) => response.json())`,
+    );
+    if (
+      adultSupervision?.data?.applies !== false ||
+      adultSupervision.data.controls.length !== 0
+    )
+      throw new Error(
+        `The supervision calendar applied to an adult: ${JSON.stringify(adultSupervision)}`,
+      );
+    if (await text('Calendario de controles de salud'))
+      throw new Error('An adult showed a supervision calendar');
     const newbornId = await evalInPage(
       "fetch('/patients?search=Lovelace', { credentials: 'include' }).then((response) => response.json()).then((body) => (body.data.find((patient) => patient.firstName === 'Bebé') || {}).id)",
     );
@@ -1708,6 +1722,25 @@ try {
       'Aplazada: se aplica al alcanzar los 2000 g',
       'Ya no corresponde: pasaron más de 7 días del nacimiento; se sigue con la hexavalente',
     );
+    // At 100 days old the control of 3 months corresponds, in its ideal or its
+    // late period depending on the day, the controls of the dyad, the first and
+    // the second month are closed (counted, not listed, and not a gap), and the
+    // next ones are the 4 month control, the nutritional consultation of 5
+    // months and the control of 6 months.
+    await seen(
+      'the supervision calendar of the newborn',
+      'Calendario de controles de salud',
+      'Los períodos se cuentan desde el nacimiento, también en un prematuro.',
+      'Control de salud infantil de los 3 meses',
+      'Próximo: Control de salud infantil de los 4 meses, desde el',
+      'Consulta nutricional de los 5 meses',
+      'Control de salud infantil de los 6 meses',
+      '3 controles de edades anteriores: aún no se registra si se hicieron',
+    );
+    if (await text('Control de salud de la díada'))
+      throw new Error('A closed control was listed on the sheet');
+    if (await text('Control de salud infantil de los 8 meses'))
+      throw new Error('A control beyond the next three was listed');
     // A registration made through the API, with the code in lower case, turns
     // the BCG dose into a done one the next time the sheet is opened.
     const bcgDay = new Date(Date.now() - 99 * 864e5).toISOString().slice(0, 10);

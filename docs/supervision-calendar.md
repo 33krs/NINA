@@ -70,4 +70,8 @@ The norm gives no period for these, so they are not in the calendar: the oral he
 
 `kind` is `CONTROL` or `NUTRITION` (a nutritional consultation). `periodFrom` and `periodTo` are the first and last day of the ideal period, and `lateTo` the last day of the late one, or `null` when the norm gives none. A real or missing patient answers 404 `PATIENT_NOT_FOUND` and an `id` that is not a UUID answers 400. Nothing is stored: the calendar is computed on every read from the date of birth, and today is the calendar day in Chile (`America/Santiago`). A passive patient can be read, and the read takes no lock.
 
+## In the app
+
+The sheet shows a "Calendario de controles de salud" block under the vaccination calendar while the calendar applies. A line says what corresponds now ("Corresponde ahora: ..."), what is in its late period, and the next control; a note says that the periods count from birth and that the sheet does not record yet which controls were done. The list shows the controls in their ideal or late period and the next three, each with the days of its period. The controls whose periods are over are **counted, not listed** ("3 controles de edades anteriores: aún no se registra si se hicieron"), because NINA cannot tell a control that was done from one that was missed.
+
 **Not modeled yet:** recording a control as done, the done and overdue states, the CERO controls, the follow-up of premature newborns, and the breastfeeding consultations.
