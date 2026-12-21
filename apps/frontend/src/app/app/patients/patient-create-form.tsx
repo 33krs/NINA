@@ -303,6 +303,11 @@ export function PatientCreateForm() {
         {field('gestationalWeeksAtBirth', 'Semanas de gestación', 'number')}
         {field('gestationalDaysAtBirth', 'Días de gestación', 'number')}
       </fieldset>
+      {field(
+        'birthWeightGrams',
+        'Peso al nacer en gramos (opcional)',
+        'number',
+      )}
       <button
         type="submit"
         disabled={create.isPending}

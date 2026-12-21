@@ -29,6 +29,7 @@ import {
   type PatientDetail,
   patientSheetHref,
 } from '@/lib/patient-record';
+import { birthWeightLabel } from '@/lib/patient-birth-weight';
 import { correctedAgeLabel, gestationLabel } from '@/lib/patient-gestation';
 import { insuranceLabel } from '@/lib/patient-insurance';
 import {
@@ -145,6 +146,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
             ['Previsión', insuranceLabel(patient.data)],
             ['Edad gestacional', gestationLabel(patient.data)],
             ...correctedAgeRows(patient.data),
+            ['Peso al nacer', birthWeightLabel(patient.data)],
             [
               'Estado',
               passive && patient.data.statusChangedAt

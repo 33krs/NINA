@@ -14,7 +14,24 @@ A newborn's weight at birth is one of the first facts of a pediatric record: it 
 - **It can be changed** with `PATCH /patients/:id`, never cleared: `null` is refused. An edit that does not mention it leaves it as it is. A passive patient answers 409 `PATIENT_PASSIVE`, like every other edit (docs/patient-status.md).
 - **Patients created before this change** have no birth weight recorded (`null`).
 - **It is independent of the gestational age.** The two are not cross-checked: a weight that is large or small for the gestational age is not flagged.
-- **The class is derived, never stored.**
+- **The class is derived, never stored.** No API field carries it: the application computes it from the grams.
+
+## Classes
+
+| Grams         | Class      | Sheet suffix      |
+| ------------- | ---------- | ----------------- |
+| under 1500    | very low   | `, muy bajo peso` |
+| 1500 to 2499  | low        | `, bajo peso`     |
+| 2500 to 3999  | usual      | none              |
+| 4000 and over | macrosomia | `, macrosomía`    |
+
+Very low and low are the usual "muy bajo peso" (under 1500 g) and "bajo peso" (under 2500 g) at birth; macrosomia is 4000 g or more. **Assumption:** these are the generic definitions, not the Minsal criteria.
+
+## In the application
+
+- **The create form** has an optional "Peso al nacer en gramos (opcional)" field, next to the gestational age. Blank sends nothing; otherwise it takes whole grams from 200 to 7000, and every value the API refuses is refused before sending.
+- **The patient sheet** shows a "Peso al nacer" row: "3250 g", "2350 g, bajo peso", "1200 g, muy bajo peso", "4300 g, macrosomía", or "Sin registrar".
+- **There is no edit form** for any patient field yet, so changing a birth weight is possible only through the API.
 
 ## Storage
 

@@ -21,6 +21,11 @@ import {
   type GestationInput,
   type PatientGestation,
 } from './patient-gestation.ts';
+import {
+  validateBirthWeight,
+  type BirthWeightInput,
+  type PatientBirthWeight,
+} from './patient-birth-weight.ts';
 import type { PatientListParams } from './query-keys.ts';
 
 /** A patient as GET /patients answers it. */
@@ -41,6 +46,8 @@ export interface Patient {
   /** Both null for patients created before the gestational age was recorded. */
   gestationalWeeksAtBirth: PatientGestation['gestationalWeeksAtBirth'];
   gestationalDaysAtBirth: PatientGestation['gestationalDaysAtBirth'];
+  /** Null for patients created before the birth weight was recorded. */
+  birthWeightGrams: PatientBirthWeight['birthWeightGrams'];
   firstName: string;
   lastName: string;
   /** An ISO 8601 timestamp: the day of birth at midnight UTC. */
@@ -223,6 +230,8 @@ export interface PatientFormValues {
   /** Blank when not recorded; both or neither are sent. */
   gestationalWeeksAtBirth: string;
   gestationalDaysAtBirth: string;
+  /** Blank when not recorded. */
+  birthWeightGrams: string;
 }
 
 export const EMPTY_PATIENT_FORM: PatientFormValues = {
@@ -239,6 +248,7 @@ export const EMPTY_PATIENT_FORM: PatientFormValues = {
   fonasaTier: '',
   gestationalWeeksAtBirth: '',
   gestationalDaysAtBirth: '',
+  birthWeightGrams: '',
 };
 
 interface PersonInput {
@@ -255,6 +265,7 @@ interface PersonInput {
 export type CreatePatientInput = PersonInput &
   InsuranceInput &
   GestationInput &
+  BirthWeightInput &
   (
     | { rut: string }
     | { identificationType: 'NEWBORN_NO_RUN'; motherId: string }
@@ -341,10 +352,13 @@ export function validatePatientForm(
   Object.assign(errors, insurance.errors);
   const gestation = validateGestation(values);
   Object.assign(errors, gestation.errors);
+  const birthWeight = validateBirthWeight(values);
+  Object.assign(errors, birthWeight.errors);
   return Object.keys(errors).length === 0 &&
     sex &&
     'input' in insurance &&
-    'input' in gestation
+    'input' in gestation &&
+    'input' in birthWeight
     ? {
         ok: true,
         input: {
@@ -353,6 +367,7 @@ export function validatePatientForm(
           sex,
           ...insurance.input,
           ...gestation.input,
+          ...birthWeight.input,
         } as CreatePatientInput,
       }
     : { ok: false, errors };
