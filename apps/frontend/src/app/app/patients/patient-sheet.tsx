@@ -510,11 +510,17 @@ function Block({
   );
 }
 
-/** The corrected age row, only while it applies (a premature patient under 24 months). */
+/**
+ * The corrected age row, only while it applies: a premature patient until the
+ * corrected age reaches 24, 12 or 6 months, by gestational age and birth weight.
+ */
 function correctedAgeRows(
   patient: Pick<
     Patient,
-    'dateOfBirth' | 'gestationalWeeksAtBirth' | 'gestationalDaysAtBirth'
+    | 'dateOfBirth'
+    | 'gestationalWeeksAtBirth'
+    | 'gestationalDaysAtBirth'
+    | 'birthWeightGrams'
   >,
 ): ReadonlyArray<readonly [string, string]> {
   const label = correctedAgeLabel(patient.dateOfBirth, patient, new Date());
