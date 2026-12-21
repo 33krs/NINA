@@ -23,6 +23,10 @@ import {
   GESTATIONAL_WEEKS_MIN,
 } from '../patient-gestation';
 import {
+  BIRTH_WEIGHT_GRAMS_MAX,
+  BIRTH_WEIGHT_GRAMS_MIN,
+} from '../patient-birth-weight';
+import {
   FONASA_TIERS,
   HEALTH_INSURANCES,
   type FonasaTierValue,
@@ -91,6 +95,13 @@ export class CreatePatientDto {
   @Min(0)
   @Max(GESTATIONAL_DAYS_MAX)
   gestationalDaysAtBirth?: number;
+
+  /** Optional, in whole grams. */
+  @ValidateIf(given('birthWeightGrams'))
+  @IsInt()
+  @Min(BIRTH_WEIGHT_GRAMS_MIN)
+  @Max(BIRTH_WEIGHT_GRAMS_MAX)
+  birthWeightGrams?: number;
 
   @IsString()
   @IsNotEmpty()

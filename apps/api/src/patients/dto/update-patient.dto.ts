@@ -15,6 +15,10 @@ import {
   GESTATIONAL_WEEKS_MAX,
   GESTATIONAL_WEEKS_MIN,
 } from '../patient-gestation';
+import {
+  BIRTH_WEIGHT_GRAMS_MAX,
+  BIRTH_WEIGHT_GRAMS_MIN,
+} from '../patient-birth-weight';
 import { SEXES, type SexValue } from '../patient-identification';
 import {
   FONASA_TIERS,
@@ -63,6 +67,12 @@ export class UpdatePatientDto {
   @Min(0)
   @Max(GESTATIONAL_DAYS_MAX)
   gestationalDaysAtBirth?: number;
+
+  @ValidateIf((input: UpdatePatientDto) => input.birthWeightGrams !== undefined)
+  @IsInt()
+  @Min(BIRTH_WEIGHT_GRAMS_MIN)
+  @Max(BIRTH_WEIGHT_GRAMS_MAX)
+  birthWeightGrams?: number;
 
   @IsOptional()
   @IsString()

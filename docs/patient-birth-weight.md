@@ -1,0 +1,23 @@
+# Patient birth weight
+
+A newborn's weight at birth is one of the first facts of a pediatric record: it tells a low-weight or a large baby from one of usual weight. NINA records it with one optional field.
+
+| Field              | Values                                         |
+| ------------------ | ---------------------------------------------- |
+| `birthWeightGrams` | Integer, `200` to `7000`: whole grams at birth |
+
+**Assumptions:** the accepted range, 200 to 7000 g, is a sanity bound chosen for the exercise (the sources consulted give no official one). The classes below are the generic definitions (low and very low birth weight, macrosomia), not the criteria the Minsal uses to call a newborn "de riesgo", which could not be read.
+
+## Rules
+
+- **It is optional on `POST /patients`.** A missing field stores `null`. Out-of-range, non-integer, string or `null` values answer 400 `VALIDATION_FAILED` with one detail on `birthWeightGrams`.
+- **It can be changed** with `PATCH /patients/:id`, never cleared: `null` is refused. An edit that does not mention it leaves it as it is. A passive patient answers 409 `PATIENT_PASSIVE`, like every other edit (docs/patient-status.md).
+- **Patients created before this change** have no birth weight recorded (`null`).
+- **It is independent of the gestational age.** The two are not cross-checked: a weight that is large or small for the gestational age is not flagged.
+- **The class is derived, never stored.**
+
+## Storage
+
+**`Patient_birthWeight_check`** enforces in the database that the weight is null or between 200 and 7000.
+
+The migration `20261221120000_patient_birth_weight` changes no existing row: the column is nullable and starts empty. Rolling it back loses every recorded birth weight (the statements are in the migration).
