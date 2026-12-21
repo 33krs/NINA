@@ -1,9 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ApiErrorCode, apiError } from '../../common/api-error';
+import { chileDay } from '../../common/calendar-day';
 import { paginated } from '../../common/paginated';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { CreateImmunizationDto } from './create-immunization.dto';
 import { SimulatedImmunizationPostgresRepository } from './simulated-immunization-postgres';
+import { vaccinationSchedule } from './vaccination-schedule';
 
 export const IMMUNIZATIONS_PAGE_SIZE = 20;
 
@@ -66,5 +68,34 @@ export class ImmunizationService {
       page,
       pageSize: IMMUNIZATIONS_PAGE_SIZE,
     });
+  }
+
+  /**
+   * The vaccination calendar of a patient (docs/vaccination-schedule.md),
+   * computed now from its date of birth, its gestational age and every
+   * registration, with today as the calendar day on a Chile clock. Nothing is
+   * stored. A passive patient can be read, like its list of immunizations, and
+   * the read takes no lock; the patient and the registrations come from one
+   * snapshot.
+   */
+  async scheduleOf(patientId: string, now = new Date()) {
+    const [patient, registrations] = await this.prisma.$transaction(
+      [
+        this.prisma.patient.findUnique({
+          where: { id: patientId, isSimulated: true },
+          select: { dateOfBirth: true, gestationalWeeksAtBirth: true },
+        }),
+        this.prisma.simulatedImmunization.findMany({
+          where: { patientId },
+          select: { vaccineCode: true, dateAdministered: true },
+        }),
+      ],
+      { isolationLevel: 'RepeatableRead' },
+    );
+    if (!patient)
+      throw new NotFoundException(
+        apiError(ApiErrorCode.PATIENT_NOT_FOUND, 'Patient not found'),
+      );
+    return vaccinationSchedule(patient, registrations, chileDay(now));
   }
 }
