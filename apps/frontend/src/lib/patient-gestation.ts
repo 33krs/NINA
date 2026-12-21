@@ -1,10 +1,15 @@
 /**
  * A patient's gestational age at birth and the corrected age derived from it
- * (docs/patient-gestational-age.md). ASSUMPTIONS, as in the API: premature is
- * fewer than 37 completed weeks, and the age is corrected until 24 months.
+ * (docs/patient-gestational-age.md). Premature is fewer than 37 completed weeks.
+ * How long the age is corrected follows Tabla III-12 of the Norma Técnica N° 218
+ * (Minsal, 2021): it depends on the gestational age and the birth weight.
  */
 
 import { chileDay } from './agenda.ts';
+import {
+  birthWeightClass,
+  type PatientBirthWeight,
+} from './patient-birth-weight.ts';
 
 /** Both null for a patient created before the gestational age was recorded. */
 export interface PatientGestation {
@@ -17,13 +22,46 @@ export const GESTATIONAL_WEEKS_MAX = 44;
 export const GESTATIONAL_DAYS_MAX = 6;
 const PREMATURE_BELOW_WEEKS = 37;
 const TERM_DAYS = 40 * 7;
-const CORRECTED_UNTIL_MONTHS = 24;
+/** Under 32 weeks is very low birth weight; 32 to 33+6 weeks is moderate; 34 to 36+6 late. */
+const MODERATE_FROM_WEEKS = 32;
+const LATE_FROM_WEEKS = 34;
+
+/** The class of a premature patient that decides how long the age is corrected. */
+export type PrematurityClass = 'VERY_LOW_BIRTH_WEIGHT' | 'MODERATE' | 'LATE';
+
+/** Corrected months at which the correction ends, by class (Tabla III-12). */
+const CORRECTED_UNTIL_MONTHS: Record<PrematurityClass, number> = {
+  VERY_LOW_BIRTH_WEIGHT: 24,
+  MODERATE: 12,
+  LATE: 6,
+};
 
 /** Derived, never stored: fewer than 37 completed weeks. */
 export function isPremature({
   gestationalWeeksAtBirth: weeks,
 }: PatientGestation): boolean {
   return weeks != null && weeks < PREMATURE_BELOW_WEEKS;
+}
+
+/**
+ * The class of Tabla III-12, derived and never stored; null for a patient born
+ * at term or without a recorded gestational age. Very low birth weight is under
+ * 32 weeks OR under 1500 g; otherwise 32 to 33+6 weeks is moderate and 34 to
+ * 36+6 late. An unrecorded weight counts as none, so the weeks decide alone.
+ * ASSUMPTION: exactly 1500 g is not very low ("menor de 1.500 g"; the table
+ * writes "> 1500 g" for moderate, which leaves that weight in no class).
+ */
+export function prematurityClass(
+  patient: PatientGestation & PatientBirthWeight,
+): PrematurityClass | null {
+  const weeks = patient.gestationalWeeksAtBirth;
+  if (weeks == null || !isPremature(patient)) return null;
+  if (
+    weeks < MODERATE_FROM_WEEKS ||
+    birthWeightClass(patient.birthWeightGrams) === 'VERY_LOW'
+  )
+    return 'VERY_LOW_BIRTH_WEIGHT';
+  return weeks < LATE_FROM_WEEKS ? 'MODERATE' : 'LATE';
 }
 
 /** The gestational age as the sheet shows it, for example "32+4 semanas, prematuro". */
@@ -68,27 +106,30 @@ const plural = (count: number, one: string, many: string) =>
 
 /**
  * The corrected age, or null when it does not apply: a patient born at term,
- * without a recorded gestational age, or already 24 months old. The age is
- * counted from the day the patient would have been born at 40 weeks, so before
- * that day it has not started. Today is the calendar day in Chile, whatever the
- * zone of the browser; the date of birth is a calendar day already. After a
- * corrected birth on a day the next month lacks (the 31st), a month ends on
- * that month's last day, so the days left over can reach 30.
+ * without a recorded gestational age, or whose corrected age already reached the
+ * end of its class (24, 12 or 6 months, see `prematurityClass`; after that the
+ * controls go by the chronological age). The age is counted from the day the
+ * patient would have been born at 40 weeks, so before that day it has not
+ * started. Today is the calendar day in Chile, whatever the zone of the browser;
+ * the date of birth is a calendar day already. After a corrected birth on a day
+ * the next month lacks (the 31st), a month ends on that month's last day, so the
+ * days left over can reach 30.
  */
 export function correctedAgeLabel(
   dateOfBirth: string,
-  gestation: PatientGestation,
+  gestation: PatientGestation & PatientBirthWeight,
   today: Date,
 ): string | null {
   const { gestationalWeeksAtBirth: weeks, gestationalDaysAtBirth: days } =
     gestation;
-  if (weeks == null || days == null || !isPremature(gestation)) return null;
+  const weightClass = prematurityClass(gestation);
+  if (weeks == null || days == null || weightClass === null) return null;
   const born = dayStart(new Date(dateOfBirth));
   const now = Date.parse(`${chileDay(today)}T00:00:00Z`);
-  if (monthsAndDays(born, now).months >= CORRECTED_UNTIL_MONTHS) return null;
   const dueDate = born + (TERM_DAYS - (weeks * 7 + days)) * 864e5;
   if (now < dueDate) return 'Aún antes de la fecha probable de parto';
   const age = monthsAndDays(dueDate, now);
+  if (age.months >= CORRECTED_UNTIL_MONTHS[weightClass]) return null;
   return `${plural(age.months, 'mes', 'meses')} y ${plural(age.days, 'día', 'días')}`;
 }
 

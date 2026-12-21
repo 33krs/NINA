@@ -1,8 +1,10 @@
 /**
  * A patient's birth weight and the class derived from it
- * (docs/patient-birth-weight.md). ASSUMPTIONS, as in the API: the accepted
- * range is 200 to 7000 g; very low is under 1500 g, low under 2500 g and
- * macrosomia from 4000 g (generic definitions).
+ * (docs/patient-birth-weight.md). ASSUMPTION, as in the API: the accepted range
+ * is 200 to 7000 g. Very low (under 1500 g) and low (under 2500 g) are the
+ * cutoffs of Tabla III-9 of the Norma Técnica N° 218; macrosomia from 4000 g is
+ * a generic definition. The 1500 g cutoff also decides the corrected age class
+ * (patient-gestation.ts).
  */
 
 /** Null for a patient created before the birth weight was recorded. */
