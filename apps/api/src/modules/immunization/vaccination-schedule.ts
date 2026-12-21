@@ -9,12 +9,16 @@
  * The BCG is the one dose the birth weight changes: under 2000 g it is not
  * given at birth but when that weight is reached, which NINA cannot know, so it
  * is `DEFERRED` instead of due or overdue (Norma Técnica N° 218, Minsal, 2021).
+ * The hepatitis B at birth has a window: after 7 days it is `LAPSED`, not
+ * overdue, and the hexavalent that carries the hepatitis B goes on.
  *
  * ASSUMPTIONS, all of them in the doc with their source: the doses and ages
  * (a news article of 2026-01-13 and a Minsal press release of 2026-08-27, since
  * the official pages could not be read), the codes (NINA's own), prematurity as
- * fewer than 37 completed weeks, "overdue" one month after the due date, and
- * the deferral of the BCG ending at one year of age.
+ * fewer than 37 completed weeks, "overdue" one month after the due date, the
+ * deferral of the BCG ending at one year of age, and the 7 days of the hepatitis
+ * B at birth (the longest window of the norm, whether or not the birth was in a
+ * hospital).
  */
 
 /** Fewer than this many completed weeks of gestation is premature. */
@@ -25,6 +29,8 @@ const OVERDUE_AFTER_MONTHS = 1;
 const BCG_MIN_BIRTH_WEIGHT_GRAMS = 2000;
 /** The norm gives the BCG to the unvaccinated "menores de un año": the deferral ends there. */
 const BCG_DEFERRED_UNTIL_MONTHS = 12;
+/** The hepatitis B at birth "hasta los 7 días post nacimiento"; after that the hexavalent goes on. */
+const HEPB_BIRTH_DOSE_DAYS = 7;
 /** The modeled calendar ends at 36 months; the doses that follow are school-grade ones. */
 export const VACCINATION_SCHEDULE_UNTIL_MONTHS = 72;
 
@@ -75,8 +81,11 @@ const CALENDAR: readonly CalendarDose[] = [
 /**
  * `DEFERRED`: the dose waits for a condition the calendar cannot see (the BCG of
  * a patient who weighed under 2000 g at birth, until that weight is reached).
+ * `LAPSED`: the window of the dose closed and it is no longer given (the
+ * hepatitis B at birth, after 7 days), which is not a gap to catch up.
  */
-export type DoseStatus = 'DONE' | 'UPCOMING' | 'DUE' | 'OVERDUE' | 'DEFERRED';
+export type DoseStatus =
+  'DONE' | 'UPCOMING' | 'DUE' | 'OVERDUE' | 'DEFERRED' | 'LAPSED';
 
 export interface ScheduledDose {
   code: string;
@@ -128,6 +137,13 @@ function addMonths(dateOfBirth: Date, months: number): string {
     .slice(0, 10);
 }
 
+/** The day of birth plus whole days (YYYY-MM-DD). */
+function addDays(dateOfBirth: Date, days: number): string {
+  return new Date(dateOfBirth.getTime() + days * 864e5)
+    .toISOString()
+    .slice(0, 10);
+}
+
 /** The registered days of each calendar vaccine, earliest first. */
 function registeredDays(registrations: readonly RegisteredVaccine[]) {
   const days = new Map<string, string[]>();
@@ -145,7 +161,8 @@ function registeredDays(registrations: readonly RegisteredVaccine[]) {
  * of a vaccine covers the Nth dose of it; a registration of any other code, or
  * beyond the doses of the calendar, is ignored. A patient of 6 years or more
  * gets no doses. The BCG of a patient with a recorded birth weight under 2000 g
- * is `DEFERRED` until they are a year old, unless it is registered.
+ * is `DEFERRED` until they are a year old, unless it is registered. The
+ * hepatitis B at birth, unless it is registered, is `LAPSED` from the 8th day.
  */
 export function vaccinationSchedule(
   patient: ScheduledPatient,
@@ -164,6 +181,10 @@ export function vaccinationSchedule(
     typeof patient.birthWeightGrams === 'number' &&
     patient.birthWeightGrams < BCG_MIN_BIRTH_WEIGHT_GRAMS &&
     today < addMonths(patient.dateOfBirth, BCG_DEFERRED_UNTIL_MONTHS);
+  const hepBBirthDoseLastDay = addDays(
+    patient.dateOfBirth,
+    HEPB_BIRTH_DOSE_DAYS,
+  );
   const given = registeredDays(registrations);
   const numbered = new Map<string, number>();
   const doses = CALENDAR.filter((entry) => premature || !entry.premature).map(
@@ -175,6 +196,8 @@ export function vaccinationSchedule(
       let status: DoseStatus;
       if (administeredOn !== null) status = 'DONE';
       else if (code === 'BCG' && bcgDeferred) status = 'DEFERRED';
+      else if (code === 'HEPB' && dose === 1 && today > hepBBirthDoseLastDay)
+        status = 'LAPSED';
       else if (today < dueOn) status = 'UPCOMING';
       else if (
         today >=

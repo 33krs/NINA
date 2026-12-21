@@ -43,6 +43,7 @@ The **due date** is the date of birth plus the age in months; a month ends on th
 - `DUE`: from the due date.
 - `OVERDUE`: from one month after the due date. **Assumption:** the PNI states ages, not windows.
 - `DEFERRED`: the dose waits for a condition the calendar cannot see. Today only the BCG of a patient who weighed under 2000 g at birth (next section).
+- `LAPSED`: the window of the dose closed and it is no longer given, so it is not a gap to catch up. Today only the hepatitis B at birth, after its 7 days (see "The hepatitis B at birth").
 
 ## The BCG and the birth weight
 
@@ -60,7 +61,12 @@ Only the BCG changes: every other dose and field of the answer is the one of a p
 
 The weight does **not** change it, on purpose. Tabla III-15 says that a newborn under 2000 g who is medically stable gets it "bajo criterio médico, dentro de las 24 horas", and only an unstable one waits for "peso > 2000 gramos" and stabilization: a clinical state NINA does not record.
 
-**Not modeled yet:** the time limit of that dose. The norm says a hospitalized newborn "podrá recibir la vacuna hasta los 7 días post nacimiento. Pasado los 7 días deberá continuar con esquema de vacunación hexavalente a los 2, 4, 6 y 18 meses" (72 hours after an out-of-hospital birth), so the birth dose should stop reading as overdue after that, which today it does.
+What the norm does set is a time limit. It says a hospitalized newborn "podrá recibir la vacuna hasta los 7 días post nacimiento. Pasado los 7 días deberá continuar con esquema de vacunación hexavalente a los 2, 4, 6 y 18 meses", and after an out-of-hospital birth the dose is given "dentro de las 72 horas siguientes al nacimiento", otherwise the schedule starts "a los 2, 4, 6 y 18 meses". So the hepatitis B dose at birth (`HEPB`, dose 1) is `LAPSED`, not `OVERDUE`, when **all** of these hold:
+
+- no hepatitis B is registered for them (a registered one is `DONE`, whatever the day it was given or the patient's age);
+- more than 7 days have passed since the date of birth (on the 7th day it is still `DUE`; the day count is whole days, so a month end or a leap day does not move it). **Assumption:** NINA does not know whether the birth was in a hospital, so it uses the longest window the norm gives, 7 days. A birth outside a hospital (72 hours) or a healthy newborn (24 hours) reads `DUE` longer than the norm says.
+
+The weight and the gestational age play no part in the window, and only this dose changes: the hexavalent at 2, 4, 6 and 18 months already carries the hepatitis B and keeps its usual statuses, as does every other dose and field of the answer. A `LAPSED` dose is neither pending nor a gap: the sheet does not count it in its summary.
 
 ## The endpoint
 
@@ -86,10 +92,10 @@ The weight does **not** change it, on purpose. Tabla III-15 says that a newborn 
 }
 ```
 
-`status` is one of `DONE`, `UPCOMING`, `DUE`, `OVERDUE` and `DEFERRED`, in age order (and within an age, in the order of the table). A real or missing patient answers 404 `PATIENT_NOT_FOUND` and an `id` that is not a UUID answers 400. Nothing is stored: the calendar is computed on every read from the date of birth, the gestational age and the registrations, which are read in one repeatable-read snapshot. A passive patient can be read, like its immunizations, and the read takes no lock.
+`status` is one of `DONE`, `UPCOMING`, `DUE`, `OVERDUE`, `DEFERRED` and `LAPSED`, in age order (and within an age, in the order of the table). A real or missing patient answers 404 `PATIENT_NOT_FOUND` and an `id` that is not a UUID answers 400. Nothing is stored: the calendar is computed on every read from the date of birth, the gestational age and the registrations, which are read in one repeatable-read snapshot. A passive patient can be read, like its immunizations, and the read takes no lock.
 
 ## In the app
 
 The sheet shows a "Calendario de vacunación" block under the immunizations while the calendar applies. A line sums it up ("Al día", or how many doses are overdue and due) and names the next dose; a note says that the ages count from birth, also for a premature patient, and mentions its extra dose; each dose is listed with its vaccine, dose number, age and status, with the day it was given or was due.
 
-**Not modeled:** the doses given by school grade, campaigns (influenza, COVID-19), the maternal conditions of the BCG and hepatitis B doses (a mother with hepatitis B surface antigen follows 0-2-4-6), the weight today (so when a deferred BCG becomes due), the hepatitis B time limit above, a BCG of a child of one year or more, contraindications and minimum intervals, a form to register a dose, a catalog on the registration endpoints, and any change to the RNI payload.
+**Not modeled:** the doses given by school grade, campaigns (influenza, COVID-19), the maternal conditions of the BCG and hepatitis B doses (a mother with hepatitis B surface antigen follows 0-2-4-6), the weight today (so when a deferred BCG becomes due), whether the birth was in a hospital (the 72 hours and the 24 hours of the hepatitis B), a BCG of a child of one year or more, contraindications and minimum intervals, a form to register a dose, a catalog on the registration endpoints, and any change to the RNI payload.

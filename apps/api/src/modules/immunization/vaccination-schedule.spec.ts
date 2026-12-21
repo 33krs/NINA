@@ -178,7 +178,7 @@ describe('vaccinationSchedule: the registrations', () => {
       administeredOn: '2026-02-20',
     });
     expect(find(schedule, 'HEPB', 1)).toMatchObject({
-      status: 'OVERDUE',
+      status: 'LAPSED',
       administeredOn: null,
     });
   });
@@ -367,7 +367,7 @@ describe('vaccinationSchedule: the birth weight of the BCG', () => {
     expect(dosesOf(light)).toEqual(dosesOf(usual));
   });
 
-  it('leaves the hepatitis B at birth as it is, whatever the weight', () => {
+  it('does not tie the hepatitis B at birth to the weight: its window is the same under 2000 g', () => {
     const hepB = (grams: number | null, today: string) =>
       find(
         vaccinationSchedule(born('2026-01-15', 40, grams), [], today),
@@ -376,7 +376,9 @@ describe('vaccinationSchedule: the birth weight of the BCG', () => {
       )?.status;
     for (const grams of [1200, 1999, 2000, null]) {
       expect(hepB(grams, '2026-01-15')).toBe('DUE');
-      expect(hepB(grams, '2026-03-20')).toBe('OVERDUE');
+      expect(hepB(grams, '2026-01-22')).toBe('DUE');
+      expect(hepB(grams, '2026-01-23')).toBe('LAPSED');
+      expect(hepB(grams, '2026-03-20')).toBe('LAPSED');
     }
   });
 
@@ -398,5 +400,80 @@ describe('vaccinationSchedule: the birth weight of the BCG', () => {
         1,
       )?.status,
     ).toBe('OVERDUE');
+  });
+});
+
+describe('vaccinationSchedule: the window of the hepatitis B at birth', () => {
+  // Born 2026-01-15: the 7th day after birth is 2026-01-22.
+  const hepB = (
+    today: string,
+    registrations: Array<ReturnType<typeof shot>> = [],
+    day = '2026-01-15',
+  ) => find(vaccinationSchedule(born(day), registrations, today), 'HEPB', 1);
+
+  it('is due from birth up to and including the 7th day, and lapsed after it', () => {
+    expect(hepB('2026-01-14')?.status).toBe('UPCOMING');
+    for (const today of ['2026-01-15', '2026-01-18', '2026-01-22'])
+      expect(hepB(today)?.status).toBe('DUE');
+    for (const today of [
+      '2026-01-23',
+      '2026-02-20',
+      '2027-01-15',
+      '2031-01-01',
+    ])
+      expect(hepB(today)?.status).toBe('LAPSED');
+    expect(hepB('2026-01-23')).toEqual({
+      code: 'HEPB',
+      name: 'Hepatitis B',
+      dose: 1,
+      ageMonths: 0,
+      dueOn: '2026-01-15',
+      status: 'LAPSED',
+      administeredOn: null,
+    });
+  });
+
+  it('counts days, not months: the 7th day crosses a month and a leap day', () => {
+    // Born 2026-01-31: day 7 is 2026-02-07.
+    expect(hepB('2026-02-07', [], '2026-01-31')?.status).toBe('DUE');
+    expect(hepB('2026-02-08', [], '2026-01-31')?.status).toBe('LAPSED');
+    // Born 2024-02-25 (a leap year): day 7 is 2024-03-03.
+    expect(hepB('2024-03-03', [], '2024-02-25')?.status).toBe('DUE');
+    expect(hepB('2024-03-04', [], '2024-02-25')?.status).toBe('LAPSED');
+    // Born 2025-02-25 (not a leap year): day 7 is 2025-03-04.
+    expect(hepB('2025-03-04', [], '2025-02-25')?.status).toBe('DUE');
+    expect(hepB('2025-03-05', [], '2025-02-25')?.status).toBe('LAPSED');
+  });
+
+  it('is done when it is registered, whatever the day it was given or read', () => {
+    expect(hepB('2026-01-20', [shot('HEPB', '2026-01-16')])).toMatchObject({
+      status: 'DONE',
+      administeredOn: '2026-01-16',
+    });
+    // Given late, after its window: the registration still counts.
+    expect(hepB('2026-03-01', [shot(' hepb ', '2026-02-20')])).toMatchObject({
+      status: 'DONE',
+      administeredOn: '2026-02-20',
+    });
+  });
+
+  it('changes nothing else: the hexavalent that carries the hepatitis B and every other dose stay as they were', () => {
+    const at = (today: string) =>
+      vaccinationSchedule(born('2026-01-15'), [], today);
+
+    expect(find(at('2026-03-20'), 'HEXAVALENT', 1)?.status).toBe('DUE');
+    expect(find(at('2026-04-20'), 'HEXAVALENT', 1)?.status).toBe('OVERDUE');
+    expect(find(at('2026-04-20'), 'BCG', 1)?.status).toBe('OVERDUE');
+    expect(
+      at('2026-04-20').doses.filter((dose) => dose.code === 'HEPB'),
+    ).toHaveLength(1);
+    // Neither the weight nor prematurity moves its window.
+    expect(
+      find(
+        vaccinationSchedule(born('2026-01-15', 30, 1400), [], '2026-01-23'),
+        'HEPB',
+        1,
+      )?.status,
+    ).toBe('LAPSED');
   });
 });
