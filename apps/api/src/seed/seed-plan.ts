@@ -38,6 +38,8 @@ export interface PlannedPatient {
   /** By position as well (GESTATION_CYCLE); both null when not recorded. */
   readonly gestationalWeeksAtBirth: number | null;
   readonly gestationalDaysAtBirth: number | null;
+  /** By position as well (BIRTH_WEIGHT_CYCLE); null when not recorded. */
+  readonly birthWeightGrams: number | null;
   readonly familyId: string | null;
 }
 
@@ -91,6 +93,28 @@ const GESTATION_CYCLE: ReadonlyArray<readonly [number, number] | null> = [
   [38, 5],
   null,
   [41, 1],
+];
+
+/**
+ * The birth weight of each patient in grams, by position, or null when not
+ * recorded. ASSUMPTION: three quarters have one. The weight follows the
+ * gestational age of the same position: both premature patients (32+4 and
+ * 36+6) are under 2500 g and the 41+1 one is above 4000 g. By position, not
+ * drawn, so the random stream and every other seeded value stay as before.
+ */
+const BIRTH_WEIGHT_CYCLE: ReadonlyArray<number | null> = [
+  3450,
+  1850,
+  null,
+  3300,
+  2950,
+  3600,
+  null,
+  2400,
+  3800,
+  3100,
+  null,
+  4150,
 ];
 
 export interface PlannedAppointment {
@@ -271,6 +295,7 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
         GESTATION_CYCLE[index % GESTATION_CYCLE.length]?.[0] ?? null,
       gestationalDaysAtBirth:
         GESTATION_CYCLE[index % GESTATION_CYCLE.length]?.[1] ?? null,
+      birthWeightGrams: BIRTH_WEIGHT_CYCLE[index % BIRTH_WEIGHT_CYCLE.length],
       familyId: family === null ? null : families[family].id,
     };
   });

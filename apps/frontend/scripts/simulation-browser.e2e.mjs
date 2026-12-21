@@ -1551,6 +1551,8 @@ try {
       // Optional, and both or neither: a premature patient born long ago.
       await fill('gestationalWeeksAtBirth', '32');
       await fill('gestationalDaysAtBirth', '4');
+      // Optional too, and independent of the gestational age.
+      await fill('birthWeightGrams', '1850');
       await click('Crear paciente');
     };
     await newPatient();
@@ -1579,6 +1581,7 @@ try {
       // The failed attempt before this one kept what was typed; blank means not recorded.
       await fill('gestationalWeeksAtBirth', '');
       await fill('gestationalDaysAtBirth', '');
+      await fill('birthWeightGrams', '');
       await until(
         settled(async () => !(await hasSelector('[name=fonasaTier]'))),
         'no FONASA tier for a patient without previsión',
@@ -1622,6 +1625,7 @@ try {
     await fill('healthInsurance', 'ISAPRE');
     await fill('gestationalWeeksAtBirth', '30');
     await fill('gestationalDaysAtBirth', '2');
+    await fill('birthWeightGrams', '1400');
     await click('Crear paciente');
     await seen(
       'the created newborn',
@@ -1658,6 +1662,7 @@ try {
       'Sin inmunizaciones registradas.',
       'FONASA tramo B',
       '32+4 semanas, prematuro',
+      '1850 g, bajo peso',
     );
     // Born in 1990: premature, but far past the 24 months of corrected age.
     if (await text('Edad corregida'))
@@ -1684,6 +1689,7 @@ try {
       'Lovelace, Bebé',
       '30+2 semanas, prematuro',
       'Edad corregida',
+      '1400 g, muy bajo peso',
     );
     // Born premature three months ago: the calendar counts from birth, so it
     // lists the extra pneumococcal dose at 6 months, and the BCG, due at birth,

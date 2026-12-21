@@ -127,6 +127,8 @@ model Patient {
   gestationalWeeksAtBirth Int?
   /// Days beyond the completed weeks (0-6); null exactly when the weeks are.
   gestationalDaysAtBirth  Int?
+  /// Birth weight in whole grams (200-7000); null when not recorded.
+  birthWeightGrams        Int?
   firstName               String
   lastName                String
   dateOfBirth             DateTime

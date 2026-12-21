@@ -318,6 +318,7 @@ test('the form starts as a RUN patient with every field empty', () => {
     fonasaTier: '',
     gestationalWeeksAtBirth: '',
     gestationalDaysAtBirth: '',
+    birthWeightGrams: '',
   });
   assert.deepEqual(
     IDENTIFICATION_OPTIONS.map((option) => [option.value, option.label]),
