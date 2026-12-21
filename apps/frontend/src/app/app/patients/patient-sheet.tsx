@@ -72,6 +72,7 @@ import { PatientRiskLine } from './patient-risk-line';
 import { useKeptPage } from './use-kept-page';
 import { VitalSignsForm } from './vital-signs-form';
 import { VaccinationScheduleBlock } from './vaccination-schedule-block';
+import { SupervisionCalendarBlock } from './supervision-calendar-block';
 
 /** The record of one patient: demographics, family, immunizations and the encounter timeline. */
 export function PatientSheet({ id }: Readonly<{ id: string }>) {
@@ -205,6 +206,8 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
       </PagedBlock>
 
       <VaccinationScheduleBlock patientId={id} />
+
+      <SupervisionCalendarBlock patientId={id} />
 
       <PagedBlock<HealthProblem>
         title="Problemas de salud"

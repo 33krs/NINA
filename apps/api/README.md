@@ -366,6 +366,16 @@ upper-cased, is a code of the calendar; the registration endpoints still take an
 code. Nothing is stored, and a passive patient can be read. See
 `docs/vaccination-schedule.md`.
 
+**Supervision calendar.** `GET /patients/:id/supervision-calendar` answers
+`{ "applies", "controls": [{ "code", "name", "kind", "periodFrom", "periodTo",
+"lateTo", "status" }] }` in `data`: the 19 health supervision controls and
+consultations of the Norma Técnica N° 218 that have a period, with the ideal
+period (`periodFrom` to `periodTo`) and the late one (up to `lateTo`, or `null`),
+counted from the date of birth. A `status` is `UPCOMING`, `IN_PERIOD`, `LATE` or
+`CLOSED`: no record of what was done is read, so it never says done or overdue.
+`applies` is false, with no controls, past 9 years 11 months 29 days. Nothing is
+stored, and a passive patient can be read. See `docs/supervision-calendar.md`.
+
 **Encounter edit.** `PATCH /encounters/:id` edits the four SOAP fields and moves
 `status` to any `EncounterStatus` (an explicit `null` status is rejected with 400;
 `COMPLETED` needs a diagnosis, see **Encounter diagnoses** below).
