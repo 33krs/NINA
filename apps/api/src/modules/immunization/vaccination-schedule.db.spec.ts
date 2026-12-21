@@ -209,9 +209,26 @@ suite('the vaccination calendar over HTTP against a real database', () => {
     });
     expect(usual.pick('BCG', 1)?.status).toBe('OVERDUE');
     expect(none.pick('BCG', 1)?.status).toBe('OVERDUE');
-    expect(light.pick('HEPB', 1)?.status).toBe('OVERDUE');
+    expect(light.pick('HEPB', 1)?.status).toBe('LAPSED');
     const others = (doses: Dose[]) => doses.filter((d) => d.code !== 'BCG');
     expect(others(light.doses)).toEqual(others(usual.doses));
+  });
+
+  it('lapses the hepatitis B at birth after its 7 days, unless it was registered, and leaves the hexavalent alone', async () => {
+    const lapsed = await read(await patient());
+    const id = await patient();
+    await register(id, 'HEPB', '2026-02-20');
+    const given = await read(id);
+
+    expect(lapsed.pick('HEPB', 1)).toMatchObject({
+      status: 'LAPSED',
+      administeredOn: null,
+    });
+    expect(lapsed.pick('HEXAVALENT', 1)?.status).toBe('OVERDUE');
+    expect(given.pick('HEPB', 1)).toMatchObject({
+      status: 'DONE',
+      administeredOn: '2026-02-20',
+    });
   });
 
   it('marks the BCG done when it is registered, whatever the birth weight', async () => {

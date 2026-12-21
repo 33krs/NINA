@@ -4,8 +4,11 @@ import { formatDay, patientDetailPath } from './patient-record.ts';
  * `DEFERRED`: the dose waits for a condition the calendar cannot see. Today only
  * the BCG of a patient who weighed under 2000 g at birth, until that weight is
  * reached (docs/vaccination-schedule.md).
+ * `LAPSED`: the window of the dose closed and it is no longer given, so it is not
+ * a gap to catch up. Today only the hepatitis B at birth, after its 7 days.
  */
-export type DoseStatus = 'DONE' | 'UPCOMING' | 'DUE' | 'OVERDUE' | 'DEFERRED';
+export type DoseStatus =
+  'DONE' | 'UPCOMING' | 'DUE' | 'OVERDUE' | 'DEFERRED' | 'LAPSED';
 
 /** One dose of the calendar, as GET /patients/:id/vaccination-schedule answers it. */
 export interface ScheduledDose {
@@ -73,10 +76,15 @@ export function doseStatusLabel({
       return `Vencida: correspondía el ${formatDay(dueOn)}`;
     case 'DEFERRED':
       return 'Aplazada: se aplica al alcanzar los 2000 g';
+    case 'LAPSED':
+      return 'Ya no corresponde: pasaron más de 7 días del nacimiento; se sigue con la hexavalente';
   }
 }
 
-/** One line for the sheet: what is overdue, due and deferred, or that it is up to date, and the next dose. */
+/**
+ * One line for the sheet: what is overdue, due and deferred, or that it is up to
+ * date, and the next dose. A lapsed dose is neither pending nor a gap, so it is not counted.
+ */
 export function scheduleSummary({ doses }: VaccinationSchedule): string {
   const overdue = doses.filter((d) => d.status === 'OVERDUE').length;
   const due = doses.filter((d) => d.status === 'DUE').length;

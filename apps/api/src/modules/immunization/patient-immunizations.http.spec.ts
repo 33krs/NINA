@@ -331,7 +331,8 @@ describe('patient immunizations over HTTP', () => {
       expect(result.status).toBe(200);
       const doses = result.body.data?.doses ?? [];
       expect(doses.find((d) => d.code === 'BCG')?.status).toBe('DEFERRED');
-      expect(doses.find((d) => d.code === 'HEPB')?.status).not.toBe('DEFERRED');
+      // Thirty days old: the 7 days of the hepatitis B at birth have passed.
+      expect(doses.find((d) => d.code === 'HEPB')?.status).toBe('LAPSED');
       expect(prisma.patient.findUnique).toHaveBeenCalledWith({
         where: { id: SIMULATED, isSimulated: true },
         select: {
