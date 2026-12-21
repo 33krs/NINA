@@ -72,8 +72,8 @@ export class ImmunizationService {
 
   /**
    * The vaccination calendar of a patient (docs/vaccination-schedule.md),
-   * computed now from its date of birth, its gestational age and every
-   * registration, with today as the calendar day on a Chile clock. Nothing is
+   * computed now from its date of birth, its gestational age, its birth weight
+   * and every registration, with today as the calendar day on a Chile clock. Nothing is
    * stored. A passive patient can be read, like its list of immunizations, and
    * the read takes no lock; the patient and the registrations come from one
    * snapshot.
@@ -83,7 +83,11 @@ export class ImmunizationService {
       [
         this.prisma.patient.findUnique({
           where: { id: patientId, isSimulated: true },
-          select: { dateOfBirth: true, gestationalWeeksAtBirth: true },
+          select: {
+            dateOfBirth: true,
+            gestationalWeeksAtBirth: true,
+            birthWeightGrams: true,
+          },
         }),
         this.prisma.simulatedImmunization.findMany({
           where: { patientId },

@@ -4,9 +4,14 @@ import {
   vaccinationSchedule,
 } from './vaccination-schedule';
 
-const born = (day: string, weeks: number | null = 40) => ({
+const born = (
+  day: string,
+  weeks: number | null = 40,
+  grams: number | null = null,
+) => ({
   dateOfBirth: new Date(`${day}T00:00:00.000Z`),
   gestationalWeeksAtBirth: weeks,
+  birthWeightGrams: grams,
 });
 const shot = (vaccineCode: string, dateAdministered: string) => ({
   vaccineCode,
@@ -271,5 +276,127 @@ describe('vaccinationSchedule: who it applies to', () => {
     expect(
       vaccinationSchedule(born('1990-01-15', 30), [], '2026-01-15'),
     ).toEqual({ applies: false, premature: true, doses: [] });
+  });
+});
+
+describe('vaccinationSchedule: the birth weight of the BCG', () => {
+  // Born 2026-01-15, so the first birthday is 2027-01-15.
+  const bcg = (
+    grams: number | null,
+    today: string,
+    registrations: Array<ReturnType<typeof shot>> = [],
+  ) =>
+    find(
+      vaccinationSchedule(born('2026-01-15', 40, grams), registrations, today),
+      'BCG',
+      1,
+    );
+
+  it('defers the BCG of a patient under 2000 g while they are under a year old, whatever the day', () => {
+    for (const today of [
+      '2026-01-15',
+      '2026-02-15',
+      '2026-03-20',
+      '2027-01-14',
+    ])
+      expect(bcg(1999, today)?.status).toBe('DEFERRED');
+    expect(bcg(1200, '2026-01-15')).toEqual({
+      code: 'BCG',
+      name: 'BCG',
+      dose: 1,
+      ageMonths: 0,
+      dueOn: '2026-01-15',
+      status: 'DEFERRED',
+      administeredOn: null,
+    });
+  });
+
+  it('does not defer it at 2000 g or more, nor when the weight is not recorded', () => {
+    for (const grams of [2000, 2001, 3400, null]) {
+      expect(bcg(grams, '2026-01-15')?.status).toBe('DUE');
+      expect(bcg(grams, '2026-03-20')?.status).toBe('OVERDUE');
+    }
+  });
+
+  it('goes back to the usual rules from the first birthday', () => {
+    expect(bcg(1500, '2027-01-14')?.status).toBe('DEFERRED');
+    expect(bcg(1500, '2027-01-15')?.status).toBe('OVERDUE');
+    expect(bcg(1500, '2030-01-01')?.status).toBe('OVERDUE');
+  });
+
+  it('ends the first year on the last day of a shorter month', () => {
+    // Born on a leap day: the first birthday is 2025-02-28.
+    const at = (today: string) =>
+      find(
+        vaccinationSchedule(born('2024-02-29', 40, 1800), [], today),
+        'BCG',
+        1,
+      )?.status;
+    expect(at('2025-02-27')).toBe('DEFERRED');
+    expect(at('2025-02-28')).toBe('OVERDUE');
+  });
+
+  it('is done when it is registered, whatever the weight and the age', () => {
+    expect(bcg(1200, '2026-02-01', [shot('BCG', '2026-01-28')])).toMatchObject({
+      status: 'DONE',
+      administeredOn: '2026-01-28',
+    });
+    expect(bcg(1200, '2027-03-01', [shot('bcg', '2026-03-01')])).toMatchObject({
+      status: 'DONE',
+      administeredOn: '2026-03-01',
+    });
+  });
+
+  it('changes nothing else: every other dose and field is the one of a patient of usual weight', () => {
+    const registrations = [shot('HEXAVALENT', '2026-03-16')];
+    const light = vaccinationSchedule(
+      born('2026-01-15', 40, 1200),
+      registrations,
+      '2026-05-01',
+    );
+    const usual = vaccinationSchedule(
+      born('2026-01-15', 40, 3300),
+      registrations,
+      '2026-05-01',
+    );
+
+    expect({ ...light, doses: [] }).toEqual({ ...usual, doses: [] });
+    expect(light.doses.filter((dose) => dose.code !== 'BCG')).toEqual(
+      usual.doses.filter((dose) => dose.code !== 'BCG'),
+    );
+    expect(dosesOf(light)).toEqual(dosesOf(usual));
+  });
+
+  it('leaves the hepatitis B at birth as it is, whatever the weight', () => {
+    const hepB = (grams: number | null, today: string) =>
+      find(
+        vaccinationSchedule(born('2026-01-15', 40, grams), [], today),
+        'HEPB',
+        1,
+      )?.status;
+    for (const grams of [1200, 1999, 2000, null]) {
+      expect(hepB(grams, '2026-01-15')).toBe('DUE');
+      expect(hepB(grams, '2026-03-20')).toBe('OVERDUE');
+    }
+  });
+
+  it('defers the BCG of a premature patient too, and keeps its extra pneumococcal dose', () => {
+    const schedule = vaccinationSchedule(
+      born('2026-01-15', 30, 1400),
+      [],
+      '2026-04-15',
+    );
+
+    expect(schedule.premature).toBe(true);
+    expect(find(schedule, 'BCG', 1)?.status).toBe('DEFERRED');
+    expect(find(schedule, 'PCV', 3)).toMatchObject({ ageMonths: 6 });
+    expect(schedule.doses).toHaveLength(19);
+    expect(
+      find(
+        vaccinationSchedule(born('2026-01-15', 30, 2500), [], '2026-04-15'),
+        'BCG',
+        1,
+      )?.status,
+    ).toBe('OVERDUE');
   });
 });

@@ -6,16 +6,25 @@
  * Ages are counted from birth. A premature infant in stable condition is
  * vaccinated at the chronological age, so the corrected age is never used.
  *
+ * The BCG is the one dose the birth weight changes: under 2000 g it is not
+ * given at birth but when that weight is reached, which NINA cannot know, so it
+ * is `DEFERRED` instead of due or overdue (Norma Técnica N° 218, Minsal, 2021).
+ *
  * ASSUMPTIONS, all of them in the doc with their source: the doses and ages
  * (a news article of 2026-01-13 and a Minsal press release of 2026-08-27, since
  * the official pages could not be read), the codes (NINA's own), prematurity as
- * fewer than 37 completed weeks, and "overdue" one month after the due date.
+ * fewer than 37 completed weeks, "overdue" one month after the due date, and
+ * the deferral of the BCG ending at one year of age.
  */
 
 /** Fewer than this many completed weeks of gestation is premature. */
 const PREMATURE_BELOW_WEEKS = 37;
 /** A dose is overdue this many months after its due date. */
 const OVERDUE_AFTER_MONTHS = 1;
+/** A newborn under this weight does not get the BCG at birth ("RN ≥2000 g"). */
+const BCG_MIN_BIRTH_WEIGHT_GRAMS = 2000;
+/** The norm gives the BCG to the unvaccinated "menores de un año": the deferral ends there. */
+const BCG_DEFERRED_UNTIL_MONTHS = 12;
 /** The modeled calendar ends at 36 months; the doses that follow are school-grade ones. */
 export const VACCINATION_SCHEDULE_UNTIL_MONTHS = 72;
 
@@ -63,7 +72,11 @@ const CALENDAR: readonly CalendarDose[] = [
   { code: 'VARICELLA', ageMonths: 36 },
 ];
 
-export type DoseStatus = 'DONE' | 'UPCOMING' | 'DUE' | 'OVERDUE';
+/**
+ * `DEFERRED`: the dose waits for a condition the calendar cannot see (the BCG of
+ * a patient who weighed under 2000 g at birth, until that weight is reached).
+ */
+export type DoseStatus = 'DONE' | 'UPCOMING' | 'DUE' | 'OVERDUE' | 'DEFERRED';
 
 export interface ScheduledDose {
   code: string;
@@ -88,6 +101,8 @@ export interface VaccinationSchedule {
 export interface ScheduledPatient {
   dateOfBirth: Date;
   gestationalWeeksAtBirth: number | null;
+  /** Null for a patient whose birth weight was never recorded. */
+  birthWeightGrams: number | null;
 }
 
 export interface RegisteredVaccine {
@@ -129,7 +144,8 @@ function registeredDays(registrations: readonly RegisteredVaccine[]) {
  * `today`, the day on a Chile clock (YYYY-MM-DD). The Nth earliest registration
  * of a vaccine covers the Nth dose of it; a registration of any other code, or
  * beyond the doses of the calendar, is ignored. A patient of 6 years or more
- * gets no doses.
+ * gets no doses. The BCG of a patient with a recorded birth weight under 2000 g
+ * is `DEFERRED` until they are a year old, unless it is registered.
  */
 export function vaccinationSchedule(
   patient: ScheduledPatient,
@@ -144,6 +160,10 @@ export function vaccinationSchedule(
   )
     return { applies: false, premature, doses: [] };
 
+  const bcgDeferred =
+    typeof patient.birthWeightGrams === 'number' &&
+    patient.birthWeightGrams < BCG_MIN_BIRTH_WEIGHT_GRAMS &&
+    today < addMonths(patient.dateOfBirth, BCG_DEFERRED_UNTIL_MONTHS);
   const given = registeredDays(registrations);
   const numbered = new Map<string, number>();
   const doses = CALENDAR.filter((entry) => premature || !entry.premature).map(
@@ -154,6 +174,7 @@ export function vaccinationSchedule(
       const administeredOn = given.get(code)?.[dose - 1] ?? null;
       let status: DoseStatus;
       if (administeredOn !== null) status = 'DONE';
+      else if (code === 'BCG' && bcgDeferred) status = 'DEFERRED';
       else if (today < dueOn) status = 'UPCOMING';
       else if (
         today >=

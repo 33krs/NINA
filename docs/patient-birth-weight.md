@@ -34,7 +34,7 @@ Very low and low are the "muy bajo peso" (under 1500 g) and "bajo peso" (under 2
 - **There is no edit form** for any patient field yet, so changing a birth weight is possible only through the API.
 - **The seed** records a birth weight for three quarters of the simulated patients, by position (like the previsión and the gestational age), so every other seeded value stays as before. **Assumption:** the mix. The weight follows the gestational age of the same position: both premature patients weigh under 2500 g, and one term patient is above 4000 g (macrosomia). Most seeded patients are adults, so the weight is a record of their birth, not a sign of anything current.
 
-**Not modeled:** the weight for gestational age (small or large for dates), pediatric controls, growth curves, and any change to the RNI payload. The vaccination calendar does not use the weight either: the norm gives the BCG only to a newborn of 2000 g or more and criteria by weight for the hepatitis B at birth, which are not built yet. The calendar of health controls for children (Norma Técnica N° 218, 2021) is not built yet.
+**Not modeled:** the weight for gestational age (small or large for dates), pediatric controls, growth curves, and any change to the RNI payload. The vaccination calendar uses the weight in one place only: the BCG is deferred for a newborn under 2000 g ([vaccination schedule](vaccination-schedule.md)); the hepatitis B at birth depends on the medical state, not on the weight alone. The calendar of health controls for children (Norma Técnica N° 218, 2021) is not built yet.
 
 ## Storage
 

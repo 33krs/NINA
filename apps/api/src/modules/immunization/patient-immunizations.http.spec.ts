@@ -42,6 +42,7 @@ const CALENDAR_PATIENT = {
   id: SIMULATED,
   dateOfBirth: new Date('2026-01-15T00:00:00.000Z'),
   gestationalWeeksAtBirth: null as number | null,
+  birthWeightGrams: null as number | null,
 };
 
 /**
@@ -311,6 +312,34 @@ describe('patient immunizations over HTTP', () => {
 
       expect(result.body.data).toMatchObject({ premature: true });
       expect(result.body.data?.doses).toHaveLength(19);
+    });
+
+    it('reads the birth weight of the patient and defers the BCG under 2000 g', async () => {
+      // A newborn of thirty days, so the deferral holds whatever day this runs.
+      const thirtyDaysAgo = new Date(
+        `${new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10)}T00:00:00.000Z`,
+      );
+      prisma.patient.findUnique.mockClear();
+      prisma.patient.findUnique.mockResolvedValueOnce({
+        ...CALENDAR_PATIENT,
+        dateOfBirth: thirtyDaysAgo,
+        birthWeightGrams: 1800,
+      });
+
+      const result = await schedule(SIMULATED, 'STUDENT');
+
+      expect(result.status).toBe(200);
+      const doses = result.body.data?.doses ?? [];
+      expect(doses.find((d) => d.code === 'BCG')?.status).toBe('DEFERRED');
+      expect(doses.find((d) => d.code === 'HEPB')?.status).not.toBe('DEFERRED');
+      expect(prisma.patient.findUnique).toHaveBeenCalledWith({
+        where: { id: SIMULATED, isSimulated: true },
+        select: {
+          dateOfBirth: true,
+          gestationalWeeksAtBirth: true,
+          birthWeightGrams: true,
+        },
+      });
     });
 
     it('answers 404 PATIENT_NOT_FOUND for a real patient', async () => {
