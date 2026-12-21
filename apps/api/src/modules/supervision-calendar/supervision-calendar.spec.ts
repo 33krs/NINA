@@ -131,7 +131,7 @@ describe('supervisionCalendar: the states', () => {
     ['2026-03-25', 'IN_PERIOD'],
     ['2026-03-26', 'LATE'],
     ['2026-04-04', 'LATE'],
-    ['2026-04-05', 'CLOSED'],
+    ['2026-04-05', 'NOT_RECORDED'],
   ])('the 2 month control on %s is %s', (today, expected) => {
     expect(statusOf('2026-01-15', today, 'CONTROL_2M')).toBe(expected);
   });
@@ -148,10 +148,12 @@ describe('supervisionCalendar: the states', () => {
     );
     expect(statusOf('2026-01-15', '2026-01-25', 'CONTROL_DYAD')).toBe('LATE');
     expect(statusOf('2026-01-15', '2026-02-12', 'CONTROL_DYAD')).toBe('LATE');
-    expect(statusOf('2026-01-15', '2026-02-13', 'CONTROL_DYAD')).toBe('CLOSED');
+    expect(statusOf('2026-01-15', '2026-02-13', 'CONTROL_DYAD')).toBe(
+      'NOT_RECORDED',
+    );
   });
 
-  it('never says late for a control the norm gives one period: it is in period, then closed', () => {
+  it('never says late for a control the norm gives one period: it is in period, then without a record', () => {
     expect(statusOf('2026-01-15', '2026-06-14', 'NUTRITION_5M')).toBe(
       'UPCOMING',
     );
@@ -161,7 +163,9 @@ describe('supervisionCalendar: the states', () => {
     expect(statusOf('2026-01-15', '2026-07-14', 'NUTRITION_5M')).toBe(
       'IN_PERIOD',
     );
-    expect(statusOf('2026-01-15', '2026-07-15', 'NUTRITION_5M')).toBe('CLOSED');
+    expect(statusOf('2026-01-15', '2026-07-15', 'NUTRITION_5M')).toBe(
+      'NOT_RECORDED',
+    );
     expect(statusOf('2026-01-15', '2031-06-01', 'CONTROL_5Y')).toBe(
       'IN_PERIOD',
     );
@@ -175,7 +179,9 @@ describe('supervisionCalendar: the states', () => {
     );
     expect(statusOf('2026-01-15', '2027-02-14', 'CONTROL_12M')).toBe('LATE');
     expect(statusOf('2026-01-15', '2027-07-05', 'CONTROL_12M')).toBe('LATE');
-    expect(statusOf('2026-01-15', '2027-07-06', 'CONTROL_12M')).toBe('CLOSED');
+    expect(statusOf('2026-01-15', '2027-07-06', 'CONTROL_12M')).toBe(
+      'NOT_RECORDED',
+    );
   });
 
   it('reads a baby on the day of birth: the dyad control corresponds and everything else is upcoming', () => {
@@ -188,14 +194,14 @@ describe('supervisionCalendar: the states', () => {
     ).toBe(true);
   });
 
-  it('says what corresponds at 12 months and 5 days: the control of its age, the earlier ones closed and the later ones upcoming', () => {
+  it('says what corresponds at 12 months and 5 days: the control of its age, the earlier ones without a record and the later ones upcoming', () => {
     // 2027-01-20 is 12 months and 5 days old.
     const { controls } = calendar('2026-01-15', '2027-01-20');
     const states = Object.fromEntries(controls.map((c) => [c.code, c.status]));
     expect(states).toMatchObject({
-      CONTROL_DYAD: 'CLOSED',
-      CONTROL_6M: 'CLOSED',
-      CONTROL_8M: 'CLOSED',
+      CONTROL_DYAD: 'NOT_RECORDED',
+      CONTROL_6M: 'NOT_RECORDED',
+      CONTROL_8M: 'NOT_RECORDED',
       CONTROL_12M: 'IN_PERIOD',
       CONTROL_18M: 'UPCOMING',
       CONTROL_2Y: 'UPCOMING',
@@ -220,7 +226,7 @@ describe('supervisionCalendar: the states', () => {
               ? 'IN_PERIOD'
               : control.lateTo !== null && today <= control.lateTo
                 ? 'LATE'
-                : 'CLOSED';
+                : 'NOT_RECORDED';
         if (control.status !== expected)
           throw new Error(
             `${control.code} on ${today}: ${control.status} not ${expected}`,
@@ -258,6 +264,144 @@ describe('supervisionCalendar: when it applies', () => {
       periodTo: '2026-03-25',
       lateTo: '2026-04-04',
       status: 'IN_PERIOD',
+      performedOn: null,
+      timing: null,
     });
+  });
+});
+
+describe('supervisionCalendar: with the controls recorded as done', () => {
+  // Born 2026-01-15: the dyad control is in period until 2026-01-24 and late
+  // until 2026-02-12; the 1 month one until 2026-02-20 and 2026-03-07; the 2
+  // month one from 2026-03-08 until 2026-03-25 and 2026-04-04.
+  const done = (code: string, performedOn: string) => ({ code, performedOn });
+  const withRecords = (
+    today: string,
+    records: { code: string; performedOn: string }[],
+  ) => supervisionCalendar(born('2026-01-15'), today, records);
+  const one = (
+    today: string,
+    records: { code: string; performedOn: string }[],
+    code: string,
+  ) => find(withRecords(today, records).controls, code);
+
+  it('marks a recorded control DONE with the day it was done, on time or late, wherever today is', () => {
+    const records = [
+      done('CONTROL_DYAD', '2026-01-20'),
+      done('CONTROL_1M', '2026-03-01'),
+      done('CONTROL_2M', '2026-03-09'),
+    ];
+
+    for (const today of ['2026-03-10', '2026-03-26', '2027-01-01']) {
+      expect(one(today, records, 'CONTROL_DYAD')).toMatchObject({
+        status: 'DONE',
+        performedOn: '2026-01-20',
+        timing: 'IDEAL',
+      });
+      expect(one(today, records, 'CONTROL_1M')).toMatchObject({
+        status: 'DONE',
+        performedOn: '2026-03-01',
+        timing: 'LATE',
+      });
+    }
+    // Recorded while its period runs: it is done, not "corresponds now".
+    expect(one('2026-03-10', records, 'CONTROL_2M')).toMatchObject({
+      status: 'DONE',
+      performedOn: '2026-03-09',
+      timing: 'IDEAL',
+    });
+  });
+
+  it('keeps the periods of a done control and the state of the others, with no day and no timing', () => {
+    const records = [done('CONTROL_2M', '2026-03-09')];
+    const without = supervisionCalendar(born('2026-01-15'), '2026-03-10');
+    const calendar = withRecords('2026-03-10', records);
+
+    expect(find(calendar.controls, 'CONTROL_2M')).toMatchObject({
+      periodFrom: '2026-03-08',
+      periodTo: '2026-03-25',
+      lateTo: '2026-04-04',
+    });
+    for (const control of calendar.controls.filter(
+      (c) => c.code !== 'CONTROL_2M',
+    )) {
+      expect(control).toEqual(find(without.controls, control.code));
+      expect(control.performedOn).toBeNull();
+      expect(control.timing).toBeNull();
+    }
+  });
+
+  it('says without a record only for a control whose periods are over and that has none', () => {
+    const records = [done('CONTROL_DYAD', '2026-01-20')];
+    const { controls } = withRecords('2026-04-05', records);
+
+    expect(find(controls, 'CONTROL_DYAD')?.status).toBe('DONE');
+    expect(find(controls, 'CONTROL_1M')?.status).toBe('NOT_RECORDED');
+    expect(find(controls, 'CONTROL_2M')?.status).toBe('NOT_RECORDED');
+    expect(find(controls, 'CONTROL_3M')?.status).toBe('IN_PERIOD');
+  });
+
+  it('calls a control done after its ideal period late, also where the norm gives it no late period', () => {
+    // The 5 month nutritional consultation is in period until 2026-07-14.
+    expect(
+      one('2026-07-20', [done('NUTRITION_5M', '2026-07-14')], 'NUTRITION_5M'),
+    ).toMatchObject({ status: 'DONE', timing: 'IDEAL' });
+    expect(
+      one('2026-07-20', [done('NUTRITION_5M', '2026-07-15')], 'NUTRITION_5M'),
+    ).toMatchObject({ status: 'DONE', timing: 'LATE' });
+  });
+
+  it('lets the last of several records of one control win, in the order they come', () => {
+    const records = [
+      done('CONTROL_2M', '2026-03-09'),
+      done('CONTROL_2M', '2026-03-20'),
+    ];
+    expect(one('2026-03-26', records, 'CONTROL_2M')).toMatchObject({
+      performedOn: '2026-03-20',
+    });
+    expect(one('2026-03-26', records.reverse(), 'CONTROL_2M')).toMatchObject({
+      performedOn: '2026-03-09',
+    });
+  });
+
+  it('ignores a record of a code that is not a control of the calendar', () => {
+    const { controls } = withRecords('2026-03-10', [
+      done('CONTROL_77Y', '2026-03-09'),
+    ]);
+    expect(controls.filter((c) => c.status === 'DONE')).toEqual([]);
+    expect(controls).toHaveLength(19);
+  });
+
+  it('does not change when it applies, with or without records', () => {
+    const records = [done('CONTROL_9Y', '2035-06-01')];
+    expect(withRecords('2036-01-13', records).applies).toBe(true);
+    expect(withRecords('2036-01-14', records)).toEqual({
+      applies: false,
+      controls: [],
+    });
+  });
+
+  it('is DONE exactly where there is a record, on every day of 10 years', () => {
+    const records = [
+      done('CONTROL_3M', '2026-04-20'),
+      done('CONTROL_12M', '2027-02-01'),
+      done('NUTRITION_3Y6M', '2029-08-01'),
+    ];
+    const start = Date.parse('2026-01-15T00:00:00Z');
+    for (let offset = -2; offset <= 3660; offset += 1) {
+      const today = new Date(start + offset * 864e5).toISOString().slice(0, 10);
+      const { controls } = withRecords(today, records);
+      for (const control of controls) {
+        const record = records.find((r) => r.code === control.code);
+        const ok = record
+          ? control.status === 'DONE' &&
+            control.performedOn === record.performedOn
+          : control.status !== 'DONE' &&
+            control.performedOn === null &&
+            control.timing === null;
+        if (!ok)
+          throw new Error(`${control.code} on ${today}: ${control.status}`);
+      }
+    }
   });
 });

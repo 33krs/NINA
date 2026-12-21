@@ -1,5 +1,6 @@
 import type { HealthControlDefinition } from '../health-control-definitions';
 import { PRACTICE_ADULT_CONTROL } from './practice-adult';
+import { SUPERVISION_CONTROL } from './supervision-control';
 
 /**
  * Every version of every control, old versions included: a stored record is
@@ -8,6 +9,7 @@ import { PRACTICE_ADULT_CONTROL } from './practice-adult';
  */
 export const HEALTH_CONTROL_DEFINITIONS: readonly HealthControlDefinition[] = [
   PRACTICE_ADULT_CONTROL,
+  SUPERVISION_CONTROL,
 ];
 
 export function findDefinition(

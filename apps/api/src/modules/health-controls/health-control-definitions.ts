@@ -65,6 +65,16 @@ export interface HealthControlDefinition {
    */
   sexes?: readonly SexValue[];
   fields: readonly FieldDefinition[];
+  /**
+   * Rules across the answers or against the patient, which no single field can
+   * state. It runs once every answer passed its own rules and the control is
+   * offered to the patient; each violation names the field to fix as
+   * `answers.<key>`. It never reaches a client (`publicDefinition`).
+   */
+  check?: (
+    answers: Answers,
+    patient: { dateOfBirth: Date; today: string },
+  ) => ValidationDetail[];
   score?: {
     label: string;
     compute: (answers: Answers) => number;
@@ -238,9 +248,10 @@ export function appliesTo(
   );
 }
 
-/** What a client needs to render the control: everything but the score function. */
+/** What a client needs to render the control: everything but the score function and the check. */
 export function publicDefinition(definition: HealthControlDefinition) {
-  const { score, ...rest } = definition;
+  const { score, check, ...rest } = definition;
+  void check;
   return {
     ...rest,
     score: score ? { label: score.label, results: score.results } : null,
