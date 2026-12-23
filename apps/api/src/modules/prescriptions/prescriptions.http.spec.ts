@@ -1,0 +1,352 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from '@jest/globals';
+import { Test } from '@nestjs/testing';
+import type { INestApplication } from '@nestjs/common';
+import type { AddressInfo } from 'node:net';
+import { AppModule } from '../../app.module';
+import { PrismaService } from '../../prisma/prisma.service';
+import { BrowserRequestPolicy } from '../auth/browser-request-policy';
+
+const { fetch } = globalThis;
+const ORIGIN = 'https://localhost:3001';
+const ROLES = ['ADMIN', 'INSTRUCTOR', 'STUDENT'] as const;
+const token = (role: string) => `${role.toLowerCase()}.access.token`;
+const ACTOR = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+const PATIENT = '44444444-4444-4444-8444-444444444444';
+const MISSING = '99999999-9999-4999-8999-999999999999';
+const ENCOUNTER = '66666666-6666-4666-8666-666666666666';
+const PARACETAMOL = '11111111-1111-4111-8111-111111111111';
+const IBUPROFEN = '22222222-2222-4222-8222-222222222222';
+
+type Body = {
+  data?: unknown;
+  meta?: unknown;
+  error?: {
+    code: string;
+    details?: { field: string; message: string }[];
+  };
+};
+
+const CATALOG = [
+  {
+    id: PARACETAMOL,
+    code: 'SEED-PARACETAMOL-500',
+    name: 'Paracetamol 500 mg comprimidos',
+    activePrinciple: 'Paracetamol',
+  },
+  {
+    id: IBUPROFEN,
+    code: 'SEED-IBUPROFENO-400',
+    name: 'Ibuprofeno 400 mg comprimidos',
+    activePrinciple: 'Ibuprofeno',
+  },
+];
+
+const stored = {
+  id: 'r1',
+  patientId: PATIENT,
+  encounterId: ENCOUNTER,
+  recordedById: ACTOR,
+  date: '2026-12-23T12:00:00.000Z',
+  status: 'ISSUED',
+  items: [
+    {
+      id: 'i1',
+      medicationId: PARACETAMOL,
+      quantity: 20,
+      medication: { code: CATALOG[0].code, name: CATALOG[0].name },
+    },
+  ],
+};
+
+/**
+ * The real application module and the real service over an in-memory database
+ * double: only one simulated patient exists, and the patient and encounter lock
+ * queries answer what each test sets.
+ */
+describe('prescriptions over HTTP', () => {
+  const lock: { patient: string; encounter: string | null } = {
+    patient: 'ACTIVE',
+    encounter: 'IN_PROGRESS',
+  };
+  const prisma = {
+    patient: {
+      findUnique: jest.fn(
+        async ({ where }: { where: { id: string; isSimulated?: boolean } }) =>
+          where.id === PATIENT && where.isSimulated === true
+            ? { id: PATIENT }
+            : null,
+      ),
+    },
+    medication: {
+      findMany: jest.fn(async (query?: { where?: { id: { in: string[] } } }) =>
+        query?.where
+          ? CATALOG.filter((entry) => query.where!.id.in.includes(entry.id))
+          : CATALOG,
+      ),
+    },
+    prescription: {
+      create: jest.fn<(query: unknown) => Promise<unknown>>(async () => stored),
+      findMany: jest.fn<(query: unknown) => Promise<unknown[]>>(async () => [
+        stored,
+      ]),
+      count: jest.fn<(query: unknown) => Promise<number>>(async () => 1),
+    },
+    $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
+      if (strings.join('?').includes('FROM "Patient"'))
+        return [{ status: lock.patient }];
+      return lock.encounter ? [{ status: lock.encounter }] : [];
+    }),
+    $transaction: jest.fn(async (work: unknown) =>
+      typeof work === 'function'
+        ? (work as (tx: unknown) => Promise<unknown>)(prisma)
+        : Promise.all(work as Promise<unknown>[]),
+    ),
+  };
+  let app: INestApplication;
+  let url: string;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        AppModule.withAccessBoundary(() => ({
+          verifier: {
+            verifySession: async (value: unknown) => {
+              const role = ROLES.find(
+                (candidate) => token(candidate) === value,
+              );
+              return role
+                ? {
+                    sessionId: '0f8fad5b-d9cb-469f-a165-70867728950e',
+                    account: {
+                      id: ACTOR,
+                      username: role.toLowerCase(),
+                      role,
+                      authVersion: 0,
+                    },
+                  }
+                : null;
+            },
+          },
+          admission: new BrowserRequestPolicy(ORIGIN),
+        })),
+      ],
+    })
+      .overrideProvider(PrismaService)
+      .useValue(prisma)
+      .overrideProvider('APPOINTMENT_REDIS')
+      .useValue({ isOpen: false })
+      .compile();
+    app = moduleRef.createNestApplication({ logger: false });
+    await app.listen(0, '127.0.0.1');
+    url = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    lock.patient = 'ACTIVE';
+    lock.encounter = 'IN_PROGRESS';
+  });
+
+  afterAll(async () => app?.close());
+
+  const get = async (path: string, role: string | null = 'STUDENT') => {
+    const response = await fetch(`${url}${path}`, {
+      headers: role ? { cookie: `__Host-nina-access=${token(role)}` } : {},
+    });
+    return { status: response.status, body: (await response.json()) as Body };
+  };
+  const prescribe = async (
+    body: unknown,
+    { role = 'STUDENT', patient = PATIENT } = {} as {
+      role?: string | null;
+      patient?: string;
+    },
+  ) => {
+    const response = await fetch(`${url}/patients/${patient}/prescriptions`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: ORIGIN,
+        'x-nina-csrf-protection': '1',
+        ...(role ? { cookie: `__Host-nina-access=${token(role)}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, body: (await response.json()) as Body };
+  };
+  const item = (medicationId = PARACETAMOL, quantity: unknown = 20) => ({
+    medicationId,
+    quantity,
+  });
+  const valid = { encounterId: ENCOUNTER, items: [item()] };
+  const writes = () => prisma.prescription.create.mock.calls.length;
+
+  describe('GET /medications', () => {
+    it('lists the catalog by name for a clinical role', async () => {
+      const result = await get('/medications');
+
+      expect(result.status).toBe(200);
+      expect(result.body).toEqual({ data: CATALOG });
+      expect(prisma.medication.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orderBy: [{ name: 'asc' }, { code: 'asc' }],
+        }),
+      );
+    });
+
+    it('asks for a session', async () => {
+      expect((await get('/medications', null)).status).toBe(401);
+    });
+  });
+
+  describe('POST /patients/:id/prescriptions', () => {
+    it('stores an issued prescription of the encounter with who recorded it', async () => {
+      const result = await prescribe({
+        encounterId: ENCOUNTER,
+        items: [item(), item(IBUPROFEN, 1000)],
+      });
+
+      expect(result.status).toBe(201);
+      expect(result.body.data).toEqual(stored);
+      expect(prisma.prescription.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: {
+            patientId: PATIENT,
+            encounterId: ENCOUNTER,
+            recordedById: ACTOR,
+            status: 'ISSUED',
+            items: {
+              create: [
+                { medicationId: PARACETAMOL, quantity: 20 },
+                { medicationId: IBUPROFEN, quantity: 1000 },
+              ],
+            },
+          },
+        }),
+      );
+    });
+
+    it.each([
+      ['no encounter', { items: [item()] }, 'encounterId'],
+      ['no items', { encounterId: ENCOUNTER }, 'items'],
+      ['an empty list', { ...valid, items: [] }, 'items'],
+      [
+        'eleven items',
+        {
+          ...valid,
+          items: Array.from({ length: 11 }, () => item()),
+        },
+        'items',
+      ],
+      ['a medication twice', { ...valid, items: [item(), item()] }, 'items'],
+      [
+        'a medication that does not exist',
+        { ...valid, items: [item(MISSING)] },
+        'items',
+      ],
+      ['a quantity of 0', { ...valid, items: [item(PARACETAMOL, 0)] }, 'items'],
+      [
+        'a quantity of 1001',
+        { ...valid, items: [item(PARACETAMOL, 1001)] },
+        'items',
+      ],
+      [
+        'a fractional quantity',
+        { ...valid, items: [item(PARACETAMOL, 1.5)] },
+        'items',
+      ],
+      [
+        'a quantity as text',
+        { ...valid, items: [item(PARACETAMOL, '2')] },
+        'items',
+      ],
+      ['an item that is not an object', { ...valid, items: ['x'] }, 'items'],
+      ['a status', { ...valid, status: 'DISPENSED' }, 'status'],
+    ])('refuses %s', async (_name, body, field) => {
+      const result = await prescribe(body);
+
+      expect(result.status).toBe(400);
+      expect(result.body.error?.code).toBe('VALIDATION_FAILED');
+      expect(
+        result.body.error?.details?.every((detail) =>
+          detail.field.startsWith(field),
+        ),
+      ).toBe(true);
+      expect(writes()).toBe(0);
+    });
+
+    it('answers 404 for a real or missing patient', async () => {
+      const result = await prescribe(valid, { patient: MISSING });
+
+      expect(result.status).toBe(404);
+      expect(result.body.error?.code).toBe('PATIENT_NOT_FOUND');
+      expect(writes()).toBe(0);
+    });
+
+    it.each([
+      ['a passive patient', 'PASSIVE', 'IN_PROGRESS', 409, 'PATIENT_PASSIVE'],
+      [
+        'a completed encounter',
+        'ACTIVE',
+        'COMPLETED',
+        409,
+        'ENCOUNTER_COMPLETED',
+      ],
+      [
+        'an encounter the patient does not have',
+        'ACTIVE',
+        null,
+        404,
+        'ENCOUNTER_NOT_FOUND',
+      ],
+    ])('refuses %s', async (_name, patient, encounter, status, code) => {
+      lock.patient = patient;
+      lock.encounter = encounter;
+
+      const result = await prescribe(valid);
+
+      expect(result.status).toBe(status);
+      expect(result.body.error?.code).toBe(code);
+      expect(writes()).toBe(0);
+    });
+
+    it('asks for a session', async () => {
+      expect((await prescribe(valid, { role: null })).status).toBe(401);
+      expect(writes()).toBe(0);
+    });
+  });
+
+  describe('GET /patients/:id/prescriptions', () => {
+    it('lists them newest first, a page at a time', async () => {
+      const result = await get(`/patients/${PATIENT}/prescriptions?page=2`);
+
+      expect(result.status).toBe(200);
+      expect(result.body).toEqual({
+        data: [stored],
+        meta: { total: 1, page: 2, pageSize: 20 },
+      });
+      expect(prisma.prescription.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { patientId: PATIENT },
+          orderBy: [{ date: 'desc' }, { id: 'desc' }],
+          skip: 20,
+          take: 20,
+        }),
+      );
+    });
+
+    it('answers 404 for a real or missing patient', async () => {
+      const result = await get(`/patients/${MISSING}/prescriptions`);
+
+      expect(result.status).toBe(404);
+    });
+  });
+});

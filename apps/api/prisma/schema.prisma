@@ -28,6 +28,7 @@ model User {
   healthControlRecords   HealthControlRecord[]
   recordedHealthProblems HealthProblem[]        @relation("HealthProblemRecordedBy")
   resolvedHealthProblems HealthProblem[]        @relation("HealthProblemResolvedBy")
+  prescriptions          Prescription[]
 }
 
 model AuthSession {
@@ -178,6 +179,7 @@ model Encounter {
   soapPlan       String?
   vitalSigns     VitalSignsReading[]
   healthControls HealthControlRecord[]
+  prescriptions  Prescription[]
   diagnoses      EncounterDiagnosis[]
 
   @@index([appointmentId])
@@ -376,13 +378,20 @@ model Batch {
 }
 
 model Prescription {
-  id          String                   @id @default(uuid())
-  patientId   String
-  patient     Patient                  @relation(fields: [patientId], references: [id])
-  date        DateTime                 @default(now())
-  items       PrescriptionItem[]
-  status      PrescriptionStatus
-  dispensings PrescriptionDispensing[]
+  id           String                   @id @default(uuid())
+  patientId    String
+  patient      Patient                  @relation(fields: [patientId], references: [id])
+  date         DateTime                 @default(now())
+  items        PrescriptionItem[]
+  status       PrescriptionStatus
+  dispensings  PrescriptionDispensing[]
+  /// Null for a prescription written before prescribing from an encounter.
+  encounterId  String?
+  encounter    Encounter?               @relation(fields: [encounterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recordedById String?                  @db.Uuid
+  recordedBy   User?                    @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([patientId, date])
 }
 
 model PrescriptionItem {
