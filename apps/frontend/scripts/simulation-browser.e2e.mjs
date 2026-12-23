@@ -1196,6 +1196,34 @@ try {
       throw new Error(
         `A reading inside an encounter should carry its id: ${JSON.stringify(linked)}`,
       );
+    // Prescribing from the same open encounter: the form refuses a quantity of
+    // 0, saves 30 units, and the sheet lists the issued prescription.
+    await until(
+      settled(() => hasSelector('[name=medication-0]')),
+      'the prescription form under the encounter',
+    );
+    const catalog = await evalInPage(
+      "fetch('/medications', { credentials: 'same-origin' }).then((response) => response.json())",
+    );
+    const medicationId = catalog.data.find(
+      (medication) => medication.code === 'E2E-PARACETAMOL',
+    )?.id;
+    if (!medicationId) throw new Error('The catalog has no medication');
+    await fill('medication-0', medicationId);
+    await fill('quantity-0', '0');
+    await click('Guardar receta');
+    await seen(
+      'the quantity of 0 refused by the form',
+      'Medicamento 1: la cantidad es un número entero de 1 a 1000.',
+    );
+    await fill('quantity-0', '30');
+    await click('Guardar receta');
+    await seen(
+      'the prescription saved and listed',
+      'Receta guardada.',
+      'Emitida',
+      'Paracetamol 500 mg (práctica): 30 unidades',
+    );
     // The encounter is completed elsewhere (another tab) while the form is open.
     const completedElsewhere = await evalInPage(`(async () => {
       const list = await (await fetch('/patients/${patientId}/encounters', { credentials: 'same-origin' })).json();
@@ -1212,6 +1240,20 @@ try {
     if (completedElsewhere !== 200)
       throw new Error(
         `Completing the encounter elsewhere answered ${completedElsewhere}`,
+      );
+    // A completed encounter takes no more prescriptions.
+    const prescriptionRefused = await evalInPage(`(async () => {
+      const response = await fetch('/patients/${patientId}/prescriptions', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+        body: JSON.stringify({ encounterId: ${JSON.stringify(linked.encounterId)}, items: [{ medicationId: ${JSON.stringify(medicationId)}, quantity: 1 }] }),
+      });
+      return response.status + ' ' + (await response.json()).error?.code;
+    })()`);
+    if (prescriptionRefused !== '409 ENCOUNTER_COMPLETED')
+      throw new Error(
+        `A completed encounter should refuse a prescription: ${prescriptionRefused}`,
       );
     await fill('heartRateBpm', '80');
     await click('Guardar signos vitales');

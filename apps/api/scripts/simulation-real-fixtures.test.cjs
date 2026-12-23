@@ -36,6 +36,8 @@ test('builds a fixed synthetic fixture insert with validated values', async () =
   assert.match(sql, /INSERT INTO "Family"/);
   assert.match(sql, /INSERT INTO "Patient"/);
   assert.match(sql, /INSERT INTO "Appointment"/);
+  // One medication, so the catalog has something to prescribe.
+  assert.match(sql, /INSERT INTO "Medication" .*'E2E-PARACETAMOL'/);
   assert.equal(sql.match(/'CONFIRMED'\)/g).length, 3);
   for (const open of fixture.openAppointments)
     assert.ok(sql.includes(`'${open.id}', '${fixture.patient.id}'`));

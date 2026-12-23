@@ -28,6 +28,10 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work 
 
 The limits of 10 items and 1000 units are assumptions of this simulation.
 
+## In the app
+
+The sheet lists the prescriptions ("Recetas"), newest first. Editing an open encounter of a patient who is not passive shows the "Receta" form: a medication and a quantity per line, "Agregar medicamento", "Quitar" and "Guardar receta".
+
 ## Stock
 
 Prescribing does not reserve or move stock and emits no event. Stock moves when the prescription is dispensed.
