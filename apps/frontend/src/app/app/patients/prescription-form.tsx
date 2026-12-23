@@ -70,6 +70,8 @@ export function PrescriptionForm({
   const change = (next: PrescriptionLine[]) => {
     setSaved(false);
     setError(null);
+    // The refusal was of what the form no longer says.
+    if (save.isError) save.reset();
     setLines(next);
   };
   const changeLine = (index: number, part: Partial<PrescriptionLine>) =>
@@ -84,6 +86,8 @@ export function PrescriptionForm({
       className="flex flex-col gap-3 rounded border p-3"
       onSubmit={(event) => {
         event.preventDefault();
+        setSaved(false);
+        save.reset();
         const result = prescriptionInput(encounterId, lines);
         setError(result.ok ? null : result.error);
         if (result.ok) save.mutate(result.input);
