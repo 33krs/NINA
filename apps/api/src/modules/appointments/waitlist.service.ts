@@ -7,6 +7,7 @@ import { Prisma } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
 import { lockActivePatient } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
+import { lockActiveProfessional } from './professional-lock';
 import type { AddWaitlistEntryDto } from './waitlist.dto';
 
 const ENTRY_SELECT = {
@@ -42,6 +43,7 @@ export class WaitlistService {
     try {
       return await this.prisma.$transaction(async (tx) => {
         await lockActivePatient(tx, patientId);
+        await lockActiveProfessional(tx, professionalId);
         return tx.waitlistEntry.create({
           data: { patientId, professionalId, createdById },
           select: ENTRY_SELECT,

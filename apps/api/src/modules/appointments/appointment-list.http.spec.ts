@@ -41,7 +41,7 @@ describe('appointment calendar over HTTP', () => {
   const mine = {
     id: 'a1',
     patientId: SIMULATED_PATIENT,
-    professionalId: 'professional-1',
+    professionalId: '00000000-0000-4000-8000-000000000001',
     status: 'CONFIRMED',
   };
   const real = { ...mine, id: 'a2', patientId: REAL_PATIENT };
@@ -117,7 +117,7 @@ describe('appointment calendar over HTTP', () => {
       },
     };
   };
-  const window = `professionalId=professional-1&from=${FROM}&to=${TO}`;
+  const window = `professionalId=00000000-0000-4000-8000-000000000001&from=${FROM}&to=${TO}`;
 
   it('answers 401 without a session and never reaches the database', async () => {
     const result = await calendar(`?${window}`);
@@ -134,7 +134,7 @@ describe('appointment calendar over HTTP', () => {
       expect(result).toEqual({ status: 200, body: { data: [mine] } });
       const { where } = prisma.appointment.findMany.mock.calls[0][0];
       expect(where).toEqual({
-        professionalId: 'professional-1',
+        professionalId: '00000000-0000-4000-8000-000000000001',
         startTime: { lt: new Date(TO) },
         endTime: { gt: new Date(FROM) },
       });
@@ -144,10 +144,16 @@ describe('appointment calendar over HTTP', () => {
   it.each([
     ['professionalId', `from=${FROM}&to=${TO}`],
     ['professionalId', `professionalId=%20&from=${FROM}&to=${TO}`],
-    ['from', `professionalId=p&to=${TO}`],
-    ['to', `professionalId=p&from=${FROM}`],
-    ['from', `professionalId=p&from=2030-01-01&to=${TO}`],
-    ['to', `professionalId=p&from=${FROM}&to=soon`],
+    ['from', `professionalId=00000000-0000-4000-8000-000000000001&to=${TO}`],
+    ['to', `professionalId=00000000-0000-4000-8000-000000000001&from=${FROM}`],
+    [
+      'from',
+      `professionalId=00000000-0000-4000-8000-000000000001&from=2030-01-01&to=${TO}`,
+    ],
+    [
+      'to',
+      `professionalId=00000000-0000-4000-8000-000000000001&from=${FROM}&to=soon`,
+    ],
   ])('refuses a missing or malformed %s (%s)', async (field, query) => {
     const result = await calendar(`?${query}`, 'ADMIN');
 
@@ -170,10 +176,13 @@ describe('appointment calendar over HTTP', () => {
   );
 
   it.each([
-    ['to before from', `professionalId=p&from=${TO}&to=${FROM}`],
+    [
+      'to before from',
+      `professionalId=00000000-0000-4000-8000-000000000001&from=${TO}&to=${FROM}`,
+    ],
     [
       'more than 31 days',
-      'professionalId=p&from=2030-01-01T00:00:00Z&to=2030-02-01T00:00:01Z',
+      'professionalId=00000000-0000-4000-8000-000000000001&from=2030-01-01T00:00:00Z&to=2030-02-01T00:00:01Z',
     ],
   ])('refuses a range with %s', async (_, query) => {
     const result = await calendar(`?${query}`, 'ADMIN');
@@ -205,7 +214,7 @@ describe('appointment calendar over HTTP', () => {
 
   it('accepts exactly 31 days', async () => {
     const result = await calendar(
-      '?professionalId=p&from=2030-01-01T00:00:00Z&to=2030-02-01T00:00:00Z',
+      '?professionalId=00000000-0000-4000-8000-000000000001&from=2030-01-01T00:00:00Z&to=2030-02-01T00:00:00Z',
       'ADMIN',
     );
 

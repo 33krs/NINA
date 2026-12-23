@@ -442,8 +442,8 @@ catalog, the database guarantees and the rollback are in
 
 **Appointment calendar.** `GET /appointments?professionalId=&from=&to=` returns the
 appointments of one professional as `{ "data": [...] }`, earliest `startTime`
-first (ties on `id`). All three parameters are required: `professionalId` is
-matched exactly as stored (it is free text, decision D2), and `from` and `to`
+first (ties on `id`). All three parameters are required: `professionalId` is an
+account id (see **Professionals** below), and `from` and `to`
 are ISO 8601 instants with an explicit zone, the same format as a reservation.
 An appointment is returned when it overlaps the window (`startTime < to` and
 `endTime > from`), so one that straddles a boundary shows up. The range may be at
@@ -460,6 +460,17 @@ cancelled one. Appointments of real
 patients are left out, because `Appointment.patientId` has no relation and the
 list would otherwise expose their patient ids. Any other query parameter answers
 400 `VALIDATION_FAILED`.
+
+**Professionals.** A professional is an account (decision D2):
+`Appointment`, `Encounter` and `WaitlistEntry` keep its `User.id` in
+`professionalId`, with a foreign key. Any active account is one, whatever its
+role. `POST /appointments` and `POST /waitlist` answer 404
+`PROFESSIONAL_NOT_FOUND` for a missing or inactive account; a `professionalId`
+that is not a UUID answers 400 `VALIDATION_FAILED`, on reads too. What an account
+booked before being deactivated stays. The migration
+`20261227120000_professional_account` stops when a row names no account and
+changes nothing: point those rows to an account (a data decision), mark the
+failed migration with `prisma migrate resolve --rolled-back` and deploy again.
 
 **Appointment cancellation.** `PATCH /appointments/:id/cancel` sets the status to
 `CANCELLED` and returns the appointment. It takes no body, yet like every
@@ -566,6 +577,7 @@ code through `apiError(ApiErrorCode.X, message)` from `src/common/api-error.ts`:
 | `INVALID_BEFORE_VERSION`          | 400    | `beforeVersion` is negative or not an integer               |
 | `APPOINTMENT_SLOT_BEING_RESERVED` | 409    | Another request holds the lock for the exact slot           |
 | `APPOINTMENT_SLOT_TAKEN`          | 409    | A non-cancelled appointment already holds the exact slot    |
+| `PROFESSIONAL_NOT_FOUND`          | 404    | The professional's account is missing or inactive           |
 | `APPOINTMENT_RESERVATION_FAILED`  | 500    | The reservation failed for an unconfirmed reason            |
 | `RESERVATION_SERVICE_UNAVAILABLE` | 503    | The slot lock service is unavailable                        |
 

@@ -7,6 +7,10 @@ import { URL } from 'node:url';
 import { PharmacyDispensingService } from '../pharmacy/pharmacy-dispensing.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PrescriptionsService } from './prescriptions.service';
+import {
+  professionalIdOf,
+  seedProfessional,
+} from '../../testing/professional.fixture';
 
 // Opt-in like prescriptions.db.spec.ts: a private loopback database that already
 // ran `prisma migrate deploy`.
@@ -86,6 +90,7 @@ suite('stock reservations against a real database', () => {
 
   beforeAll(async () => {
     prisma = new PrismaService({ datasourceUrl: url });
+    await seedProfessional(prisma, `rs-${run}`);
     await prisma.$connect();
     service = new PrescriptionsService(prisma);
     dispensing = new PharmacyDispensingService(prisma);
@@ -100,7 +105,7 @@ suite('stock reservations against a real database', () => {
     await prisma.patient.create({
       data: {
         id: patientId,
-        rut: `rs-${run}`,
+        rut: professionalIdOf(`rs-${run}`),
         firstName: 'Stock',
         lastName: 'Reservation',
         dateOfBirth: new Date('1990-01-01'),
@@ -111,7 +116,7 @@ suite('stock reservations against a real database', () => {
       await prisma.encounter.create({
         data: {
           patientId,
-          professionalId: `rs-${run}`,
+          professionalId: professionalIdOf(`rs-${run}`),
           date: new Date('2035-03-01T10:00:00Z'),
           status: 'IN_PROGRESS',
         },

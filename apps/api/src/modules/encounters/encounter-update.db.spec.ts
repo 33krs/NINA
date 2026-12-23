@@ -6,6 +6,10 @@ import { URL } from 'node:url';
 import { type Encounter, type EncounterStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { EncountersService } from './encounters.service';
+import {
+  professionalIdOf,
+  seedProfessional,
+} from '../../testing/professional.fixture';
 
 // Opt-in like appointments.live.spec.ts: a private loopback database that
 // already ran `prisma migrate deploy`. The real EncountersService talks to it
@@ -45,7 +49,7 @@ suite('encounter edit guard against a real database', () => {
     prisma.encounter.create({
       data: {
         patientId,
-        professionalId: `enc-${run}`,
+        professionalId: professionalIdOf(`enc-${run}`),
         date: new Date('2035-03-01T10:00:00Z'),
         status,
         soapPlan,
@@ -80,6 +84,7 @@ suite('encounter edit guard against a real database', () => {
 
   beforeAll(async () => {
     prisma = new PrismaService({ datasourceUrl: url });
+    await seedProfessional(prisma, `enc-${run}`);
     service = new EncountersService(prisma);
     await patient(simulatedId, true);
     await patient(realId, false);
@@ -87,7 +92,7 @@ suite('encounter edit guard against a real database', () => {
 
   afterAll(async () => {
     await prisma.encounter.deleteMany({
-      where: { professionalId: `enc-${run}` },
+      where: { professionalId: professionalIdOf(`enc-${run}`) },
     });
     await prisma.patient.deleteMany({
       where: { rut: { startsWith: `enc-${run}-` } },
@@ -130,7 +135,7 @@ suite('encounter edit guard against a real database', () => {
     const encounter = await prisma.encounter.create({
       data: {
         patientId: simulatedId,
-        professionalId: `enc-${run}`,
+        professionalId: professionalIdOf(`enc-${run}`),
         date: new Date('2035-03-01T10:00:00Z'),
         status: 'IN_PROGRESS',
         soapSubjective: 'subjective',

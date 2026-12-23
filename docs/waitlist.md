@@ -6,6 +6,8 @@ Patients waiting for a free slot of a professional (`RAYEN_AUTONOMOUS_PLAN.md`, 
 
 All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`).
 
+A professional is an account: `professionalId` is its id.
+
 | Route                           | Result                                                                                                    |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `GET /waitlist?professionalId=` | The whole list of the professional, longest waiting first, each entry with the patient's name and status. |
@@ -16,6 +18,7 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`).
 | ----------------------------------------------- | ------------------------------ |
 | A missing or real patient                       | 404 `PATIENT_NOT_FOUND`        |
 | A passive patient                               | 409 `PATIENT_PASSIVE`          |
+| A missing or inactive professional account      | 404 `PROFESSIONAL_NOT_FOUND`   |
 | The patient already waits for that professional | 409 `WAITLIST_ENTRY_EXISTS`    |
 | Removing an entry that does not exist           | 404 `WAITLIST_ENTRY_NOT_FOUND` |
 

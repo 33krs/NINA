@@ -23,7 +23,7 @@ async function errorCode(response: Awaited<ReturnType<typeof fetch>>) {
 describe('appointment HTTP behavior (dependency doubles; access boundary overridden)', () => {
   const input = {
     patientId: '3dfc6dbf-c6f9-478b-b7dc-ff6d9a622137',
-    professionalId: 'professional-1',
+    professionalId: '00000000-0000-4000-8000-000000000001',
     startTime: '2030-01-01T10:00:00Z',
     endTime: '2030-01-01T10:30:00Z',
     status: 'PENDING',
@@ -48,7 +48,10 @@ describe('appointment HTTP behavior (dependency doubles; access boundary overrid
   const transaction = {
     // The lock query every reservation runs first: the patient's status, or no
     // row for a missing or real patient.
-    $queryRaw: jest.fn<() => Promise<{ status: 'ACTIVE' | 'PASSIVE' }[]>>(),
+    $queryRaw:
+      jest.fn<
+        () => Promise<{ status: 'ACTIVE' | 'PASSIVE'; isActive?: boolean }[]>
+      >(),
     appointment: {
       create:
         jest.fn<
@@ -90,7 +93,9 @@ describe('appointment HTTP behavior (dependency doubles; access boundary overrid
         return 1;
       },
     );
-    transaction.$queryRaw.mockResolvedValue([{ status: 'ACTIVE' }]);
+    transaction.$queryRaw.mockResolvedValue([
+      { status: 'ACTIVE', isActive: true },
+    ]);
     transaction.appointment.create.mockImplementation(async ({ data }) => ({
       id: 'reservation-1',
       ...data,

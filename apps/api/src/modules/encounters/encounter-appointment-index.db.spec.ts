@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { env } from 'node:process';
 import { URL } from 'node:url';
 import { Prisma, PrismaClient } from '@prisma/client';
+import {
+  professionalIdOf,
+  seedProfessional,
+} from '../../testing/professional.fixture';
 
 // Opt-in like appointments.live.spec.ts: a private loopback database that
 // already ran `prisma migrate deploy`. It talks to the database directly (no
@@ -18,7 +22,7 @@ const suite = enabled ? describe : describe.skip;
 suite('encounter index per appointment against a real database', () => {
   const run = randomUUID();
   const patientId = randomUUID();
-  const professionalId = `ei-${run}`;
+  const professionalId = professionalIdOf(`ei-${run}`);
   let prisma: PrismaClient;
   let minute = 0;
 
@@ -63,10 +67,11 @@ suite('encounter index per appointment against a real database', () => {
 
   beforeAll(async () => {
     prisma = new PrismaClient({ datasourceUrl: url });
+    await seedProfessional(prisma, `ei-${run}`);
     await prisma.patient.create({
       data: {
         id: patientId,
-        rut: `ei-${run}`,
+        rut: professionalIdOf(`ei-${run}`),
         firstName: 'Encounter',
         lastName: 'Index',
         dateOfBirth: new Date('1990-01-01T00:00:00Z'),

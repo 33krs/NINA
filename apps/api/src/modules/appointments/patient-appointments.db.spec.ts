@@ -8,6 +8,10 @@ import {
   APPOINTMENTS_PAGE_SIZE,
   AppointmentsService,
 } from './appointments.service';
+import {
+  professionalIdOf,
+  seedProfessional,
+} from '../../testing/professional.fixture';
 
 // Opt-in like appointments.live.spec.ts: a private loopback database that
 // already ran `prisma migrate deploy`. The real AppointmentsService reads it
@@ -25,7 +29,8 @@ suite('patient appointments against a real database', () => {
   const simulatedId = randomUUID();
   const otherId = randomUUID();
   const realId = randomUUID();
-  const professional = (index: number) => `pa-${run}-${index}`;
+  const professional = (index: number) =>
+    professionalIdOf(`pa-${run}-${index}`);
   // Many appointments share a start time, so only the `id` tie-break keeps pages
   // stable. Each has its own professional: the exact slot is unique per one.
   const COUNT = 2 * APPOINTMENTS_PAGE_SIZE + 5;
@@ -50,6 +55,8 @@ suite('patient appointments against a real database', () => {
     await patient(simulatedId, true);
     await patient(otherId, true);
     await patient(realId, false);
+    for (let index = 0; index <= COUNT + 3; index += 1)
+      await seedProfessional(prisma, `pa-${run}-${index}`);
     const appointment = (patientId: string, index: number) => {
       const startTime = new Date(Date.UTC(2035, 4, 1 + (index % 5), 9));
       return {
@@ -80,7 +87,7 @@ suite('patient appointments against a real database', () => {
       where: { patient: { rut: { startsWith: `pa-${run}-` } } },
     });
     await prisma.appointment.deleteMany({
-      where: { professionalId: { startsWith: `pa-${run}-` } },
+      where: { patientId: { in: [simulatedId, otherId, realId] } },
     });
     await prisma.patient.deleteMany({
       where: { rut: { startsWith: `pa-${run}-` } },

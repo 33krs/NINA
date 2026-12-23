@@ -428,7 +428,7 @@ describe('access boundary with real RS256 access tokens (service doubles)', () =
         '/appointments',
         JSON.stringify({
           patientId: PID,
-          professionalId: 'pro',
+          professionalId: '00000000-0000-4000-8000-000000000001',
           startTime: '2026-01-01T10:00:00Z',
           endTime: '2026-01-01T10:30:00Z',
           status: 'PENDING',

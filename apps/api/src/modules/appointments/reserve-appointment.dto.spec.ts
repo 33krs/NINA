@@ -6,7 +6,7 @@ import { ReserveAppointmentDto } from './reserve-appointment.dto';
 describe('ReserveAppointmentDto', () => {
   const input = {
     patientId: '3dfc6dbf-c6f9-478b-b7dc-ff6d9a622137',
-    professionalId: 'professional-1',
+    professionalId: '00000000-0000-4000-8000-000000000001',
     startTime: '2030-01-01T10:00:00Z',
     endTime: '2030-01-01T10:30:00Z',
     status: AppointmentStatus.PENDING,
@@ -23,8 +23,10 @@ describe('ReserveAppointmentDto', () => {
     },
   );
 
-  it('accepts the maximum professional identifier length', () => {
-    expect(invalidFields({ professionalId: 'p'.repeat(128) })).toEqual([]);
+  it('refuses a professional identifier that is not an account id', () => {
+    expect(invalidFields({ professionalId: 'professional-1' })).toEqual([
+      'professionalId',
+    ]);
   });
 
   it.each([

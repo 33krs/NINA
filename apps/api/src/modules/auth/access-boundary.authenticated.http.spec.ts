@@ -175,7 +175,7 @@ describe('access boundary with verified browser sessions', () => {
       '/appointments',
       {
         patientId: ID,
-        professionalId: 'professional-1',
+        professionalId: '00000000-0000-4000-8000-000000000001',
         startTime: '2026-12-14T10:00:00Z',
         endTime: '2026-12-14T10:30:00Z',
         status: 'PENDING',

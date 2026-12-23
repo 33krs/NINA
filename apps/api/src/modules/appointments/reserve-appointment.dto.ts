@@ -1,12 +1,5 @@
 import { AppointmentStatus } from '@prisma/client';
-import {
-  IsEnum,
-  IsISO8601,
-  IsString,
-  IsUUID,
-  Matches,
-  MaxLength,
-} from 'class-validator';
+import { IsEnum, IsISO8601, IsUUID, Matches } from 'class-validator';
 
 // Millisecond precision matches the current PostgreSQL DateTime columns.
 export const ZONED_DATETIME =
@@ -16,9 +9,7 @@ export class ReserveAppointmentDto {
   @IsUUID()
   patientId!: string;
 
-  @IsString()
-  @Matches(/\S/)
-  @MaxLength(128)
+  @IsUUID()
   professionalId!: string;
 
   @IsISO8601({ strict: true, strictSeparator: true })

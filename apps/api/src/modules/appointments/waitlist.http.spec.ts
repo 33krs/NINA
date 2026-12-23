@@ -29,7 +29,7 @@ describe('appointment waitlist over HTTP', () => {
       create: jest.fn(async () => ({ id: ENTRY })),
       deleteMany: jest.fn(async () => ({ count: 1 })),
     },
-    $queryRaw: jest.fn(async () => [{ status: 'ACTIVE' }]),
+    $queryRaw: jest.fn(async () => [{ status: 'ACTIVE', isActive: true }]),
     $transaction: jest.fn(async (work: (tx: unknown) => Promise<unknown>) =>
       work(prisma),
     ),
@@ -103,7 +103,10 @@ describe('appointment waitlist over HTTP', () => {
 
   it('adds a patient with who added it', async () => {
     const result = await call('POST', '/waitlist', {
-      body: { patientId: PATIENT, professionalId: 'p-1' },
+      body: {
+        patientId: PATIENT,
+        professionalId: '00000000-0000-4000-8000-000000000001',
+      },
     });
 
     expect(result.status).toBe(201);
@@ -111,7 +114,7 @@ describe('appointment waitlist over HTTP', () => {
       expect.objectContaining({
         data: {
           patientId: PATIENT,
-          professionalId: 'p-1',
+          professionalId: '00000000-0000-4000-8000-000000000001',
           createdById: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
         },
       }),
@@ -119,12 +122,17 @@ describe('appointment waitlist over HTTP', () => {
   });
 
   it('lists the entries of the professional asked for', async () => {
-    const result = await call('GET', '/waitlist?professionalId=p-1');
+    const result = await call(
+      'GET',
+      '/waitlist?professionalId=00000000-0000-4000-8000-000000000001',
+    );
 
     expect(result.status).toBe(200);
     expect(result.body).toEqual({ data: [] });
     expect(prisma.waitlistEntry.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { professionalId: 'p-1' } }),
+      expect.objectContaining({
+        where: { professionalId: '00000000-0000-4000-8000-000000000001' },
+      }),
     );
   });
 
@@ -139,7 +147,14 @@ describe('appointment waitlist over HTTP', () => {
 
   it.each([
     ['GET', '/waitlist', undefined],
-    ['POST', '/waitlist', { patientId: 'x', professionalId: 'p-1' }],
+    [
+      'POST',
+      '/waitlist',
+      {
+        patientId: 'x',
+        professionalId: '00000000-0000-4000-8000-000000000001',
+      },
+    ],
     ['POST', '/waitlist', { patientId: PATIENT, professionalId: ' ' }],
     ['DELETE', '/waitlist/x', undefined],
   ])('refuses a malformed %s %s', async (method, path, body) => {
@@ -149,9 +164,13 @@ describe('appointment waitlist over HTTP', () => {
   });
 
   it('asks for a session', async () => {
-    const result = await call('GET', '/waitlist?professionalId=p-1', {
-      role: null,
-    });
+    const result = await call(
+      'GET',
+      '/waitlist?professionalId=00000000-0000-4000-8000-000000000001',
+      {
+        role: null,
+      },
+    );
 
     expect(result.status).toBe(401);
   });

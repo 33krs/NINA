@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { env } from 'node:process';
 import { URL } from 'node:url';
 import { Prisma, PrismaClient, type AppointmentStatus } from '@prisma/client';
+import { seedProfessional } from '../../testing/professional.fixture';
 
 // Opt-in like appointments.live.spec.ts: a private loopback database that
 // already ran `prisma migrate deploy`. It talks to the database directly (no
@@ -18,7 +19,8 @@ const suite = enabled ? describe : describe.skip;
 suite('appointment slot index against a real database (decision D9)', () => {
   const run = randomUUID();
   const patientId = randomUUID();
-  const professional = (name: string) => `d9-${run}-${name}`;
+  const professional = (name: string) =>
+    seedProfessional(prisma, `d9-${run}-${name}`);
   const slot = (start: string, end = '10:30') => ({
     startTime: new Date(`2035-02-01T${start}:00Z`),
     endTime: new Date(`2035-02-01T${end}:00Z`),
@@ -81,7 +83,7 @@ suite('appointment slot index against a real database (decision D9)', () => {
   ];
   for (const [first, second] of pairs) {
     it(`a ${first} appointment still blocks a second ${second} one on its exact slot, with the P2002 shape the service reads`, async () => {
-      const prof = professional(`dup-${first}-${second}`);
+      const prof = await professional(`dup-${first}-${second}`);
       await reserve(prof, slot('10:00'), first);
       const error = await failure(() => reserve(prof, slot('10:00'), second));
       expect(isCollision(error)).toBe(true);
@@ -90,11 +92,15 @@ suite('appointment slot index against a real database (decision D9)', () => {
 
   // S2 boundary
   it('does not block slots that differ in one component', async () => {
-    const prof = professional('boundary');
+    const prof = await professional('boundary');
     await reserve(prof, slot('10:00'), 'PENDING');
     await reserve(prof, slot('10:00', '10:45'), 'PENDING');
     await reserve(prof, slot('09:50'), 'PENDING');
-    await reserve(professional('boundary-other'), slot('10:00'), 'PENDING');
+    await reserve(
+      await professional('boundary-other'),
+      slot('10:00'),
+      'PENDING',
+    );
     expect(
       await prisma.appointment.count({ where: { professionalId: prof } }),
     ).toBe(3);
@@ -102,7 +108,7 @@ suite('appointment slot index against a real database (decision D9)', () => {
 
   // S1 and S3
   it('lets a cancelled appointment keep its row and its encounter while the slot is reserved again', async () => {
-    const prof = professional('freed');
+    const prof = await professional('freed');
     const first = await reserve(prof, slot('11:00', '11:30'), 'PENDING');
     const encounter = await prisma.encounter.create({
       data: {
@@ -140,7 +146,7 @@ suite('appointment slot index against a real database (decision D9)', () => {
 
   // S1: any number of cancelled rows share a slot; S2: none can be revived onto a live one
   it('lets cancelled appointments share a slot but rejects reviving one onto an occupied slot', async () => {
-    const prof = professional('revive');
+    const prof = await professional('revive');
     const a = await reserve(prof, slot('12:00', '12:30'), 'CANCELLED');
     const b = await reserve(prof, slot('12:00', '12:30'), 'CANCELLED');
     const live = await reserve(prof, slot('12:00', '12:30'), 'PENDING');
@@ -181,7 +187,7 @@ suite('appointment slot index against a real database (decision D9)', () => {
   // S2 under concurrency: the index alone, no lock in front of it
   it('lets exactly one of many parallel reservations of one slot win, round after round', async () => {
     for (let round = 0; round < 20; round++) {
-      const prof = professional(`race-${round}`);
+      const prof = await professional(`race-${round}`);
       const settled = await Promise.allSettled(
         Array.from({ length: 10 }, () =>
           reserve(

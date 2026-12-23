@@ -30,9 +30,11 @@ describe('training account schema foundation', () => {
     expect(userModel).toMatch(/^\s*sessions\s+AuthSession\[\]\s*$/m);
     expect(userModel).not.toMatch(/Patient|professionalId/);
     // The only named relations are the two of a health problem (who recorded
-    // it and who resolved it) and who cancelled a prescription; the User model never holds a foreign key.
+    // it and who resolved it), who cancelled a prescription, and the two of a
+    // waitlist, apart from the professional of an appointment and an encounter;
+    // the User model never holds a foreign key.
     expect(userModel).not.toMatch(
-      /@relation\((?!"(HealthProblem(Recorded|Resolved)By|PrescriptionCanceller)"\))/,
+      /@relation\((?!"(HealthProblem(Recorded|Resolved)By|PrescriptionCanceller|(Waitlist|Appointment|Encounter)Professional|WaitlistCreatedBy)"\))/,
     );
     // Exact fields prevent another implicit relation from bypassing this guard.
     expect(
@@ -59,6 +61,10 @@ describe('training account schema foundation', () => {
       'cancelledPrescriptions',
       // Who added each patient to a waitlist (WaitlistEntry.createdById, RESTRICT).
       'waitlistEntries',
+      // The account as a professional (professionalId, RESTRICT).
+      'waitingFor',
+      'appointments',
+      'encounters',
     ]);
   });
 

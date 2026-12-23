@@ -7,6 +7,10 @@ import { URL } from 'node:url';
 import { EncounterStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { VitalSignsService } from './vital-signs.service';
+import {
+  professionalIdOf,
+  seedProfessional,
+} from '../../testing/professional.fixture';
 
 // Opt-in like encounter-update.db.spec.ts: a private loopback database that
 // already ran `prisma migrate deploy`. The real service and the real schema
@@ -31,7 +35,7 @@ suite('vital signs against a real database', () => {
     prisma.encounter.create({
       data: {
         patientId,
-        professionalId: `vs-${run}`,
+        professionalId: professionalIdOf(`vs-${run}`),
         date: new Date('2035-03-01T10:00:00Z'),
         status,
       },
@@ -39,6 +43,7 @@ suite('vital signs against a real database', () => {
 
   beforeAll(async () => {
     prisma = new PrismaService({ datasourceUrl: url });
+    await seedProfessional(prisma, `vs-${run}`);
     await prisma.$connect();
     service = new VitalSignsService(prisma);
     await prisma.user.create({
@@ -71,7 +76,7 @@ suite('vital signs against a real database', () => {
       where: { patientId: { in: [simulatedId, realId] } },
     });
     await prisma.encounter.deleteMany({
-      where: { professionalId: `vs-${run}` },
+      where: { professionalId: professionalIdOf(`vs-${run}`) },
     });
     await prisma.patient.deleteMany({
       where: { id: { in: [simulatedId, realId] } },

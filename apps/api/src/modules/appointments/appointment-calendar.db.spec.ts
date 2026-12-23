@@ -5,6 +5,10 @@ import { env } from 'node:process';
 import { URL } from 'node:url';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AppointmentsService } from './appointments.service';
+import {
+  professionalIdOf,
+  seedProfessional,
+} from '../../testing/professional.fixture';
 
 // Opt-in like appointments.live.spec.ts: a private loopback database that
 // already ran `prisma migrate deploy`. The calendar cap is checked on real rows.
@@ -19,7 +23,7 @@ const suite = enabled ? describe : describe.skip;
 suite('appointment calendar cap against a real database', () => {
   const run = randomUUID();
   const patientId = randomUUID();
-  const professionalId = `cal-${run}`;
+  const professionalId = professionalIdOf(`cal-${run}`);
   const BASE = Date.UTC(2035, 5, 1);
   const MINUTE = 60_000;
   const at = (minute: number) => new Date(BASE + minute * MINUTE);
@@ -42,12 +46,13 @@ suite('appointment calendar cap against a real database', () => {
 
   beforeAll(async () => {
     prisma = new PrismaService({ datasourceUrl: url });
+    await seedProfessional(prisma, `cal-${run}`);
     // `list` never touches the reservation lock.
     service = new AppointmentsService(prisma, undefined as never);
     await prisma.patient.create({
       data: {
         id: patientId,
-        rut: `cal-${run}`,
+        rut: professionalIdOf(`cal-${run}`),
         firstName: 'Calendar',
         lastName: 'Fixture',
         dateOfBirth: new Date('1990-01-01T00:00:00Z'),
