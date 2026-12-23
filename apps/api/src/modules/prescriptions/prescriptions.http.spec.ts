@@ -61,9 +61,20 @@ const stored = {
       id: 'i1',
       medicationId: PARACETAMOL,
       quantity: 20,
+      reservedQuantity: 0,
       medication: { code: CATALOG[0].code, name: CATALOG[0].name },
+      dispensingAllocations: [] as { quantity: number }[],
     },
   ],
+};
+
+/** The stored prescription as the API answers it. */
+const served = {
+  ...stored,
+  items: stored.items.map(({ dispensingAllocations, ...item }) => ({
+    ...item,
+    unreservedQuantity: item.quantity - dispensingAllocations.length,
+  })),
 };
 
 /**
@@ -99,7 +110,9 @@ describe('prescriptions over HTTP', () => {
       ]),
       count: jest.fn<(query: unknown) => Promise<number>>(async () => 1),
     },
+    prescriptionItem: { groupBy: jest.fn(async () => []) },
     $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
+      if (strings.join('?').includes('FROM "Batch"')) return [];
       if (strings.join('?').includes('FROM "Patient"'))
         return [{ status: lock.patient }];
       return lock.encounter ? [{ status: lock.encounter }] : [];
@@ -228,7 +241,7 @@ describe('prescriptions over HTTP', () => {
       });
 
       expect(result.status).toBe(201);
-      expect(result.body.data).toEqual(stored);
+      expect(result.body.data).toEqual(served);
       expect(prisma.prescription.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: {
@@ -238,8 +251,17 @@ describe('prescriptions over HTTP', () => {
             status: 'ISSUED',
             items: {
               create: [
-                { medicationId: PARACETAMOL, quantity: 20 },
-                { medicationId: IBUPROFEN, quantity: 1000 },
+                // The double has no batches: nothing to reserve.
+                {
+                  medicationId: PARACETAMOL,
+                  quantity: 20,
+                  reservedQuantity: 0,
+                },
+                {
+                  medicationId: IBUPROFEN,
+                  quantity: 1000,
+                  reservedQuantity: 0,
+                },
               ],
             },
           },
@@ -343,7 +365,7 @@ describe('prescriptions over HTTP', () => {
 
       expect(result.status).toBe(200);
       expect(result.body).toEqual({
-        data: [stored],
+        data: [served],
         meta: { total: 1, page: 2, pageSize: 20 },
       });
       expect(prisma.prescription.findMany).toHaveBeenCalledWith(

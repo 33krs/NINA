@@ -17,7 +17,12 @@ const request = {
   quantity: 2,
   eventId: '11111111-1111-4111-8111-111111111111',
 };
-const item = { id: 'item', medicationId: 'medication', quantity: 5 };
+const item = {
+  id: 'item',
+  medicationId: 'medication',
+  quantity: 5,
+  reservedQuantity: 0,
+};
 const allocation = (quantity = 1) => ({
   batchId: 'batch',
   prescriptionItemId: item.id,
@@ -64,6 +69,10 @@ describe('PharmacyDispensingService', () => {
     },
     prescriptionDispensedOutbox: { create: jest.fn<() => Promise<unknown>>() },
     batch: { updateMany: jest.fn<() => Promise<{ count: number }>>() },
+    prescriptionItem: {
+      groupBy: jest.fn<() => Promise<unknown[]>>(),
+      update: jest.fn<() => Promise<unknown>>(),
+    },
   };
   const prisma = {
     $transaction:
@@ -85,6 +94,7 @@ describe('PharmacyDispensingService', () => {
     tx.prescriptionDispensing.findUnique.mockResolvedValue(null);
     tx.prescriptionDispensingAllocation.findMany.mockResolvedValue([]);
     tx.batch.updateMany.mockResolvedValue({ count: 1 });
+    tx.prescriptionItem.groupBy.mockResolvedValue([]);
     prisma.$transaction.mockImplementation(async (callback) => callback(tx));
     service = new PharmacyDispensingService(prisma as unknown as PrismaService);
   });
@@ -127,7 +137,7 @@ describe('PharmacyDispensingService', () => {
     expect(parent.join('')).toContain('FOR UPDATE');
     expect(parentId).toBe(prescription.id);
     expect(stock.join('')).toContain('ORDER BY "id" FOR UPDATE');
-    expect(medicationId).toBe(item.medicationId);
+    expect(medicationId).toMatchObject({ values: [item.medicationId] });
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
       tx.prescription.findUniqueOrThrow.mock.invocationCallOrder[0],
     );

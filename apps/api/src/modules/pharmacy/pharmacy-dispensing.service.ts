@@ -8,10 +8,8 @@ import { patientPassive } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
 import { allocateStock, type StockAllocation } from './allocate-stock';
 import { calculateDispensingBalance } from './dispensing-balance';
-import {
-  prepareEligibleBatches,
-  type PersistedBatch,
-} from './prepare-eligible-batches';
+import { prepareEligibleBatches } from './prepare-eligible-batches';
+import { freeStock, lockMedicationStock } from './reserved-stock';
 
 const allocationSelection = {
   batchId: true,
@@ -161,14 +159,36 @@ export class PharmacyDispensingService {
           );
         }
         // Shared medication stock is serialized across different prescriptions.
-        const batches = await tx.$queryRaw<PersistedBatch[]>`
-          SELECT "id", "medicationId", "expirationDate", "stock" FROM "Batch"
-          WHERE "medicationId" = ${item.medicationId} ORDER BY "id" FOR UPDATE
-        `;
+        const { batches, stock, now } = await lockMedicationStock(tx, [
+          item.medicationId,
+        ]);
+        // An item may take what it holds reserved plus what nobody holds. After
+        // an expiry more can be reserved than exists: first come, first served.
+        // With nothing held by others, a shortage is plain lack of stock.
+        const medicationStock = stock.get(item.medicationId)!;
+        if (
+          medicationStock.reserved > item.reservedQuantity &&
+          request.quantity > item.reservedQuantity + freeStock(medicationStock)
+        ) {
+          throw new ConflictException(
+            'Stock is reserved for other prescriptions',
+          );
+        }
         const allocations = allocateStock(
-          prepareEligibleBatches(batches, item.medicationId, new Date()),
+          prepareEligibleBatches(batches, item.medicationId, now),
           request.quantity,
         );
+        if (item.reservedQuantity > 0) {
+          await tx.prescriptionItem.update({
+            where: { id: item.id },
+            data: {
+              reservedQuantity: Math.max(
+                0,
+                item.reservedQuantity - request.quantity,
+              ),
+            },
+          });
+        }
         for (const allocation of allocations) {
           const updated = await tx.batch.updateMany({
             where: {

@@ -1,0 +1,247 @@
+import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
+import { ConflictException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { env } from 'node:process';
+import { URL } from 'node:url';
+import { PharmacyDispensingService } from '../pharmacy/pharmacy-dispensing.service';
+import { PrismaService } from '../../prisma/prisma.service';
+import { PrescriptionsService } from './prescriptions.service';
+
+// Opt-in like prescriptions.db.spec.ts: a private loopback database that already
+// ran `prisma migrate deploy`.
+const url = env.NINA_APPOINTMENTS_TEST_DATABASE_URL;
+const enabled =
+  env.NINA_APPOINTMENTS_LIVE_TESTS === '1' &&
+  typeof url === 'string' &&
+  ['postgresql:', 'postgres:'].includes(new URL(url).protocol) &&
+  new URL(url).hostname === '127.0.0.1';
+const suite = enabled ? describe : describe.skip;
+
+suite('stock reservations against a real database', () => {
+  const run = randomUUID().slice(0, 8);
+  const patientId = randomUUID();
+  const actorId = randomUUID();
+  const medications: string[] = [];
+  let encounterId: string;
+  let prisma: PrismaService;
+  let service: PrescriptionsService;
+  let dispensing: PharmacyDispensingService;
+
+  /** A medication of its own for each case, with one batch per entry. */
+  const medication = async (
+    ...batches: [stock: number, expires?: string][]
+  ) => {
+    const id = randomUUID();
+    medications.push(id);
+    await prisma.medication.create({
+      data: {
+        id,
+        code: `RS-${run}-${medications.length}`,
+        name: `Medication ${medications.length}`,
+        activePrinciple: 'Test',
+        batches: {
+          create: batches.map(([stock, expires = '2040-01-01'], index) => ({
+            lotNumber: `RS-${run}-${medications.length}-${index}`,
+            expirationDate: new Date(expires),
+            stock,
+          })),
+        },
+      },
+    });
+    return id;
+  };
+  const prescribe = async (medicationId: string, quantity: number) => {
+    const created = await service.prescribe(
+      patientId,
+      { encounterId, items: [{ medicationId, quantity }] },
+      actorId,
+    );
+    return { ...created.items[0], id: created.id };
+  };
+  const dispense = (
+    item: { id: string },
+    prescriptionId: string,
+    quantity: number,
+  ) =>
+    dispensing.dispenseItem({
+      prescriptionId,
+      itemId: item.id,
+      quantity,
+      eventId: randomUUID(),
+    });
+  const itemOf = async (prescriptionId: string) => {
+    const page = await service.listForPatient(patientId);
+    return page.items.find(({ id }) => id === prescriptionId)!.items[0];
+  };
+  const itemId = async (prescriptionId: string) =>
+    (await itemOf(prescriptionId)).id;
+  const stockOf = async (medicationId: string) =>
+    (
+      await prisma.batch.aggregate({
+        where: { medicationId },
+        _sum: { stock: true },
+      })
+    )._sum.stock;
+
+  beforeAll(async () => {
+    prisma = new PrismaService({ datasourceUrl: url });
+    await prisma.$connect();
+    service = new PrescriptionsService(prisma);
+    dispensing = new PharmacyDispensingService(prisma);
+    await prisma.user.create({
+      data: {
+        id: actorId,
+        username: `rs${run}`,
+        passwordHash: 'not-a-real-hash',
+        role: 'STUDENT',
+      },
+    });
+    await prisma.patient.create({
+      data: {
+        id: patientId,
+        rut: `rs-${run}`,
+        firstName: 'Stock',
+        lastName: 'Reservation',
+        dateOfBirth: new Date('1990-01-01'),
+        isSimulated: true,
+      },
+    });
+    encounterId = (
+      await prisma.encounter.create({
+        data: {
+          patientId,
+          professionalId: `rs-${run}`,
+          date: new Date('2035-03-01T10:00:00Z'),
+          status: 'IN_PROGRESS',
+        },
+      })
+    ).id;
+  });
+
+  // The dispensing ledger is append-only, so nothing is deleted: every run uses
+  // its own ids in a disposable database.
+  afterAll(async () => {
+    await prisma?.$disconnect();
+  });
+
+  it('reserves what is free and reports the rest, without moving stock', async () => {
+    const id = await medication([60], [40]);
+
+    expect(await prescribe(id, 30)).toMatchObject({
+      reservedQuantity: 30,
+      unreservedQuantity: 0,
+    });
+    const short = await prescribe(id, 100);
+    expect(short).toMatchObject({
+      reservedQuantity: 70,
+      unreservedQuantity: 30,
+    });
+    expect(await prescribe(id, 5)).toMatchObject({
+      reservedQuantity: 0,
+      unreservedQuantity: 5,
+    });
+    expect(await itemOf(short.id)).toMatchObject({
+      reservedQuantity: 70,
+      unreservedQuantity: 30,
+    });
+    expect(await stockOf(id)).toBe(100);
+  });
+
+  it('does not count expired stock', async () => {
+    const id = await medication([50, '2020-01-01'], [8]);
+
+    expect(await prescribe(id, 20)).toMatchObject({ reservedQuantity: 8 });
+  });
+
+  it('reserves nothing of a medication without batches', async () => {
+    const id = await medication();
+
+    expect(await prescribe(id, 3)).toMatchObject({
+      reservedQuantity: 0,
+      unreservedQuantity: 3,
+    });
+  });
+
+  it('never reserves a unit twice when prescribing at once', async () => {
+    const id = await medication([100]);
+
+    const items = await Promise.all(
+      Array.from({ length: 5 }, () => prescribe(id, 30)),
+    );
+
+    const reserved = items.map((item) => item.reservedQuantity);
+    expect(reserved.sort((a, b) => a - b)).toEqual([0, 10, 30, 30, 30]);
+  });
+
+  it('keeps reserved stock from another prescription', async () => {
+    const id = await medication([10]);
+    const holder = await prescribe(id, 8);
+    const other = await prescribe(id, 10);
+    expect(other.reservedQuantity).toBe(2);
+
+    await expect(
+      dispense({ id: await itemId(other.id) }, other.id, 3),
+    ).rejects.toThrow(ConflictException);
+    expect(await stockOf(id)).toBe(10);
+    expect((await itemOf(other.id)).reservedQuantity).toBe(2);
+
+    await dispense({ id: await itemId(other.id) }, other.id, 2);
+    await dispense({ id: await itemId(holder.id) }, holder.id, 5);
+
+    expect(await stockOf(id)).toBe(3);
+    expect(await itemOf(holder.id)).toMatchObject({
+      reservedQuantity: 3,
+      unreservedQuantity: 0,
+    });
+    expect(await itemOf(other.id)).toMatchObject({
+      reservedQuantity: 0,
+      unreservedQuantity: 8,
+    });
+
+    await dispense({ id: await itemId(holder.id) }, holder.id, 3);
+    expect(await itemOf(holder.id)).toMatchObject({
+      reservedQuantity: 0,
+      unreservedQuantity: 0,
+    });
+  });
+
+  it('refuses with a conflict when the request also exceeds the stock', async () => {
+    const id = await medication([10]);
+    await prescribe(id, 8);
+    const other = await prescribe(id, 20);
+
+    await expect(
+      dispense({ id: await itemId(other.id) }, other.id, 11),
+    ).rejects.toThrow(ConflictException);
+    expect(await stockOf(id)).toBe(10);
+    expect((await itemOf(other.id)).reservedQuantity).toBe(2);
+  });
+
+  it('lets an item without reservation take free stock', async () => {
+    const id = await medication([0]);
+    const early = await prescribe(id, 4);
+    await prisma.batch.updateMany({
+      where: { medicationId: id },
+      data: { stock: 6 },
+    });
+
+    await dispense({ id: await itemId(early.id) }, early.id, 4);
+
+    expect(await stockOf(id)).toBe(2);
+  });
+
+  it('lets a holder take its own reservation when stock expired', async () => {
+    const id = await medication([10, '2040-01-01'], [10, '2041-01-01']);
+    const first = await prescribe(id, 10);
+    const second = await prescribe(id, 10);
+    await prisma.batch.updateMany({
+      where: { medicationId: id, expirationDate: new Date('2040-01-01') },
+      data: { expirationDate: new Date('2020-01-01') },
+    });
+
+    await dispense({ id: await itemId(first.id) }, first.id, 10);
+
+    expect((await itemOf(first.id)).reservedQuantity).toBe(0);
+    expect((await itemOf(second.id)).reservedQuantity).toBe(10);
+  });
+});
