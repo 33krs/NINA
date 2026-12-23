@@ -1755,6 +1755,12 @@ try {
       (control) => control.code === 'CONTROL_3M',
     );
     const dmy = (day) => day.split('-').reverse().join('-');
+    await until(
+      settled(() =>
+        hasSelector(`button[aria-label="Registrar ${three.name}"]`),
+      ),
+      'the action to record the control of 3 months',
+    );
     await click('Registrar');
     await until(
       settled(() => hasSelector('[name=performedOn]')),

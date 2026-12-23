@@ -6,6 +6,7 @@ import { getApiClient } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
 import {
   canRecordControl,
+  canRecordSupervision,
   controlStatusLabel,
   doneControls,
   doneControlsLine,
@@ -21,7 +22,10 @@ import {
   type SupervisionCalendar,
   type SupervisionControl,
 } from '@/lib/supervision-calendar';
-import { HealthControlRecorder } from './health-control-form';
+import {
+  HealthControlRecorder,
+  useAvailableHealthControls,
+} from './health-control-form';
 
 const STATUS_STYLE: Record<ControlStatus, string> = {
   UPCOMING: 'text-gray-600',
@@ -39,7 +43,7 @@ const SUPERVISION_CONTROL = 'supervision-control';
  * a line that says what corresponds now and the next control, the controls in
  * or near their period, and the controls done and the ones without a record in
  * lists of their own. A control can be recorded from here while the patient is
- * not passive. Nothing shows past 9 years 11 months 29 days, where the
+ * not passive and is offered the control that records it. Nothing shows past 9 years 11 months 29 days, where the
  * calendar does not apply.
  */
 export function SupervisionCalendarBlock({
@@ -47,6 +51,9 @@ export function SupervisionCalendarBlock({
   passive,
 }: Readonly<{ patientId: string; passive: boolean }>) {
   const [recording, setRecording] = useState<string | null>(null);
+  const offered = useAvailableHealthControls(patientId);
+  const canRecord =
+    !passive && canRecordSupervision(offered.data, SUPERVISION_CONTROL);
   const calendar = useQuery({
     queryKey: queryKeys.supervision.calendar(patientId),
     queryFn: () =>
@@ -83,7 +90,7 @@ export function SupervisionCalendarBlock({
           <span className={STATUS_STYLE[control.status]}>
             {controlStatusLabel(control)}
           </span>
-          {!passive && canRecordControl(control) && recording === null && (
+          {canRecord && canRecordControl(control) && recording === null && (
             <button
               type="button"
               aria-label={`Registrar ${control.name}`}

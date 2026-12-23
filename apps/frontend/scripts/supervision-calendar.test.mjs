@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   canRecordControl,
+  canRecordSupervision,
   controlStatusLabel,
   doneControls,
   doneControlsLine,
@@ -238,4 +239,21 @@ test('the note says that the periods count from birth and that only what is reco
     supervisionNote(),
     'Los períodos se cuentan desde el nacimiento, también en un prematuro. Un control figura como hecho cuando se registra su fecha; sin registro, la ficha no sabe si se hizo.',
   );
+});
+
+test('the action to record is shown only when the patient is offered the control that records it, which ends before the calendar does', () => {
+  const offered = [
+    { id: 'practice-adult-control' },
+    { id: 'supervision-control' },
+  ];
+  assert.equal(canRecordSupervision(offered, 'supervision-control'), true);
+  assert.equal(canRecordSupervision([], 'supervision-control'), false);
+  assert.equal(
+    canRecordSupervision(
+      [{ id: 'practice-adult-control' }],
+      'supervision-control',
+    ),
+    false,
+  );
+  assert.equal(canRecordSupervision(undefined, 'supervision-control'), false);
 });

@@ -127,6 +127,19 @@ export function canRecordControl({ status }: SupervisionControl): boolean {
   );
 }
 
+/**
+ * Whether the health controls the patient is offered include the one that
+ * records a control. The engine offers it up to 9 full years, while the
+ * calendar runs to 9 years 11 months 29 days: in the last days a control is
+ * in its period but cannot be recorded, so its action is not shown.
+ */
+export function canRecordSupervision(
+  offered: readonly { id: string }[] | undefined,
+  definitionId: string,
+): boolean {
+  return offered?.some((definition) => definition.id === definitionId) ?? false;
+}
+
 /** The days the API accepts for a control, said where the date is asked. */
 export function recordHint({
   periodFrom,
