@@ -189,6 +189,19 @@ describe('prescriptions over HTTP', () => {
   const valid = { encounterId: ENCOUNTER, items: [item()] };
   const writes = () => prisma.prescription.create.mock.calls.length;
 
+  it.each([
+    ['a list inside the list', [[item()]]],
+    ['an empty list inside the list', [[]]],
+    ['a list next to an item', [item(), []]],
+  ])('refuses %s before reading the catalog', async (_label, items) => {
+    const result = await prescribe({ encounterId: ENCOUNTER, items });
+
+    expect(result.status).toBe(400);
+    expect(result.body.error?.code).toBe('VALIDATION_FAILED');
+    expect(prisma.medication.findMany).not.toHaveBeenCalled();
+    expect(writes()).toBe(0);
+  });
+
   describe('GET /medications', () => {
     it('lists the catalog by name for a clinical role', async () => {
       const result = await get('/medications');

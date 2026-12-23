@@ -5,6 +5,7 @@ import {
   ArrayUnique,
   IsArray,
   IsInt,
+  IsObject,
   IsUUID,
   Max,
   Min,
@@ -35,6 +36,8 @@ export class CreatePrescriptionDto {
   @ArrayUnique((item: PrescriptionItemDto) => item?.medicationId ?? item, {
     message: 'items must not repeat a medication',
   })
+  // ValidateNested alone lets a list inside the list through.
+  @IsObject({ each: true })
   @ValidateNested({ each: true })
   @Type(() => PrescriptionItemDto)
   items!: PrescriptionItemDto[];
