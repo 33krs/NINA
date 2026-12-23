@@ -320,4 +320,36 @@ suite('stock reservations against a real database', () => {
     expect(await stockOf(id)).toBe(status === 'CANCELLED' ? 10 : 6);
     expect((await itemOf(held.id)).reservedQuantity).toBe(0);
   });
+
+  it('cancels once when asked twice at once', async () => {
+    const id = await medication([10]);
+    const held = await prescribe(id, 4);
+
+    const outcomes = await Promise.allSettled([
+      cancel(held.id),
+      cancel(held.id),
+    ]);
+
+    expect(outcomes.map((outcome) => outcome.status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+  });
+
+  it('still answers the replay of a delivery made before cancelling', async () => {
+    const id = await medication([10]);
+    const held = await prescribe(id, 4);
+    const request = {
+      prescriptionId: held.id,
+      itemId: await itemId(held.id),
+      quantity: 2,
+      eventId: randomUUID(),
+    };
+    const first = await dispensing.dispenseItem(request);
+    await cancel(held.id);
+
+    expect(await dispensing.dispenseItem(request)).toEqual(first);
+    expect(await stockOf(id)).toBe(8);
+    expect((await itemOf(held.id)).reservedQuantity).toBe(0);
+  });
 });
