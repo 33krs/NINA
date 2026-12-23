@@ -527,6 +527,7 @@ try {
       throw new Error('The signed-in account is not shown');
     for (const [label, path, content] of [
       ['Agenda', '/app/agenda', 'Semana siguiente'],
+      ['Farmacia', '/app/pharmacy', 'Ibuprofeno agotado (práctica)'],
       ['Pacientes', '/app/patients', 'Nuevo paciente'],
     ]) {
       await clickLink(label);

@@ -103,10 +103,29 @@ describe('prescriptions over HTTP', () => {
       ),
     },
     medication: {
-      findMany: jest.fn(async (query?: { where?: { id: { in: string[] } } }) =>
-        query?.where
-          ? CATALOG.filter((entry) => query.where!.id.in.includes(entry.id))
-          : CATALOG,
+      findMany: jest.fn(
+        async (query?: {
+          where?: { id: { in: string[] } };
+          select?: { batches?: unknown };
+        }) => {
+          if (query?.where)
+            return CATALOG.filter((entry) =>
+              query.where!.id.in.includes(entry.id),
+            );
+          return query?.select?.batches
+            ? CATALOG.map((entry) => ({
+                ...entry,
+                batches: [
+                  {
+                    id: `batch-${entry.id}`,
+                    medicationId: entry.id,
+                    expirationDate: new Date('2040-01-01'),
+                    stock: shelf[entry.id] ?? 0,
+                  },
+                ],
+              }))
+            : CATALOG;
+        },
       ),
     },
     prescription: {
@@ -123,7 +142,13 @@ describe('prescriptions over HTTP', () => {
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
     $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
-      if (strings.join('?').includes('FROM "Batch"')) return [];
+      if (strings.join('?').includes('FROM "Batch"'))
+        return Object.entries(shelf).map(([medicationId, units]) => ({
+          id: `batch-${medicationId}`,
+          medicationId,
+          expirationDate: new Date('2040-01-01'),
+          stock: units,
+        }));
       if (strings.join('?').includes('FROM "Prescription"'))
         return lock.prescription ? [{ status: lock.prescription }] : [];
       if (strings.join('?').includes('FROM "Patient"'))
@@ -136,6 +161,7 @@ describe('prescriptions over HTTP', () => {
         : Promise.all(work as Promise<unknown>[]),
     ),
   };
+  let shelf: Record<string, number> = {};
   let app: INestApplication;
   let url: string;
 
@@ -180,6 +206,7 @@ describe('prescriptions over HTTP', () => {
     lock.patient = 'ACTIVE';
     lock.encounter = 'IN_PROGRESS';
     lock.prescription = 'ISSUED';
+    shelf = { [PARACETAMOL]: 100, [IBUPROFEN]: 5 };
   });
 
   afterAll(async () => app?.close());
@@ -247,6 +274,23 @@ describe('prescriptions over HTTP', () => {
     });
   });
 
+  describe('GET /medications/depleted', () => {
+    it('lists only the medications without a unit, without their batches', async () => {
+      shelf[IBUPROFEN] = 0;
+
+      const result = await get('/medications/depleted');
+
+      expect(result.status).toBe(200);
+      expect(result.body).toEqual({
+        data: CATALOG.filter((entry) => entry.id === IBUPROFEN),
+      });
+    });
+
+    it('asks for a session', async () => {
+      expect((await get('/medications/depleted', null)).status).toBe(401);
+    });
+  });
+
   describe('POST /patients/:id/prescriptions', () => {
     it('stores an issued prescription of the encounter with who recorded it', async () => {
       const result = await prescribe({
@@ -265,22 +309,35 @@ describe('prescriptions over HTTP', () => {
             status: 'ISSUED',
             items: {
               create: [
-                // The double has no batches: nothing to reserve.
+                // The double's shelf has 100 and 5 units.
                 {
                   medicationId: PARACETAMOL,
                   quantity: 20,
-                  reservedQuantity: 0,
+                  reservedQuantity: 20,
                 },
                 {
                   medicationId: IBUPROFEN,
                   quantity: 1000,
-                  reservedQuantity: 0,
+                  reservedQuantity: 5,
                 },
               ],
             },
           },
         }),
       );
+    });
+
+    it('refuses a depleted medication', async () => {
+      shelf[IBUPROFEN] = 0;
+
+      const result = await prescribe({
+        encounterId: ENCOUNTER,
+        items: [item(), item(IBUPROFEN, 1)],
+      });
+
+      expect(result.status).toBe(409);
+      expect(result.body.error?.code).toBe('MEDICATION_DEPLETED');
+      expect(writes()).toBe(0);
     });
 
     it.each([

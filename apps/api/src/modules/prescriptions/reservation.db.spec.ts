@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -153,13 +154,101 @@ suite('stock reservations against a real database', () => {
     expect(await prescribe(id, 20)).toMatchObject({ reservedQuantity: 8 });
   });
 
-  it('reserves nothing of a medication without batches', async () => {
-    const id = await medication();
+  it.each<[string, [stock: number, expires?: string][]]>([
+    ['no batches', []],
+    ['only empty batches', [[0]]],
+    ['only expired stock', [[50, '2020-01-01']]],
+  ])(
+    'refuses a medication with %s and stores nothing',
+    async (_label, batches) => {
+      const depleted = await medication(...batches);
+      const stocked = await medication([10]);
+      const before = await prisma.prescription.count({ where: { patientId } });
 
-    expect(await prescribe(id, 3)).toMatchObject({
-      reservedQuantity: 0,
-      unreservedQuantity: 3,
+      await expect(
+        service.prescribe(
+          patientId,
+          {
+            encounterId,
+            items: [
+              { medicationId: stocked, quantity: 1 },
+              { medicationId: depleted, quantity: 1 },
+            ],
+          },
+          actorId,
+        ),
+      ).rejects.toMatchObject({
+        response: { code: 'MEDICATION_DEPLETED' },
+        status: 409,
+      });
+      expect(await prisma.prescription.count({ where: { patientId } })).toBe(
+        before,
+      );
+    },
+  );
+
+  it('lists as depleted exactly the medications without an unexpired unit', async () => {
+    const none = await medication();
+    const empty = await medication([0]);
+    const expired = await medication([50, '2020-01-01'], [0]);
+    const stocked = await medication([0], [3]);
+    const allReserved = await medication([4]);
+    await prescribe(allReserved, 4);
+
+    const listed = (await service.depleted()).map(({ id }) => id);
+
+    expect(listed).toEqual(expect.arrayContaining([none, empty, expired]));
+    expect(listed).not.toContain(stocked);
+    expect(listed).not.toContain(allReserved);
+  });
+
+  /** The calendar date in Santiago, `offset` days from today. */
+  const santiagoDay = (offset: number) => {
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Santiago',
+    }).format(new Date());
+    const day = new Date(`${today}T00:00:00.000Z`);
+    day.setUTCDate(day.getUTCDate() + offset);
+    return day.toISOString().slice(0, 10);
+  };
+
+  it('agrees between the list and the refusal on the expiry date', async () => {
+    const today = await medication([3, santiagoDay(0)]);
+    const yesterday = await medication([3, santiagoDay(-1)]);
+
+    const listed = (await service.depleted()).map(({ id }) => id);
+
+    expect(listed).toContain(yesterday);
+    expect(listed).not.toContain(today);
+    await expect(prescribe(today, 1)).resolves.toBeDefined();
+    await expect(prescribe(yesterday, 1)).rejects.toMatchObject({
+      response: { code: 'MEDICATION_DEPLETED' },
     });
+  });
+
+  it('sees stock emptied while it waits for the batch lock', async () => {
+    const id = await medication([4]);
+    const before = await prisma.prescription.count({ where: { patientId } });
+    let pending!: Promise<unknown>;
+
+    await prisma.$transaction(async (tx) => {
+      await tx.batch.updateMany({
+        where: { medicationId: id },
+        data: { stock: 0 },
+      });
+      pending = prescribe(id, 1).then(
+        () => 'stored',
+        (error: unknown) => error,
+      );
+      await sleep(400);
+    });
+
+    expect(await pending).toMatchObject({
+      response: { code: 'MEDICATION_DEPLETED' },
+    });
+    expect(await prisma.prescription.count({ where: { patientId } })).toBe(
+      before,
+    );
   });
 
   it('never reserves a unit twice when prescribing at once', async () => {
@@ -218,16 +307,18 @@ suite('stock reservations against a real database', () => {
   });
 
   it('lets an item without reservation take free stock', async () => {
-    const id = await medication([0]);
+    const id = await medication([4]);
+    await prescribe(id, 4);
     const early = await prescribe(id, 4);
+    expect(early.reservedQuantity).toBe(0);
     await prisma.batch.updateMany({
       where: { medicationId: id },
-      data: { stock: 6 },
+      data: { stock: 10 },
     });
 
     await dispense({ id: await itemId(early.id) }, early.id, 4);
 
-    expect(await stockOf(id)).toBe(2);
+    expect(await stockOf(id)).toBe(6);
   });
 
   it('lets a holder take its own reservation when stock expired', async () => {

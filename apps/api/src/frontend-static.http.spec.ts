@@ -83,6 +83,10 @@ beforeAll(async () => {
     join(root, 'app', 'agenda.html'),
     '<html><body>Agenda UI</body></html>',
   );
+  writeFileSync(
+    join(root, 'app', 'pharmacy.html'),
+    '<html><body>Pharmacy UI</body></html>',
+  );
   writeFileSync(join(temporary, 'outside.txt'), 'outside fixture');
   symlinkSync(
     join(temporary, 'outside.txt'),
@@ -199,6 +203,7 @@ describe('same-origin static frontend pages under /app', () => {
       ['/app/patients', 'Patients UI'],
       ['/app/patients?id=7d1c', 'Patients UI'],
       ['/app/agenda', 'Agenda UI'],
+      ['/app/pharmacy', 'Pharmacy UI'],
     ] as const) {
       const page = await fetch(`${base}${path}`);
       expect(page.status).toBe(200);

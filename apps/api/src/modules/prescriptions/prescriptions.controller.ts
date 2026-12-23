@@ -23,6 +23,11 @@ export class MedicationsController {
   list() {
     return this.prescriptions.catalog();
   }
+
+  @Get('depleted')
+  depleted() {
+    return this.prescriptions.depleted();
+  }
 }
 
 @Controller('patients/:patientId/prescriptions')

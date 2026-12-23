@@ -9,6 +9,7 @@ import { ApiErrorCode, apiError } from '../../common/api-error';
 import { paginated } from '../../common/paginated';
 import { lockActivePatient } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
+import { prepareEligibleBatches } from '../pharmacy/prepare-eligible-batches';
 import { freeStock, lockMedicationStock } from '../pharmacy/reserved-stock';
 import type { CreatePrescriptionDto } from './create-prescription.dto';
 
@@ -77,6 +78,42 @@ export class PrescriptionsService {
     });
   }
 
+  /**
+   * The logistic alert: medications without a unit in a batch that has not
+   * expired. Computed when asked, so an expiry is seen without any event.
+   */
+  async depleted() {
+    const medications = await this.prisma.medication.findMany({
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        activePrinciple: true,
+        batches: {
+          select: {
+            id: true,
+            medicationId: true,
+            expirationDate: true,
+            stock: true,
+          },
+        },
+      },
+      orderBy: [{ name: 'asc' }, { code: 'asc' }],
+    });
+    const now = new Date();
+    return medications
+      .filter(
+        ({ id, batches }) =>
+          prepareEligibleBatches(batches, id, now).length === 0,
+      )
+      .map(({ id, code, name, activePrinciple }) => ({
+        id,
+        code,
+        name,
+        activePrinciple,
+      }));
+  }
+
   async prescribe(
     patientId: string,
     { encounterId, items }: CreatePrescriptionDto,
@@ -122,6 +159,19 @@ export class PrescriptionsService {
           tx,
           items.map((item) => item.medicationId),
         );
+        // Depleted is no unexpired unit at all; stock that is only reserved
+        // still takes prescriptions.
+        if (
+          items.some(
+            ({ medicationId }) => stock.get(medicationId)!.eligible === 0,
+          )
+        )
+          throw new ConflictException(
+            apiError(
+              ApiErrorCode.MEDICATION_DEPLETED,
+              'A medication of the prescription is out of stock',
+            ),
+          );
         return tx.prescription.create({
           data: {
             patientId,
@@ -132,7 +182,7 @@ export class PrescriptionsService {
               create: items.map(({ medicationId, quantity }) => ({
                 medicationId,
                 quantity,
-                // A shortage never refuses the prescription.
+                // A partial shortage never refuses the prescription.
                 reservedQuantity: Math.min(
                   quantity,
                   freeStock(stock.get(medicationId)!),
