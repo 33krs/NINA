@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -199,6 +200,55 @@ suite('stock reservations against a real database', () => {
     expect(listed).toEqual(expect.arrayContaining([none, empty, expired]));
     expect(listed).not.toContain(stocked);
     expect(listed).not.toContain(allReserved);
+  });
+
+  /** The calendar date in Santiago, `offset` days from today. */
+  const santiagoDay = (offset: number) => {
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Santiago',
+    }).format(new Date());
+    const day = new Date(`${today}T00:00:00.000Z`);
+    day.setUTCDate(day.getUTCDate() + offset);
+    return day.toISOString().slice(0, 10);
+  };
+
+  it('agrees between the list and the refusal on the expiry date', async () => {
+    const today = await medication([3, santiagoDay(0)]);
+    const yesterday = await medication([3, santiagoDay(-1)]);
+
+    const listed = (await service.depleted()).map(({ id }) => id);
+
+    expect(listed).toContain(yesterday);
+    expect(listed).not.toContain(today);
+    await expect(prescribe(today, 1)).resolves.toBeDefined();
+    await expect(prescribe(yesterday, 1)).rejects.toMatchObject({
+      response: { code: 'MEDICATION_DEPLETED' },
+    });
+  });
+
+  it('sees stock emptied while it waits for the batch lock', async () => {
+    const id = await medication([4]);
+    const before = await prisma.prescription.count({ where: { patientId } });
+    let pending!: Promise<unknown>;
+
+    await prisma.$transaction(async (tx) => {
+      await tx.batch.updateMany({
+        where: { medicationId: id },
+        data: { stock: 0 },
+      });
+      pending = prescribe(id, 1).then(
+        () => 'stored',
+        (error: unknown) => error,
+      );
+      await sleep(400);
+    });
+
+    expect(await pending).toMatchObject({
+      response: { code: 'MEDICATION_DEPLETED' },
+    });
+    expect(await prisma.prescription.count({ where: { patientId } })).toBe(
+      before,
+    );
   });
 
   it('never reserves a unit twice when prescribing at once', async () => {
