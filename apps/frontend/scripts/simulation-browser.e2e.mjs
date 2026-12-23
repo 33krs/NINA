@@ -2389,6 +2389,8 @@ try {
     );
     await press(removeWaiting);
     await seen('the empty waitlist', 'Nadie está en lista de espera.');
+    if (await text('No se pudo confirmar si el paciente salió de la lista'))
+      throw new Error('A successful removal reported a failure');
     // A cancelled slot can be reserved again, and the reservation shows the patient.
     await press(`Reservar ${slotName}`);
     await choosePatient('Synthetic', patientId);

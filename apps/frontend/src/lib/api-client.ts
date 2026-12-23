@@ -275,6 +275,7 @@ export class ApiClient {
    * Sends a request to a Nest route and opens its { data } / { error } envelope.
    * An error envelope is a definite answer. Any other answer outside the
    * contract leaves a write's outcome unknown, so it is reported unconfirmed.
+   * A DELETE may also answer 204 with no body, which is a success.
    */
   private async envelope(
     method: ApiMethod,
@@ -286,6 +287,8 @@ export class ApiClient {
         ? new SessionUnavailableError()
         : new SubmissionUnconfirmedError();
     const response = await this.send(method, path, { body, bufferBody: true });
+    if (method === 'DELETE' && response.status === 204)
+      return { data: undefined };
     let payload: unknown;
     try {
       payload = JSON.parse(await response.text());
