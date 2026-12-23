@@ -1,0 +1,48 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { PageQueryDto } from '../../common/page-query';
+import type { VerifiedAccessSession } from '../auth/access-credential.service';
+import { CLINICAL_ROLES, CurrentAccount, Roles } from '../auth/access-boundary';
+import { CreatePrescriptionDto } from './create-prescription.dto';
+import { PrescriptionsService } from './prescriptions.service';
+
+@Controller('medications')
+@Roles(...CLINICAL_ROLES)
+export class MedicationsController {
+  constructor(private readonly prescriptions: PrescriptionsService) {}
+
+  @Get()
+  list() {
+    return this.prescriptions.catalog();
+  }
+}
+
+@Controller('patients/:patientId/prescriptions')
+@Roles(...CLINICAL_ROLES)
+export class PatientPrescriptionsController {
+  constructor(private readonly prescriptions: PrescriptionsService) {}
+
+  @Get()
+  list(
+    @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Query() { page }: PageQueryDto,
+  ) {
+    return this.prescriptions.listForPatient(patientId, page);
+  }
+
+  @Post()
+  prescribe(
+    @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Body() dto: CreatePrescriptionDto,
+    @CurrentAccount() session: VerifiedAccessSession,
+  ) {
+    return this.prescriptions.prescribe(patientId, dto, session.account.id);
+  }
+}

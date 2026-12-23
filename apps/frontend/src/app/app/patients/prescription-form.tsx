@@ -1,0 +1,169 @@
+'use client';
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { getApiClient } from '@/lib/api';
+import {
+  MAX_PRESCRIPTION_ITEMS,
+  MEDICATIONS_PATH,
+  emptyPrescriptionLine,
+  prescriptionInput,
+  savePrescriptionFailureMessage,
+  type Medication,
+  type Prescription,
+  type PrescriptionInput,
+  type PrescriptionLine,
+} from '@/lib/prescriptions';
+import { queryKeys } from '@/lib/query-keys';
+
+/**
+ * Prescribes medications from an open encounter: a line per medication with
+ * its quantity. Saving empties the form and refreshes the prescriptions.
+ */
+export function PrescriptionForm({
+  patientId,
+  encounterId,
+}: Readonly<{ patientId: string; encounterId: string }>) {
+  const queryClient = useQueryClient();
+  const [lines, setLines] = useState<PrescriptionLine[]>(() => [
+    emptyPrescriptionLine(),
+  ]);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const medications = useQuery({
+    queryKey: queryKeys.medications.catalog(),
+    queryFn: () => getApiClient().get<Medication[]>(MEDICATIONS_PATH),
+  });
+  const save = useMutation({
+    mutationFn: (input: PrescriptionInput) =>
+      getApiClient().post<Prescription>(
+        `/patients/${encodeURIComponent(patientId)}/prescriptions`,
+        input,
+      ),
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.prescriptions.all(patientId),
+      }),
+    onSuccess: () => {
+      setLines([emptyPrescriptionLine()]);
+      setSaved(true);
+    },
+  });
+
+  if (medications.isError && !medications.data)
+    return (
+      <div role="alert" className="flex flex-col items-start gap-2">
+        <p className="text-red-700">No se pudieron cargar los medicamentos.</p>
+        <button
+          type="button"
+          onClick={() => void medications.refetch()}
+          className="rounded border px-3 py-1"
+        >
+          Reintentar
+        </button>
+      </div>
+    );
+  if (!medications.data) return <p>Cargando medicamentos…</p>;
+  if (medications.data.length === 0)
+    return <p>No hay medicamentos en el catálogo para recetar.</p>;
+
+  const change = (next: PrescriptionLine[]) => {
+    setSaved(false);
+    setError(null);
+    // The refusal was of what the form no longer says.
+    if (save.isError) save.reset();
+    setLines(next);
+  };
+  const changeLine = (index: number, part: Partial<PrescriptionLine>) =>
+    change(
+      lines.map((line, at) => (at === index ? { ...line, ...part } : line)),
+    );
+
+  return (
+    <form
+      noValidate
+      aria-label="Receta"
+      className="flex flex-col gap-3 rounded border p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setSaved(false);
+        save.reset();
+        const result = prescriptionInput(encounterId, lines);
+        setError(result.ok ? null : result.error);
+        if (result.ok) save.mutate(result.input);
+      }}
+    >
+      <h3 className="font-medium">Receta</h3>
+      {lines.map((line, index) => (
+        <div key={index} className="flex flex-wrap items-end gap-2">
+          <label className="flex flex-col gap-1">
+            Medicamento {index + 1}
+            <select
+              name={`medication-${index}`}
+              value={line.medicationId}
+              disabled={save.isPending}
+              onChange={(event) =>
+                changeLine(index, { medicationId: event.target.value })
+              }
+              className="rounded border px-2 py-1"
+            >
+              <option value="">Elige un medicamento</option>
+              {medications.data.map((medication) => (
+                <option key={medication.id} value={medication.id}>
+                  {medication.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1">
+            Cantidad
+            <input
+              name={`quantity-${index}`}
+              inputMode="numeric"
+              value={line.quantity}
+              disabled={save.isPending}
+              onChange={(event) =>
+                changeLine(index, { quantity: event.target.value })
+              }
+              className="w-24 rounded border px-2 py-1"
+            />
+          </label>
+          {lines.length > 1 && (
+            <button
+              type="button"
+              disabled={save.isPending}
+              aria-label={`Quitar el medicamento ${index + 1}`}
+              onClick={() => change(lines.filter((_, at) => at !== index))}
+              className="rounded border px-3 py-1 disabled:opacity-60"
+            >
+              Quitar
+            </button>
+          )}
+        </div>
+      ))}
+      {saved && <p role="status">Receta guardada.</p>}
+      {(error || save.isError) && (
+        <p role="alert" className="text-red-700">
+          {error ?? savePrescriptionFailureMessage(save.error)}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={save.isPending || lines.length >= MAX_PRESCRIPTION_ITEMS}
+          onClick={() => change([...lines, emptyPrescriptionLine()])}
+          className="rounded border px-3 py-2 disabled:opacity-60"
+        >
+          Agregar medicamento
+        </button>
+        <button
+          type="submit"
+          disabled={save.isPending}
+          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+        >
+          {save.isPending ? 'Guardando…' : 'Guardar receta'}
+        </button>
+      </div>
+    </form>
+  );
+}

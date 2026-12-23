@@ -13,6 +13,7 @@ import { ImmunizationModule } from './modules/immunization/immunization.module';
 import { SimulatedImmunizationModule } from './modules/immunization/simulated-immunization.module';
 import { VitalSignsModule } from './modules/vital-signs/vital-signs.module';
 import { HealthControlsModule } from './modules/health-controls/health-controls.module';
+import { PrescriptionsModule } from './modules/prescriptions/prescriptions.module';
 import { HealthProblemsModule } from './modules/health-problems/health-problems.module';
 import { SupervisionCalendarModule } from './modules/supervision-calendar/supervision-calendar.module';
 import { validationException } from './common/validation-exception';
@@ -38,6 +39,7 @@ import {
     ImmunizationModule,
     VitalSignsModule,
     HealthControlsModule,
+    PrescriptionsModule,
     HealthProblemsModule,
     SupervisionCalendarModule,
   ],

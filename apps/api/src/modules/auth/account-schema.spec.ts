@@ -55,6 +55,7 @@ describe('training account schema foundation', () => {
       // Who recorded and who resolved each health problem (HealthProblem, RESTRICT).
       'recordedHealthProblems',
       'resolvedHealthProblems',
+      'prescriptions',
     ]);
   });
 
