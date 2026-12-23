@@ -30,6 +30,7 @@ model User {
   resolvedHealthProblems HealthProblem[]        @relation("HealthProblemResolvedBy")
   prescriptions          Prescription[]
   cancelledPrescriptions Prescription[]         @relation("PrescriptionCanceller")
+  waitlistEntries        WaitlistEntry[]
 }
 
 model AuthSession {
@@ -146,6 +147,7 @@ model Patient {
   vitalSignsReadings      VitalSignsReading[]
   healthControlRecords    HealthControlRecord[]
   healthProblems          HealthProblem[]
+  waitlistEntries         WaitlistEntry[]
   createdAt               DateTime                @default(now())
   updatedAt               DateTime                @updatedAt
 
@@ -498,4 +500,21 @@ model Immunization {
   vaccineCode      String
   dateAdministered DateTime
   payloadRNI       Json?
+}
+
+/// A patient waiting for a free slot of a professional.
+model WaitlistEntry {
+  id               String   @id @default(uuid())
+  patientId        String
+  /// Always true: with the composite relation, only a simulated patient can wait.
+  patientSimulated Boolean  @default(true)
+  patient          Patient  @relation(fields: [patientId, patientSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
+  professionalId   String
+  createdById      String   @db.Uuid
+  createdBy        User     @relation(fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([professionalId, patientId])
+  @@index([patientId])
+  @@index([createdById])
 }

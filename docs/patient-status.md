@@ -32,6 +32,7 @@ The record of a passive patient is frozen: every write below answers **409 `PATI
 | `POST /patients/:id/prescriptions`                        |                                                                                                                    |
 | `POST /patients/:id/prescriptions/:prescriptionId/cancel` | Its reserved stock stays reserved.                                                                                 |
 | `PUT /patients/:id/odontogram`                            |                                                                                                                    |
+| `POST /waitlist`                                          | Removing from the waitlist stays allowed.                                                                          |
 | `PATCH /patients/:id`                                     | Edit the data after reactivating.                                                                                  |
 
 Still allowed on a passive patient: `PATCH /appointments/:id/cancel` (it only frees the slot), `POST /patients/:id/reactivate`, and every read. A passive mother does not stop her newborn from being registered: the newborn is a different patient. So the create form searches the mother among active and passive patients, and marks a passive one "Pasivo".

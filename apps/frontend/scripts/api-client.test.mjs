@@ -338,3 +338,22 @@ test(
     }
   },
 );
+
+test('a DELETE answered 204 with no body is a success', async () => {
+  const { client } = recorder(
+    () => new globalThis.Response(null, { status: 204 }),
+  );
+
+  await assert.doesNotReject(client.delete('/waitlist/entry-1'));
+});
+
+test('a write other than DELETE answered 204 stays unconfirmed', async () => {
+  const { client } = recorder(
+    () => new globalThis.Response(null, { status: 204 }),
+  );
+
+  await assert.rejects(
+    client.post('/waitlist', {}),
+    SubmissionUnconfirmedError,
+  );
+});

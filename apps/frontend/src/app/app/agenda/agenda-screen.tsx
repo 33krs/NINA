@@ -19,11 +19,13 @@ import {
   type AgendaAppointment,
   type Slot,
 } from '@/lib/agenda';
+import { formatDateTime } from '@/lib/patient-record';
 import { queryKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/stores/auth-store';
 import { CancelConfirm } from './cancel-confirm';
 import { PatientName } from './patient-name';
 import { ReserveForm } from './reserve-form';
+import { WaitlistSection } from './waitlist-section';
 
 /** What the user is doing on the week: reserving a free slot or confirming a cancellation. */
 type Action =
@@ -44,6 +46,8 @@ function Agenda({
 }: Readonly<{ professionalId: string; username: string }>) {
   const [start, setStart] = useState(() => weekStartOf(chileDay(new Date())));
   const [action, setAction] = useState<Action>(null);
+  // The start of the appointment cancelled last, until something else is done.
+  const [freed, setFreed] = useState<string | null>(null);
 
   const days = weekDays(start);
   const params = { professionalId, ...weekRange(start) };
@@ -61,6 +65,7 @@ function Agenda({
   const goTo = (target: string) => {
     setStart(target);
     setAction(null);
+    setFreed(null);
   };
   const slotsOfDay = days.map(daySlots);
 
@@ -145,9 +150,10 @@ function Agenda({
                             <button
                               type="button"
                               aria-label={`Cancelar cita ${label}`}
-                              onClick={() =>
-                                setAction({ kind: 'cancel', appointment })
-                              }
+                              onClick={() => {
+                                setFreed(null);
+                                setAction({ kind: 'cancel', appointment });
+                              }}
                               className="rounded border px-2 py-0.5"
                             >
                               Cancelar
@@ -157,9 +163,10 @@ function Agenda({
                           <button
                             type="button"
                             aria-label={`Reservar ${label}`}
-                            onClick={() =>
-                              setAction({ kind: 'reserve', day, slot })
-                            }
+                            onClick={() => {
+                              setFreed(null);
+                              setAction({ kind: 'reserve', day, slot });
+                            }}
                             className="rounded border px-2 py-0.5 text-gray-600"
                           >
                             Reservar
@@ -189,9 +196,13 @@ function Agenda({
         <CancelConfirm
           key={action.appointment.id}
           appointment={action.appointment}
+          onCancelled={() =>
+            setFreed(formatDateTime(action.appointment.startTime))
+          }
           onDone={() => setAction(null)}
         />
       )}
+      <WaitlistSection professionalId={professionalId} freed={freed} />
     </section>
   );
 }
