@@ -205,6 +205,18 @@ suite('stock reservations against a real database', () => {
     });
   });
 
+  it('refuses with a conflict when the request also exceeds the stock', async () => {
+    const id = await medication([10]);
+    await prescribe(id, 8);
+    const other = await prescribe(id, 20);
+
+    await expect(
+      dispense({ id: await itemId(other.id) }, other.id, 11),
+    ).rejects.toThrow(ConflictException);
+    expect(await stockOf(id)).toBe(10);
+    expect((await itemOf(other.id)).reservedQuantity).toBe(2);
+  });
+
   it('lets an item without reservation take free stock', async () => {
     const id = await medication([0]);
     const early = await prescribe(id, 4);

@@ -52,4 +52,4 @@ The plan describes this rule as a `PrescriptionCreated` event. It runs in the pr
 
 ## Not modeled yet
 
-Dose, frequency and duration; cancelling a prescription; a dispensing screen; releasing or expiring a reservation. A prescription that is never dispensed keeps its stock reserved.
+Dose, frequency and duration; cancelling a prescription; a dispensing screen; releasing or expiring a reservation. A prescription that is never dispensed keeps its stock reserved, and so does the one of a passive patient, who cannot receive deliveries.

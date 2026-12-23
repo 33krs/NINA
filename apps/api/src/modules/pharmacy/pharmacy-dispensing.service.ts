@@ -162,20 +162,22 @@ export class PharmacyDispensingService {
         const { batches, stock, now } = await lockMedicationStock(tx, [
           item.medicationId,
         ]);
-        const allocations = allocateStock(
-          prepareEligibleBatches(batches, item.medicationId, now),
-          request.quantity,
-        );
         // An item may take what it holds reserved plus what nobody holds. After
         // an expiry more can be reserved than exists: first come, first served.
+        // With nothing held by others, a shortage is plain lack of stock.
+        const medicationStock = stock.get(item.medicationId)!;
         if (
-          request.quantity >
-          item.reservedQuantity + freeStock(stock.get(item.medicationId)!)
+          medicationStock.reserved > item.reservedQuantity &&
+          request.quantity > item.reservedQuantity + freeStock(medicationStock)
         ) {
           throw new ConflictException(
             'Stock is reserved for other prescriptions',
           );
         }
+        const allocations = allocateStock(
+          prepareEligibleBatches(batches, item.medicationId, now),
+          request.quantity,
+        );
         if (item.reservedQuantity > 0) {
           await tx.prescriptionItem.update({
             where: { id: item.id },
