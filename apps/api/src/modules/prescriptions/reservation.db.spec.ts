@@ -105,7 +105,7 @@ suite('stock reservations against a real database', () => {
     await prisma.patient.create({
       data: {
         id: patientId,
-        rut: professionalIdOf(`rs-${run}`),
+        rut: `rs-${run}`,
         firstName: 'Stock',
         lastName: 'Reservation',
         dateOfBirth: new Date('1990-01-01'),

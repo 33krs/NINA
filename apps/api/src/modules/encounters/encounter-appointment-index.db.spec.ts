@@ -71,7 +71,7 @@ suite('encounter index per appointment against a real database', () => {
     await prisma.patient.create({
       data: {
         id: patientId,
-        rut: professionalIdOf(`ei-${run}`),
+        rut: `ei-${run}`,
         firstName: 'Encounter',
         lastName: 'Index',
         dateOfBirth: new Date('1990-01-01T00:00:00Z'),

@@ -52,7 +52,7 @@ suite('appointment calendar cap against a real database', () => {
     await prisma.patient.create({
       data: {
         id: patientId,
-        rut: professionalIdOf(`cal-${run}`),
+        rut: `cal-${run}`,
         firstName: 'Calendar',
         lastName: 'Fixture',
         dateOfBirth: new Date('1990-01-01T00:00:00Z'),

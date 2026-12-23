@@ -111,7 +111,7 @@ suite('a passivation racing every write', () => {
     const id = (
       await prisma.patient.create({
         data: {
-          rut: professionalIdOf(`storm-${run}`),
+          rut: `storm-${run}`,
           firstName: 'Storm',
           lastName: run,
           dateOfBirth: new Date('1990-01-01'),

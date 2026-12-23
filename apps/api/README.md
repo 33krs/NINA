@@ -469,8 +469,9 @@ role. `POST /appointments` and `POST /waitlist` answer 404
 that is not a UUID answers 400 `VALIDATION_FAILED`, on reads too. What an account
 booked before being deactivated stays. The migration
 `20261227120000_professional_account` stops when a row names no account and
-changes nothing: point those rows to an account (a data decision), mark the
-failed migration with `prisma migrate resolve --rolled-back` and deploy again.
+changes nothing: point those rows to an account (a data decision), run
+`prisma migrate resolve --rolled-back 20261227120000_professional_account` and
+deploy again.
 
 **Appointment cancellation.** `PATCH /appointments/:id/cancel` sets the status to
 `CANCELLED` and returns the appointment. It takes no body, yet like every

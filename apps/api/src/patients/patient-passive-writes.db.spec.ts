@@ -274,7 +274,7 @@ suite('a passive patient against a real database', () => {
     await prisma.patient.create({
       data: {
         id: patientId,
-        rut: professionalIdOf(`pw-${run}`),
+        rut: `pw-${run}`,
         firstName: 'Passive',
         lastName: `Writes-${run}`,
         dateOfBirth: new Date('1990-01-01'),

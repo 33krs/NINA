@@ -49,7 +49,7 @@ suite('encounter diagnoses against a real database', () => {
     await prisma.patient.create({
       data: {
         id: patientId,
-        rut: professionalIdOf(`ed-${run}`),
+        rut: `ed-${run}`,
         firstName: 'Encounter',
         lastName: 'Diagnosis',
         dateOfBirth: new Date('1990-01-01'),
