@@ -4,15 +4,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import {
-  EncounterStatus,
-  PrescriptionStatus,
-  type Prisma,
-} from '@prisma/client';
+import { EncounterStatus, PrescriptionStatus, Prisma } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
 import { paginated } from '../../common/paginated';
 import { lockActivePatient } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
+import { freeStock, lockMedicationStock } from '../pharmacy/reserved-stock';
 import type { CreatePrescriptionDto } from './create-prescription.dto';
 
 export const PRESCRIPTIONS_PAGE_SIZE = 20;
@@ -29,16 +26,42 @@ const PRESCRIPTION_SELECT = {
       id: true,
       medicationId: true,
       quantity: true,
+      reservedQuantity: true,
       medication: { select: { code: true, name: true } },
+      dispensingAllocations: { select: { quantity: true } },
     },
     orderBy: [{ medication: { name: 'asc' } }, { id: 'asc' }],
   },
 } satisfies Prisma.PrescriptionSelect;
 
+type StoredPrescription = Prisma.PrescriptionGetPayload<{
+  select: typeof PRESCRIPTION_SELECT;
+}>;
+
+/** Each item with what is still to be delivered and has no stock reserved. */
+function toPrescription({ items, ...prescription }: StoredPrescription) {
+  return {
+    ...prescription,
+    items: items.map(({ dispensingAllocations, ...item }) => {
+      const delivered = dispensingAllocations.reduce(
+        (total, allocation) => total + allocation.quantity,
+        0,
+      );
+      return {
+        ...item,
+        unreservedQuantity:
+          prescription.status === PrescriptionStatus.ISSUED
+            ? Math.max(0, item.quantity - delivered - item.reservedQuantity)
+            : 0,
+      };
+    }),
+  };
+}
+
 /**
  * The prescriptions of simulated patients, written from an open encounter.
- * Writing one reserves and moves no stock: dispensing does that
- * (docs/prescriptions.md).
+ * Writing one reserves the free stock it can and moves none: dispensing does
+ * that (docs/prescriptions.md).
  */
 @Injectable()
 export class PrescriptionsService {
@@ -72,42 +95,55 @@ export class PrescriptionsService {
       });
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      // First, so a passivation waits for this write or is seen by it.
-      await lockActivePatient(tx, patientId);
-      // FOR SHARE holds the encounter row until this transaction ends, so it
-      // cannot become COMPLETED between this check and the insert.
-      const [encounter] = await tx.$queryRaw<{ status: EncounterStatus }[]>`
+    const stored = await this.prisma.$transaction(
+      async (tx) => {
+        // First, so a passivation waits for this write or is seen by it.
+        await lockActivePatient(tx, patientId);
+        // FOR SHARE holds the encounter row until this transaction ends, so it
+        // cannot become COMPLETED between this check and the insert.
+        const [encounter] = await tx.$queryRaw<{ status: EncounterStatus }[]>`
         SELECT "status"::text AS "status" FROM "Encounter"
         WHERE "id" = ${encounterId} AND "patientId" = ${patientId}
         FOR SHARE`;
-      if (!encounter)
-        throw new NotFoundException(
-          apiError(ApiErrorCode.ENCOUNTER_NOT_FOUND, 'Encounter not found'),
+        if (!encounter)
+          throw new NotFoundException(
+            apiError(ApiErrorCode.ENCOUNTER_NOT_FOUND, 'Encounter not found'),
+          );
+        if (encounter.status === EncounterStatus.COMPLETED)
+          throw new ConflictException(
+            apiError(
+              ApiErrorCode.ENCOUNTER_COMPLETED,
+              'A completed encounter cannot receive new prescriptions',
+            ),
+          );
+        const { stock } = await lockMedicationStock(
+          tx,
+          items.map((item) => item.medicationId),
         );
-      if (encounter.status === EncounterStatus.COMPLETED)
-        throw new ConflictException(
-          apiError(
-            ApiErrorCode.ENCOUNTER_COMPLETED,
-            'A completed encounter cannot receive new prescriptions',
-          ),
-        );
-      return tx.prescription.create({
-        data: {
-          patientId,
-          encounterId,
-          recordedById,
-          status: PrescriptionStatus.ISSUED,
-          items: {
-            create: items.map(({ medicationId, quantity }) => ({
-              medicationId,
-              quantity,
-            })),
+        return tx.prescription.create({
+          data: {
+            patientId,
+            encounterId,
+            recordedById,
+            status: PrescriptionStatus.ISSUED,
+            items: {
+              create: items.map(({ medicationId, quantity }) => ({
+                medicationId,
+                quantity,
+                // A shortage never refuses the prescription.
+                reservedQuantity: Math.min(
+                  quantity,
+                  freeStock(stock.get(medicationId)!),
+                ),
+              })),
+            },
           },
-        },
-        select: PRESCRIPTION_SELECT,
-      });
-    });
+          select: PRESCRIPTION_SELECT,
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+    return toPrescription(stored);
   }
 
   async listForPatient(patientId: string, page = 1) {
@@ -126,7 +162,7 @@ export class PrescriptionsService {
       ],
       { isolationLevel: 'RepeatableRead' },
     );
-    return paginated(items, {
+    return paginated(items.map(toPrescription), {
       total,
       page,
       pageSize: PRESCRIPTIONS_PAGE_SIZE,

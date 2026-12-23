@@ -401,6 +401,8 @@ model PrescriptionItem {
   medicationId          String
   medication            Medication                         @relation(fields: [medicationId], references: [id])
   quantity              Int
+  /// Stock held for this item while its prescription is ISSUED.
+  reservedQuantity      Int                                @default(0)
   dispensingAllocations PrescriptionDispensingAllocation[]
 }
 
