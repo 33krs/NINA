@@ -11,8 +11,14 @@ import { PatientName } from './patient-name';
 /** Asks before cancelling an appointment, and cancels it when the user confirms. */
 export function CancelConfirm({
   appointment,
+  onCancelled,
   onDone,
-}: Readonly<{ appointment: AgendaAppointment; onDone: () => void }>) {
+}: Readonly<{
+  appointment: AgendaAppointment;
+  /** The appointment was cancelled: its slot is free. */
+  onCancelled: () => void;
+  onDone: () => void;
+}>) {
   const queryClient = useQueryClient();
   // A cancellation can finish after this panel is gone (another appointment was
   // chosen meanwhile). Closing then would discard that other panel, so only a
@@ -36,6 +42,7 @@ export function CancelConfirm({
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.appointments.all }),
     onSuccess: () => {
+      onCancelled();
       if (onScreen.current) onDone();
     },
   });

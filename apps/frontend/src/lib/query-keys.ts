@@ -118,6 +118,9 @@ export const queryKeys = {
     ges: (patientId: string) =>
       [...patientDetail(patientId), 'health-problems', 'ges'] as const,
   },
+  waitlist: {
+    of: (professionalId: string) => ['waitlist', professionalId] as const,
+  },
   appointments: {
     all: APPOINTMENTS,
     range: (params: AppointmentRangeParams) =>

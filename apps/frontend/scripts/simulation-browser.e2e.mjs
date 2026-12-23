@@ -2344,6 +2344,24 @@ try {
     )
       throw new Error('A taken slot still offered to confirm a reservation');
     await click('Cerrar');
+    // A patient waits for a slot of this professional.
+    await click('Agregar paciente');
+    await fill('waitlistPatientSearch', 'Synthetic');
+    await evalInPage(
+      "document.querySelector('[name=waitlistPatientSearch]').form.requestSubmit()",
+    );
+    const waiting = `input[name=waitlistPatient][value="${patientId}"]`;
+    await until(
+      settled(() => hasSelector(waiting)),
+      'the patient in the waitlist search',
+    );
+    await evalInPage(`document.querySelector('${waiting}').click()`);
+    await click('Agregar a la lista');
+    const removeWaiting = 'Quitar de la lista a Patient, Synthetic';
+    await until(
+      settled(() => hasSelector(`button[aria-label="${removeWaiting}"]`)),
+      'the patient on the waitlist',
+    );
     // Declining the question leaves the appointment; accepting it frees the slot.
     await press(`Cancelar cita ${slotName}`);
     await seen(
@@ -2364,6 +2382,13 @@ try {
       settled(() => hasLabel(`Reservar ${slotName}`)),
       'the slot freed by the cancellation',
     );
+    await seen(
+      'who can take the freed slot',
+      'Se liberó el horario del',
+      'En lista de espera: Patient, Synthetic.',
+    );
+    await press(removeWaiting);
+    await seen('the empty waitlist', 'Nadie está en lista de espera.');
     // A cancelled slot can be reserved again, and the reservation shows the patient.
     await press(`Reservar ${slotName}`);
     await choosePatient('Synthetic', patientId);

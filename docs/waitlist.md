@@ -21,6 +21,10 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`).
 
 A patient who becomes passive stays on the list and can be removed from it.
 
+## In the app
+
+The agenda shows "Lista de espera" with the waiting patients of the signed-in professional, "Agregar paciente" and "Quitar". After a cancellation it says which slot was freed and who is waiting for it, leaving out passive patients, until another slot is chosen or the week changes.
+
 ## What happens on a cancellation
 
 Nothing is booked, emitted or sent. The slot is free as soon as the appointment is cancelled, and the agenda shows who is waiting; the user reserves the slot by hand. Reserving does not remove the patient from the list.
