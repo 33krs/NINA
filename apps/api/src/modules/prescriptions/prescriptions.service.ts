@@ -122,6 +122,19 @@ export class PrescriptionsService {
           tx,
           items.map((item) => item.medicationId),
         );
+        // Depleted is no unexpired unit at all; stock that is only reserved
+        // still takes prescriptions.
+        if (
+          items.some(
+            ({ medicationId }) => stock.get(medicationId)!.eligible === 0,
+          )
+        )
+          throw new ConflictException(
+            apiError(
+              ApiErrorCode.MEDICATION_DEPLETED,
+              'A medication of the prescription is out of stock',
+            ),
+          );
         return tx.prescription.create({
           data: {
             patientId,
@@ -132,7 +145,7 @@ export class PrescriptionsService {
               create: items.map(({ medicationId, quantity }) => ({
                 medicationId,
                 quantity,
-                // A shortage never refuses the prescription.
+                // A partial shortage never refuses the prescription.
                 reservedQuantity: Math.min(
                   quantity,
                   freeStock(stock.get(medicationId)!),

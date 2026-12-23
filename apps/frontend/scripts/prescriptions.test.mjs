@@ -102,6 +102,10 @@ test('a refused or unconfirmed save says what happened', () => {
     refused(409, 'ENCOUNTER_COMPLETED'),
     'El encuentro está completado: ya no admite recetas.',
   );
+  assert.equal(
+    refused(409, 'MEDICATION_DEPLETED'),
+    'Un medicamento de la receta está agotado: quítalo o reemplázalo.',
+  );
   assert.equal(refused(409, 'PATIENT_PASSIVE'), PASSIVE_REFUSAL_MESSAGE);
   assert.equal(
     refused(400, 'VALIDATION_FAILED'),

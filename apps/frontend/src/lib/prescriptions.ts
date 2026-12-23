@@ -132,6 +132,8 @@ export function savePrescriptionFailureMessage(error: unknown): string {
       return 'El encuentro está completado: ya no admite recetas.';
     if (error.code === 'ENCOUNTER_NOT_FOUND')
       return 'No se encontró el encuentro.';
+    if (error.code === 'MEDICATION_DEPLETED')
+      return 'Un medicamento de la receta está agotado: quítalo o reemplázalo.';
     if (error.code === 'PATIENT_NOT_FOUND')
       return 'No se encontró el paciente.';
     if (error.status === 400) return 'Revisa la receta e inténtalo de nuevo.';

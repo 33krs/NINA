@@ -153,14 +153,38 @@ suite('stock reservations against a real database', () => {
     expect(await prescribe(id, 20)).toMatchObject({ reservedQuantity: 8 });
   });
 
-  it('reserves nothing of a medication without batches', async () => {
-    const id = await medication();
+  it.each<[string, [stock: number, expires?: string][]]>([
+    ['no batches', []],
+    ['only empty batches', [[0]]],
+    ['only expired stock', [[50, '2020-01-01']]],
+  ])(
+    'refuses a medication with %s and stores nothing',
+    async (_label, batches) => {
+      const depleted = await medication(...batches);
+      const stocked = await medication([10]);
+      const before = await prisma.prescription.count({ where: { patientId } });
 
-    expect(await prescribe(id, 3)).toMatchObject({
-      reservedQuantity: 0,
-      unreservedQuantity: 3,
-    });
-  });
+      await expect(
+        service.prescribe(
+          patientId,
+          {
+            encounterId,
+            items: [
+              { medicationId: stocked, quantity: 1 },
+              { medicationId: depleted, quantity: 1 },
+            ],
+          },
+          actorId,
+        ),
+      ).rejects.toMatchObject({
+        response: { code: 'MEDICATION_DEPLETED' },
+        status: 409,
+      });
+      expect(await prisma.prescription.count({ where: { patientId } })).toBe(
+        before,
+      );
+    },
+  );
 
   it('never reserves a unit twice when prescribing at once', async () => {
     const id = await medication([100]);
@@ -218,16 +242,18 @@ suite('stock reservations against a real database', () => {
   });
 
   it('lets an item without reservation take free stock', async () => {
-    const id = await medication([0]);
+    const id = await medication([4]);
+    await prescribe(id, 4);
     const early = await prescribe(id, 4);
+    expect(early.reservedQuantity).toBe(0);
     await prisma.batch.updateMany({
       where: { medicationId: id },
-      data: { stock: 6 },
+      data: { stock: 10 },
     });
 
     await dispense({ id: await itemId(early.id) }, early.id, 4);
 
-    expect(await stockOf(id)).toBe(2);
+    expect(await stockOf(id)).toBe(6);
   });
 
   it('lets a holder take its own reservation when stock expired', async () => {

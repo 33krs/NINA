@@ -27,6 +27,7 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work 
 | The encounter is completed                                                                                              | 409 `ENCOUNTER_COMPLETED`     |
 | Cancelling a prescription the patient does not have                                                                     | 404 `PRESCRIPTION_NOT_FOUND`  |
 | Cancelling one that is dispensed or already cancelled                                                                   | 409 `PRESCRIPTION_NOT_ISSUED` |
+| A medication of the prescription is depleted (see Stock)                                                                | 409 `MEDICATION_DEPLETED`     |
 | The patient is passive                                                                                                  | 409 `PATIENT_PASSIVE`         |
 
 The limits of 10 items and 1000 units are assumptions of this simulation.
@@ -39,7 +40,7 @@ The sheet lists the prescriptions ("Recetas"), newest first. Editing an open enc
 
 Prescribing reserves stock in the same transaction. Batch stock is not moved: that happens at dispensing.
 
-Each item reserves the smaller of its quantity and the free stock of its medication. Free stock is the units in batches that have not expired, minus what `ISSUED` prescriptions already hold reserved. A shortage never refuses the prescription: the item keeps what could be reserved, and stock that arrives later is not reserved for it.
+Each item reserves the smaller of its quantity and the free stock of its medication. A medication is depleted when no batch that has not expired has a unit of it: a new prescription naming it is refused and nothing is stored. Free stock is the units in batches that have not expired, minus what `ISSUED` prescriptions already hold reserved. A partial shortage, or stock that is all reserved, never refuses the prescription: the item keeps what could be reserved, and stock that arrives later is not reserved for it.
 
 Every item carries `reservedQuantity` and `unreservedQuantity`: what is still to be delivered and has no stock reserved (0 once the prescription is no longer `ISSUED`).
 

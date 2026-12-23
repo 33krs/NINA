@@ -123,7 +123,13 @@ describe('prescriptions over HTTP', () => {
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
     $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
-      if (strings.join('?').includes('FROM "Batch"')) return [];
+      if (strings.join('?').includes('FROM "Batch"'))
+        return Object.entries(shelf).map(([medicationId, units]) => ({
+          id: `batch-${medicationId}`,
+          medicationId,
+          expirationDate: new Date('2040-01-01'),
+          stock: units,
+        }));
       if (strings.join('?').includes('FROM "Prescription"'))
         return lock.prescription ? [{ status: lock.prescription }] : [];
       if (strings.join('?').includes('FROM "Patient"'))
@@ -136,6 +142,7 @@ describe('prescriptions over HTTP', () => {
         : Promise.all(work as Promise<unknown>[]),
     ),
   };
+  let shelf: Record<string, number> = {};
   let app: INestApplication;
   let url: string;
 
@@ -180,6 +187,7 @@ describe('prescriptions over HTTP', () => {
     lock.patient = 'ACTIVE';
     lock.encounter = 'IN_PROGRESS';
     lock.prescription = 'ISSUED';
+    shelf = { [PARACETAMOL]: 100, [IBUPROFEN]: 5 };
   });
 
   afterAll(async () => app?.close());
@@ -265,22 +273,35 @@ describe('prescriptions over HTTP', () => {
             status: 'ISSUED',
             items: {
               create: [
-                // The double has no batches: nothing to reserve.
+                // The double's shelf has 100 and 5 units.
                 {
                   medicationId: PARACETAMOL,
                   quantity: 20,
-                  reservedQuantity: 0,
+                  reservedQuantity: 20,
                 },
                 {
                   medicationId: IBUPROFEN,
                   quantity: 1000,
-                  reservedQuantity: 0,
+                  reservedQuantity: 5,
                 },
               ],
             },
           },
         }),
       );
+    });
+
+    it('refuses a depleted medication', async () => {
+      shelf[IBUPROFEN] = 0;
+
+      const result = await prescribe({
+        encounterId: ENCOUNTER,
+        items: [item(), item(IBUPROFEN, 1)],
+      });
+
+      expect(result.status).toBe(409);
+      expect(result.body.error?.code).toBe('MEDICATION_DEPLETED');
+      expect(writes()).toBe(0);
     });
 
     it.each([
