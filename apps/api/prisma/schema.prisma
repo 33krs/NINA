@@ -29,6 +29,7 @@ model User {
   recordedHealthProblems HealthProblem[]        @relation("HealthProblemRecordedBy")
   resolvedHealthProblems HealthProblem[]        @relation("HealthProblemResolvedBy")
   prescriptions          Prescription[]
+  cancelledPrescriptions Prescription[]         @relation("PrescriptionCanceller")
 }
 
 model AuthSession {
@@ -390,6 +391,11 @@ model Prescription {
   encounter    Encounter?               @relation(fields: [encounterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   recordedById String?                  @db.Uuid
   recordedBy   User?                    @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  /// Both empty unless status is CANCELLED through the API.
+  cancelledAt   DateTime?
+  cancelledById String?   @db.Uuid
+  cancelledBy   User?     @relation("PrescriptionCanceller", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([patientId, date])
 }

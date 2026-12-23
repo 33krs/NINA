@@ -21,6 +21,8 @@ const PRESCRIPTION_SELECT = {
   recordedById: true,
   date: true,
   status: true,
+  cancelledAt: true,
+  cancelledById: true,
   items: {
     select: {
       id: true,
@@ -137,6 +139,61 @@ export class PrescriptionsService {
                 ),
               })),
             },
+          },
+          select: PRESCRIPTION_SELECT,
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+    return toPrescription(stored);
+  }
+
+  /** Cancels an issued prescription and frees what its items hold reserved. */
+  async cancel(patientId: string, prescriptionId: string, actorId: string) {
+    await this.requireSimulatedPatient(patientId);
+    const stored = await this.prisma.$transaction(
+      async (tx) => {
+        await lockActivePatient(tx, patientId);
+        // The same row lock as dispensing: one of the two goes first, and the
+        // other reads what it left.
+        const [locked] = await tx.$queryRaw<{ status: PrescriptionStatus }[]>`
+          SELECT "status"::text AS "status" FROM "Prescription"
+          WHERE "id" = ${prescriptionId} AND "patientId" = ${patientId}
+          FOR UPDATE`;
+        if (!locked)
+          throw new NotFoundException(
+            apiError(
+              ApiErrorCode.PRESCRIPTION_NOT_FOUND,
+              'Prescription not found',
+            ),
+          );
+        if (locked.status !== PrescriptionStatus.ISSUED)
+          throw new ConflictException(
+            apiError(
+              ApiErrorCode.PRESCRIPTION_NOT_ISSUED,
+              'Only an issued prescription can be cancelled',
+            ),
+          );
+        const items = await tx.prescriptionItem.findMany({
+          where: { prescriptionId },
+          select: { medicationId: true },
+        });
+        // Every writer of reservations takes the batch lock first.
+        if (items.length)
+          await lockMedicationStock(
+            tx,
+            items.map((item) => item.medicationId),
+          );
+        await tx.prescriptionItem.updateMany({
+          where: { prescriptionId },
+          data: { reservedQuantity: 0 },
+        });
+        return tx.prescription.update({
+          where: { id: prescriptionId },
+          data: {
+            status: PrescriptionStatus.CANCELLED,
+            cancelledAt: new Date(),
+            cancelledById: actorId,
           },
           select: PRESCRIPTION_SELECT,
         });

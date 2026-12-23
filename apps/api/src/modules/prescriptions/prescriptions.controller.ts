@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -44,5 +45,19 @@ export class PatientPrescriptionsController {
     @CurrentAccount() session: VerifiedAccessSession,
   ) {
     return this.prescriptions.prescribe(patientId, dto, session.account.id);
+  }
+
+  @Post(':prescriptionId/cancel')
+  @HttpCode(200)
+  cancel(
+    @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Param('prescriptionId', ParseUUIDPipe) prescriptionId: string,
+    @CurrentAccount() session: VerifiedAccessSession,
+  ) {
+    return this.prescriptions.cancel(
+      patientId,
+      prescriptionId,
+      session.account.id,
+    );
   }
 }

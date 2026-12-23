@@ -56,6 +56,8 @@ const stored = {
   recordedById: ACTOR,
   date: '2026-12-23T12:00:00.000Z',
   status: 'ISSUED',
+  cancelledAt: null,
+  cancelledById: null,
   items: [
     {
       id: 'i1',
@@ -83,7 +85,11 @@ const served = {
  * queries answer what each test sets.
  */
 describe('prescriptions over HTTP', () => {
-  const lock: { patient: string; encounter: string | null } = {
+  const lock: {
+    patient: string;
+    encounter: string | null;
+    prescription?: string;
+  } = {
     patient: 'ACTIVE',
     encounter: 'IN_PROGRESS',
   };
@@ -109,10 +115,17 @@ describe('prescriptions over HTTP', () => {
         stored,
       ]),
       count: jest.fn<(query: unknown) => Promise<number>>(async () => 1),
+      update: jest.fn<(query: unknown) => Promise<unknown>>(async () => stored),
     },
-    prescriptionItem: { groupBy: jest.fn(async () => []) },
+    prescriptionItem: {
+      groupBy: jest.fn(async () => []),
+      findMany: jest.fn(async () => [{ medicationId: PARACETAMOL }]),
+      updateMany: jest.fn(async () => ({ count: 1 })),
+    },
     $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
       if (strings.join('?').includes('FROM "Batch"')) return [];
+      if (strings.join('?').includes('FROM "Prescription"'))
+        return lock.prescription ? [{ status: lock.prescription }] : [];
       if (strings.join('?').includes('FROM "Patient"'))
         return [{ status: lock.patient }];
       return lock.encounter ? [{ status: lock.encounter }] : [];
@@ -166,6 +179,7 @@ describe('prescriptions over HTTP', () => {
     jest.clearAllMocks();
     lock.patient = 'ACTIVE';
     lock.encounter = 'IN_PROGRESS';
+    lock.prescription = 'ISSUED';
   });
 
   afterAll(async () => app?.close());
@@ -356,6 +370,79 @@ describe('prescriptions over HTTP', () => {
     it('asks for a session', async () => {
       expect((await prescribe(valid, { role: null })).status).toBe(401);
       expect(writes()).toBe(0);
+    });
+  });
+
+  describe('POST /patients/:id/prescriptions/:prescriptionId/cancel', () => {
+    const RECIPE = '55555555-5555-4555-8555-555555555555';
+    const cancel = async (
+      { role = 'STUDENT', patient = PATIENT, id = RECIPE } = {} as {
+        role?: string | null;
+        patient?: string;
+        id?: string;
+      },
+    ) => {
+      const response = await fetch(
+        `${url}/patients/${patient}/prescriptions/${id}/cancel`,
+        {
+          method: 'POST',
+          body: '{}',
+          headers: {
+            'content-type': 'application/json',
+            origin: ORIGIN,
+            'x-nina-csrf-protection': '1',
+            ...(role ? { cookie: `__Host-nina-access=${token(role)}` } : {}),
+          },
+        },
+      );
+      return { status: response.status, body: (await response.json()) as Body };
+    };
+
+    it('cancels it, frees its reservation and records who did it', async () => {
+      const result = await cancel();
+
+      expect(result.status).toBe(200);
+      expect(result.body.data).toEqual(served);
+      expect(prisma.prescriptionItem.updateMany).toHaveBeenCalledWith({
+        where: { prescriptionId: RECIPE },
+        data: { reservedQuantity: 0 },
+      });
+      expect(prisma.prescription.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: {
+            status: 'CANCELLED',
+            cancelledAt: expect.any(Date),
+            cancelledById: ACTOR,
+          },
+        }),
+      );
+    });
+
+    it.each([
+      ['an unknown prescription', undefined, 404, 'PRESCRIPTION_NOT_FOUND'],
+      ['a dispensed one', 'DISPENSED', 409, 'PRESCRIPTION_NOT_ISSUED'],
+      ['a cancelled one', 'CANCELLED', 409, 'PRESCRIPTION_NOT_ISSUED'],
+    ])('refuses %s', async (_label, status, expected, code) => {
+      lock.prescription = status;
+
+      const result = await cancel();
+
+      expect(result.status).toBe(expected);
+      expect(result.body.error?.code).toBe(code);
+      expect(prisma.prescription.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses a passive patient and a missing one', async () => {
+      lock.patient = 'PASSIVE';
+      expect((await cancel()).body.error?.code).toBe('PATIENT_PASSIVE');
+      expect((await cancel({ patient: MISSING })).status).toBe(404);
+      expect(prisma.prescription.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses a malformed id and asks for a session', async () => {
+      expect((await cancel({ id: 'nope' })).status).toBe(400);
+      expect((await cancel({ role: null })).status).toBe(401);
+      expect(prisma.prescription.update).not.toHaveBeenCalled();
     });
   });
 
