@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { env } from 'node:process';
 import { URL } from 'node:url';
@@ -243,5 +243,81 @@ suite('stock reservations against a real database', () => {
 
     expect((await itemOf(first.id)).reservedQuantity).toBe(0);
     expect((await itemOf(second.id)).reservedQuantity).toBe(10);
+  });
+
+  const cancel = (prescriptionId: string, patient = patientId) =>
+    service.cancel(patient, prescriptionId, actorId);
+
+  it('frees the stock of a cancelled prescription and records who did it', async () => {
+    const id = await medication([10]);
+    const held = await prescribe(id, 8);
+    await dispense({ id: await itemId(held.id) }, held.id, 3);
+
+    const cancelled = await cancel(held.id);
+
+    expect(cancelled).toMatchObject({
+      status: 'CANCELLED',
+      cancelledById: actorId,
+      cancelledAt: expect.any(Date),
+      items: [{ reservedQuantity: 0, unreservedQuantity: 0 }],
+    });
+    expect(await stockOf(id)).toBe(7);
+    expect(await prescribe(id, 7)).toMatchObject({ reservedQuantity: 7 });
+    await expect(
+      dispense({ id: await itemId(held.id) }, held.id, 1),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('refuses to cancel what is not an issued prescription of the patient', async () => {
+    const id = await medication([10]);
+    const delivered = await prescribe(id, 1);
+    await dispense({ id: await itemId(delivered.id) }, delivered.id, 1);
+    const twice = await prescribe(id, 1);
+    await cancel(twice.id);
+
+    await expect(cancel(delivered.id)).rejects.toThrow(ConflictException);
+    await expect(cancel(twice.id)).rejects.toThrow(ConflictException);
+    await expect(cancel(randomUUID())).rejects.toThrow(NotFoundException);
+    await expect(cancel(twice.id, randomUUID())).rejects.toThrow(
+      NotFoundException,
+    );
+  });
+
+  it('keeps the reservation of a passive patient', async () => {
+    const id = await medication([10]);
+    const held = await prescribe(id, 4);
+    const status = (value: 'ACTIVE' | 'PASSIVE') =>
+      prisma.patient.update({
+        where: { id: patientId },
+        data: {
+          status: value,
+          statusChangedAt: value === 'PASSIVE' ? new Date() : null,
+        },
+      });
+    await status('PASSIVE');
+    try {
+      await expect(cancel(held.id)).rejects.toThrow(ConflictException);
+      expect((await itemOf(held.id)).reservedQuantity).toBe(4);
+    } finally {
+      await status('ACTIVE');
+    }
+  });
+
+  it('lets only one of a cancellation and a full delivery take effect', async () => {
+    const id = await medication([10]);
+    const held = await prescribe(id, 4);
+    const item = { id: await itemId(held.id) };
+
+    const outcomes = await Promise.allSettled([
+      cancel(held.id),
+      dispense(item, held.id, 4),
+    ]);
+
+    expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(1);
+    const status = (
+      await prisma.prescription.findUniqueOrThrow({ where: { id: held.id } })
+    ).status;
+    expect(await stockOf(id)).toBe(status === 'CANCELLED' ? 10 : 6);
+    expect((await itemOf(held.id)).reservedQuantity).toBe(0);
   });
 });

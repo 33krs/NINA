@@ -6,11 +6,12 @@ A clinician prescribes medications from an open encounter of a simulated patient
 
 All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work on simulated patients only. A real or missing patient answers 404 `PATIENT_NOT_FOUND`.
 
-| Route                                          | Result                                                                                                                             |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /medications`                             | The medications that can be prescribed (`id`, `code`, `name`, `activePrinciple`), by name. The catalog is data: the seed loads it. |
-| `GET /patients/:patientId/prescriptions?page=` | The prescriptions of the patient, newest first, 20 a page, each with its items.                                                    |
-| `POST /patients/:patientId/prescriptions`      | Creates an `ISSUED` prescription, records who wrote it and reserves stock.                                                         |
+| Route                                                            | Result                                                                                                                             |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /medications`                                               | The medications that can be prescribed (`id`, `code`, `name`, `activePrinciple`), by name. The catalog is data: the seed loads it. |
+| `GET /patients/:patientId/prescriptions?page=`                   | The prescriptions of the patient, newest first, 20 a page, each with its items.                                                    |
+| `POST /patients/:patientId/prescriptions`                        | Creates an `ISSUED` prescription, records who wrote it and reserves stock.                                                         |
+| `POST /patients/:patientId/prescriptions/:prescriptionId/cancel` | Cancels an `ISSUED` prescription and frees its reservation. Body `{}`.                                                             |
 
 ```json
 {
@@ -19,12 +20,14 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work 
 }
 ```
 
-| Refusal                                                                                                                 | Answer                    |
-| ----------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| No items, more than 10, an unknown medication, a medication twice, a quantity that is not a whole number from 1 to 1000 | 400 `VALIDATION_FAILED`   |
-| The patient has no encounter with that id                                                                               | 404 `ENCOUNTER_NOT_FOUND` |
-| The encounter is completed                                                                                              | 409 `ENCOUNTER_COMPLETED` |
-| The patient is passive                                                                                                  | 409 `PATIENT_PASSIVE`     |
+| Refusal                                                                                                                 | Answer                        |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| No items, more than 10, an unknown medication, a medication twice, a quantity that is not a whole number from 1 to 1000 | 400 `VALIDATION_FAILED`       |
+| The patient has no encounter with that id                                                                               | 404 `ENCOUNTER_NOT_FOUND`     |
+| The encounter is completed                                                                                              | 409 `ENCOUNTER_COMPLETED`     |
+| Cancelling a prescription the patient does not have                                                                     | 404 `PRESCRIPTION_NOT_FOUND`  |
+| Cancelling one that is dispensed or already cancelled                                                                   | 409 `PRESCRIPTION_NOT_ISSUED` |
+| The patient is passive                                                                                                  | 409 `PATIENT_PASSIVE`         |
 
 The limits of 10 items and 1000 units are assumptions of this simulation.
 
@@ -46,10 +49,16 @@ The batches of the medication are locked while its reservations are read or writ
 
 The plan describes this rule as a `PrescriptionCreated` event. It runs in the prescription's transaction instead: both live in the same database, so no event is emitted and no broker is needed.
 
+## Cancelling
+
+A clinician cancels an `ISSUED` prescription whether or not its encounter is still open. Every item's reservation goes to 0, so the stock is free for new prescriptions; older ones with a shortage do not receive it. What was already delivered stays delivered. A cancellation cannot be undone, and dispensing a cancelled prescription is refused. A passive patient's record is frozen, so its prescriptions cannot be cancelled.
+
+`cancelledById` and `cancelledAt` record who cancelled and when.
+
 ## Stored data
 
 `Prescription.encounterId` and `Prescription.recordedById` are empty for prescriptions written before this (the seed's, for instance). `PrescriptionItem.reservedQuantity` is 0 for items written before reservations: they hold nothing.
 
 ## Not modeled yet
 
-Dose, frequency and duration; cancelling a prescription; a dispensing screen; releasing or expiring a reservation. A prescription that is never dispensed keeps its stock reserved, and so does the one of a passive patient, who cannot receive deliveries.
+Dose, frequency and duration; a reason for cancelling; a dispensing screen; expiring a reservation. A prescription that is never dispensed or cancelled keeps its stock reserved, and so does the one of a passive patient, who cannot receive deliveries.
