@@ -207,7 +207,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
 
       <VaccinationScheduleBlock patientId={id} />
 
-      <SupervisionCalendarBlock patientId={id} />
+      <SupervisionCalendarBlock patientId={id} passive={passive} />
 
       <PagedBlock<HealthProblem>
         title="Problemas de salud"

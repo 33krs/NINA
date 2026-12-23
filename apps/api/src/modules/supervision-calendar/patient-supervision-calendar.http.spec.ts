@@ -36,6 +36,9 @@ describe('patient supervision calendar over HTTP', () => {
         where.id === SIMULATED && where.isSimulated === true ? born : null,
       ),
     },
+    healthControlRecord: {
+      findMany: jest.fn(async (): Promise<unknown[]> => []),
+    },
     $transaction: jest.fn(),
     $executeRaw: jest.fn(),
     $queryRaw: jest.fn(),
@@ -101,6 +104,8 @@ describe('patient supervision calendar over HTTP', () => {
             periodTo: string;
             lateTo: string | null;
             status: string;
+            performedOn: string | null;
+            timing: string | null;
           }>;
         };
         error?: unknown;
@@ -144,10 +149,39 @@ describe('patient supervision calendar over HTTP', () => {
     },
   );
 
+  it('answers a recorded control as done, with the day it was done and whether on time', async () => {
+    prisma.healthControlRecord.findMany.mockResolvedValueOnce([
+      { answers: { control: 'CONTROL_DYAD', performedOn: '2026-01-20' } },
+      { answers: { control: 'CONTROL_1M', performedOn: '2026-03-01' } },
+    ]);
+
+    const result = await calendar(SIMULATED, 'STUDENT');
+
+    const controls = result.body.data?.controls ?? [];
+    expect(result.status).toBe(200);
+    expect(controls[0]).toMatchObject({
+      code: 'CONTROL_DYAD',
+      status: 'DONE',
+      performedOn: '2026-01-20',
+      timing: 'IDEAL',
+    });
+    expect(controls[1]).toMatchObject({
+      code: 'CONTROL_1M',
+      status: 'DONE',
+      performedOn: '2026-03-01',
+      timing: 'LATE',
+    });
+    expect(controls.filter((c) => c.status === 'DONE')).toHaveLength(2);
+    expect(
+      controls.filter((c) => c.status !== 'DONE').every((c) => !c.performedOn),
+    ).toBe(true);
+  });
+
   it('answers 404 PATIENT_NOT_FOUND for a real patient', async () => {
     const result = await calendar(REAL, 'ADMIN');
 
     expect(result.status).toBe(404);
+    expect(prisma.healthControlRecord.findMany).not.toHaveBeenCalled();
     expect(result.body).toEqual({
       error: {
         statusCode: 404,

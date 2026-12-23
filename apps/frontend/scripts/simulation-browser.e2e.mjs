@@ -1724,9 +1724,9 @@ try {
     );
     // At 100 days old the control of 3 months corresponds, in its ideal or its
     // late period depending on the day, the controls of the dyad, the first and
-    // the second month are closed (counted, not listed, and not a gap), and the
-    // next ones are the 4 month control, the nutritional consultation of 5
-    // months and the control of 6 months.
+    // the second month have no record (counted, listed apart, and not a gap),
+    // and the next ones are the 4 month control, the nutritional consultation
+    // of 5 months and the control of 6 months.
     await seen(
       'the supervision calendar of the newborn',
       'Calendario de controles de salud',
@@ -1735,12 +1735,88 @@ try {
       'Próximo: Control de salud infantil de los 4 meses, desde el',
       'Consulta nutricional de los 5 meses',
       'Control de salud infantil de los 6 meses',
-      '3 controles de edades anteriores: aún no se registra si se hicieron',
+      '3 controles de edades anteriores sin registro',
     );
-    if (await text('Control de salud de la díada'))
-      throw new Error('A closed control was listed on the sheet');
+    const listedUpFront = (name) =>
+      evalInPage(
+        `(document.querySelector('[aria-label="Controles del calendario"]')?.textContent ?? '').includes(${JSON.stringify(name)})`,
+      );
+    if (await listedUpFront('Control de salud de la díada'))
+      throw new Error('A control without a record was listed up front');
     if (await text('Control de salud infantil de los 8 meses'))
       throw new Error('A control beyond the next three was listed');
+    // Recording the control of 3 months from the calendar: the control comes
+    // chosen, the days it accepts are said, a day before its period is refused
+    // by the API and the first day of the period makes it done.
+    const supervision = await evalInPage(
+      `fetch(${JSON.stringify(`/patients/${newbornId}/supervision-calendar`)}, { credentials: 'include' }).then((response) => response.json())`,
+    );
+    const three = supervision.data.controls.find(
+      (control) => control.code === 'CONTROL_3M',
+    );
+    const dmy = (day) => day.split('-').reverse().join('-');
+    await until(
+      settled(() =>
+        hasSelector(`button[aria-label="Registrar ${three.name}"]`),
+      ),
+      'the action to record the control of 3 months',
+    );
+    await click('Registrar');
+    await until(
+      settled(() => hasSelector('[name=performedOn]')),
+      'the supervision control form',
+    );
+    await seen(
+      'the control chosen and the days it accepts',
+      'Control de supervisión de salud',
+      `La fecha debe estar entre el ${dmy(three.periodFrom)} y el ${dmy(three.lateTo)}, los períodos de este control, y no ser futura.`,
+    );
+    if (
+      (await evalInPage("document.querySelector('[name=control]').value")) !==
+      'CONTROL_3M'
+    )
+      throw new Error('The control of the calendar did not come chosen');
+    const dayBefore = new Date(
+      Date.parse(`${three.periodFrom}T00:00:00Z`) - 864e5,
+    )
+      .toISOString()
+      .slice(0, 10);
+    await fill('performedOn', dayBefore);
+    await click('Guardar control');
+    await seen(
+      'a day outside the periods refused',
+      'Revisa las respuestas e inténtalo de nuevo.',
+    );
+    await fill('performedOn', three.periodFrom);
+    await click('Guardar control');
+    await until(
+      settled(async () => !(await hasSelector('[name=performedOn]'))),
+      'the supervision control form closing after its save',
+    );
+    await seen(
+      'the control of 3 months done',
+      'Ningún control pendiente ahora · Próximo: Control de salud infantil de los 4 meses',
+      '1 control hecho',
+    );
+    await evalInPage(
+      "[...document.querySelectorAll('summary')].find((summary) => summary.textContent.trim() === '1 control hecho')?.click()",
+    );
+    await seen(
+      'the done control with its day',
+      `Hecho el ${dmy(three.periodFrom)}, dentro del período ideal`,
+    );
+    const supervisionPosts = await controlPosts();
+    if (
+      supervisionPosts.length < 2 ||
+      supervisionPosts.at(-1) !==
+        JSON.stringify({
+          definitionId: 'supervision-control',
+          answers: { control: 'CONTROL_3M', performedOn: three.periodFrom },
+        })
+    )
+      throw new Error(
+        `The supervision control was not sent as expected: ${JSON.stringify(supervisionPosts)}`,
+      );
     // A registration made through the API, with the code in lower case, turns
     // the BCG dose into a done one the next time the sheet is opened.
     const bcgDay = new Date(Date.now() - 99 * 864e5).toISOString().slice(0, 10);

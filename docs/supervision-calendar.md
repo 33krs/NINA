@@ -1,6 +1,6 @@
 # Health supervision calendar
 
-The patient sheet shows which **health supervision controls** of the Norma Técnica N° 218 (Minsal, 2021, "Norma Técnica para la Supervisión de Salud Integral de Niños y Niñas de 0 a 9 años en la Atención Primaria de Salud") correspond to the age of a patient under 10, and which come next. It is a **read-only first step**: NINA does not record yet which controls were done, so the calendar never says "done" or "overdue". A later step will record them through the [health controls](health-controls.md) engine.
+The patient sheet shows which **health supervision controls** of the Norma Técnica N° 218 (Minsal, 2021, "Norma Técnica para la Supervisión de Salud Integral de Niños y Niñas de 0 a 9 años en la Atención Primaria de Salud") correspond to the age of a patient under 10, and which come next. Which controls were done is recorded through the [health controls](health-controls.md) engine, and the calendar says which are done and which have no record.
 
 ## The controls
 
@@ -28,12 +28,14 @@ A bound "M meses D días" is the date of birth plus M months (ending on the last
 
 ## States
 
-With no record of what was done, a control is only placed against its periods:
+A control with no record is placed against its periods:
 
 - `UPCOMING`: before its period.
 - `IN_PERIOD`: in the ideal period, or in the only period when the norm gives one.
 - `LATE`: in the "Tardío" period.
-- `CLOSED`: its periods are over. NINA does not know yet whether the control was done, so this is **not** a gap.
+- `NOT_RECORDED`: its periods are over and there is no record. NINA only knows what was recorded, so this does not say the control was not done.
+
+A control with a record is `DONE`, whatever today is, with the day it was done (`performedOn`) and a `timing`: `IDEAL` when it was done up to the last day of its ideal period, `LATE` after it.
 
 **Assumptions:**
 
@@ -44,6 +46,25 @@ With no record of what was done, a control is only placed against its periods:
 ## Left out
 
 The norm gives no period for these, so they are not in the calendar: the oral health controls with a risk approach (CERO, done by dentistry in another program), the breastfeeding consultations (on demand), and the extra controls ("cada niño o niña puede tener más controles y consultas según sus necesidades de salud"). The different follow-up of premature newborns (their controls and corrected age) is not modeled either.
+
+## Recording a control
+
+A control is recorded as a record of the health control `supervision-control` (version 1, offered from birth to 9 full years): `POST /patients/:patientId/health-controls` with
+
+```json
+{
+  "definitionId": "supervision-control",
+  "answers": {
+    "control": "CONTROL_2M",
+    "performedOn": "2026-03-09",
+    "notes": "optional"
+  }
+}
+```
+
+`control` is one of the codes above and `performedOn` the day it was done. The engine refuses with 400 `VALIDATION_FAILED`, on the field `answers.performedOn`, a day in the future and a day outside the periods of that control: from the first day of its ideal period to the last day of its late one, or of the ideal one when the norm gives no late period. **Assumption:** a control done outside every period of its own is another control, so it is not recorded as that one; the norm does not say what to do with it.
+
+Records are only added. When a control has several records the last recorded one counts (a correction is a new record) and the others stay stored. Only a record of the patient, of this health control, with a known code and a real day counts; anything else stored under it is ignored.
 
 ## The endpoint
 
@@ -61,17 +82,19 @@ The norm gives no period for these, so they are not in the calendar: the oral he
         "periodFrom": "2026-03-08",
         "periodTo": "2026-03-25",
         "lateTo": "2026-04-04",
-        "status": "IN_PERIOD"
+        "status": "IN_PERIOD",
+        "performedOn": null,
+        "timing": null
       }
     ]
   }
 }
 ```
 
-`kind` is `CONTROL` or `NUTRITION` (a nutritional consultation). `periodFrom` and `periodTo` are the first and last day of the ideal period, and `lateTo` the last day of the late one, or `null` when the norm gives none. A real or missing patient answers 404 `PATIENT_NOT_FOUND` and an `id` that is not a UUID answers 400. Nothing is stored: the calendar is computed on every read from the date of birth, and today is the calendar day in Chile (`America/Santiago`). A passive patient can be read, and the read takes no lock.
+`kind` is `CONTROL` or `NUTRITION` (a nutritional consultation). `periodFrom` and `periodTo` are the first and last day of the ideal period, and `lateTo` the last day of the late one, or `null` when the norm gives none. `performedOn` and `timing` are `null` unless the control is `DONE`. A real or missing patient answers 404 `PATIENT_NOT_FOUND` and an `id` that is not a UUID answers 400. Nothing is stored by this read: the calendar is computed on every read from the date of birth and the supervision control records, and today is the calendar day in Chile (`America/Santiago`). A passive patient can be read, and the read takes no lock.
 
 ## In the app
 
-The sheet shows a "Calendario de controles de salud" block under the vaccination calendar while the calendar applies. A line says what corresponds now ("Corresponde ahora: ..."), what is in its late period, and the next control; a note says that the periods count from birth and that the sheet does not record yet which controls were done. The list shows the controls in their ideal or late period and the next three, each with the days of its period. The controls whose periods are over are **counted, not listed** ("3 controles de edades anteriores: aún no se registra si se hicieron"), because NINA cannot tell a control that was done from one that was missed.
+The sheet shows a "Calendario de controles de salud" block under the vaccination calendar while the calendar applies. A line says what corresponds now ("Corresponde ahora: ..."), what is in its late period, and the next control ("Ningún control pendiente ahora" when none is pending); a note says that the periods count from birth and that a control figures as done when its day is recorded. The list shows the controls in their ideal or late period and the next three, each with the days of its period and a "Registrar" button. Two lists apart, closed at first, hold the controls done ("2 controles hechos", each with its day and whether it was in its ideal period) and the controls whose periods are over with no record ("3 controles de edades anteriores sin registro", also with "Registrar"). "Registrar" opens the form of the health control `supervision-control` with that control chosen, says the days it accepts and, once saved, refreshes the calendar. A passive patient shows no "Registrar", nor does a patient who is not offered the health control `supervision-control`: it is offered up to 9 full years of age, while the calendar runs to 9 years 11 months 29 days, so in the last days of that period the control cannot be recorded. A control already done has no button: a correction is a new record, made with "Registrar control de salud".
 
-**Not modeled yet:** recording a control as done, the done and overdue states, the CERO controls, the follow-up of premature newborns, and the breastfeeding consultations.
+**Not modeled yet:** the CERO controls, the follow-up of premature newborns, and the breastfeeding consultations.

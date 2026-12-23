@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { EncounterStatus, type Prisma } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
+import { chileDay } from '../../common/calendar-day';
 import { lockActivePatient } from '../../patients/patient-write-lock';
 import { paginated } from '../../common/paginated';
 import type { ValidationDetail } from '../../common/validation-exception';
@@ -109,6 +110,11 @@ export class HealthControlsService {
           message: `${definition.id} is not offered to this patient`,
         },
       ]);
+    const rules = definition.check?.(answers, {
+      dateOfBirth: patient.dateOfBirth,
+      today: chileDay(today),
+    });
+    if (rules?.length) refuse(rules);
 
     const encounterId = dto.encounterId ?? null;
     const record = await this.prisma.$transaction(async (tx) => {

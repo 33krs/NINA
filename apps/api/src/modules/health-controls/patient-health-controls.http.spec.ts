@@ -15,6 +15,9 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { BrowserRequestPolicy } from '../auth/browser-request-policy';
 import { publicDefinition } from './health-control-definitions';
 import { PRACTICE_ADULT_CONTROL } from './definitions/practice-adult';
+import { SUPERVISION_CONTROL } from './definitions/supervision-control';
+import { addDays, chileDay } from '../../common/calendar-day';
+import { controlWindow } from '../supervision-calendar/supervision-calendar';
 
 const { fetch } = globalThis;
 const ORIGIN = 'https://localhost:3001';
@@ -23,11 +26,19 @@ const token = (role: string) => `${role.toLowerCase()}.access.token`;
 const ACTOR = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 const ADULT = '44444444-4444-4444-8444-444444444444';
 const CHILD = '33333333-3333-4333-8333-333333333333';
+const BABY = '77777777-7777-4777-8777-777777777777';
 const REAL = '55555555-5555-4555-8555-555555555555';
 const ENCOUNTER = '66666666-6666-4666-8666-666666666666';
 
 type PatientLookup = { where: { id: string; isSimulated?: boolean } };
 type Body = { data?: unknown; meta?: unknown; error?: unknown };
+
+// 100 days old whatever day the spec runs: the periods of its controls are
+// computed from it, never typed as dates.
+const TODAY = chileDay(new Date());
+const BABY_BORN = new Date(
+  `${addDays(new Date(`${TODAY}T00:00:00.000Z`), -100)}T00:00:00.000Z`,
+);
 
 const ANSWERS = {
   smoker: true,
@@ -59,6 +70,7 @@ describe('patient health controls over HTTP', () => {
   const births: Record<string, string> = {
     [ADULT]: '1990-05-10T00:00:00.000Z',
     [CHILD]: '2020-05-10T00:00:00.000Z',
+    [BABY]: BABY_BORN.toISOString(),
   };
   // What the patient row lock reads: the status of the simulated patient.
   const lock: { status: 'ACTIVE' | 'PASSIVE' } = { status: 'ACTIVE' };
@@ -184,11 +196,14 @@ describe('patient health controls over HTTP', () => {
       });
     });
 
-    it('offers a child none of the controls for adults', async () => {
+    it('offers a child none of the controls for adults, only the one for children, without its check', async () => {
       const result = await get(`/patients/${CHILD}/health-controls/available`);
 
       expect(result.status).toBe(200);
-      expect(result.body).toEqual({ data: [] });
+      expect(result.body).toEqual({
+        data: [publicDefinition(SUPERVISION_CONTROL)],
+      });
+      expect(JSON.stringify(result.body)).not.toContain('check');
     });
 
     it('answers 404 for a real or missing patient', async () => {
@@ -257,6 +272,84 @@ describe('patient health controls over HTTP', () => {
             result: 'Riesgo alto (práctica)',
           },
         },
+      });
+    });
+
+    describe('the supervision control', () => {
+      const three = controlWindow('CONTROL_3M', BABY_BORN);
+      const two = controlWindow('CONTROL_2M', BABY_BORN);
+      const supervision = (answers: Record<string, unknown>) =>
+        record(BABY, { definitionId: 'supervision-control', answers });
+
+      it('stores the control and the day it was done, inside the periods of the control', async () => {
+        const result = await supervision({
+          control: 'CONTROL_3M',
+          performedOn: three?.from,
+        });
+
+        expect(result.status).toBe(201);
+        expect(prisma.healthControlRecord.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              patientId: BABY,
+              definitionId: 'supervision-control',
+              definitionVersion: 1,
+              answers: { control: 'CONTROL_3M', performedOn: three?.from },
+            }),
+          }),
+        );
+        expect(result.body).toMatchObject({
+          data: { title: 'Control de supervisión de salud', score: null },
+        });
+      });
+
+      it('refuses a day outside the periods of the control, naming the field, and never writes', async () => {
+        const after = addDays(new Date(`${two?.to}T00:00:00.000Z`), 1);
+        const result = await supervision({
+          control: 'CONTROL_2M',
+          performedOn: after,
+        });
+
+        expect(result.status).toBe(400);
+        expect(errorOf(result.body).details).toEqual([
+          {
+            field: 'answers.performedOn',
+            message: `performedOn must be from ${two?.from} to ${two?.to}, the periods of this control`,
+          },
+        ]);
+        expect(writes()).toBe(0);
+      });
+
+      it('refuses a day in the future and never writes', async () => {
+        const result = await supervision({
+          control: 'CONTROL_3M',
+          performedOn: addDays(new Date(`${TODAY}T00:00:00.000Z`), 1),
+        });
+
+        expect(result.status).toBe(400);
+        expect(errorOf(result.body).details).toEqual([
+          {
+            field: 'answers.performedOn',
+            message: 'performedOn cannot be in the future',
+          },
+        ]);
+        expect(writes()).toBe(0);
+      });
+
+      it('refuses it to an adult, who is not offered it, and never writes', async () => {
+        const result = await record(ADULT, {
+          definitionId: 'supervision-control',
+          answers: { control: 'CONTROL_3M', performedOn: three?.from },
+        });
+
+        expect(result.status).toBe(400);
+        expect(errorOf(result.body).details).toEqual([
+          {
+            field: 'definitionId',
+            message: 'supervision-control is not offered to this patient',
+          },
+        ]);
+        expect(writes()).toBe(0);
       });
     });
 

@@ -13,6 +13,7 @@ import {
   latestDefinitions,
 } from './definitions';
 import { PRACTICE_ADULT_CONTROL } from './definitions/practice-adult';
+import { SUPERVISION_CONTROL } from './definitions/supervision-control';
 
 /** One field of every type, to test the engine apart from any real control. */
 const SAMPLE: HealthControlDefinition = {
@@ -287,7 +288,10 @@ describe('the registry', () => {
   it('finds a definition by id and version, and offers only the latest version', () => {
     expect(findDefinition('practice-adult', 1)).toBe(PRACTICE_ADULT_CONTROL);
     expect(findDefinition('practice-adult', 99)).toBeUndefined();
-    expect(latestDefinitions()).toEqual([PRACTICE_ADULT_CONTROL]);
+    expect(latestDefinitions()).toEqual([
+      PRACTICE_ADULT_CONTROL,
+      SUPERVISION_CONTROL,
+    ]);
   });
 
   it('keeps every definition well formed: unique keys, options and ascending result bands', () => {

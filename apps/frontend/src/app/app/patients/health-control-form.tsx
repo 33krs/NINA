@@ -33,12 +33,23 @@ export function useAvailableHealthControls(patientId: string) {
  * Chooses one of the controls the patient is offered and records it. Like the
  * vital signs form: with `onDone` it closes after a save; without it (inside an
  * encounter being edited) it empties itself and says the control was saved.
+ * With `definitionId` the control is fixed and not chosen, and
+ * `initialAnswers` start the form (the supervision calendar records one of its
+ * controls this way).
  */
 export function HealthControlRecorder({
   patientId,
   encounterId,
   onDone,
-}: Readonly<{ patientId: string; encounterId?: string; onDone?: () => void }>) {
+  definitionId,
+  initialAnswers,
+}: Readonly<{
+  patientId: string;
+  encounterId?: string;
+  onDone?: () => void;
+  definitionId?: string;
+  initialAnswers?: AnswersForm;
+}>) {
   const available = useAvailableHealthControls(patientId);
   const [chosen, setChosen] = useState<string | null>(null);
 
@@ -72,31 +83,54 @@ export function HealthControlRecorder({
         )}
       </div>
     );
+  const fixed = definitionId
+    ? definitions.find((candidate) => candidate.id === definitionId)
+    : undefined;
+  if (definitionId && !fixed)
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <p>Este control no está disponible para este paciente.</p>
+        {onDone && (
+          <button
+            type="button"
+            onClick={onDone}
+            className="rounded border px-3 py-2"
+          >
+            Cancelar
+          </button>
+        )}
+      </div>
+    );
   const definition =
-    definitions.find((candidate) => candidate.id === chosen) ?? definitions[0];
+    fixed ??
+    definitions.find((candidate) => candidate.id === chosen) ??
+    definitions[0];
   return (
     <div className="mt-2 flex flex-col gap-2">
-      <label className="flex flex-col gap-1">
-        Control
-        <select
-          name="definitionId"
-          value={definition.id}
-          onChange={(event) => setChosen(event.target.value)}
-          className="rounded border px-3 py-2"
-        >
-          {definitions.map((candidate) => (
-            <option key={candidate.id} value={candidate.id}>
-              {candidate.title}
-            </option>
-          ))}
-        </select>
-      </label>
+      {!fixed && (
+        <label className="flex flex-col gap-1">
+          Control
+          <select
+            name="definitionId"
+            value={definition.id}
+            onChange={(event) => setChosen(event.target.value)}
+            className="rounded border px-3 py-2"
+          >
+            {definitions.map((candidate) => (
+              <option key={candidate.id} value={candidate.id}>
+                {candidate.title}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <HealthControlForm
         key={`${definition.id}@${definition.version}`}
         patientId={patientId}
         definition={definition}
         encounterId={encounterId}
         onDone={onDone}
+        initialAnswers={initialAnswers}
       />
     </div>
   );
@@ -108,16 +142,19 @@ function HealthControlForm({
   definition,
   encounterId,
   onDone,
+  initialAnswers,
 }: Readonly<{
   patientId: string;
   definition: HealthControlDefinition;
   encounterId?: string;
   onDone?: () => void;
+  initialAnswers?: AnswersForm;
 }>) {
   const queryClient = useQueryClient();
-  const [values, setValues] = useState<AnswersForm>(() =>
-    emptyAnswersForm(definition),
-  );
+  const [values, setValues] = useState<AnswersForm>(() => ({
+    ...emptyAnswersForm(definition),
+    ...initialAnswers,
+  }));
   const [errors, setErrors] = useState<AnswersFormErrors>({});
   const [saved, setSaved] = useState(false);
   // A save can finish after this form is gone: only a form still on screen

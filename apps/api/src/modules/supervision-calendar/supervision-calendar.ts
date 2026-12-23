@@ -2,11 +2,16 @@ import { addDays, addMonths } from '../../common/calendar-day';
 
 /**
  * `UPCOMING`: before the period. `IN_PERIOD`: in the ideal period, or in the
- * only one the norm gives. `LATE`: in the "Tardío" period. `CLOSED`: the periods
- * are over; NINA does not record yet whether the control was done, so it does
- * not say overdue or done (docs/supervision-calendar.md).
+ * only one the norm gives. `LATE`: in the "Tardío" period. Those three are for
+ * a control with no record. `DONE`: a record says it was done, whatever the day.
+ * `NOT_RECORDED`: the periods are over and there is no record: NINA only knows
+ * what was recorded (docs/supervision-calendar.md).
  */
-export type ControlStatus = 'UPCOMING' | 'IN_PERIOD' | 'LATE' | 'CLOSED';
+export type ControlStatus =
+  'UPCOMING' | 'IN_PERIOD' | 'LATE' | 'DONE' | 'NOT_RECORDED';
+
+/** Whether a control was done up to the last day of its ideal period, or after it. */
+export type ControlTiming = 'IDEAL' | 'LATE';
 
 export type ControlKind = 'CONTROL' | 'NUTRITION';
 
@@ -21,6 +26,15 @@ export interface SupervisionControl {
   /** Last day of the late period, included; null when the norm gives none. */
   lateTo: string | null;
   status: ControlStatus;
+  /** The day the recorded control was done (YYYY-MM-DD); null when `DONE` does not apply. */
+  performedOn: string | null;
+  timing: ControlTiming | null;
+}
+
+/** A control recorded as done, as read from a health control record. */
+export interface DoneControl {
+  code: string;
+  performedOn: string;
 }
 
 export interface SupervisionCalendar {
@@ -130,12 +144,40 @@ const CONTROLS: readonly ControlDefinition[] = [
   control('CONTROL_9Y', `${INFANT} los 9 años`, [108, 0], [119, 29]),
 ];
 
+/** The codes and names of the controls of the calendar, in age order. */
+export const CONTROL_CHOICES: readonly { code: string; name: string }[] =
+  CONTROLS.map(({ code, name }) => ({ code, name }));
+
 /** The date of birth plus the months, ending on a shorter month's last day, plus the days. */
 function dayOf(dateOfBirth: Date, [months, days]: Bound): string {
   return addDays(
     new Date(`${addMonths(dateOfBirth, months)}T00:00:00.000Z`),
     days,
   );
+}
+
+/** The periods of a control, counted from the date of birth. */
+function periodsOf({ from, to, lateTo }: ControlDefinition, dateOfBirth: Date) {
+  return {
+    periodFrom: dayOf(dateOfBirth, from),
+    periodTo: dayOf(dateOfBirth, to),
+    lateTo: lateTo ? dayOf(dateOfBirth, lateTo) : null,
+  };
+}
+
+/**
+ * The first and last day a control can be done: from the start of its ideal
+ * period to the end of its late one, or of the ideal one where the norm gives
+ * no late period. Null for a code that is not a control of the calendar.
+ */
+export function controlWindow(
+  code: string,
+  dateOfBirth: Date,
+): { from: string; to: string } | null {
+  const control = CONTROLS.find((candidate) => candidate.code === code);
+  if (!control) return null;
+  const { periodFrom, periodTo, lateTo } = periodsOf(control, dateOfBirth);
+  return { from: periodFrom, to: lateTo ?? periodTo };
 }
 
 function statusOf(
@@ -147,32 +189,50 @@ function statusOf(
   if (today < periodFrom) return 'UPCOMING';
   if (today <= periodTo) return 'IN_PERIOD';
   if (lateTo !== null && today <= lateTo) return 'LATE';
-  return 'CLOSED';
+  return 'NOT_RECORDED';
 }
 
 /**
  * Which health supervision controls of a child under 10 correspond to today,
- * which come next and which periods are over, from the date of birth alone and
- * with no record of what was done (docs/supervision-calendar.md). The periods
- * count from birth, also for a premature child. Past the last period of the
- * norm, 9 years 11 months 29 days, it does not apply and lists nothing.
+ * which come next, which were done and which periods are over with no record
+ * (docs/supervision-calendar.md). The periods come from the date of birth and
+ * count from birth, also for a premature child; `done` is what the records say,
+ * in the order they were recorded, the last record of a control winning. Past
+ * the last period of the norm, 9 years 11 months 29 days, it does not apply and
+ * lists nothing, whatever the records.
  */
 export function supervisionCalendar(
   patient: SupervisedPatient,
   today: string,
+  done: readonly DoneControl[] = [],
 ): SupervisionCalendar {
-  const controls = CONTROLS.map(({ code, name, kind, from, to, lateTo }) => {
-    const periodFrom = dayOf(patient.dateOfBirth, from);
-    const periodTo = dayOf(patient.dateOfBirth, to);
-    const lateEnd = lateTo ? dayOf(patient.dateOfBirth, lateTo) : null;
+  const doneOn = new Map<string, string>();
+  for (const { code, performedOn } of done) doneOn.set(code, performedOn);
+  const controls = CONTROLS.map((definition): SupervisionControl => {
+    const { code, name, kind } = definition;
+    const { periodFrom, periodTo, lateTo } = periodsOf(
+      definition,
+      patient.dateOfBirth,
+    );
+    const performedOn = doneOn.get(code) ?? null;
     return {
       code,
       name,
       kind,
       periodFrom,
       periodTo,
-      lateTo: lateEnd,
-      status: statusOf(today, periodFrom, periodTo, lateEnd),
+      lateTo,
+      status:
+        performedOn === null
+          ? statusOf(today, periodFrom, periodTo, lateTo)
+          : 'DONE',
+      performedOn,
+      timing:
+        performedOn === null
+          ? null
+          : performedOn <= periodTo
+            ? 'IDEAL'
+            : 'LATE',
     };
   });
   const lastDay = controls.reduce(
