@@ -57,6 +57,8 @@ describe('training account schema foundation', () => {
       'resolvedHealthProblems',
       'prescriptions',
       'cancelledPrescriptions',
+      // Who added each patient to a waitlist (WaitlistEntry.createdById, RESTRICT).
+      'waitlistEntries',
     ]);
   });
 
