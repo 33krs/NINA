@@ -31,11 +31,11 @@ A control is offered according to:
 
 New records always use the latest version of a control.
 
+RAYEN also filters by the professional's instrument. NINA has no instruments, so that filter is a known gap.
+
 ## Rules across the answers
 
 A field rule looks at one answer. A definition may add a `check` for what needs more than that: it receives the validated answers, the patient's date of birth and today (the calendar day in Chile), and returns the violations, each naming its field as `answers.<key>`. It runs once every answer passed its own rules and the control is offered to the patient, and its violations are a 400 `VALIDATION_FAILED` like the others. It never reaches a client: the available controls leave it out, as they leave out the score function. The practice control has none.
-
-RAYEN also filters by the professional's instrument. NINA has no instruments, so that filter is a known gap.
 
 ## Endpoints
 
@@ -79,8 +79,8 @@ Records are only added. There is no edit and no delete; a correction is a new re
 
 It asks for no vital sign. Weight, height, blood pressure and the rest are recorded once, as vital signs readings (`docs/vital-signs.md`).
 
+The official instruments (EMPA, EFAM) are out until their official content is provided. The RAYEN manuals name them but do not include their questions or scoring.
+
 ## The supervision control
 
 `supervision-control` (version 1, from birth to 9 full years) records which control of the [health supervision calendar](supervision-calendar.md) was done and the day it was done: the `control` (one of the 19 codes of the calendar, with its names), `performedOn` (required) and `notes`. It has no score. Its `check` refuses a day in the future and a day outside the periods of the chosen control. The calendar reads these records to say which controls are done.
-
-The official instruments (EMPA, EFAM) are out until their official content is provided. The RAYEN manuals name them but do not include their questions or scoring.
