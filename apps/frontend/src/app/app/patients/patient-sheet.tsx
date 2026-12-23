@@ -29,6 +29,12 @@ import {
   type PatientDetail,
   patientSheetHref,
 } from '@/lib/patient-record';
+import {
+  patientPrescriptionsPath,
+  prescriptionItemLine,
+  prescriptionStatusLabel,
+  type Prescription,
+} from '@/lib/prescriptions';
 import { birthWeightLabel } from '@/lib/patient-birth-weight';
 import { correctedAgeLabel, gestationLabel } from '@/lib/patient-gestation';
 import { insuranceLabel } from '@/lib/patient-insurance';
@@ -62,6 +68,7 @@ import {
   type VitalSignsReading,
 } from '@/lib/vital-signs';
 import { EncounterForm } from './encounter-form';
+import { PrescriptionForm } from './prescription-form';
 import { HealthProblemForm } from './health-problem-form';
 import { HealthProblemsList } from './health-problems-list';
 import { HealthControlRecorder } from './health-control-form';
@@ -349,6 +356,32 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
         )}
       </PagedBlock>
 
+      <PagedBlock<Prescription>
+        title="Recetas"
+        empty="Sin recetas registradas."
+        failure="No se pudieron cargar las recetas."
+        queryKey={(params) => queryKeys.prescriptions.forPatient(id, params)}
+        path={(params) => patientPrescriptionsPath(id, params)}
+      >
+        {(items) => (
+          <ul className="flex flex-col gap-3">
+            {items.map((prescription) => (
+              <li key={prescription.id} className="flex flex-col gap-1">
+                <p className="flex flex-wrap items-center gap-3">
+                  <strong>{formatDateTime(prescription.date)}</strong>
+                  <span>{prescriptionStatusLabel(prescription.status)}</span>
+                </p>
+                <ul>
+                  {prescription.items.map((item) => (
+                    <li key={item.id}>{prescriptionItemLine(item)}</li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        )}
+      </PagedBlock>
+
       <PagedBlock<Encounter>
         title="Historial de encuentros"
         empty="Sin encuentros registrados."
@@ -412,6 +445,13 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
                       patientId={id}
                       encounterId={encounter.id}
                     />
+                    {canEditEncounter(encounter) && (
+                      <PrescriptionForm
+                        key={`prescription-${encounter.id}`}
+                        patientId={id}
+                        encounterId={encounter.id}
+                      />
+                    )}
                   </>
                 )}
               </li>

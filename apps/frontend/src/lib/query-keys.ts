@@ -51,6 +51,17 @@ export const queryKeys = {
     forPatient: (patientId: string, params: PageParams) =>
       [...patientEncounters(patientId), params] as const,
   },
+  prescriptions: {
+    /** Every page of a patient's prescriptions: what a new one refreshes. */
+    all: (patientId: string) =>
+      [...patientDetail(patientId), 'prescriptions'] as const,
+    forPatient: (patientId: string, params: PageParams) =>
+      [...patientDetail(patientId), 'prescriptions', params] as const,
+  },
+  medications: {
+    /** The catalog: the same for every patient. */
+    catalog: () => ['medications'] as const,
+  },
   diagnoses: {
     /** One search of the catalog: the same for every patient, so it is not under a patient. */
     search: (search: string) => ['diagnoses', search] as const,
