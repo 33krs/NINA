@@ -51,6 +51,31 @@ export const patientPrescriptionsPath = (id: string, { page }: PageParams) => {
   return page === undefined ? path : `${path}?page=${page}`;
 };
 
+export const cancelPrescriptionPath = (patientId: string, id: string) =>
+  `${patientDetailPath(patientId)}/prescriptions/${encodeURIComponent(id)}/cancel`;
+
+/** A passive patient's record is frozen. */
+export const canCancelPrescription = (
+  { status }: Pick<Prescription, 'status'>,
+  passive: boolean,
+) => status === 'ISSUED' && !passive;
+
+/** What to tell the user when cancelling fails. */
+export function cancelPrescriptionFailureMessage(error: unknown): string {
+  if (isPassiveRefusal(error)) return PASSIVE_REFUSAL_MESSAGE;
+  if (error instanceof ApiError) {
+    if (error.code === 'PRESCRIPTION_NOT_ISSUED')
+      return 'La receta ya no está emitida: no se puede anular.';
+    if (error.code === 'PRESCRIPTION_NOT_FOUND')
+      return 'No se encontró la receta.';
+    if (error.code === 'PATIENT_NOT_FOUND')
+      return 'No se encontró el paciente.';
+  }
+  if (error instanceof SubmissionUnconfirmedError)
+    return 'No se pudo confirmar si la receta quedó anulada. Revisa la lista antes de intentarlo de nuevo.';
+  return 'No se pudo anular la receta. Inténtalo de nuevo.';
+}
+
 export const emptyPrescriptionLine = (): PrescriptionLine => ({
   medicationId: '',
   quantity: '',

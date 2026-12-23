@@ -31,8 +31,6 @@ import {
 } from '@/lib/patient-record';
 import {
   patientPrescriptionsPath,
-  prescriptionItemLine,
-  prescriptionStatusLabel,
   type Prescription,
 } from '@/lib/prescriptions';
 import { birthWeightLabel } from '@/lib/patient-birth-weight';
@@ -69,6 +67,7 @@ import {
 } from '@/lib/vital-signs';
 import { EncounterForm } from './encounter-form';
 import { PrescriptionForm } from './prescription-form';
+import { PrescriptionsList } from './prescriptions-list';
 import { HealthProblemForm } from './health-problem-form';
 import { HealthProblemsList } from './health-problems-list';
 import { HealthControlRecorder } from './health-control-form';
@@ -364,21 +363,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
         path={(params) => patientPrescriptionsPath(id, params)}
       >
         {(items) => (
-          <ul className="flex flex-col gap-3">
-            {items.map((prescription) => (
-              <li key={prescription.id} className="flex flex-col gap-1">
-                <p className="flex flex-wrap items-center gap-3">
-                  <strong>{formatDateTime(prescription.date)}</strong>
-                  <span>{prescriptionStatusLabel(prescription.status)}</span>
-                </p>
-                <ul>
-                  {prescription.items.map((item) => (
-                    <li key={item.id}>{prescriptionItemLine(item)}</li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ul>
+          <PrescriptionsList patientId={id} items={items} passive={passive} />
         )}
       </PagedBlock>
 

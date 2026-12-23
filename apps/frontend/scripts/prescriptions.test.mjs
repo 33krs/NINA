@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { ApiError, SubmissionUnconfirmedError } from '../src/lib/api-client.ts';
 import { PASSIVE_REFUSAL_MESSAGE } from '../src/lib/patient-status.ts';
 import {
+  canCancelPrescription,
+  cancelPrescriptionFailureMessage,
+  cancelPrescriptionPath,
   emptyPrescriptionLine,
   patientPrescriptionsPath,
   prescriptionInput,
@@ -107,5 +110,39 @@ test('a refused or unconfirmed save says what happened', () => {
   assert.match(
     savePrescriptionFailureMessage(new SubmissionUnconfirmedError()),
     /No se pudo confirmar/,
+  );
+});
+
+test('only an issued prescription of an active patient can be cancelled', () => {
+  assert.equal(
+    cancelPrescriptionPath('p 1', 'r1'),
+    '/patients/p%201/prescriptions/r1/cancel',
+  );
+  assert.equal(canCancelPrescription({ status: 'ISSUED' }, false), true);
+  assert.equal(canCancelPrescription({ status: 'ISSUED' }, true), false);
+  assert.equal(canCancelPrescription({ status: 'DISPENSED' }, false), false);
+  assert.equal(canCancelPrescription({ status: 'CANCELLED' }, false), false);
+});
+
+test('a refused or unconfirmed cancellation says what happened', () => {
+  const refused = (status, code) =>
+    cancelPrescriptionFailureMessage(
+      new ApiError({ statusCode: status, code, message: 'x' }),
+    );
+  assert.equal(
+    refused(409, 'PRESCRIPTION_NOT_ISSUED'),
+    'La receta ya no está emitida: no se puede anular.',
+  );
+  assert.equal(
+    refused(404, 'PRESCRIPTION_NOT_FOUND'),
+    'No se encontró la receta.',
+  );
+  assert.equal(
+    cancelPrescriptionFailureMessage(new SubmissionUnconfirmedError()),
+    'No se pudo confirmar si la receta quedó anulada. Revisa la lista antes de intentarlo de nuevo.',
+  );
+  assert.equal(
+    refused(500, 'INTERNAL_ERROR'),
+    'No se pudo anular la receta. Inténtalo de nuevo.',
   );
 });

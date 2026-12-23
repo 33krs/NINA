@@ -1256,6 +1256,15 @@ try {
       throw new Error(
         `A completed encounter should refuse a prescription: ${prescriptionRefused}`,
       );
+    // Cancelling asks first, frees what was reserved and works after the
+    // encounter is completed.
+    await click('Anular receta');
+    await click('Confirmar anulación');
+    await seen(
+      'the prescription cancelled',
+      'Anulada',
+      'Paracetamol 500 mg (práctica): 30 unidades',
+    );
     await fill('heartRateBpm', '80');
     await click('Guardar signos vitales');
     await seen(
