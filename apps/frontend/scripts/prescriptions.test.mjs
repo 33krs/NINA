@@ -77,6 +77,14 @@ test('an item and a status are said in words', () => {
     prescriptionItemLine(item(30)),
     'Paracetamol 500 mg: 30 unidades',
   );
+  assert.equal(
+    prescriptionItemLine({ ...item(30), unreservedQuantity: 10 }),
+    'Paracetamol 500 mg: 30 unidades (sin stock reservado: 10)',
+  );
+  assert.equal(
+    prescriptionItemLine({ ...item(30), unreservedQuantity: 0 }),
+    'Paracetamol 500 mg: 30 unidades',
+  );
   assert.equal(prescriptionStatusLabel('ISSUED'), 'Emitida');
   assert.equal(prescriptionStatusLabel('DISPENSED'), 'Dispensada');
   assert.equal(prescriptionStatusLabel('CANCELLED'), 'Anulada');

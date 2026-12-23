@@ -30,7 +30,7 @@ The limits of 10 items and 1000 units are assumptions of this simulation.
 
 ## In the app
 
-The sheet lists the prescriptions ("Recetas"), newest first. Editing an open encounter of a patient who is not passive shows the "Receta" form: a medication and a quantity per line, "Agregar medicamento", "Quitar" and "Guardar receta".
+The sheet lists the prescriptions ("Recetas"), newest first. Editing an open encounter of a patient who is not passive shows the "Receta" form: a medication and a quantity per line, "Agregar medicamento", "Quitar" and "Guardar receta". An item with a shortage reads "(sin stock reservado: 10)".
 
 ## Stock
 

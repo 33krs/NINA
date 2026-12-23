@@ -26,6 +26,9 @@ export interface Prescription {
     id: string;
     medicationId: string;
     quantity: number;
+    reservedQuantity: number;
+    /** Still to be delivered and without stock reserved. */
+    unreservedQuantity: number;
     medication: { code: string; name: string };
   }[];
 }
@@ -62,8 +65,13 @@ const STATUS_LABELS: Record<PrescriptionStatus, string> = {
 export const prescriptionStatusLabel = (status: PrescriptionStatus) =>
   STATUS_LABELS[status] ?? status;
 
-export const prescriptionItemLine = (item: Prescription['items'][number]) =>
-  `${item.medication.name}: ${item.quantity} ${item.quantity === 1 ? 'unidad' : 'unidades'}`;
+export const prescriptionItemLine = (item: Prescription['items'][number]) => {
+  const units = item.quantity === 1 ? 'unidad' : 'unidades';
+  const line = `${item.medication.name}: ${item.quantity} ${units}`;
+  return item.unreservedQuantity > 0
+    ? `${line} (sin stock reservado: ${item.unreservedQuantity})`
+    : line;
+};
 
 export type PrescriptionResult =
   { ok: true; input: PrescriptionInput } | { ok: false; error: string };

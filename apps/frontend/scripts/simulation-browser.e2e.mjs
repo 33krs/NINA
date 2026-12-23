@@ -1197,7 +1197,8 @@ try {
         `A reading inside an encounter should carry its id: ${JSON.stringify(linked)}`,
       );
     // Prescribing from the same open encounter: the form refuses a quantity of
-    // 0, saves 30 units, and the sheet lists the issued prescription.
+    // 0, saves 30 units with 20 in stock, and the sheet lists the issued
+    // prescription with what could not be reserved.
     await until(
       settled(() => hasSelector('[name=medication-0]')),
       'the prescription form under the encounter',
@@ -1222,7 +1223,7 @@ try {
       'the prescription saved and listed',
       'Receta guardada.',
       'Emitida',
-      'Paracetamol 500 mg (práctica): 30 unidades',
+      'Paracetamol 500 mg (práctica): 30 unidades (sin stock reservado: 10)',
     );
     // The encounter is completed elsewhere (another tab) while the form is open.
     const completedElsewhere = await evalInPage(`(async () => {
