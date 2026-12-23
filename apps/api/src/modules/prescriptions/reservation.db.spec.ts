@@ -186,6 +186,21 @@ suite('stock reservations against a real database', () => {
     },
   );
 
+  it('lists as depleted exactly the medications without an unexpired unit', async () => {
+    const none = await medication();
+    const empty = await medication([0]);
+    const expired = await medication([50, '2020-01-01'], [0]);
+    const stocked = await medication([0], [3]);
+    const allReserved = await medication([4]);
+    await prescribe(allReserved, 4);
+
+    const listed = (await service.depleted()).map(({ id }) => id);
+
+    expect(listed).toEqual(expect.arrayContaining([none, empty, expired]));
+    expect(listed).not.toContain(stocked);
+    expect(listed).not.toContain(allReserved);
+  });
+
   it('never reserves a unit twice when prescribing at once', async () => {
     const id = await medication([100]);
 

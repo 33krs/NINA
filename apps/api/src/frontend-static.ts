@@ -14,7 +14,12 @@ function available(response: Response): boolean {
  * request value. Pages that share a name with an API route live under `app/`,
  * because this mount runs before Nest's router and would shadow the API.
  */
-const FRONTEND_PAGES = ['practice', 'app/patients', 'app/agenda'] as const;
+const FRONTEND_PAGES = [
+  'practice',
+  'app/patients',
+  'app/agenda',
+  'app/pharmacy',
+] as const;
 
 /** Serve only the listed exported pages and files inside the Next static asset tree. */
 export function mountFrontendStatic(app: Express, frontendRoot: string): void {

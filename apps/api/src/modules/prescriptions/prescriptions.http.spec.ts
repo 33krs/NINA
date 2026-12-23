@@ -103,10 +103,29 @@ describe('prescriptions over HTTP', () => {
       ),
     },
     medication: {
-      findMany: jest.fn(async (query?: { where?: { id: { in: string[] } } }) =>
-        query?.where
-          ? CATALOG.filter((entry) => query.where!.id.in.includes(entry.id))
-          : CATALOG,
+      findMany: jest.fn(
+        async (query?: {
+          where?: { id: { in: string[] } };
+          select?: { batches?: unknown };
+        }) => {
+          if (query?.where)
+            return CATALOG.filter((entry) =>
+              query.where!.id.in.includes(entry.id),
+            );
+          return query?.select?.batches
+            ? CATALOG.map((entry) => ({
+                ...entry,
+                batches: [
+                  {
+                    id: `batch-${entry.id}`,
+                    medicationId: entry.id,
+                    expirationDate: new Date('2040-01-01'),
+                    stock: shelf[entry.id] ?? 0,
+                  },
+                ],
+              }))
+            : CATALOG;
+        },
       ),
     },
     prescription: {
@@ -252,6 +271,23 @@ describe('prescriptions over HTTP', () => {
 
     it('asks for a session', async () => {
       expect((await get('/medications', null)).status).toBe(401);
+    });
+  });
+
+  describe('GET /medications/depleted', () => {
+    it('lists only the medications without a unit, without their batches', async () => {
+      shelf[IBUPROFEN] = 0;
+
+      const result = await get('/medications/depleted');
+
+      expect(result.status).toBe(200);
+      expect(result.body).toEqual({
+        data: CATALOG.filter((entry) => entry.id === IBUPROFEN),
+      });
+    });
+
+    it('asks for a session', async () => {
+      expect((await get('/medications/depleted', null)).status).toBe(401);
     });
   });
 

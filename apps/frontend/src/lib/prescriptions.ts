@@ -45,6 +45,7 @@ export interface PrescriptionInput {
 }
 
 export const MEDICATIONS_PATH = '/medications';
+export const DEPLETED_MEDICATIONS_PATH = '/medications/depleted';
 
 export const patientPrescriptionsPath = (id: string, { page }: PageParams) => {
   const path = `${patientDetailPath(id)}/prescriptions`;

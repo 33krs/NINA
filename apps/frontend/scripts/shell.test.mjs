@@ -33,6 +33,7 @@ test('every role sees the same pages today, in order, at the exact served paths'
       [
         { href: '/app/patients', label: 'Pacientes' },
         { href: '/app/agenda', label: 'Agenda' },
+        { href: '/app/pharmacy', label: 'Farmacia' },
       ],
     );
   }

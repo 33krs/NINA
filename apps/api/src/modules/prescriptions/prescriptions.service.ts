@@ -9,6 +9,7 @@ import { ApiErrorCode, apiError } from '../../common/api-error';
 import { paginated } from '../../common/paginated';
 import { lockActivePatient } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
+import { prepareEligibleBatches } from '../pharmacy/prepare-eligible-batches';
 import { freeStock, lockMedicationStock } from '../pharmacy/reserved-stock';
 import type { CreatePrescriptionDto } from './create-prescription.dto';
 
@@ -75,6 +76,42 @@ export class PrescriptionsService {
       select: { id: true, code: true, name: true, activePrinciple: true },
       orderBy: [{ name: 'asc' }, { code: 'asc' }],
     });
+  }
+
+  /**
+   * The logistic alert: medications without a unit in a batch that has not
+   * expired. Computed when asked, so an expiry is seen without any event.
+   */
+  async depleted() {
+    const medications = await this.prisma.medication.findMany({
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        activePrinciple: true,
+        batches: {
+          select: {
+            id: true,
+            medicationId: true,
+            expirationDate: true,
+            stock: true,
+          },
+        },
+      },
+      orderBy: [{ name: 'asc' }, { code: 'asc' }],
+    });
+    const now = new Date();
+    return medications
+      .filter(
+        ({ id, batches }) =>
+          prepareEligibleBatches(batches, id, now).length === 0,
+      )
+      .map(({ id, code, name, activePrinciple }) => ({
+        id,
+        code,
+        name,
+        activePrinciple,
+      }));
   }
 
   async prescribe(

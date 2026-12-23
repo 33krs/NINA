@@ -16,6 +16,7 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: '/app/patients', label: 'Pacientes', roles: ACCOUNT_ROLES },
   { href: '/app/agenda', label: 'Agenda', roles: ACCOUNT_ROLES },
+  { href: '/app/pharmacy', label: 'Farmacia', roles: ACCOUNT_ROLES },
 ];
 
 /** The items the role sees. A missing or unknown role sees none. */
