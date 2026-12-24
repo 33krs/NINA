@@ -6,14 +6,14 @@ A clinician prescribes medications from an open encounter of a simulated patient
 
 All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work on simulated patients only. A real or missing patient answers 404 `PATIENT_NOT_FOUND`.
 
-| Route                                                                               | Result                                                                                                                             |
-| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /medications`                                                                  | The medications that can be prescribed (`id`, `code`, `name`, `activePrinciple`), by name. The catalog is data: the seed loads it. |
-| `GET /medications/depleted`                                                         | The depleted medications (see Stock), by name: the logistic alert.                                                                 |
-| `GET /patients/:patientId/prescriptions?page=`                                      | The prescriptions of the patient, newest first, 20 a page, each with its items.                                                    |
-| `POST /patients/:patientId/prescriptions`                                           | Creates an `ISSUED` prescription, records who wrote it and reserves stock.                                                         |
-| `POST /patients/:patientId/prescriptions/:prescriptionId/cancel`                    | Cancels an `ISSUED` prescription and frees its reservation. Body `{}`.                                                             |
-| `POST /patients/:patientId/prescriptions/:prescriptionId/items/:itemId/dispensings` | Delivers units of one item (see Dispensing) and answers the updated prescription.                                                  |
+| Route                                                                               | Result                                                                                                                                                                                                                         |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /medications`                                                                  | The medications that can be prescribed (`id`, `code`, `name`, `activePrinciple`), by name: the active ones, never a supply. The catalog is data: the seed loads it, and `/articles` manages it (`docs/pharmacy-inventory.md`). |
+| `GET /medications/depleted`                                                         | The depleted medications (see Stock), by name: the logistic alert.                                                                                                                                                             |
+| `GET /patients/:patientId/prescriptions?page=`                                      | The prescriptions of the patient, newest first, 20 a page, each with its items.                                                                                                                                                |
+| `POST /patients/:patientId/prescriptions`                                           | Creates an `ISSUED` prescription, records who wrote it and reserves stock.                                                                                                                                                     |
+| `POST /patients/:patientId/prescriptions/:prescriptionId/cancel`                    | Cancels an `ISSUED` prescription and frees its reservation. Body `{}`.                                                                                                                                                         |
+| `POST /patients/:patientId/prescriptions/:prescriptionId/items/:itemId/dispensings` | Delivers units of one item (see Dispensing) and answers the updated prescription.                                                                                                                                              |
 
 ```json
 {
@@ -22,15 +22,15 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work 
 }
 ```
 
-| Refusal                                                                                                                 | Answer                        |
-| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| No items, more than 10, an unknown medication, a medication twice, a quantity that is not a whole number from 1 to 1000 | 400 `VALIDATION_FAILED`       |
-| The patient has no encounter with that id                                                                               | 404 `ENCOUNTER_NOT_FOUND`     |
-| The encounter is completed                                                                                              | 409 `ENCOUNTER_COMPLETED`     |
-| Cancelling a prescription the patient does not have                                                                     | 404 `PRESCRIPTION_NOT_FOUND`  |
-| Cancelling one that is dispensed or already cancelled                                                                   | 409 `PRESCRIPTION_NOT_ISSUED` |
-| A medication of the prescription is depleted (see Stock)                                                                | 409 `MEDICATION_DEPLETED`     |
-| The patient is passive                                                                                                  | 409 `PATIENT_PASSIVE`         |
+| Refusal                                                                                                                                              | Answer                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| No items, more than 10, an unknown medication, a supply or deactivated one, a medication twice, a quantity that is not a whole number from 1 to 1000 | 400 `VALIDATION_FAILED`       |
+| The patient has no encounter with that id                                                                                                            | 404 `ENCOUNTER_NOT_FOUND`     |
+| The encounter is completed                                                                                                                           | 409 `ENCOUNTER_COMPLETED`     |
+| Cancelling a prescription the patient does not have                                                                                                  | 404 `PRESCRIPTION_NOT_FOUND`  |
+| Cancelling one that is dispensed or already cancelled                                                                                                | 409 `PRESCRIPTION_NOT_ISSUED` |
+| A medication of the prescription is depleted (see Stock)                                                                                             | 409 `MEDICATION_DEPLETED`     |
+| The patient is passive                                                                                                                               | 409 `PATIENT_PASSIVE`         |
 
 The limits of 10 items and 1000 units are assumptions of this simulation.
 

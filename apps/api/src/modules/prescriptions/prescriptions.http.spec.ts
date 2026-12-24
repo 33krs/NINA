@@ -24,6 +24,8 @@ const MISSING = '99999999-9999-4999-8999-999999999999';
 const ENCOUNTER = '66666666-6666-4666-8666-666666666666';
 const PARACETAMOL = '11111111-1111-4111-8111-111111111111';
 const IBUPROFEN = '22222222-2222-4222-8222-222222222222';
+const GAUZE = '33333333-3333-4333-8333-333333333333';
+const RETIRED = '55555555-5555-4555-8555-555555555555';
 
 type Body = {
   data?: unknown;
@@ -47,6 +49,12 @@ const CATALOG = [
     name: 'Ibuprofeno 400 mg comprimidos',
     activePrinciple: 'Ibuprofeno',
   },
+];
+
+/** Stored but not prescribable: only a query by id can see them. */
+const NOT_PRESCRIBABLE = [
+  { id: GAUZE, kind: 'SUPPLY', isActive: true },
+  { id: RETIRED, kind: 'MEDICATION', isActive: false },
 ];
 
 const stored = {
@@ -106,13 +114,18 @@ describe('prescriptions over HTTP', () => {
     medication: {
       findMany: jest.fn(
         async (query?: {
-          where?: { id: { in: string[] } };
+          where?: { id?: { in: string[] }; isActive?: boolean; kind?: string };
           select?: { batches?: unknown };
         }) => {
-          if (query?.where)
-            return CATALOG.filter((entry) =>
-              query.where!.id.in.includes(entry.id),
-            );
+          if (query?.where?.id)
+            return [
+              ...CATALOG.map(({ id }) => ({
+                id,
+                kind: 'MEDICATION',
+                isActive: true,
+              })),
+              ...NOT_PRESCRIBABLE,
+            ].filter((entry) => query.where!.id!.in.includes(entry.id));
           return query?.select?.batches
             ? CATALOG.map((entry) => ({
                 ...entry,
@@ -265,6 +278,7 @@ describe('prescriptions over HTTP', () => {
       expect(result.body).toEqual({ data: CATALOG });
       expect(prisma.medication.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
+          where: { isActive: true, kind: 'MEDICATION' },
           orderBy: [{ name: 'asc' }, { code: 'asc' }],
         }),
       );
@@ -285,6 +299,11 @@ describe('prescriptions over HTTP', () => {
       expect(result.body).toEqual({
         data: CATALOG.filter((entry) => entry.id === IBUPROFEN),
       });
+      expect(prisma.medication.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: { isActive: true, kind: 'MEDICATION' },
+        }),
+      );
     });
 
     it('asks for a session', async () => {
@@ -357,6 +376,12 @@ describe('prescriptions over HTTP', () => {
       [
         'a medication that does not exist',
         { ...valid, items: [item(MISSING)] },
+        'items',
+      ],
+      ['a supply', { ...valid, items: [item(GAUZE)] }, 'items'],
+      [
+        'a deactivated medication',
+        { ...valid, items: [item(RETIRED)] },
         'items',
       ],
       ['a quantity of 0', { ...valid, items: [item(PARACETAMOL, 0)] }, 'items'],

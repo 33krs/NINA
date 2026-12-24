@@ -366,11 +366,23 @@ enum AppointmentStatus {
 // Pharmacy & Logistics Module
 // ==========================================
 
+/// What a catalog article is. Only an active `MEDICATION` is prescribed; a
+/// `SUPPLY` is stocked and received like one but never prescribed.
+enum MedicationKind {
+  MEDICATION
+  SUPPLY
+}
+
 model Medication {
   id              String             @id @default(uuid())
   code            String             @unique
   name            String
-  activePrinciple String
+  /// Empty only for a supply: the database checks that a medication has one.
+  activePrinciple String?
+  kind            MedicationKind     @default(MEDICATION)
+  /// A deactivated article is no longer prescribed; what was issued with it
+  /// can still be dispensed and cancelled.
+  isActive        Boolean            @default(true)
   batches         Batch[]
   prescriptions   PrescriptionItem[]
 }

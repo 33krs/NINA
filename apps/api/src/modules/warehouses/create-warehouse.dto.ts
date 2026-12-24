@@ -7,12 +7,9 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import { trimmed } from '../../common/trimmed';
 
 export const MAX_WAREHOUSE_NAME = 80;
-
-/** What a name is once the spaces around it are gone. */
-export const trimmed = ({ value }: { value: unknown }) =>
-  typeof value === 'string' ? value.trim() : value;
 
 export class CreateWarehouseDto {
   /** Short and fixed: it identifies the warehouse in reports. */

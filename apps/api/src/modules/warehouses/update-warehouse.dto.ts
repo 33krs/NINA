@@ -6,7 +6,8 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
-import { MAX_WAREHOUSE_NAME, trimmed } from './create-warehouse.dto';
+import { trimmed } from '../../common/trimmed';
+import { MAX_WAREHOUSE_NAME } from './create-warehouse.dto';
 
 // The code never changes. None of these is nullable: only an omitted field may
 // skip validation, so an explicit null gets the same 400 as a bad value.
