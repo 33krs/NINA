@@ -375,15 +375,33 @@ model Medication {
   prescriptions   PrescriptionItem[]
 }
 
+/// A place where stock is kept. Only an active warehouse that is not
+/// `storageOnly` dispenses; the migration creates the default one.
+model Warehouse {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  /// Keeps stock but does not dispense it.
+  storageOnly Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  batches     Batch[]
+}
+
 model Batch {
   id                    String                             @id @default(uuid())
   medicationId          String
   medication            Medication                         @relation(fields: [medicationId], references: [id])
+  /// Rows written before warehouses (and SQL that names none) land in the default one.
+  warehouseId           String                             @default("00000000-0000-4000-8000-000000000001")
+  warehouse             Warehouse                          @relation(fields: [warehouseId], references: [id])
   lotNumber             String
   expirationDate        DateTime
   stock                 Int
   createdAt             DateTime                           @default(now())
   dispensingAllocations PrescriptionDispensingAllocation[]
+
+  @@index([warehouseId])
 }
 
 model Prescription {

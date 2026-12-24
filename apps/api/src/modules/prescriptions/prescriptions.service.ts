@@ -106,7 +106,9 @@ export class PrescriptionsService {
         code: true,
         name: true,
         activePrinciple: true,
+        // Only a warehouse that dispenses has stock to prescribe from.
         batches: {
+          where: { warehouse: { isActive: true, storageOnly: false } },
           select: {
             id: true,
             medicationId: true,
