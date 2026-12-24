@@ -72,3 +72,20 @@ Refusals: `400` for a body that does not validate, an unknown or inactive wareho
 ### Locks
 
 Always in this order, so a reception cannot deadlock with reserving, dispensing or a change of warehouse: an advisory lock on the event; an advisory lock per article, sorted (two receptions never create the same new lot twice); the batches of those articles in the warehouse, by id (`FOR UPDATE`); and the warehouse row, shared (`FOR SHARE`), whose state is read under that lock.
+
+## Stock
+
+`GET /stock` (every clinical role) answers what each article has, by warehouse and lot. It only reads.
+
+Each entry has the `article` (`id`, `code`, `name`, `kind`, `isActive`), its `batches` and four amounts:
+
+| Field       | Meaning                                                                                                          |
+| ----------- | ---------------------------------------------------------------------------------------------------------------- |
+| `total`     | Every unit in stock, whatever its warehouse or expiry                                                            |
+| `eligible`  | Units that can be delivered: in an active warehouse that is not storage-only, with an expiry that has not passed |
+| `reserved`  | Units that issued prescriptions hold reserved. A reservation belongs to the article, not to a lot or a warehouse |
+| `available` | `eligible` minus `reserved`, never below 0                                                                       |
+
+Each batch has `id`, `warehouse` (`id`, `code`, `name`, `isActive`, `storageOnly`), `lotNumber`, `expirationDate` (`YYYY-MM-DD`), `stock`, `expired` (its day is before today on the Chile clock) and `dispensable` (whether its units count in `eligible`). A batch stored with an expiry that is not a calendar day (only SQL can write one) is shown and is not dispensable.
+
+Listed are the active articles, with or without stock, and an inactive one while it has stock or units reserved. Emptied lots are left out. Articles are ordered by name and then code; their batches by warehouse name, expiry and lot. Stock and reservations are read from one snapshot, so a delivery in between is never seen by half. The list is not paginated, like `/articles`.

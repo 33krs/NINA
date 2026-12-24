@@ -35,7 +35,10 @@ interface WarehouseState {
 }
 
 /** Only a warehouse that is active and not storage-only dispenses. */
-const dispenses = ({ isActive, storageOnly }: WarehouseState) =>
+export const dispenses = ({
+  isActive,
+  storageOnly,
+}: Pick<WarehouseState, 'isActive' | 'storageOnly'>) =>
   isActive && !storageOnly;
 
 /** A change looks at the warehouse again this many times before giving up. */
