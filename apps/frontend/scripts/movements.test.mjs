@@ -10,6 +10,7 @@ import {
   emptyMovementFilters,
   expiringLots,
   expiryText,
+  ignoredDates,
   loweredQuantity,
   movementDestination,
   movementFailureMessage,
@@ -18,6 +19,7 @@ import {
   movementsPath,
   offeredLots,
   reasonsOf,
+  submissionOutcome,
   withType,
 } from '../src/lib/movements.ts';
 import { ApiError, SubmissionUnconfirmedError } from '../src/lib/api-client.ts';
@@ -364,4 +366,37 @@ test('a refused movement and annulment say why', () => {
     annulmentFailureMessage(new Error('x')),
     'No se pudo anular el movimiento. Inténtalo de nuevo.',
   );
+});
+
+test('only a refusal of the data says the movement was not recorded', () => {
+  const answered = (status) =>
+    new ApiError({ statusCode: status, code: 'X', message: 'x' });
+  for (const status of [400, 409])
+    assert.equal(submissionOutcome(answered(status)), 'refused', `${status}`);
+  assert.equal(
+    submissionOutcome(new SubmissionUnconfirmedError()),
+    'unconfirmed',
+  );
+  for (const status of [500, 503])
+    assert.equal(submissionOutcome(answered(status)), 'unconfirmed');
+  // Neither says whether an earlier send was recorded.
+  for (const error of [
+    answered(401),
+    answered(403),
+    answered(429),
+    new Error(),
+  ])
+    assert.equal(submissionOutcome(error), 'unchanged');
+});
+
+test('a date the search does not take is named, not silently dropped', () => {
+  const ignored = (over) =>
+    ignoredDates({ ...emptyMovementFilters(), ...over });
+  assert.deepEqual(ignored({}), []);
+  assert.deepEqual(ignored({ from: '2026-01-02', to: '2999-12-31' }), []);
+  assert.deepEqual(ignored({ from: '0020-01-01' }), ['Desde']);
+  assert.deepEqual(ignored({ from: '3000-01-01', to: '0202-01-01' }), [
+    'Desde',
+    'Hasta',
+  ]);
 });

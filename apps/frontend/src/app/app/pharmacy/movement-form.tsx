@@ -7,6 +7,7 @@ import {
   MAX_MOVEMENT_LINES,
   MOVEMENTS_PATH,
   MOVEMENT_TYPES,
+  UNCONFIRMED_MOVEMENT,
   destinationOf,
   emptyMovementDraft,
   emptyMovementLine,
@@ -15,6 +16,7 @@ import {
   movementInput,
   offeredLots,
   reasonsOf,
+  submissionOutcome,
   withType,
   type Movement,
   type MovementDraft,
@@ -40,7 +42,7 @@ import { MovementLinesTable } from './movement-lines-table';
 import { refreshMovedStock } from './refresh-moved-stock';
 
 /** What is confirmed, as it read when it was reviewed. */
-interface Reviewed {
+export interface Reviewed {
   input: MovementInput;
   origin: string;
   destination: string;
@@ -49,13 +51,21 @@ interface Reviewed {
 
 const field = 'rounded border px-2 py-1';
 
-/** General data, then the lots, then a confirmation, as RAYEN does. */
+/**
+ * General data, then the lots, then a confirmation, as RAYEN does. A movement
+ * sent and not known to be recorded can only be sent again as it was, or
+ * discarded: typed anew, with fewer units left, it would be a second one.
+ */
 export function MovementForm({
   sent,
+  pending,
+  onPending,
   onClose,
   onRegistered,
 }: Readonly<{
   sent: RefObject<Map<string, string>>;
+  pending: Reviewed | undefined;
+  onPending: (pending: Reviewed | undefined) => void;
   onClose: () => void;
   onRegistered: (number: number) => void;
 }>) {
@@ -69,22 +79,118 @@ export function MovementForm({
     queryFn: () => getApiClient().get<StockEntry[]>(STOCK_PATH),
   });
   const [draft, setDraft] = useState<MovementDraft>(emptyMovementDraft);
-  const [reviewed, setReviewed] = useState<Reviewed>();
+  const [reviewed, setReviewed] = useState(pending);
   const [invalid, setInvalid] = useState('');
   const save = useMutation({
     mutationFn: ({
-      input,
+      sending,
       eventId,
     }: {
-      input: MovementInput;
+      sending: Reviewed;
       eventId: string;
-    }) => getApiClient().post<Movement>(MOVEMENTS_PATH, { ...input, eventId }),
+    }) =>
+      getApiClient().post<Movement>(MOVEMENTS_PATH, {
+        ...sending.input,
+        eventId,
+      }),
     onSettled: () => refreshMovedStock(queryClient),
-    onSuccess: (movement, { input }) => {
-      forgetSubmissionEvent(sent.current, input);
+    onSuccess: (movement, { sending }) => {
+      forgetSubmissionEvent(sent.current, sending.input);
+      onPending(undefined);
       onRegistered(movement.number);
     },
+    onError: (error, { sending }) => {
+      const outcome = submissionOutcome(error);
+      if (outcome === 'unconfirmed') onPending(sending);
+      if (outcome === 'refused') onPending(undefined);
+    },
   });
+
+  if (reviewed) {
+    const { input } = reviewed;
+    const unconfirmed = pending !== undefined;
+    const discard = () => {
+      forgetSubmissionEvent(sent.current, input);
+      onPending(undefined);
+      setReviewed(undefined);
+      save.reset();
+    };
+    return (
+      <section
+        aria-label="Confirmar movimiento"
+        className="flex flex-col gap-2 rounded border p-3"
+      >
+        <h3 className="font-medium">Revisa antes de confirmar</h3>
+        <p>
+          Tipo: {optionLabel(MOVEMENT_TYPES, input.type)}
+          {input.reason &&
+            ` · Motivo: ${optionLabel(reasonsOf(input.type), input.reason)}`}
+        </p>
+        <p>
+          Origen: {reviewed.origin} · Destino: {reviewed.destination}
+        </p>
+        {input.note && <p>Observación: {input.note}</p>}
+        <MovementLinesTable lines={reviewed.lines} />
+        <p>
+          Un movimiento no se puede editar. Si hay un error, un administrador o
+          instructor puede anularlo.
+        </p>
+        {(unconfirmed || save.isError) && (
+          <p role="alert" className="text-red-700">
+            {unconfirmed
+              ? `${UNCONFIRMED_MOVEMENT} Si prefieres descartarlo, revisa antes en la lista si quedó registrado.`
+              : movementFailureMessage(save.error)}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={save.isPending}
+            onClick={() =>
+              save.mutate({
+                sending: reviewed,
+                eventId: submissionEventId(sent.current, input, () =>
+                  globalThis.crypto.randomUUID(),
+                ),
+              })
+            }
+            className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+          >
+            {save.isPending ? 'Registrando…' : 'Confirmar movimiento'}
+          </button>
+          {unconfirmed ? (
+            <>
+              <button
+                type="button"
+                disabled={save.isPending}
+                onClick={onClose}
+                className="rounded border px-3 py-2 disabled:opacity-60"
+              >
+                Cerrar
+              </button>
+              <button
+                type="button"
+                disabled={save.isPending}
+                onClick={discard}
+                className="rounded border px-3 py-2 disabled:opacity-60"
+              >
+                Descartar este envío
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              disabled={save.isPending}
+              onClick={() => setReviewed(undefined)}
+              className="rounded border px-3 py-2 disabled:opacity-60"
+            >
+              Volver a editar
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
 
   if (
     (warehouses.isError && !warehouses.data) ||
@@ -107,6 +213,10 @@ export function MovementForm({
   const warehouseName = (id: string) =>
     warehouses.data.find((warehouse) => warehouse.id === id)?.name ?? '';
   const lotOf = (id: string) => offered.find((lot) => lot.batchId === id);
+  const destinations = warehouses.data.filter(
+    (warehouse) =>
+      warehouse.isActive && warehouse.id !== draft.originWarehouseId,
+  );
 
   const change = (part: Partial<MovementDraft>) => {
     setInvalid('');
@@ -137,7 +247,14 @@ export function MovementForm({
     });
   const review = (event: FormEvent) => {
     event.preventDefault();
-    const result = movementInput(draft, offered);
+    // A destination deactivated meanwhile shows as not chosen.
+    const chosen = destinations.some(
+      ({ id }) => id === draft.destinationWarehouseId,
+    );
+    const result = movementInput(
+      chosen ? draft : { ...draft, destinationWarehouseId: '' },
+      offered,
+    );
     setInvalid(result.ok ? '' : result.error);
     if (!result.ok) return;
     const { input } = result;
@@ -160,62 +277,6 @@ export function MovementForm({
       }),
     });
   };
-
-  if (reviewed) {
-    const { input } = reviewed;
-    return (
-      <section
-        aria-label="Confirmar movimiento"
-        className="flex flex-col gap-2 rounded border p-3"
-      >
-        <h3 className="font-medium">Revisa antes de confirmar</h3>
-        <p>
-          Tipo: {optionLabel(MOVEMENT_TYPES, input.type)}
-          {input.reason &&
-            ` · Motivo: ${optionLabel(reasonsOf(input.type), input.reason)}`}
-        </p>
-        <p>
-          Origen: {reviewed.origin} · Destino: {reviewed.destination}
-        </p>
-        {input.note && <p>Observación: {input.note}</p>}
-        <MovementLinesTable lines={reviewed.lines} />
-        <p>
-          Un movimiento no se puede editar. Si hay un error, un administrador o
-          instructor puede anularlo.
-        </p>
-        {save.isError && (
-          <p role="alert" className="text-red-700">
-            {movementFailureMessage(save.error)}
-          </p>
-        )}
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={save.isPending}
-            onClick={() =>
-              save.mutate({
-                input,
-                eventId: submissionEventId(sent.current, input, () =>
-                  globalThis.crypto.randomUUID(),
-                ),
-              })
-            }
-            className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
-          >
-            {save.isPending ? 'Registrando…' : 'Confirmar movimiento'}
-          </button>
-          <button
-            type="button"
-            disabled={save.isPending}
-            onClick={() => setReviewed(undefined)}
-            className="rounded border px-3 py-2 disabled:opacity-60"
-          >
-            Volver a editar
-          </button>
-        </div>
-      </section>
-    );
-  }
 
   return (
     <form
@@ -296,18 +357,12 @@ export function MovementForm({
               className={field}
             >
               <option value="">Elige una bodega</option>
-              {warehouses.data
-                .filter(
-                  (warehouse) =>
-                    warehouse.isActive &&
-                    warehouse.id !== draft.originWarehouseId,
-                )
-                .map((warehouse) => (
-                  <option key={warehouse.id} value={warehouse.id}>
-                    {warehouse.name}
-                    {warehouse.storageOnly && ' (solo almacenamiento)'}
-                  </option>
-                ))}
+              {destinations.map((warehouse) => (
+                <option key={warehouse.id} value={warehouse.id}>
+                  {warehouse.name}
+                  {warehouse.storageOnly && ' (solo almacenamiento)'}
+                </option>
+              ))}
             </select>
           </label>
         )}

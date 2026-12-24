@@ -171,4 +171,6 @@ The "Farmacia" page (`/app/pharmacy`) has four views, chosen in the query (`?vie
 
 The reception and movement forms repeat the `eventId` when the same data is sent again, so one whose answer was lost is not recorded twice. Closing the form keeps it. Changing view or reloading loads the page again and forgets it, so check the list before sending it again.
 
+A movement left unconfirmed cannot be edited: the view asks to send it again as it was, or to discard it, before another one. By then its lots may hold fewer units, and typing it anew would record a second movement. A date filter with a year outside 1000–2999 is not applied, and the screen says so.
+
 The expiry alert is worked out on the screen from `GET /stock`: every lot with stock whose day, on the Chile clock, is past or at most 90 days ahead, in any warehouse. The movement form offers the lots of the origin warehouse that the type can take (an expired one, marked, only for a waste or a transfer) and lowers a quantity above what the lot has.

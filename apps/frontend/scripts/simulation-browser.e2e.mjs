@@ -2614,6 +2614,12 @@ try {
       'the filtered list',
     );
     await fill('filterType', '');
+    await fill('filterTo', '0020-12-31');
+    await until(
+      settled(() => text('no se está usando para filtrar')),
+      'a date the search does not take',
+    );
+    await fill('filterTo', '');
     const openButton = 'button[aria-label="Ver el movimiento 1"]';
     const openFirst = () =>
       evalInPage(
@@ -2642,6 +2648,56 @@ try {
     await until(
       settled(async () => (await receivedUnits()) === '["5"]'),
       'the stock without the wasted units, taken once',
+    );
+    // A movement whose answer was lost is asked about before another one, so
+    // typing it again, once its lot has fewer units, never takes them twice.
+    await clickLink('Movimientos');
+    await until(
+      settled(() => hasSelector(openButton)),
+      'the movements before the next one',
+    );
+    await click('Nuevo movimiento');
+    await until(
+      settled(() => chooseOption('originWarehouseId', 'Bodega de farmacia')),
+      'the warehouses of the next movement',
+    );
+    await fill('movementType', 'WASTE');
+    await fill('movementReason', 'DAMAGED');
+    await until(
+      settled(() => chooseOption('batchId-0', 'E2E-CORTO')),
+      'the lot about to expire',
+    );
+    // Three of its five units: the two left are fewer than the three asked.
+    await fill('movementQuantity-0', '3');
+    await click('Revisar movimiento');
+    await until(
+      settled(() => text('Revisa antes de confirmar')),
+      'the movement of the short lot to confirm',
+    );
+    await evalInPage("window.__loseAnswer = '/movements'");
+    await click('Confirmar movimiento');
+    await until(
+      settled(() =>
+        text('No se pudo confirmar si el movimiento quedó registrado.'),
+      ),
+      'the unconfirmed movement of the short lot',
+    );
+    if (await text('Volver a editar'))
+      throw new Error('An unconfirmed movement could be edited and sent anew');
+    await click('Cerrar');
+    await click('Revisar el movimiento sin confirmar');
+    await click('Confirmar movimiento');
+    const listedMovements = () =>
+      evalInPage(
+        `document.querySelectorAll('button[aria-label^="Ver el movimiento"]').length`,
+      );
+    await until(
+      settled(
+        async () =>
+          (await text('Movimiento N.º 2 registrado.')) &&
+          (await listedMovements()) === 2,
+      ),
+      'the unconfirmed movement recorded once',
     );
     // A student reads the catalog and the warehouses, without forms to change them.
     await clickLink('Catálogo y bodegas');

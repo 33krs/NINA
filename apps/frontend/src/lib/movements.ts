@@ -135,6 +135,17 @@ export const emptyMovementFilters = (): MovementFilters => ({
 /** A day the API takes; a date being typed passes through others. */
 const searchableDay = (value: string) => /^[12]\d{3}-\d{2}-\d{2}$/.test(value);
 
+/** The date filters written but not searched, by their names on screen. */
+export const ignoredDates = (filters: MovementFilters): string[] =>
+  (
+    [
+      ['from', 'Desde'],
+      ['to', 'Hasta'],
+    ] as const
+  )
+    .filter(([name]) => filters[name] && !searchableDay(filters[name]))
+    .map(([, label]) => label);
+
 export function movementsPath(filters: MovementFilters, page: number): string {
   const query = new globalThis.URLSearchParams({ page: String(page) });
   for (const [name, value] of Object.entries(filters)) {
@@ -372,6 +383,23 @@ const RESERVED =
   'No se puede: recetas emitidas tienen reservadas esas unidades.';
 const OVER_LIMIT = 'Un lote superaría el máximo de unidades.';
 
+/**
+ * What a failed send says about the movement. Only a refusal of its data says it
+ * was not recorded. The API looks for the event before it reads the stock, so
+ * sending the same data again is always safe.
+ */
+export function submissionOutcome(
+  error: unknown,
+): 'refused' | 'unconfirmed' | 'unchanged' {
+  if (error instanceof SubmissionUnconfirmedError) return 'unconfirmed';
+  if (!(error instanceof ApiError)) return 'unchanged';
+  if (error.status >= 500) return 'unconfirmed';
+  return error.status === 400 || error.status === 409 ? 'refused' : 'unchanged';
+}
+
+export const UNCONFIRMED_MOVEMENT =
+  'No se pudo confirmar si el movimiento quedó registrado. Confírmalo de nuevo sin salir de esta vista: no se moverá dos veces.';
+
 /** What to tell the user when a movement is not registered. */
 export function movementFailureMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -384,8 +412,7 @@ export function movementFailureMessage(error: unknown): string {
     if (error.status === 400)
       return 'Revisa los datos: la bodega de destino debe seguir activa y los lotes estar en el origen.';
   }
-  if (error instanceof SubmissionUnconfirmedError)
-    return 'No se pudo confirmar si el movimiento quedó registrado. Puedes confirmarlo de nuevo sin cambiar los datos ni salir de esta vista: no se moverá dos veces.';
+  if (error instanceof SubmissionUnconfirmedError) return UNCONFIRMED_MOVEMENT;
   return 'No se pudo registrar el movimiento. Inténtalo de nuevo.';
 }
 

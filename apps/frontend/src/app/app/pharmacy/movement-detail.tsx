@@ -133,6 +133,7 @@ function Annulment({ id }: Readonly<{ id: string }>) {
           name="annulmentReason"
           value={reason}
           maxLength={500}
+          readOnly={annul.isPending}
           onChange={(event) => {
             setInvalid('');
             annul.reset();

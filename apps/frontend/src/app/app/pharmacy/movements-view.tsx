@@ -6,6 +6,7 @@ import { getApiClient } from '@/lib/api';
 import {
   MOVEMENT_TYPES,
   emptyMovementFilters,
+  ignoredDates,
   movementDestination,
   movementsPath,
   type MovementFilters,
@@ -27,7 +28,7 @@ import { useKeptPage } from '../patients/use-kept-page';
 import { ExpiryAlert } from './expiry-alert';
 import { LoadError } from './load-error';
 import { MovementDetail } from './movement-detail';
-import { MovementForm } from './movement-form';
+import { MovementForm, type Reviewed } from './movement-form';
 
 export function MovementsView() {
   const [page, setPage] = useState(1);
@@ -37,6 +38,8 @@ export function MovementsView() {
   const [registered, setRegistered] = useState<number>();
   // Events sent and not confirmed; kept while the form is closed.
   const sent = useRef(new Map<string, string>());
+  // Sent and not known to be recorded; asked about before another movement.
+  const [pending, setPending] = useState<Reviewed>();
   const path = movementsPath(filters, page);
   const movements = useQuery({
     queryKey: queryKeys.pharmacy.movements.list(path),
@@ -62,6 +65,8 @@ export function MovementsView() {
       {creating ? (
         <MovementForm
           sent={sent}
+          pending={pending}
+          onPending={setPending}
           onClose={() => setCreating(false)}
           onRegistered={(number) => {
             setCreating(false);
@@ -70,16 +75,25 @@ export function MovementsView() {
           }}
         />
       ) : (
-        <button
-          type="button"
-          onClick={() => {
-            setRegistered(undefined);
-            setCreating(true);
-          }}
-          className="self-start rounded bg-blue-700 px-3 py-2 text-white"
-        >
-          Nuevo movimiento
-        </button>
+        <>
+          {pending && (
+            <p role="alert" className="text-red-700">
+              Hay un movimiento enviado sin confirmar si quedó registrado.
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setRegistered(undefined);
+              setCreating(true);
+            }}
+            className="self-start rounded bg-blue-700 px-3 py-2 text-white"
+          >
+            {pending
+              ? 'Revisar el movimiento sin confirmar'
+              : 'Nuevo movimiento'}
+          </button>
+        </>
       )}
       <Filters filters={filters} onChange={search} />
       {movements.isError && (
@@ -215,6 +229,7 @@ function Filters({
       </select>
     </label>
   );
+  const ignored = ignoredDates(filters);
   const places = (warehouses.data ?? []).map(
     ({ id, name }) => [id, name] as const,
   );
@@ -274,6 +289,12 @@ function Filters({
           className={field}
         />
       </label>
+      {ignored.length > 0 && (
+        <p role="alert" className="w-full text-red-700">
+          {ignored.join(' y ')}: la fecha no se está usando para filtrar.
+          Escribe un año entre 1000 y 2999.
+        </p>
+      )}
     </fieldset>
   );
 }
