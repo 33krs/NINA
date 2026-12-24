@@ -15,8 +15,8 @@ import {
   emptyReceptionDraft,
   emptyReceptionLine,
   formatPesos,
-  receptionEventId,
-  forgetReceptionEvent,
+  submissionEventId,
+  forgetSubmissionEvent,
   receptionFailureMessage,
   receptionInput,
   receptionPath,
@@ -43,6 +43,11 @@ test('the pharmacy has three views, all on the one served page', () => {
       href: '/app/pharmacy?view=receptions',
     },
     {
+      id: 'movements',
+      label: 'Movimientos',
+      href: '/app/pharmacy?view=movements',
+    },
+    {
       id: 'catalog',
       label: 'Catálogo y bodegas',
       href: '/app/pharmacy?view=catalog',
@@ -51,6 +56,7 @@ test('the pharmacy has three views, all on the one served page', () => {
   assert.equal(pharmacyViewFromSearch(null), 'stock');
   assert.equal(pharmacyViewFromSearch('receptions'), 'receptions');
   assert.equal(pharmacyViewFromSearch('catalog'), 'catalog');
+  assert.equal(pharmacyViewFromSearch('movements'), 'movements');
   for (const other of ['', 'stock', 'nope', 'constructor', 'Catalog'])
     assert.equal(pharmacyViewFromSearch(other), 'stock', other);
   assert.equal(STOCK_PATH, '/stock');
@@ -271,10 +277,10 @@ test('sending the same reception again repeats its event', () => {
   let n = 0;
   const create = () => `e${(n += 1)}`;
   const { input } = receptionInput(draft(), TODAY);
-  assert.equal(receptionEventId(sent, input, create), 'e1');
-  assert.equal(receptionEventId(sent, { ...input }, create), 'e1');
+  assert.equal(submissionEventId(sent, input, create), 'e1');
+  assert.equal(submissionEventId(sent, { ...input }, create), 'e1');
   assert.equal(
-    receptionEventId(sent, { ...input, originName: 'Otro' }, create),
+    submissionEventId(sent, { ...input, originName: 'Otro' }, create),
     'e2',
   );
 });
@@ -590,10 +596,10 @@ test('a confirmed reception forgets only its own event', () => {
   const create = () => `event-${(created += 1)}`;
   const unconfirmed = { originName: 'A' };
   const confirmed = { originName: 'B' };
-  assert.equal(receptionEventId(sent, unconfirmed, create), 'event-1');
-  assert.equal(receptionEventId(sent, confirmed, create), 'event-2');
-  forgetReceptionEvent(sent, confirmed);
-  assert.equal(receptionEventId(sent, unconfirmed, create), 'event-1');
+  assert.equal(submissionEventId(sent, unconfirmed, create), 'event-1');
+  assert.equal(submissionEventId(sent, confirmed, create), 'event-2');
+  forgetSubmissionEvent(sent, confirmed);
+  assert.equal(submissionEventId(sent, unconfirmed, create), 'event-1');
   // The same data after a confirmation is another delivery.
-  assert.equal(receptionEventId(sent, confirmed, create), 'event-3');
+  assert.equal(submissionEventId(sent, confirmed, create), 'event-3');
 });

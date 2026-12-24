@@ -2,7 +2,7 @@
 
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
 
-export type PharmacyView = 'stock' | 'receptions' | 'catalog';
+export type PharmacyView = 'stock' | 'receptions' | 'movements' | 'catalog';
 
 /**
  * The API serves only the listed HTML pages, so the views travel in the query
@@ -20,6 +20,11 @@ export const PHARMACY_VIEWS: readonly {
     href: '/app/pharmacy?view=receptions',
   },
   {
+    id: 'movements',
+    label: 'Movimientos',
+    href: '/app/pharmacy?view=movements',
+  },
+  {
     id: 'catalog',
     label: 'Catálogo y bodegas',
     href: '/app/pharmacy?view=catalog',
@@ -28,7 +33,7 @@ export const PHARMACY_VIEWS: readonly {
 
 /** The view a `?view=` asks for; anything else is the stock. */
 export const pharmacyViewFromSearch = (raw: string | null): PharmacyView =>
-  raw === 'receptions' || raw === 'catalog' ? raw : 'stock';
+  PHARMACY_VIEWS.find(({ id }) => id === raw)?.id ?? 'stock';
 
 export const STOCK_PATH = '/stock';
 
@@ -369,12 +374,12 @@ export function receptionInput(
 }
 
 /**
- * The event of a reception. Sending the same data again repeats it, so a
- * reception whose answer was lost is not received twice.
+ * The event of a submission. Sending the same data again repeats it, so a
+ * reception or a movement whose answer was lost is not recorded twice.
  */
-export function receptionEventId(
+export function submissionEventId(
   sent: Map<string, string>,
-  input: ReceptionInput,
+  input: object,
   create: () => string,
 ): string {
   const key = JSON.stringify(input);
@@ -385,9 +390,9 @@ export function receptionEventId(
 
 /**
  * Once confirmed, the same data is a new delivery. The events of other
- * receptions still unconfirmed are kept.
+ * submissions still unconfirmed are kept.
  */
-export function forgetReceptionEvent(
+export function forgetSubmissionEvent(
   sent: Map<string, string>,
   input: object,
 ): void {

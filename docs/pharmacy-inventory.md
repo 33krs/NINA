@@ -160,12 +160,17 @@ Listed are the active articles, with or without stock, and an inactive one while
 
 ## Screens
 
-The "Farmacia" page (`/app/pharmacy`) has three views, chosen in the query (`?view=`) because the API serves only listed pages. Every clinical role can open them.
+The "Farmacia" page (`/app/pharmacy`) has four views, chosen in the query (`?view=`) because the API serves only listed pages. Every clinical role can open them.
 
-| View               | Address                         | Does                                                                                                                                                                                             |
-| ------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Stock              | `/app/pharmacy`                 | The depleted medications, and the stock of every article by warehouse and lot, with a search by name or code. Marks the articles that are `Crítico` or `Bajo el mínimo`, and can show only those |
-| Recepciones        | `/app/pharmacy?view=receptions` | Lists and opens receptions, and registers one: general data, article lines, then a summary to confirm                                                                                            |
-| Catálogo y bodegas | `/app/pharmacy?view=catalog`    | Lists articles and warehouses. `ADMIN` and `INSTRUCTOR` also create, edit and deactivate them, and set the stock levels of an article; a `STUDENT` only reads                                    |
+| View               | Address                         | Does                                                                                                                                                                                                                                                   |
+| ------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Stock              | `/app/pharmacy`                 | The depleted medications, and the stock of every article by warehouse and lot, with a search by name or code. Marks the articles that are `Crítico` or `Bajo el mínimo`, and can show only those                                                       |
+| Recepciones        | `/app/pharmacy?view=receptions` | Lists and opens receptions, and registers one: general data, article lines, then a summary to confirm                                                                                                                                                  |
+| Movimientos        | `/app/pharmacy?view=movements`  | Lists the lots that expired or expire within 90 days, and the movements with their filters and detail, and records one: general data, lots of the origin warehouse, then a summary to confirm. `ADMIN` and `INSTRUCTOR` also annul one from its detail |
+| Catálogo y bodegas | `/app/pharmacy?view=catalog`    | Lists articles and warehouses. `ADMIN` and `INSTRUCTOR` also create, edit and deactivate them, and set the stock levels of an article; a `STUDENT` only reads                                                                                          |
 
-The reception form repeats the `eventId` when the same data is sent again, so a reception whose answer was lost is not received twice. Closing the form keeps it. Changing view or reloading loads the page again and forgets it, so check the list before sending that reception again.
+The reception and movement forms repeat the `eventId` when the same data is sent again, so one whose answer was lost is not recorded twice. Closing the form keeps it. Changing view or reloading loads the page again and forgets it, so check the list before sending it again.
+
+A movement left unconfirmed cannot be edited: the view asks to send it again as it was, or to discard it, before another one. By then its lots may hold fewer units, and typing it anew would record a second movement. A date filter with a year outside 1000–2999 is not applied, and the screen says so.
+
+The expiry alert is worked out on the screen from `GET /stock`: every lot with stock whose day, on the Chile clock, is past or at most 90 days ahead, in any warehouse. The movement form offers the lots of the origin warehouse that the type can take (an expired one, marked, only for a waste or a transfer) and lowers a quantity above what the lot has.

@@ -16,10 +16,10 @@ import {
   documentText,
   emptyReceptionDraft,
   emptyReceptionLine,
-  forgetReceptionEvent,
+  forgetSubmissionEvent,
   formatPesos,
   optionLabel,
-  receptionEventId,
+  submissionEventId,
   receptionFailureMessage,
   receptionInput,
   receptionTotal,
@@ -74,7 +74,7 @@ export function ReceptionForm({
         ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       ),
     onSuccess: (reception, { input }) => {
-      forgetReceptionEvent(sent.current, input);
+      forgetSubmissionEvent(sent.current, input);
       onRegistered(reception.number);
     },
   });
@@ -165,7 +165,7 @@ export function ReceptionForm({
             onClick={() =>
               save.mutate({
                 input: reviewed,
-                eventId: receptionEventId(sent.current, reviewed, () =>
+                eventId: submissionEventId(sent.current, reviewed, () =>
                   globalThis.crypto.randomUUID(),
                 ),
               })

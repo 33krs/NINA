@@ -70,6 +70,11 @@ export const queryKeys = {
       list: (page: number) => ['pharmacy', 'receptions', 'list', page] as const,
       detail: (id: string) => ['pharmacy', 'receptions', 'detail', id] as const,
     },
+    movements: {
+      all: ['pharmacy', 'movements'] as const,
+      list: (path: string) => ['pharmacy', 'movements', 'list', path] as const,
+      detail: (id: string) => ['pharmacy', 'movements', 'detail', id] as const,
+    },
     warehouses: () => ['pharmacy', 'warehouses'] as const,
     articles: () => ['pharmacy', 'articles'] as const,
   },
