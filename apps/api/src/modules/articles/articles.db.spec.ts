@@ -124,6 +124,16 @@ suite('the article catalog against a real database', () => {
       expect(created).toMatchObject({ kind: 'MEDICATION', isActive: true });
     });
 
+    it('is an active medication when SQL names neither new column', async () => {
+      const id = randomUUID();
+      await prisma.$executeRaw`INSERT INTO "Medication" ("id","code","name","activePrinciple")
+        VALUES (${id}, ${code()}, 'Legacy SQL', 'Legacy')`;
+
+      expect(
+        await prisma.medication.findUniqueOrThrow({ where: { id } }),
+      ).toMatchObject({ kind: 'MEDICATION', isActive: true });
+    });
+
     it('cannot be a medication without an active principle, whoever writes it', async () => {
       await expect(
         prisma.$executeRaw`INSERT INTO "Medication" ("id","code","name","kind")
@@ -241,6 +251,36 @@ suite('the article catalog against a real database', () => {
       expect(
         await articles.update(created.id, { kind: 'SUPPLY' }),
       ).toMatchObject({ kind: 'SUPPLY', activePrinciple: 'Paracetamol' });
+    });
+
+    it('lists articles with the same name by code', async () => {
+      const name = `Same name ${run}`;
+      const second = await articles.create({
+        ...medicationData(name),
+        code: `B-${run}`.toUpperCase(),
+      });
+      const first = await articles.create({
+        ...medicationData(name),
+        code: `A-${run}`.toUpperCase(),
+      });
+
+      const listed = (await articles.list()).filter((row) => row.name === name);
+
+      expect(listed.map(({ id }) => id)).toEqual([first.id, second.id]);
+    });
+
+    it('still renames and deactivates a medication stored without a readable principle', async () => {
+      // Only SQL can store one: the API never wrote this table before.
+      const id = randomUUID();
+      await prisma.$executeRaw`INSERT INTO "Medication" ("id","code","name","activePrinciple")
+        VALUES (${id}, ${code()}, 'Old row', '')`;
+
+      expect(await articles.update(id, { name: 'Renamed' })).toMatchObject({
+        name: 'Renamed',
+      });
+      expect(await articles.update(id, { isActive: false })).toMatchObject({
+        isActive: false,
+      });
     });
 
     it('refuses an update that says nothing', async () => {

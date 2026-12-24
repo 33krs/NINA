@@ -66,8 +66,10 @@ export class ArticlesService {
   }
 
   /**
-   * Changes an article. A medication must keep an active principle, so turning
-   * a supply into one needs it in the same request or already stored. No lock
+   * Changes an article. Turning a supply into a medication needs an active
+   * principle in the same request or already stored; a medication that already
+   * is one is never blocked by what it has stored (SQL could have left it a
+   * blank one, and renaming or deactivating it must still work). No lock
    * is needed: a principle is never cleared, so no order of two changes leaves
    * a medication without one (and the database checks it as well).
    */
@@ -89,7 +91,8 @@ export class ArticlesService {
         apiError(ApiErrorCode.ARTICLE_NOT_FOUND, 'Article not found'),
       );
     if (
-      (data.kind ?? current.kind) === MedicationKind.MEDICATION &&
+      current.kind !== MedicationKind.MEDICATION &&
+      data.kind === MedicationKind.MEDICATION &&
       !(data.activePrinciple ?? current.activePrinciple)
     )
       refuse('activePrinciple', 'activePrinciple is required for a medication');

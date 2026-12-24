@@ -147,6 +147,7 @@ describe('articles over HTTP (dependency doubles)', () => {
     ['no code', { name: 'N', kind: 'SUPPLY' }],
     ['a code in lower case', { ...VALID, code: 'gasa' }],
     ['a code with spaces', { ...VALID, code: 'GASA 10' }],
+    ['a code that starts with a hyphen', { ...VALID, code: '-GASA' }],
     ['a code of one character', { ...VALID, code: 'G' }],
     ['a code of 31 characters', { ...VALID, code: 'G'.repeat(31) }],
     ['no name', { code: 'GASA-10', kind: 'SUPPLY' }],
@@ -216,6 +217,14 @@ describe('articles over HTTP (dependency doubles)', () => {
     ['activePrinciple as null', ID, { activePrinciple: null }],
     ['kind as null', ID, { kind: null }],
     ['isActive as null', ID, { isActive: null }],
+    ['a blank name', ID, { name: '   ' }],
+    ['a blank active principle', ID, { activePrinciple: '   ' }],
+    ['a name of 121 characters', ID, { name: 'x'.repeat(121) }],
+    [
+      'an active principle of 121 characters',
+      ID,
+      { activePrinciple: 'x'.repeat(121) },
+    ],
     ['a code (it never changes)', ID, { code: 'OTRO' }],
     ['nothing to change', ID, {}],
   ])('refuses to update with %s', async (_label, id, body) => {
@@ -229,6 +238,27 @@ describe('articles over HTTP (dependency doubles)', () => {
     expect(
       (await call('PATCH', '/articles/nope', { name: 'x' }, 'ADMIN'))[0],
     ).toBe(400);
+  });
+
+  it('trims what it stores', async () => {
+    prisma.medication.findUnique.mockResolvedValueOnce({
+      ...ROW,
+      kind: 'SUPPLY',
+    });
+    prisma.medication.update.mockClear();
+
+    await call(
+      'PATCH',
+      `/articles/${ID}`,
+      { name: '  Spaced  ', activePrinciple: '  Saline ' },
+      'ADMIN',
+    );
+
+    expect(prisma.medication.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { name: 'Spaced', activePrinciple: 'Saline' },
+      }),
+    );
   });
 
   it('answers 404 for an article that is not there', async () => {

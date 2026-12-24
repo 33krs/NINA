@@ -26,7 +26,7 @@ The check and the update run in one transaction that locks the batches of the me
 
 The article catalog is the `Medication` table. An article has a unique `code` (2 to 30 characters: capital letters, digits and hyphens; it never changes), a `name` and an `activePrinciple` (1 to 120 characters each), a `kind` and `isActive`.
 
-- `kind` is `MEDICATION` or `SUPPLY`. A medication needs an active principle; a supply may have none. The database checks it, so SQL cannot store a medication without one.
+- `kind` is `MEDICATION` or `SUPPLY`. A medication needs an active principle; a supply may have none. The database checks it, so SQL cannot store a medication whose principle is `NULL` (a blank one is not checked).
 - Rows written before this existed, and SQL that names neither column, are active medications.
 
 | Method and path       | Roles                 | Does                                                                                                                                                                 |
