@@ -17,6 +17,8 @@ const SELECTION = {
   activePrinciple: true,
   kind: true,
   isActive: true,
+  minimumStock: true,
+  criticalStock: true,
 } as const;
 
 function refuse(field: string, message: string): never {
@@ -24,6 +26,19 @@ function refuse(field: string, message: string): never {
     message: [message],
     details: [{ field, message }],
   });
+}
+
+/** A critical stock above the minimum would warn late. */
+function checkLevels(
+  minimumStock: number | null | undefined,
+  criticalStock: number | null | undefined,
+) {
+  if (
+    minimumStock != null &&
+    criticalStock != null &&
+    criticalStock > minimumStock
+  )
+    refuse('criticalStock', 'criticalStock cannot be above minimumStock');
 }
 
 /**
@@ -44,10 +59,25 @@ export class ArticlesService {
     );
   }
 
-  async create({ code, name, kind, activePrinciple }: CreateArticleDto) {
+  async create({
+    code,
+    name,
+    kind,
+    activePrinciple,
+    minimumStock,
+    criticalStock,
+  }: CreateArticleDto) {
+    checkLevels(minimumStock, criticalStock);
     try {
       return await this.prisma.medication.create({
-        data: { code, name, kind, activePrinciple: activePrinciple ?? null },
+        data: {
+          code,
+          name,
+          kind,
+          activePrinciple: activePrinciple ?? null,
+          minimumStock,
+          criticalStock,
+        },
         select: SELECTION,
       });
     } catch (error) {
@@ -69,9 +99,9 @@ export class ArticlesService {
    * Changes an article. Turning a supply into a medication needs an active
    * principle in the same request or already stored; a medication that already
    * is one is never blocked by what it has stored (SQL could have left it a
-   * blank one, and renaming or deactivating it must still work). No lock
-   * is needed: a principle is never cleared, so no order of two changes leaves
-   * a medication without one (and the database checks it as well).
+   * blank one, and renaming or deactivating it must still work). The row stays
+   * locked from the read to the write: the two stock levels are checked against
+   * each other, and two changes at once could each pass on their own.
    */
   async update(id: string, changes: UpdateArticleDto) {
     const data = Object.fromEntries(
@@ -80,26 +110,49 @@ export class ArticlesService {
     if (!Object.keys(data).length)
       refuse(
         'body',
-        'Send at least one of name, activePrinciple, kind and isActive',
+        'Send at least one of name, activePrinciple, kind, isActive, minimumStock and criticalStock',
       );
-    const current = await this.prisma.medication.findUnique({
-      where: { id },
-      select: { kind: true, activePrinciple: true },
-    });
-    if (!current)
-      throw new NotFoundException(
-        apiError(ApiErrorCode.ARTICLE_NOT_FOUND, 'Article not found'),
+    return this.prisma.$transaction(async (tx) => {
+      // NO KEY UPDATE: prescribing and receiving, which only refer to the
+      // article, are not held back.
+      await tx.$queryRaw`
+        SELECT 1 FROM "Medication" WHERE "id" = ${id} FOR NO KEY UPDATE`;
+      const current = await tx.medication.findUnique({
+        where: { id },
+        select: {
+          kind: true,
+          activePrinciple: true,
+          minimumStock: true,
+          criticalStock: true,
+        },
+      });
+      if (!current)
+        throw new NotFoundException(
+          apiError(ApiErrorCode.ARTICLE_NOT_FOUND, 'Article not found'),
+        );
+      if (
+        current.kind !== MedicationKind.MEDICATION &&
+        data.kind === MedicationKind.MEDICATION &&
+        !(data.activePrinciple ?? current.activePrinciple)
+      )
+        refuse(
+          'activePrinciple',
+          'activePrinciple is required for a medication',
+        );
+      // An omitted level keeps the stored one; null removes it.
+      checkLevels(
+        data.minimumStock === undefined
+          ? current.minimumStock
+          : data.minimumStock,
+        data.criticalStock === undefined
+          ? current.criticalStock
+          : data.criticalStock,
       );
-    if (
-      current.kind !== MedicationKind.MEDICATION &&
-      data.kind === MedicationKind.MEDICATION &&
-      !(data.activePrinciple ?? current.activePrinciple)
-    )
-      refuse('activePrinciple', 'activePrinciple is required for a medication');
-    return this.prisma.medication.update({
-      where: { id },
-      data,
-      select: SELECTION,
+      return tx.medication.update({
+        where: { id },
+        data,
+        select: SELECTION,
+      });
     });
   }
 }

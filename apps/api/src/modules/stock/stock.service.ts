@@ -15,6 +15,8 @@ const ARTICLE = {
   name: true,
   kind: true,
   isActive: true,
+  minimumStock: true,
+  criticalStock: true,
   batches: {
     // An emptied lot has nothing to show.
     where: { stock: { gt: 0 } },

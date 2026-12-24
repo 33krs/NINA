@@ -26,18 +26,29 @@ A reception can add a batch to the warehouse while the change waits for the row,
 
 ## Articles
 
-The article catalog is the `Medication` table. An article has a unique `code` (2 to 30 characters: capital letters, digits and hyphens; it never changes), a `name` and an `activePrinciple` (1 to 120 characters each), a `kind` and `isActive`.
+The article catalog is the `Medication` table. An article has a unique `code` (2 to 30 characters: capital letters, digits and hyphens; it never changes), a `name` and an `activePrinciple` (1 to 120 characters each), a `kind` and `isActive`. It may also have two [stock levels](#stock-levels).
 
 - `kind` is `MEDICATION` or `SUPPLY`. A medication needs an active principle; a supply may have none. The database checks it, so SQL cannot store a medication whose principle is `NULL` (a blank one is not checked).
 - Rows written before this existed, and SQL that names neither column, are active medications.
 
-| Method and path       | Roles                 | Does                                                                                                                                                                 |
-| --------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /articles`       | every clinical role   | Lists every article, inactive ones included, by name, with `kind` and `isActive`                                                                                     |
-| `POST /articles`      | `ADMIN`, `INSTRUCTOR` | Creates one: `{code, name, kind, activePrinciple?}` (`activePrinciple` is required for a medication)                                                                 |
-| `PATCH /articles/:id` | `ADMIN`, `INSTRUCTOR` | Changes `name`, `activePrinciple`, `kind` or `isActive`; at least one. Turning a supply into a medication needs an active principle in the request or already stored |
+| Method and path       | Roles                 | Does                                                                                                                                                                                                                                     |
+| --------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /articles`       | every clinical role   | Lists every article, inactive ones included, by name, with `kind`, `isActive`, `minimumStock` and `criticalStock`                                                                                                                        |
+| `POST /articles`      | `ADMIN`, `INSTRUCTOR` | Creates one: `{code, name, kind, activePrinciple?, minimumStock?, criticalStock?}` (`activePrinciple` is required for a medication)                                                                                                      |
+| `PATCH /articles/:id` | `ADMIN`, `INSTRUCTOR` | Changes `name`, `activePrinciple`, `kind`, `isActive`, `minimumStock` or `criticalStock`; at least one. A level sent as `null` is removed. Turning a supply into a medication needs an active principle in the request or already stored |
 
 Errors: `400` as for warehouses; `404 ARTICLE_NOT_FOUND`; `409 ARTICLE_CODE_TAKEN`.
+
+### Stock levels
+
+An article may have a `minimumStock` and a `criticalStock` (RAYEN's "stock mínimo" and "stock crítico"): whole numbers from 0 to 1,000,000,000, each optional. With both, the critical one is not above the minimum (`400` otherwise; the database checks it too). The [stock view](#screens) compares them with the `available` units of an active article:
+
+| Mark             | When                                           |
+| ---------------- | ---------------------------------------------- |
+| `Crítico`        | `available` is at or below `criticalStock`     |
+| `Bajo el mínimo` | Otherwise, `available` is below `minimumStock` |
+
+A level only warns: it never stops a prescription, a delivery or a movement.
 
 ### What is prescribed
 
@@ -134,7 +145,7 @@ Like a reception, a movement or an annulment that waits more than 5 seconds for 
 
 `GET /stock` (every clinical role) answers what each article has, by warehouse and lot. It only reads.
 
-Each entry has the `article` (`id`, `code`, `name`, `kind`, `isActive`), its `batches` and four amounts:
+Each entry has the `article` (`id`, `code`, `name`, `kind`, `isActive`, `minimumStock`, `criticalStock`; a level that is not set is `null`), its `batches` and four amounts:
 
 | Field       | Meaning                                                                                                          |
 | ----------- | ---------------------------------------------------------------------------------------------------------------- |

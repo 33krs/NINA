@@ -157,6 +157,8 @@ suite('stock against a real database', () => {
         name: `Break ${run}`,
         kind: 'MEDICATION',
         isActive: true,
+        minimumStock: null,
+        criticalStock: null,
       },
       total: 9,
       eligible: 9,
@@ -318,6 +320,23 @@ suite('stock against a real database', () => {
         dispensable: false,
       }),
     ]);
+  });
+
+  it('carries the stock levels of each article', async () => {
+    const created = await prisma.medication.create({
+      data: {
+        code: `LVL-${run}`.toUpperCase(),
+        name: `Levels ${run}`,
+        activePrinciple: 'Test',
+        minimumStock: 20,
+        criticalStock: 5,
+      },
+    });
+
+    expect((await of(created.id)).article).toMatchObject({
+      minimumStock: 20,
+      criticalStock: 5,
+    });
   });
 
   it('orders articles by name', async () => {

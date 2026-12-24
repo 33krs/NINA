@@ -2,15 +2,19 @@ import { MedicationKind } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
   IsEnum,
+  IsInt,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
   ValidateIf,
 } from 'class-validator';
 import { trimmed } from '../../common/trimmed';
 
 export const MAX_ARTICLE_TEXT = 120;
+export const MAX_STOCK_LEVEL = 1_000_000_000;
 
 export class CreateArticleDto {
   /** Short and fixed: it identifies the article in reports. */
@@ -44,4 +48,18 @@ export class CreateArticleDto {
   @MinLength(1)
   @MaxLength(MAX_ARTICLE_TEXT)
   activePrinciple?: string;
+
+  /** The stock view warns when fewer units than this are available. */
+  @ValidateIf((body: CreateArticleDto) => body.minimumStock !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(MAX_STOCK_LEVEL)
+  minimumStock?: number;
+
+  /** At this many available units or fewer the article is critical. */
+  @ValidateIf((body: CreateArticleDto) => body.criticalStock !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(MAX_STOCK_LEVEL)
+  criticalStock?: number;
 }
