@@ -12,6 +12,7 @@ import { ReceptionsService } from './receptions.service';
 const { fetch } = globalThis;
 const ORIGIN = 'https://localhost:3001';
 const ID = '00000000-0000-4000-8000-0000000000a1';
+const SESSION = '0b6c2a54-1f0e-4a53-8d8e-2a1f9a4c7e11';
 const EVENT = '11111111-1111-4111-8111-111111111111';
 const WAREHOUSE = '00000000-0000-4000-8000-000000000001';
 const ARTICLE = '22222222-2222-4222-8222-222222222222';
@@ -64,7 +65,8 @@ describe('receptions over HTTP (the service is a double)', () => {
             verifySession: async (value: unknown) =>
               typeof value === 'string'
                 ? {
-                    sessionId: ID,
+                    // Not the account id: the receiver is the account.
+                    sessionId: SESSION,
                     account: {
                       id: ID,
                       username: 'u',
@@ -260,6 +262,11 @@ describe('receptions over HTTP (the service is a double)', () => {
     ['quantity as null', withLine({ quantity: null })],
     ['an extra field in a line', withLine({ batchId: ID })],
     ['an extra field', { ...VALID, status: 'DONE' }],
+    ['a list inside the lines', { ...VALID, lines: [[LINE]] }],
+    [
+      'a null document number with no document',
+      { ...VALID, documentType: 'NONE', documentNumber: null },
+    ],
     [
       'a repeated article, lot and expiry',
       { ...VALID, lines: [LINE, { ...LINE }] },
@@ -281,6 +288,7 @@ describe('receptions over HTTP (the service is a double)', () => {
     const accepted: Json[] = [
       { ...VALID, lines: [LINE, { ...LINE, expirationDate: '2041-01-01' }] },
       { ...VALID, lines: [LINE, { ...LINE, medicationId: OTHER_ARTICLE }] },
+      { ...VALID, lines: [LINE, { ...LINE, lotNumber: 'L-OTHER' }] },
       withLine({ unitPrice: 0 }),
       withLine({ quantity: 1_000_000, unitPrice: 10_000_000 }),
       { ...without(VALID, 'documentNumber'), documentType: 'NONE' },

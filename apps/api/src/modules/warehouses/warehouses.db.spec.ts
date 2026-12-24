@@ -472,6 +472,28 @@ suite('warehouses against a real database', () => {
       expect(await isActive(target)).toBe(true);
     });
 
+    it('does not answer busy to a change that does not stop the warehouse from dispensing', async () => {
+      const target = await warehouse();
+      const stored = await warehouse({ storageOnly: true });
+      const stray = jest
+        .spyOn(
+          WarehousesService.prototype as unknown as {
+            strayBatches: () => Promise<string[]>;
+          },
+          'strayBatches',
+        )
+        .mockResolvedValue(['a-batch-it-never-locked']);
+
+      try {
+        await warehouses.update(target, { name: 'Renamed' });
+        await warehouses.update(stored, { isActive: false });
+        await warehouses.update(stored, { storageOnly: false });
+      } finally {
+        stray.mockRestore();
+      }
+      expect(await isActive(target)).toBe(true);
+    });
+
     it('allows the change when nothing is reserved, and turning it back on', async () => {
       const target = await warehouse();
       await medication([10, target]);

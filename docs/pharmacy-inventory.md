@@ -14,7 +14,7 @@ Only batches in a warehouse that is **active and not storage-only** count as sto
 | `POST /warehouses`      | `ADMIN`, `INSTRUCTOR` | Creates one: `{code, name, storageOnly?}`                 |
 | `PATCH /warehouses/:id` | `ADMIN`, `INSTRUCTOR` | Changes `name`, `storageOnly` or `isActive`; at least one |
 
-Errors: `400` for a body that does not validate (`VALIDATION_FAILED`; `null` is never accepted for a field) or an id that is not a UUID (a plain `BAD_REQUEST`); `404 WAREHOUSE_NOT_FOUND`; `409 WAREHOUSE_CODE_TAKEN`; `409 WAREHOUSE_STOCK_RESERVED`.
+Errors: `400` for a body that does not validate (`VALIDATION_FAILED`; `null` is never accepted for a field) or an id that is not a UUID (a plain `BAD_REQUEST`); `404 WAREHOUSE_NOT_FOUND`; `409 WAREHOUSE_CODE_TAKEN`; `409 WAREHOUSE_STOCK_RESERVED`; `409 WAREHOUSE_BUSY`.
 
 ### A warehouse that stops dispensing
 
@@ -22,7 +22,7 @@ Deactivating a warehouse or turning it storage-only removes its stock from what 
 
 The check and the update run in one transaction that locks the batches of the medications stored in the warehouse, by id, then the warehouse row. Reserving and dispensing lock batches by id and share-lock the warehouse row after them, so a delivery in flight finishes before the change, and one that starts later no longer sees the stock.
 
-A reception can add a batch to the warehouse while the change waits for the row, and that batch was not in the set the change locked. Once the change holds the row, it looks for batches it did not lock; if there are any it starts over with them locked, up to 3 times, and then answers `409 WAREHOUSE_BUSY`.
+A reception can add a batch to the warehouse while the change waits for the row, and that batch was not in the set the change locked. Once a change that stops the warehouse from dispensing holds the row, it looks for batches it did not lock; if there are any it starts over with them locked. It tries 3 times in total and then answers `409 WAREHOUSE_BUSY`. Renaming a warehouse, or turning it back on, never answers that.
 
 ## Articles
 

@@ -66,7 +66,11 @@ suite('receptions against a real database', () => {
   };
   /** An article of its own, without stock. */
   const article = async (
-    state: { kind?: 'MEDICATION' | 'SUPPLY'; isActive?: boolean } = {},
+    state: {
+      kind?: 'MEDICATION' | 'SUPPLY';
+      isActive?: boolean;
+      name?: string;
+    } = {},
   ) => {
     n += 1;
     return (
@@ -281,6 +285,60 @@ suite('receptions against a real database', () => {
       expect(await stockIn(id)).toBe(20);
     });
 
+    it('adds to the batch with the lowest id when a lot was split', async () => {
+      const w = await warehouse();
+      const id = await article();
+      const split = {
+        medicationId: id,
+        warehouseId: w,
+        lotNumber: 'SPLIT',
+        expirationDate: new Date('2040-01-01T00:00:00Z'),
+        stock: 1,
+      };
+      // Written highest first, so the order rows come back in is not the answer.
+      await prisma.batch.create({ data: { id: `zz-${run}`, ...split } });
+      await prisma.batch.create({ data: { id: `aa-${run}`, ...split } });
+
+      const received = await receptions.receive(
+        input(w, [line(id, { lotNumber: 'SPLIT' })]),
+        receiverId,
+      );
+
+      expect(received.lines[0].batchId).toBe(`aa-${run}`);
+    });
+
+    it('keeps the same lot of two articles apart', async () => {
+      const w = await warehouse();
+      const first = await article();
+      const second = await article();
+      const lot = { lotNumber: 'SHARED', quantity: 3 };
+      await receptions.receive(input(w, [line(first, lot)]), receiverId);
+
+      await receptions.receive(
+        input(w, [line(first, lot), line(second, lot)]),
+        receiverId,
+      );
+
+      expect(await stockIn(first)).toBe(6);
+      expect(await stockIn(second)).toBe(3);
+    });
+
+    it('shows the lines by article name, whatever their codes', async () => {
+      const w = await warehouse();
+      const later = await article({ name: 'Zinc' });
+      const sooner = await article({ name: 'Alcohol' });
+
+      const received = await receptions.receive(
+        input(w, [line(later), line(sooner, { unitPrice: 0 })]),
+        receiverId,
+      );
+
+      expect(received.lines.map(({ medication }) => medication.name)).toEqual([
+        'Alcohol',
+        'Zinc',
+      ]);
+    });
+
     it('keeps the same lot in another warehouse apart', async () => {
       const w1 = await warehouse();
       const w2 = await warehouse();
@@ -478,6 +536,15 @@ suite('receptions against a real database', () => {
       ['another origin', () => ({ originName: 'Otro' })],
       ['another document', () => ({ documentNumber: 'F-999' })],
       ['another reason', () => ({ reason: 'DONATION' })],
+      ['another origin type', () => ({ originType: 'OTHER' })],
+      ['another origin RUT', () => ({ originRut: '76.123.456-7' })],
+      ['another document type', () => ({ documentType: 'RECEIPT' })],
+      [
+        'another article',
+        (data, other) => ({
+          lines: [{ ...data.lines[0], medicationId: other }],
+        }),
+      ],
     ])('refuses it with %s and changes nothing', async (_label, change) => {
       const w = await warehouse();
       const id = await article();
@@ -511,6 +578,34 @@ suite('receptions against a real database', () => {
       expect(
         await prisma.stockReception.count({ where: { eventId: data.eventId } }),
       ).toBe(1);
+      expect(await stockIn(id)).toBe(10);
+    });
+
+    it('is one event when its two writings arrive together', async () => {
+      const w = await warehouse();
+      const id = await article();
+      const data = input(w, [line(id)]);
+      // The warehouse row is held, so neither can finish before both started.
+      const holder = await hold((tx) =>
+        tx.warehouse.update({ where: { id: w }, data: { name: 'Held' } }),
+      );
+
+      const both = Promise.all([
+        receptions.receive(data, receiverId),
+        receptions.receive(
+          { ...data, eventId: data.eventId.toUpperCase() },
+          receiverId,
+        ),
+      ]);
+      // Settled only after the release; awaited below, failures included.
+      const outcome = both.then(
+        (results) => new Set(results.map(({ id: found }) => found)).size,
+      );
+      await delay(400);
+      holder.release();
+      await holder.done;
+
+      await expect(outcome).resolves.toBe(1);
       expect(await stockIn(id)).toBe(10);
     });
   });
@@ -598,6 +693,13 @@ suite('receptions against a real database', () => {
         (await prisma.batch.findUniqueOrThrow({ where: { id: full.id } }))
           .stock,
       ).toBe(999_999_999);
+
+      // The limit itself is still within it.
+      await receptions.receive(
+        input(w, [line(id, { lotNumber: 'FULL', quantity: 1 })]),
+        receiverId,
+      );
+      expect(await stockIn(id)).toBe(1_000_000_000);
     });
   });
 
@@ -619,6 +721,29 @@ suite('receptions against a real database', () => {
         expect(a.lines[0].batchId).toBe(batches[0].id);
         expect(b.lines[0].batchId).toBe(batches[0].id);
       }
+    });
+
+    it('does not deadlock when receptions name the same articles in opposite order', async () => {
+      const w = await warehouse();
+      const first = await article();
+      const second = await article();
+
+      await Promise.all(
+        Array.from({ length: 12 }, (_, index) =>
+          receptions.receive(
+            input(
+              w,
+              index % 2
+                ? [line(first), line(second)]
+                : [line(second), line(first)],
+            ),
+            receiverId,
+          ),
+        ),
+      );
+
+      expect(await stockIn(first)).toBe(120);
+      expect(await stockIn(second)).toBe(120);
     });
 
     it('does not lose stock to a delivery of the same batch', async () => {
@@ -816,6 +941,33 @@ suite('receptions against a real database', () => {
         prisma.$executeRaw`INSERT INTO "StockReceptionLine" ("id","receptionId","batchId","quantity","unitPrice")
           VALUES (${randomUUID()}, ${received.id}, ${received.lines[0].batchId}, 1, -1)`,
       ).rejects.toThrow(/unitPrice_check/);
+
+      // One reception per event and per number.
+      for (const [eventId, number] of [
+        [received.eventId, received.number + 1_000_000],
+        [randomUUID(), received.number],
+      ])
+        await expect(
+          prisma.$executeRaw`INSERT INTO "StockReception" ("id","number","eventId","warehouseId","originType","originName","documentType","reason","receivedById")
+            VALUES (${randomUUID()}, ${number}, ${eventId}::uuid, ${w}, 'OTHER', 'x', 'NONE', 'OTHER', ${receiverId}::uuid)`,
+        ).rejects.toThrow(/23505/);
+      // Nothing names a warehouse, account, reception or batch that is not there.
+      for (const [warehouseId, accountId] of [
+        [randomUUID(), receiverId],
+        [w, randomUUID()],
+      ])
+        await expect(
+          prisma.$executeRaw`INSERT INTO "StockReception" ("id","eventId","warehouseId","originType","originName","documentType","reason","receivedById")
+            VALUES (${randomUUID()}, ${randomUUID()}::uuid, ${warehouseId}, 'OTHER', 'x', 'NONE', 'OTHER', ${accountId}::uuid)`,
+        ).rejects.toThrow(/23503/);
+      for (const [receptionId, batchId] of [
+        [randomUUID(), received.lines[0].batchId],
+        [received.id, randomUUID()],
+      ])
+        await expect(
+          prisma.$executeRaw`INSERT INTO "StockReceptionLine" ("id","receptionId","batchId","quantity","unitPrice")
+            VALUES (${randomUUID()}, ${receptionId}, ${batchId}, 1, 1)`,
+        ).rejects.toThrow(/23503/);
       expect(await receptions.get(received.id)).toEqual(received);
     });
   });

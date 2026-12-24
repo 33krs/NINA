@@ -150,19 +150,21 @@ export class WarehousesService {
           WHERE "id" = ${id} FOR NO KEY UPDATE
         `;
         if (!current) throw notFound();
-        // A reception takes the row shared before it adds a batch, so none can
-        // be added now. One that did while this waited was not in the snapshot
-        // above, and a reservation could already count it: start again, with
-        // it locked this time.
-        const stray = await this.strayBatches(
-          tx,
-          id,
-          batches.map((batch) => batch.id),
-        );
-        if (stray.length) throw new BatchesAppeared();
         const next = { ...current, ...changes };
-        if (dispenses(current) && !dispenses(next) && batches.length)
-          await this.refuseIfReserved(tx, id, batches);
+        if (dispenses(current) && !dispenses(next)) {
+          // A reception takes the row shared before it adds a batch, so none
+          // can be added now. One that did while this waited was not in the
+          // snapshot above, and a reservation could already count it: start
+          // again, with it locked this time. No other change takes stock away,
+          // so none of them has to look.
+          const stray = await this.strayBatches(
+            tx,
+            id,
+            batches.map((batch) => batch.id),
+          );
+          if (stray.length) throw new BatchesAppeared();
+          if (batches.length) await this.refuseIfReserved(tx, id, batches);
+        }
         return tx.warehouse.update({
           where: { id },
           data: changes,
