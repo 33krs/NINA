@@ -39,11 +39,19 @@ export function CancelConfirm({
         {},
       ),
     // Whatever the answer, the week is read again: a refusal means it is stale.
+    // The waitlist too: it names who can take the freed slot, and someone may
+    // have joined it elsewhere.
     onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.appointments.all }),
+      Promise.all(
+        [queryKeys.appointments.all, queryKeys.waitlist.all].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      ),
+    // A panel that is gone says nothing: its week or choice was left behind.
     onSuccess: () => {
+      if (!onScreen.current) return;
       onCancelled();
-      if (onScreen.current) onDone();
+      onDone();
     },
   });
 

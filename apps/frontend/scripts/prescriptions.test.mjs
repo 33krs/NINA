@@ -234,3 +234,20 @@ test('repeats the event of a delivery that may already be recorded', () => {
   // The list now shows a delivery, so 5 more is a new one.
   assert.equal(event(5, 5), 'event-3');
 });
+
+test('names the depleted medications of a refused prescription', () => {
+  const error = new ApiError({
+    statusCode: 409,
+    code: 'MEDICATION_DEPLETED',
+    message: 'x',
+  });
+
+  assert.equal(
+    savePrescriptionFailureMessage(error, ['Ibuprofeno', 'Paracetamol']),
+    'Agotado: Ibuprofeno, Paracetamol. Quítalo o reemplázalo.',
+  );
+  assert.equal(
+    savePrescriptionFailureMessage(error, []),
+    'Un medicamento de la receta está agotado: quítalo o reemplázalo.',
+  );
+});

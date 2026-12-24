@@ -108,9 +108,18 @@ export function WaitlistSection({
         </ol>
       )}
       {remove.isError && (
-        <p role="alert" className="text-red-700">
-          {removeWaitlistFailureMessage(remove.error)}
-        </p>
+        <div role="alert" className="flex flex-wrap items-center gap-2">
+          <p className="text-red-700">
+            {removeWaitlistFailureMessage(remove.error)}
+          </p>
+          <button
+            type="button"
+            onClick={() => remove.reset()}
+            className="rounded border px-2 py-0.5"
+          >
+            Entendido
+          </button>
+        </div>
       )}
       {adding ? (
         <div className="flex flex-col gap-3 rounded border p-3">

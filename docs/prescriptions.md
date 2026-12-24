@@ -44,7 +44,7 @@ The "Farmacia" page lists the depleted medications ("Medicamentos agotados").
 
 Prescribing reserves stock in the same transaction. Batch stock is not moved: that happens at dispensing.
 
-Each item reserves the smaller of its quantity and the free stock of its medication. A medication is depleted when no batch that has not expired has a unit of it: a new prescription naming it is refused and nothing is stored. Free stock is the units in batches that have not expired, minus what `ISSUED` prescriptions already hold reserved. A partial shortage, or stock that is all reserved, never refuses the prescription: the item keeps what could be reserved, and stock that arrives later is not reserved for it.
+Each item reserves the smaller of its quantity and the free stock of its medication. A medication is depleted when no batch that has not expired has a unit of it: a new prescription naming it is refused and nothing is stored. The list of depleted medications counts a batch whose date is not stored at UTC midnight as no stock; prescribing and dispensing reject it. Free stock is the units in batches that have not expired, minus what `ISSUED` prescriptions already hold reserved. A partial shortage, or stock that is all reserved, never refuses the prescription: the item keeps what could be reserved, and stock that arrives later is not reserved for it.
 
 Every item carries `deliveredQuantity`, `reservedQuantity` and `unreservedQuantity`: what is still to be delivered and has no stock reserved (0 once the prescription is no longer `ISSUED`).
 
@@ -64,7 +64,7 @@ The plan's `StockDepleted` alert is that list, computed from the batches when it
 
 A delivery takes the units from the batches that expire first and may be a part of what is pending. When every item is complete the prescription becomes `DISPENSED` and the `PrescriptionDispensed` event is stored (`docs/prescription-dispensed-events.md`). `dispensedById` records who delivered; deliveries made before it, and the seed's, have none.
 
-The client chooses `eventId`: sending the same delivery again answers without delivering twice. A lock in Redis keeps one delivery of a prescription at a time.
+The client chooses `eventId`: sending the same delivery again answers without delivering twice, in any letter case. A lock in Redis keeps one delivery of a prescription at a time.
 
 | Refusal                                                                    | Answer                               |
 | -------------------------------------------------------------------------- | ------------------------------------ |
@@ -78,7 +78,7 @@ The client chooses `eventId`: sending the same delivery again answers without de
 | `eventId` was used for a different delivery                                | 409 `DISPENSING_EVENT_MISMATCH`      |
 | Another delivery of the prescription is in progress                        | 409 `DISPENSING_IN_PROGRESS`         |
 | The stored history is inconsistent, or stock changed under the delivery    | 409 `DISPENSING_FAILED`              |
-| The lock service is down                                                   | 503 `DISPENSING_SERVICE_UNAVAILABLE` |
+| The lock service is down, or the stock stayed locked too long              | 503 `DISPENSING_SERVICE_UNAVAILABLE` |
 | The patient is passive (a repeated delivery made before is still answered) | 409 `PATIENT_PASSIVE`                |
 
 ## Cancelling

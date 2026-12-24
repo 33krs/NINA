@@ -466,8 +466,9 @@ list would otherwise expose their patient ids. Any other query parameter answers
 `professionalId`, with a foreign key. Any active account is one, whatever its
 role. `POST /appointments` and `POST /waitlist` answer 404
 `PROFESSIONAL_NOT_FOUND` for a missing or inactive account; a `professionalId`
-that is not a UUID answers 400 `VALIDATION_FAILED`, on reads too. What an account
-booked before being deactivated stays. The migration
+that is not shaped like a UUID (any version) answers 400 `VALIDATION_FAILED`, on
+reads too. What an account booked before being deactivated stays, but
+`POST /encounters` answers 404 `PROFESSIONAL_NOT_FOUND` for its appointments. The migration
 `20261227120000_professional_account` stops when a row names no account and
 changes nothing: point those rows to an account (a data decision), run
 `prisma migrate resolve --rolled-back 20261227120000_professional_account` and
