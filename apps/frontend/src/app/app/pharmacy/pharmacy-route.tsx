@@ -3,6 +3,7 @@
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { PHARMACY_VIEWS, pharmacyViewFromSearch } from '@/lib/pharmacy';
+import { ReceptionsView } from './receptions-view';
 import { StockView } from './stock-view';
 
 export function PharmacyRoute() {
@@ -34,6 +35,7 @@ function Route() {
         </ul>
       </nav>
       {view === 'stock' && <StockView />}
+      {view === 'receptions' && <ReceptionsView />}
     </section>
   );
 }

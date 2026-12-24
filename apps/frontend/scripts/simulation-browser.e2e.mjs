@@ -387,6 +387,10 @@ try {
             const rivalBody = JSON.stringify({ teethStates: rival, expectedVersion: JSON.parse(String(init.body)).expectedVersion });
             return original.call(this, input, { ...init, body: rivalBody }).then(() => original.call(this, input, init));
           }
+          if (window.__loseAnswer && method === 'POST' && url.split('?')[0].endsWith(window.__loseAnswer)) {
+            window.__loseAnswer = null;
+            return original.call(this, input, init).then(() => { throw new TypeError('Answer lost for the proof'); });
+          }
           if (window.__holdEncounterPost && method === 'POST' && url.split('?')[0].endsWith('/encounters'))
             return new Promise((resolve) => setTimeout(resolve, 2500)).then(() => original.call(this, input, init));
           return original.call(this, input, init);
@@ -2446,6 +2450,86 @@ try {
       ),
       'the reservation read again after reloading the agenda',
     );
+    // The pharmacy: a student receives stock, loses the answer, sends it again
+    // without receiving twice, and finds the lot in the stock.
+    browserStage = 'pharmacy';
+    const chooseOption = async (name, label) => {
+      const value = await evalInPage(
+        `[...(document.querySelector('[name="${name}"]')?.options ?? [])].find((option) => option.textContent.includes(${JSON.stringify(label)}))?.value ?? ''`,
+      );
+      return value !== '' && fill(name, value);
+    };
+    await dev.call('Page.navigate', { url: `${origin}/app/pharmacy` }, id);
+    await until(
+      settled(
+        async () =>
+          (await text('Stock por artículo')) && (await text('E2E-LOT')),
+      ),
+      'the stock of the pharmacy',
+    );
+    await clickLink('Recepciones');
+    await until(
+      settled(() => text('Todavía no hay recepciones.')),
+      'the empty list of receptions',
+    );
+    await click('Nueva recepción');
+    await until(
+      settled(() => chooseOption('warehouseId', 'Bodega de farmacia')),
+      'the warehouses of the reception form',
+    );
+    await fill('originName', 'Proveedor de práctica');
+    await fill('documentNumber', 'F-E2E-1');
+    await until(
+      settled(() => chooseOption('medicationId-0', 'Paracetamol 500 mg')),
+      'the articles of the reception form',
+    );
+    await fill('lotNumber-0', 'E2E-RECIBIDO');
+    await fill('expirationDate-0', '2099-12-31');
+    await fill('quantity-0', '7');
+    await fill('unitPrice-0', '150');
+    await click('Revisar recepción');
+    await until(
+      settled(
+        async () =>
+          (await text('Revisa antes de confirmar')) &&
+          (await text('31-12-2099')) &&
+          (await text('$1.050')),
+      ),
+      'the reception to confirm',
+    );
+    await evalInPage("window.__loseAnswer = '/receptions'");
+    await click('Confirmar recepción');
+    await until(
+      settled(() =>
+        text('No se pudo confirmar si la recepción quedó registrada.'),
+      ),
+      'the unconfirmed reception',
+    );
+    await click('Confirmar recepción');
+    await until(
+      settled(
+        async () =>
+          (await text('Recepción N.º 1 registrada.')) &&
+          (await text('Factura F-E2E-1')) &&
+          (await text('$1.050')),
+      ),
+      'the reception registered once',
+    );
+    await click('Ver');
+    await until(
+      settled(() => text('Origen: Institución, Proveedor de práctica')),
+      'the opened reception',
+    );
+    await clickLink('Stock');
+    await until(
+      settled(() => text('E2E-RECIBIDO')),
+      'the received lot in the stock',
+    );
+    const received = await evalInPage(
+      "JSON.stringify([...document.querySelectorAll('tr')].filter((row) => row.textContent.includes('E2E-RECIBIDO')).map((row) => row.children[3].textContent))",
+    );
+    if (received !== '["7"]')
+      throw new Error(`The stock was not received exactly once: ${received}`);
     if (
       !(await sessionCookies()).some(
         (cookie) => cookie.httpOnly && cookie.secure,

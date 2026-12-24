@@ -1,5 +1,7 @@
 /** The pharmacy screens (docs/pharmacy-inventory.md). */
 
+import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
+
 export type PharmacyView = 'stock' | 'receptions' | 'catalog';
 
 /**
@@ -104,4 +106,284 @@ export function lotStatus({
   if (!warehouse.isActive) return 'Bodega inactiva';
   if (warehouse.storageOnly) return 'Bodega de almacenamiento';
   return 'No entregable';
+}
+
+export const RECEPTIONS_PATH = '/receptions';
+export const WAREHOUSES_PATH = '/warehouses';
+export const ARTICLES_PATH = '/articles';
+
+export const receptionsPath = (page: number) =>
+  `${RECEPTIONS_PATH}?page=${page}`;
+export const receptionPath = (id: string) =>
+  `${RECEPTIONS_PATH}/${encodeURIComponent(id)}`;
+
+export interface Article {
+  id: string;
+  code: string;
+  name: string;
+  activePrinciple: string | null;
+  kind: ArticleKind;
+  isActive: boolean;
+}
+
+/** The limits of the API (docs/pharmacy-inventory.md). */
+export const MAX_RECEPTION_LINES = 50;
+const MAX_LINE_QUANTITY = 1_000_000;
+const MAX_UNIT_PRICE = 10_000_000;
+
+export type OriginType = 'INSTITUTION' | 'PATIENT_RETURN' | 'OTHER';
+export type DocumentType = 'INVOICE' | 'DISPATCH_GUIDE' | 'RECEIPT' | 'NONE';
+export type ReceptionReason =
+  'PURCHASE' | 'DONATION' | 'RETURN' | 'LOAN' | 'OTHER';
+
+export const ORIGIN_TYPES: readonly (readonly [OriginType, string])[] = [
+  ['INSTITUTION', 'Institución'],
+  ['PATIENT_RETURN', 'Devolución de paciente'],
+  ['OTHER', 'Otro'],
+];
+export const DOCUMENT_TYPES: readonly (readonly [DocumentType, string])[] = [
+  ['INVOICE', 'Factura'],
+  ['DISPATCH_GUIDE', 'Guía de despacho'],
+  ['RECEIPT', 'Boleta'],
+  ['NONE', 'Sin documento'],
+];
+export const RECEPTION_REASONS: readonly (readonly [
+  ReceptionReason,
+  string,
+])[] = [
+  ['PURCHASE', 'Compra'],
+  ['DONATION', 'Donación'],
+  ['RETURN', 'Devolución'],
+  ['LOAN', 'Préstamo'],
+  ['OTHER', 'Otro'],
+];
+
+/** The Spanish name of a key of one of the lists above; an unknown key is kept. */
+export const optionLabel = (
+  options: readonly (readonly [string, string])[],
+  key: string,
+) => options.find(([value]) => value === key)?.[1] ?? key;
+
+export interface ReceptionSummary {
+  id: string;
+  number: number;
+  createdAt: string;
+  warehouse: { id: string; code: string; name: string };
+  originName: string;
+  documentType: DocumentType;
+  documentNumber: string | null;
+  reason: ReceptionReason;
+  lineCount: number;
+  totalPrice: number;
+}
+
+export interface Reception extends Omit<ReceptionSummary, 'lineCount'> {
+  originType: OriginType;
+  originRut: string | null;
+  lines: {
+    id: string;
+    medication: { id: string; code: string; name: string; kind: ArticleKind };
+    lotNumber: string;
+    expirationDate: string;
+    quantity: number;
+    unitPrice: number;
+  }[];
+}
+
+/** One line of the form; quantity and price are the text typed. */
+export interface ReceptionLineDraft {
+  medicationId: string;
+  lotNumber: string;
+  expirationDate: string;
+  quantity: string;
+  unitPrice: string;
+}
+
+export interface ReceptionDraft {
+  warehouseId: string;
+  originType: OriginType;
+  originName: string;
+  originRut: string;
+  documentType: DocumentType;
+  documentNumber: string;
+  reason: ReceptionReason;
+  lines: ReceptionLineDraft[];
+}
+
+/** The body of POST /receptions, without the event id. */
+export interface ReceptionInput {
+  warehouseId: string;
+  originType: OriginType;
+  originName: string;
+  originRut?: string;
+  documentType: DocumentType;
+  documentNumber?: string;
+  reason: ReceptionReason;
+  lines: {
+    medicationId: string;
+    lotNumber: string;
+    expirationDate: string;
+    quantity: number;
+    unitPrice: number;
+  }[];
+}
+
+export const emptyReceptionLine = (): ReceptionLineDraft => ({
+  medicationId: '',
+  lotNumber: '',
+  expirationDate: '',
+  quantity: '',
+  unitPrice: '',
+});
+
+export const emptyReceptionDraft = (): ReceptionDraft => ({
+  warehouseId: '',
+  originType: 'INSTITUTION',
+  originName: '',
+  originRut: '',
+  documentType: 'INVOICE',
+  documentNumber: '',
+  reason: 'PURCHASE',
+  lines: [emptyReceptionLine()],
+});
+
+function isDay(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const instant = new Date(`${value}T00:00:00Z`);
+  return (
+    !Number.isNaN(instant.getTime()) && instant.toISOString().startsWith(value)
+  );
+}
+
+/** The whole number written in `text`, if it is one within the limits. */
+function wholeNumber(text: string, min: number, max: number): number | null {
+  const trimmed = text.trim();
+  const value = Number(trimmed);
+  return /^\d+$/.test(trimmed) && value >= min && value <= max ? value : null;
+}
+
+/** The body to send, or the first thing to correct. `today` is YYYY-MM-DD. */
+export function receptionInput(
+  draft: ReceptionDraft,
+  today: string,
+): { ok: true; input: ReceptionInput } | { ok: false; error: string } {
+  const fail = (error: string) => ({ ok: false as const, error });
+  const originName = draft.originName.trim();
+  const originRut = draft.originRut.trim();
+  const documentNumber = draft.documentNumber.trim();
+  if (!draft.warehouseId) return fail('Elige la bodega.');
+  if (!originName) return fail('Escribe el origen.');
+  if (originName.length > 120)
+    return fail('El origen admite hasta 120 caracteres.');
+  if (originRut.length > 20) return fail('El RUT admite hasta 20 caracteres.');
+  if (draft.documentType !== 'NONE') {
+    if (!documentNumber) return fail('Escribe el número del documento.');
+    if (documentNumber.length > 30)
+      return fail('El número del documento admite hasta 30 caracteres.');
+  }
+  if (draft.lines.length === 0) return fail('Agrega al menos un artículo.');
+  if (draft.lines.length > MAX_RECEPTION_LINES)
+    return fail(`Una recepción admite hasta ${MAX_RECEPTION_LINES} artículos.`);
+
+  const lines: ReceptionInput['lines'] = [];
+  for (const [index, line] of draft.lines.entries()) {
+    const position = `Artículo ${index + 1}`;
+    const lotNumber = line.lotNumber.trim();
+    const { medicationId, expirationDate } = line;
+    if (!medicationId) return fail(`${position}: elige un artículo.`);
+    if (!lotNumber) return fail(`${position}: escribe el lote.`);
+    if (lotNumber.length > 40)
+      return fail(`${position}: el lote admite hasta 40 caracteres.`);
+    if (!isDay(expirationDate))
+      return fail(`${position}: escribe la fecha de vencimiento.`);
+    if (expirationDate < today)
+      return fail(`${position}: el lote ya está vencido.`);
+    const quantity = wholeNumber(line.quantity, 1, MAX_LINE_QUANTITY);
+    if (quantity === null)
+      return fail(
+        `${position}: la cantidad es un número entero de 1 a ${MAX_LINE_QUANTITY}.`,
+      );
+    const unitPrice = wholeNumber(line.unitPrice, 0, MAX_UNIT_PRICE);
+    if (unitPrice === null)
+      return fail(
+        `${position}: el precio unitario es un número entero de 0 a ${MAX_UNIT_PRICE}.`,
+      );
+    if (
+      lines.some(
+        (other) =>
+          other.medicationId === medicationId &&
+          other.lotNumber === lotNumber &&
+          other.expirationDate === expirationDate,
+      )
+    )
+      return fail(
+        `${position}: ese artículo ya está con el mismo lote y vencimiento.`,
+      );
+    lines.push({
+      medicationId,
+      lotNumber,
+      expirationDate,
+      quantity,
+      unitPrice,
+    });
+  }
+  return {
+    ok: true,
+    input: {
+      warehouseId: draft.warehouseId,
+      originType: draft.originType,
+      originName,
+      ...(originRut ? { originRut } : {}),
+      documentType: draft.documentType,
+      ...(draft.documentType !== 'NONE' ? { documentNumber } : {}),
+      reason: draft.reason,
+      lines,
+    },
+  };
+}
+
+/**
+ * The event of a reception. Sending the same data again repeats it, so a
+ * reception whose answer was lost is not received twice.
+ */
+export function receptionEventId(
+  sent: Map<string, string>,
+  input: ReceptionInput,
+  create: () => string,
+): string {
+  const key = JSON.stringify(input);
+  const eventId = sent.get(key) ?? create();
+  sent.set(key, eventId);
+  return eventId;
+}
+
+const PESOS = new Intl.NumberFormat('es-CL', {
+  style: 'currency',
+  currency: 'CLP',
+});
+
+export const formatPesos = (amount: number) => PESOS.format(amount);
+
+export const receptionTotal = (
+  lines: readonly { quantity: number; unitPrice: number }[],
+) => lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
+
+export const documentText = (type: DocumentType, number: string | null) =>
+  [optionLabel(DOCUMENT_TYPES, type), type === 'NONE' ? null : number]
+    .filter(Boolean)
+    .join(' ');
+
+/** What to tell the user when a reception is not registered. */
+export function receptionFailureMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === 'RECEPTION_STOCK_LIMIT')
+      return 'Un lote superaría el máximo de unidades.';
+    if (error.code === 'RECEPTION_EVENT_MISMATCH')
+      return 'Ya se registró otra recepción con este envío. Revisa la lista.';
+    if (error.status === 400)
+      return 'Revisa los datos: la bodega y los artículos deben seguir activos.';
+  }
+  if (error instanceof SubmissionUnconfirmedError)
+    return 'No se pudo confirmar si la recepción quedó registrada. Puedes confirmarla de nuevo sin cambiar los datos: no se recibirá dos veces.';
+  return 'No se pudo registrar la recepción. Inténtalo de nuevo.';
 }
