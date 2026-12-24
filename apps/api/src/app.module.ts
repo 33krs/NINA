@@ -16,6 +16,7 @@ import { HealthControlsModule } from './modules/health-controls/health-controls.
 import { PrescriptionsModule } from './modules/prescriptions/prescriptions.module';
 import { ArticlesModule } from './modules/articles/articles.module';
 import { ReceptionsModule } from './modules/receptions/receptions.module';
+import { StockModule } from './modules/stock/stock.module';
 import { WarehousesModule } from './modules/warehouses/warehouses.module';
 import { HealthProblemsModule } from './modules/health-problems/health-problems.module';
 import { SupervisionCalendarModule } from './modules/supervision-calendar/supervision-calendar.module';
@@ -46,6 +47,7 @@ import {
     WarehousesModule,
     ArticlesModule,
     ReceptionsModule,
+    StockModule,
     HealthProblemsModule,
     SupervisionCalendarModule,
   ],
