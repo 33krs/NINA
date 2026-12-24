@@ -1748,7 +1748,7 @@ not evidence of zero delivery or permission to dispense again.
 
 Foreign keys and the pure balance helper do not enforce cross-record medication
 matching, concurrent delivery limits, stock decreases or status transitions.
-The internal service below owns those rules; Redis integration remains pending.
+The internal service below owns those rules.
 The ledger itself adds no endpoint, operator identity or RabbitMQ flow.
 
 ### Internal transactional dispensing
@@ -1775,11 +1775,9 @@ returns recorded allocations without writes. Reusing an event ID for a different
 prescription, item or quantity rejects; a concurrent global ID collision escapes
 the transaction without blind retry. No historical balance snapshot is invented.
 Mock tests verify orchestration and failure propagation, not PostgreSQL rollback
-or concurrency. See the isolated database proof below. Redis runtime proof,
-module registration and HTTP endpoints remain pending; neither service is yet
-exposed by the application.
+or concurrency. See the isolated database proof below.
 
-### Internal Redis admission facade (not registered)
+### Redis admission facade
 
 `LockedPharmacyDispensingService` validates the request before Redis, then acquires
 a prescription-scoped lease with a fresh owner UUID per attempt (not the event
@@ -1793,9 +1791,9 @@ bounded 1.5-second sockets/commands and `SET NX PX` with a ten-second lease. Its
 explicit-URL factory reads no environment and never connects eagerly. Finally
 release uses owner-checked Lua; an expired predecessor cannot delete a successor's
 lease, and release failure logs only a fixed warning without masking the outcome.
-Shutdown destroys only its opened client. Module/configuration/API registration
-and actual Redis runtime proof remain pending. Dependency-double tests are not
-live Redis evidence. PostgreSQL row locks, stock checks and event uniqueness remain
+Shutdown destroys only its opened client. `PrescriptionsModule` registers both
+for the dispensing endpoint, with `REDIS_URL` or the local default.
+Dependency-double tests are not live Redis evidence. PostgreSQL row locks, stock checks and event uniqueness remain
 the correctness authority if a transaction outlives its Redis lease.
 
 ### Redis proof guard foundation (unwired)

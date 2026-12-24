@@ -228,4 +228,88 @@ suite('dispensing to a patient against a real database', () => {
     );
     locked = false;
   });
+
+  // The lock double always grants here, so only the database serializes.
+  it('never over-delivers when deliveries of one item run together', async () => {
+    const target = await prescribed(10, 25);
+
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, () => deliver(target, 4)),
+    );
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(2);
+    for (const result of results)
+      if (result.status === 'rejected')
+        expect(result.reason).toMatchObject(
+          refusal(409, 'DISPENSING_EXCEEDS_PENDING'),
+        );
+    expect(await stockOf(target.medicationId)).toBe(17);
+  });
+
+  it('never takes shared stock below zero from two prescriptions', async () => {
+    const first = await prescribed(5, 7);
+    const owner = await patient();
+    const other = await prisma.prescription.create({
+      data: {
+        patientId: owner,
+        date: new Date(),
+        status: 'ISSUED',
+        items: { create: { medicationId: first.medicationId, quantity: 5 } },
+      },
+      include: { items: true },
+    });
+    const second = {
+      ...first,
+      patientId: owner,
+      prescriptionId: other.id,
+      itemId: other.items[0].id,
+    };
+
+    const results = await Promise.allSettled([
+      deliver(first, 5),
+      deliver(second, 5),
+    ]);
+
+    expect(results.map((r) => r.status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+    expect(results.find((r) => r.status === 'rejected')).toMatchObject({
+      reason: refusal(409, 'INSUFFICIENT_STOCK'),
+    });
+    expect(await stockOf(first.medicationId)).toBe(2);
+  });
+
+  it('answers a replay after the prescription or patient changed', async () => {
+    const complete = await prescribed(4, 10);
+    const cancelled = await prescribed(10, 10);
+    const completeEvent = randomUUID();
+    const cancelledEvent = randomUUID();
+    await deliver(complete, 4, completeEvent);
+    await deliver(cancelled, 3, cancelledEvent);
+    await prisma.patient.update({
+      where: { id: complete.patientId },
+      data: { status: 'PASSIVE', statusChangedAt: new Date() },
+    });
+    await prisma.prescription.update({
+      where: { id: cancelled.prescriptionId },
+      data: {
+        status: 'CANCELLED',
+        cancelledAt: new Date(),
+        cancelledById: actorId,
+      },
+    });
+
+    await expect(deliver(complete, 4, completeEvent)).resolves.toMatchObject({
+      status: 'DISPENSED',
+    });
+    await expect(deliver(cancelled, 3, cancelledEvent)).resolves.toMatchObject({
+      status: 'CANCELLED',
+    });
+    expect(await stockOf(complete.medicationId)).toBe(6);
+    expect(await stockOf(cancelled.medicationId)).toBe(7);
+    await expect(
+      deliver(await prescribed(10, 10), 3, cancelledEvent),
+    ).rejects.toMatchObject(refusal(409, 'DISPENSING_EVENT_MISMATCH'));
+  });
 });
