@@ -89,3 +89,15 @@ Each entry has the `article` (`id`, `code`, `name`, `kind`, `isActive`), its `ba
 Each batch has `id`, `warehouse` (`id`, `code`, `name`, `isActive`, `storageOnly`), `lotNumber`, `expirationDate` (`YYYY-MM-DD`), `stock`, `expired` (its day is before today on the Chile clock) and `dispensable` (whether its units count in `eligible`). A batch stored with an expiry that is not a calendar day (only SQL can write one) is shown and is not dispensable.
 
 Listed are the active articles, with or without stock, and an inactive one while it has stock or units reserved. Emptied lots are left out. Articles are ordered by name and then code; their batches by warehouse name, expiry and lot. Stock and reservations are read from one snapshot, so a delivery in between is never seen by half. The list is not paginated, like `/articles`.
+
+## Screens
+
+The "Farmacia" page (`/app/pharmacy`) has three views, chosen in the query (`?view=`) because the API serves only listed pages. Every clinical role can open them.
+
+| View               | Address                         | Does                                                                                                                  |
+| ------------------ | ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Stock              | `/app/pharmacy`                 | The depleted medications, and the stock of every article by warehouse and lot, with a search by name or code          |
+| Recepciones        | `/app/pharmacy?view=receptions` | Lists and opens receptions, and registers one: general data, article lines, then a summary to confirm                 |
+| Catálogo y bodegas | `/app/pharmacy?view=catalog`    | Lists articles and warehouses. `ADMIN` and `INSTRUCTOR` also create, edit and deactivate them; a `STUDENT` only reads |
+
+The reception form repeats the `eventId` when the same data is sent again, so a reception whose answer was lost is not received twice. Closing the form keeps it. Changing view or reloading loads the page again and forgets it, so check the list before sending that reception again.

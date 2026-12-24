@@ -63,6 +63,16 @@ export const queryKeys = {
     catalog: () => ['medications'] as const,
     depleted: () => ['medications', 'depleted'] as const,
   },
+  pharmacy: {
+    stock: () => ['pharmacy', 'stock'] as const,
+    receptions: {
+      all: ['pharmacy', 'receptions'] as const,
+      list: (page: number) => ['pharmacy', 'receptions', 'list', page] as const,
+      detail: (id: string) => ['pharmacy', 'receptions', 'detail', id] as const,
+    },
+    warehouses: () => ['pharmacy', 'warehouses'] as const,
+    articles: () => ['pharmacy', 'articles'] as const,
+  },
   diagnoses: {
     /** One search of the catalog: the same for every patient, so it is not under a patient. */
     search: (search: string) => ['diagnoses', search] as const,

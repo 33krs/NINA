@@ -18,6 +18,11 @@ async function createSimulationFixtures(hashPassword) {
       id: professionalId,
       username: `pro-${randomBytes(12).toString('hex')}`,
     },
+    // Signs in last, to change the pharmacy catalog; same password.
+    instructor: {
+      id: randomUUID(),
+      username: `ins-${randomBytes(12).toString('hex')}`,
+    },
     family: {
       id: randomUUID(),
       code: `synthetic-family-${randomUUID()}`,
@@ -67,6 +72,7 @@ async function createSimulationFixtures(hashPassword) {
 function fixtureSql({
   user,
   professional,
+  instructor,
   patient,
   family,
   appointment,
@@ -81,6 +87,8 @@ function fixtureSql({
     !uuid.test(user.id) ||
     !uuid.test(professional.id) ||
     !/^pro-[0-9a-f]{24}$/.test(professional.username) ||
+    !uuid.test(instructor.id) ||
+    !/^ins-[0-9a-f]{24}$/.test(instructor.username) ||
     !uuid.test(patient.id) ||
     !uuid.test(family.id) ||
     !/^synthetic-family-[0-9a-f-]{36}$/.test(family.code) ||
@@ -123,7 +131,7 @@ function fixtureSql({
     patient.dateOfBirth.toISOString() !== '2000-01-01T00:00:00.000Z'
   )
     throw new Error('Invalid synthetic fixtures');
-  return `BEGIN; INSERT INTO "User" ("id", "username", "passwordHash", "role", "updatedAt") VALUES ('${user.id}', '${user.username}', '${user.passwordHash}', 'STUDENT', NOW()), ('${professional.id}', '${professional.username}', '${user.passwordHash}', 'STUDENT', NOW()); INSERT INTO "Family" ("id", "code", "address", "socialRiskLevel", "isSimulated") VALUES ('${family.id}', '${family.code}', 'Synthetic Street 1', 2, true); INSERT INTO "Patient" ("id", "rut", "firstName", "lastName", "dateOfBirth", "isSimulated", "familyId", "updatedAt") VALUES ('${patient.id}', '${patient.rut}', 'Synthetic', 'Patient', '2000-01-01', true, '${family.id}', NOW()); INSERT INTO "Appointment" ("id", "patientId", "professionalId", "startTime", "endTime", "status") VALUES ('${appointment.id}', '${patient.id}', '${professional.id}', '2026-03-02T14:00:00.000Z', '2026-03-02T14:30:00.000Z', 'CONFIRMED'), ('${cancelledAppointment.id}', '${patient.id}', '${professional.id}', '2026-03-01T14:00:00.000Z', '2026-03-01T14:30:00.000Z', 'CANCELLED'), ('${openAppointments[0].id}', '${patient.id}', '${professional.id}', '2026-02-02T14:00:00.000Z', '2026-02-02T14:30:00.000Z', 'CONFIRMED'), ('${openAppointments[1].id}', '${patient.id}', '${professional.id}', '2026-02-01T14:00:00.000Z', '2026-02-01T14:30:00.000Z', 'CONFIRMED'); INSERT INTO "Patient" ("id", "rut", "firstName", "lastName", "dateOfBirth", "isSimulated", "updatedAt") SELECT gen_random_uuid()::text, 'zeta-seed-' || lpad(n::text, 2, '0'), 'Seed ' || lpad(n::text, 2, '0'), 'Zeta', '2000-01-01', true, NOW() FROM generate_series(1, 20) AS n; INSERT INTO "SimulatedImmunization" ("id", "patientId", "vaccineCode", "dateAdministered") SELECT gen_random_uuid()::text, '${patient.id}', 'SEED-' || lpad(n::text, 2, '0'), '2025-01-' || lpad(n::text, 2, '0') FROM generate_series(1, 20) AS n; INSERT INTO "Medication" ("id", "code", "name", "activePrinciple") VALUES (gen_random_uuid()::text, 'E2E-PARACETAMOL', 'Paracetamol 500 mg (práctica)', 'Paracetamol'); INSERT INTO "Batch" ("id", "medicationId", "lotNumber", "expirationDate", "stock") SELECT gen_random_uuid()::text, "id", 'E2E-LOT', '2099-01-01', 20 FROM "Medication" WHERE "code" = 'E2E-PARACETAMOL'; INSERT INTO "Medication" ("id", "code", "name", "activePrinciple") VALUES (gen_random_uuid()::text, 'E2E-DEPLETED', 'Ibuprofeno agotado (práctica)', 'Ibuprofeno'); COMMIT;`;
+  return `BEGIN; INSERT INTO "User" ("id", "username", "passwordHash", "role", "updatedAt") VALUES ('${user.id}', '${user.username}', '${user.passwordHash}', 'STUDENT', NOW()), ('${professional.id}', '${professional.username}', '${user.passwordHash}', 'STUDENT', NOW()), ('${instructor.id}', '${instructor.username}', '${user.passwordHash}', 'INSTRUCTOR', NOW()); INSERT INTO "Family" ("id", "code", "address", "socialRiskLevel", "isSimulated") VALUES ('${family.id}', '${family.code}', 'Synthetic Street 1', 2, true); INSERT INTO "Patient" ("id", "rut", "firstName", "lastName", "dateOfBirth", "isSimulated", "familyId", "updatedAt") VALUES ('${patient.id}', '${patient.rut}', 'Synthetic', 'Patient', '2000-01-01', true, '${family.id}', NOW()); INSERT INTO "Appointment" ("id", "patientId", "professionalId", "startTime", "endTime", "status") VALUES ('${appointment.id}', '${patient.id}', '${professional.id}', '2026-03-02T14:00:00.000Z', '2026-03-02T14:30:00.000Z', 'CONFIRMED'), ('${cancelledAppointment.id}', '${patient.id}', '${professional.id}', '2026-03-01T14:00:00.000Z', '2026-03-01T14:30:00.000Z', 'CANCELLED'), ('${openAppointments[0].id}', '${patient.id}', '${professional.id}', '2026-02-02T14:00:00.000Z', '2026-02-02T14:30:00.000Z', 'CONFIRMED'), ('${openAppointments[1].id}', '${patient.id}', '${professional.id}', '2026-02-01T14:00:00.000Z', '2026-02-01T14:30:00.000Z', 'CONFIRMED'); INSERT INTO "Patient" ("id", "rut", "firstName", "lastName", "dateOfBirth", "isSimulated", "updatedAt") SELECT gen_random_uuid()::text, 'zeta-seed-' || lpad(n::text, 2, '0'), 'Seed ' || lpad(n::text, 2, '0'), 'Zeta', '2000-01-01', true, NOW() FROM generate_series(1, 20) AS n; INSERT INTO "SimulatedImmunization" ("id", "patientId", "vaccineCode", "dateAdministered") SELECT gen_random_uuid()::text, '${patient.id}', 'SEED-' || lpad(n::text, 2, '0'), '2025-01-' || lpad(n::text, 2, '0') FROM generate_series(1, 20) AS n; INSERT INTO "Medication" ("id", "code", "name", "activePrinciple") VALUES (gen_random_uuid()::text, 'E2E-PARACETAMOL', 'Paracetamol 500 mg (práctica)', 'Paracetamol'); INSERT INTO "Batch" ("id", "medicationId", "lotNumber", "expirationDate", "stock") SELECT gen_random_uuid()::text, "id", 'E2E-LOT', '2099-01-01', 20 FROM "Medication" WHERE "code" = 'E2E-PARACETAMOL'; INSERT INTO "Medication" ("id", "code", "name", "activePrinciple") VALUES (gen_random_uuid()::text, 'E2E-DEPLETED', 'Ibuprofeno agotado (práctica)', 'Ibuprofeno'); COMMIT;`;
 }
 
 module.exports = { createSimulationFixtures, fixtureSql };

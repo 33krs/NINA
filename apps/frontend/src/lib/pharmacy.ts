@@ -1,0 +1,559 @@
+/** The pharmacy screens (docs/pharmacy-inventory.md). */
+
+import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
+
+export type PharmacyView = 'stock' | 'receptions' | 'catalog';
+
+/**
+ * The API serves only the listed HTML pages, so the views travel in the query
+ * of the one pharmacy page, like the patient of /app/patients?id=.
+ */
+export const PHARMACY_VIEWS: readonly {
+  id: PharmacyView;
+  label: string;
+  href: string;
+}[] = [
+  { id: 'stock', label: 'Stock', href: '/app/pharmacy' },
+  {
+    id: 'receptions',
+    label: 'Recepciones',
+    href: '/app/pharmacy?view=receptions',
+  },
+  {
+    id: 'catalog',
+    label: 'Catálogo y bodegas',
+    href: '/app/pharmacy?view=catalog',
+  },
+];
+
+/** The view a `?view=` asks for; anything else is the stock. */
+export const pharmacyViewFromSearch = (raw: string | null): PharmacyView =>
+  raw === 'receptions' || raw === 'catalog' ? raw : 'stock';
+
+export const STOCK_PATH = '/stock';
+
+export type ArticleKind = 'MEDICATION' | 'SUPPLY';
+
+export const articleKindLabel = (kind: ArticleKind) =>
+  kind === 'SUPPLY' ? 'Insumo' : 'Medicamento';
+
+export interface Warehouse {
+  id: string;
+  code: string;
+  name: string;
+  isActive: boolean;
+  storageOnly: boolean;
+}
+
+export interface StockLot {
+  id: string;
+  warehouse: Warehouse;
+  lotNumber: string;
+  /** A calendar day, YYYY-MM-DD. */
+  expirationDate: string;
+  stock: number;
+  expired: boolean;
+  dispensable: boolean;
+}
+
+export interface StockEntry {
+  article: {
+    id: string;
+    code: string;
+    name: string;
+    kind: ArticleKind;
+    isActive: boolean;
+  };
+  total: number;
+  eligible: number;
+  reserved: number;
+  available: number;
+  batches: StockLot[];
+}
+
+/** A YYYY-MM-DD day as it is written in Chile; other text is returned as it came. */
+export function calendarDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : value;
+}
+
+const folded = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLocaleLowerCase('es');
+
+/** The entries whose article has the searched text in its name or code. */
+export function filterStock<
+  T extends { article: { name: string; code: string } },
+>(entries: readonly T[], query: string): T[] {
+  const wanted = folded(query.trim());
+  return entries.filter(({ article }) =>
+    [article.name, article.code].some((text) => folded(text).includes(wanted)),
+  );
+}
+
+/** Why the units of a lot cannot be delivered; nothing when they can. */
+export function lotStatus({
+  expired,
+  dispensable,
+  warehouse,
+}: Pick<StockLot, 'expired' | 'dispensable'> & {
+  warehouse: Pick<Warehouse, 'isActive' | 'storageOnly'>;
+}): string {
+  if (expired) return 'Vencido';
+  if (dispensable) return '';
+  if (!warehouse.isActive) return 'Bodega inactiva';
+  if (warehouse.storageOnly) return 'Bodega de almacenamiento';
+  return 'No entregable';
+}
+
+export const RECEPTIONS_PATH = '/receptions';
+export const WAREHOUSES_PATH = '/warehouses';
+export const ARTICLES_PATH = '/articles';
+
+export const receptionsPath = (page: number) =>
+  `${RECEPTIONS_PATH}?page=${page}`;
+export const receptionPath = (id: string) =>
+  `${RECEPTIONS_PATH}/${encodeURIComponent(id)}`;
+
+export interface Article {
+  id: string;
+  code: string;
+  name: string;
+  activePrinciple: string | null;
+  kind: ArticleKind;
+  isActive: boolean;
+}
+
+/** The limits of the API (docs/pharmacy-inventory.md). */
+export const MAX_RECEPTION_LINES = 50;
+const MAX_LINE_QUANTITY = 1_000_000;
+const MAX_UNIT_PRICE = 10_000_000;
+
+export type OriginType = 'INSTITUTION' | 'PATIENT_RETURN' | 'OTHER';
+export type DocumentType = 'INVOICE' | 'DISPATCH_GUIDE' | 'RECEIPT' | 'NONE';
+export type ReceptionReason =
+  'PURCHASE' | 'DONATION' | 'RETURN' | 'LOAN' | 'OTHER';
+
+export const ORIGIN_TYPES: readonly (readonly [OriginType, string])[] = [
+  ['INSTITUTION', 'Institución'],
+  ['PATIENT_RETURN', 'Devolución de paciente'],
+  ['OTHER', 'Otro'],
+];
+export const DOCUMENT_TYPES: readonly (readonly [DocumentType, string])[] = [
+  ['INVOICE', 'Factura'],
+  ['DISPATCH_GUIDE', 'Guía de despacho'],
+  ['RECEIPT', 'Boleta'],
+  ['NONE', 'Sin documento'],
+];
+export const RECEPTION_REASONS: readonly (readonly [
+  ReceptionReason,
+  string,
+])[] = [
+  ['PURCHASE', 'Compra'],
+  ['DONATION', 'Donación'],
+  ['RETURN', 'Devolución'],
+  ['LOAN', 'Préstamo'],
+  ['OTHER', 'Otro'],
+];
+
+/** The Spanish name of a key of one of the lists above; an unknown key is kept. */
+export const optionLabel = (
+  options: readonly (readonly [string, string])[],
+  key: string,
+) => options.find(([value]) => value === key)?.[1] ?? key;
+
+export interface ReceptionSummary {
+  id: string;
+  number: number;
+  createdAt: string;
+  warehouse: { id: string; code: string; name: string };
+  originName: string;
+  documentType: DocumentType;
+  documentNumber: string | null;
+  reason: ReceptionReason;
+  lineCount: number;
+  totalPrice: number;
+}
+
+export interface Reception extends Omit<ReceptionSummary, 'lineCount'> {
+  originType: OriginType;
+  originRut: string | null;
+  lines: {
+    id: string;
+    medication: { id: string; code: string; name: string; kind: ArticleKind };
+    lotNumber: string;
+    expirationDate: string;
+    quantity: number;
+    unitPrice: number;
+  }[];
+}
+
+/** One line of the form; quantity and price are the text typed. */
+export interface ReceptionLineDraft {
+  medicationId: string;
+  lotNumber: string;
+  expirationDate: string;
+  quantity: string;
+  unitPrice: string;
+}
+
+export interface ReceptionDraft {
+  warehouseId: string;
+  originType: OriginType;
+  originName: string;
+  originRut: string;
+  documentType: DocumentType;
+  documentNumber: string;
+  reason: ReceptionReason;
+  lines: ReceptionLineDraft[];
+}
+
+/** The body of POST /receptions, without the event id. */
+export interface ReceptionInput {
+  warehouseId: string;
+  originType: OriginType;
+  originName: string;
+  originRut?: string;
+  documentType: DocumentType;
+  documentNumber?: string;
+  reason: ReceptionReason;
+  lines: {
+    medicationId: string;
+    lotNumber: string;
+    expirationDate: string;
+    quantity: number;
+    unitPrice: number;
+  }[];
+}
+
+export const emptyReceptionLine = (): ReceptionLineDraft => ({
+  medicationId: '',
+  lotNumber: '',
+  expirationDate: '',
+  quantity: '',
+  unitPrice: '',
+});
+
+export const emptyReceptionDraft = (): ReceptionDraft => ({
+  warehouseId: '',
+  originType: 'INSTITUTION',
+  originName: '',
+  originRut: '',
+  documentType: 'INVOICE',
+  documentNumber: '',
+  reason: 'PURCHASE',
+  lines: [emptyReceptionLine()],
+});
+
+function isDay(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const instant = new Date(`${value}T00:00:00Z`);
+  return (
+    !Number.isNaN(instant.getTime()) && instant.toISOString().startsWith(value)
+  );
+}
+
+/** The whole number written in `text`, if it is one within the limits. */
+function wholeNumber(text: string, min: number, max: number): number | null {
+  const trimmed = text.trim();
+  const value = Number(trimmed);
+  return /^\d+$/.test(trimmed) && value >= min && value <= max ? value : null;
+}
+
+/** The body to send, or the first thing to correct. `today` is YYYY-MM-DD. */
+export function receptionInput(
+  draft: ReceptionDraft,
+  today: string,
+): { ok: true; input: ReceptionInput } | { ok: false; error: string } {
+  const fail = (error: string) => ({ ok: false as const, error });
+  const originName = draft.originName.trim();
+  const originRut = draft.originRut.trim();
+  const documentNumber = draft.documentNumber.trim();
+  if (!draft.warehouseId) return fail('Elige la bodega.');
+  if (!originName) return fail('Escribe el origen.');
+  if (originName.length > 120)
+    return fail('El origen admite hasta 120 caracteres.');
+  if (originRut.length > 20) return fail('El RUT admite hasta 20 caracteres.');
+  if (draft.documentType !== 'NONE') {
+    if (!documentNumber) return fail('Escribe el número del documento.');
+    if (documentNumber.length > 30)
+      return fail('El número del documento admite hasta 30 caracteres.');
+  }
+  if (draft.lines.length === 0) return fail('Agrega al menos un artículo.');
+  if (draft.lines.length > MAX_RECEPTION_LINES)
+    return fail(`Una recepción admite hasta ${MAX_RECEPTION_LINES} artículos.`);
+
+  const lines: ReceptionInput['lines'] = [];
+  for (const [index, line] of draft.lines.entries()) {
+    const position = `Artículo ${index + 1}`;
+    const lotNumber = line.lotNumber.trim();
+    const { medicationId, expirationDate } = line;
+    if (!medicationId) return fail(`${position}: elige un artículo.`);
+    if (!lotNumber) return fail(`${position}: escribe el lote.`);
+    if (lotNumber.length > 40)
+      return fail(`${position}: el lote admite hasta 40 caracteres.`);
+    if (!isDay(expirationDate))
+      return fail(`${position}: escribe la fecha de vencimiento.`);
+    if (expirationDate < today)
+      return fail(`${position}: el lote ya está vencido.`);
+    const quantity = wholeNumber(line.quantity, 1, MAX_LINE_QUANTITY);
+    if (quantity === null)
+      return fail(
+        `${position}: la cantidad es un número entero de 1 a ${MAX_LINE_QUANTITY}.`,
+      );
+    const unitPrice = wholeNumber(line.unitPrice, 0, MAX_UNIT_PRICE);
+    if (unitPrice === null)
+      return fail(
+        `${position}: el precio unitario es un número entero de 0 a ${MAX_UNIT_PRICE}.`,
+      );
+    if (
+      lines.some(
+        (other) =>
+          other.medicationId === medicationId &&
+          other.lotNumber === lotNumber &&
+          other.expirationDate === expirationDate,
+      )
+    )
+      return fail(
+        `${position}: ese artículo ya está con el mismo lote y vencimiento.`,
+      );
+    lines.push({
+      medicationId,
+      lotNumber,
+      expirationDate,
+      quantity,
+      unitPrice,
+    });
+  }
+  return {
+    ok: true,
+    input: {
+      warehouseId: draft.warehouseId,
+      originType: draft.originType,
+      originName,
+      ...(originRut ? { originRut } : {}),
+      documentType: draft.documentType,
+      ...(draft.documentType !== 'NONE' ? { documentNumber } : {}),
+      reason: draft.reason,
+      lines,
+    },
+  };
+}
+
+/**
+ * The event of a reception. Sending the same data again repeats it, so a
+ * reception whose answer was lost is not received twice.
+ */
+export function receptionEventId(
+  sent: Map<string, string>,
+  input: ReceptionInput,
+  create: () => string,
+): string {
+  const key = JSON.stringify(input);
+  const eventId = sent.get(key) ?? create();
+  sent.set(key, eventId);
+  return eventId;
+}
+
+/**
+ * Once confirmed, the same data is a new delivery. The events of other
+ * receptions still unconfirmed are kept.
+ */
+export function forgetReceptionEvent(
+  sent: Map<string, string>,
+  input: object,
+): void {
+  sent.delete(JSON.stringify(input));
+}
+
+const PESOS = new Intl.NumberFormat('es-CL', {
+  style: 'currency',
+  currency: 'CLP',
+});
+
+export const formatPesos = (amount: number) => PESOS.format(amount);
+
+export const receptionTotal = (
+  lines: readonly { quantity: number; unitPrice: number }[],
+) => lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
+
+export const documentText = (type: DocumentType, number: string | null) =>
+  [optionLabel(DOCUMENT_TYPES, type), type === 'NONE' ? null : number]
+    .filter(Boolean)
+    .join(' ');
+
+/** What to tell the user when a reception is not registered. */
+export function receptionFailureMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === 'RECEPTION_STOCK_LIMIT')
+      return 'Un lote superaría el máximo de unidades.';
+    if (error.code === 'RECEPTION_EVENT_MISMATCH')
+      return 'Ya se registró otra recepción con este envío. Revisa la lista.';
+    if (error.status === 400)
+      return 'Revisa los datos: la bodega y los artículos deben seguir activos.';
+  }
+  if (error instanceof SubmissionUnconfirmedError)
+    return 'No se pudo confirmar si la recepción quedó registrada. Puedes confirmarla de nuevo sin cambiar los datos ni salir de esta vista: no se recibirá dos veces.';
+  return 'No se pudo registrar la recepción. Inténtalo de nuevo.';
+}
+
+export const articlePath = (id: string) =>
+  `${ARTICLES_PATH}/${encodeURIComponent(id)}`;
+export const warehousePath = (id: string) =>
+  `${WAREHOUSES_PATH}/${encodeURIComponent(id)}`;
+
+/** The API decides; this only hides forms the role could not use. */
+export const canManageCatalog = (role: string | null | undefined) =>
+  role === 'ADMIN' || role === 'INSTRUCTOR';
+
+/** What an article is edited as; the code never changes. */
+export interface ArticleDraft {
+  name: string;
+  kind: ArticleKind;
+  activePrinciple: string;
+  isActive: boolean;
+}
+
+export interface WarehouseDraft {
+  name: string;
+  storageOnly: boolean;
+  isActive: boolean;
+}
+
+type FormResult<T> = { ok: true; input: T } | { ok: false; error: string };
+
+const refuse = (error: string) => ({ ok: false as const, error });
+
+function codeError(code: string, max: number): string | null {
+  return new RegExp(`^[A-Z0-9][A-Z0-9-]{1,${max - 1}}$`).test(code)
+    ? null
+    : `El código usa de 2 a ${max} letras, números o guiones, y no empieza con guion.`;
+}
+
+function nameError(name: string, max: number): string | null {
+  if (!name) return 'Escribe el nombre.';
+  return name.length > max ? `El nombre admite hasta ${max} caracteres.` : null;
+}
+
+const NEEDS_PRINCIPLE = 'Un medicamento necesita un principio activo.';
+const LONG_PRINCIPLE = 'El principio activo admite hasta 120 caracteres.';
+
+export function articleInput(draft: {
+  code: string;
+  name: string;
+  kind: ArticleKind;
+  activePrinciple: string;
+}): FormResult<{
+  code: string;
+  name: string;
+  kind: ArticleKind;
+  activePrinciple?: string;
+}> {
+  const code = draft.code.trim().toUpperCase();
+  const name = draft.name.trim();
+  const activePrinciple = draft.activePrinciple.trim();
+  const error = codeError(code, 30) ?? nameError(name, 120);
+  if (error) return refuse(error);
+  if (draft.kind === 'MEDICATION' && !activePrinciple)
+    return refuse(NEEDS_PRINCIPLE);
+  if (activePrinciple.length > 120) return refuse(LONG_PRINCIPLE);
+  return {
+    ok: true,
+    input: {
+      code,
+      name,
+      kind: draft.kind,
+      ...(activePrinciple ? { activePrinciple } : {}),
+    },
+  };
+}
+
+const NO_CHANGES = 'No hay cambios para guardar.';
+
+/** The body of the PATCH: only what differs from the stored article. */
+export function articleChanges(
+  current: Article,
+  draft: ArticleDraft,
+): FormResult<Partial<ArticleDraft>> {
+  const name = draft.name.trim();
+  const activePrinciple = draft.activePrinciple.trim();
+  const stored = current.activePrinciple ?? '';
+  const error = nameError(name, 120);
+  if (error) return refuse(error);
+  if (stored && !activePrinciple)
+    return refuse('El principio activo no se puede borrar.');
+  if (
+    current.kind === 'SUPPLY' &&
+    draft.kind === 'MEDICATION' &&
+    !activePrinciple
+  )
+    return refuse(NEEDS_PRINCIPLE);
+  if (activePrinciple.length > 120) return refuse(LONG_PRINCIPLE);
+  const input: Partial<ArticleDraft> = {
+    ...(name !== current.name ? { name } : {}),
+    ...(draft.kind !== current.kind ? { kind: draft.kind } : {}),
+    ...(activePrinciple && activePrinciple !== stored
+      ? { activePrinciple }
+      : {}),
+    ...(draft.isActive !== current.isActive
+      ? { isActive: draft.isActive }
+      : {}),
+  };
+  return Object.keys(input).length ? { ok: true, input } : refuse(NO_CHANGES);
+}
+
+export function warehouseInput(draft: {
+  code: string;
+  name: string;
+  storageOnly: boolean;
+}): FormResult<{ code: string; name: string; storageOnly: boolean }> {
+  const code = draft.code.trim().toUpperCase();
+  const name = draft.name.trim();
+  const error = codeError(code, 20) ?? nameError(name, 80);
+  return error
+    ? refuse(error)
+    : { ok: true, input: { code, name, storageOnly: draft.storageOnly } };
+}
+
+export function warehouseChanges(
+  current: Warehouse,
+  draft: WarehouseDraft,
+): FormResult<Partial<WarehouseDraft>> {
+  const name = draft.name.trim();
+  const error = nameError(name, 80);
+  if (error) return refuse(error);
+  const input: Partial<WarehouseDraft> = {
+    ...(name !== current.name ? { name } : {}),
+    ...(draft.storageOnly !== current.storageOnly
+      ? { storageOnly: draft.storageOnly }
+      : {}),
+    ...(draft.isActive !== current.isActive
+      ? { isActive: draft.isActive }
+      : {}),
+  };
+  return Object.keys(input).length ? { ok: true, input } : refuse(NO_CHANGES);
+}
+
+const CATALOG_REFUSALS: Record<string, string> = {
+  ARTICLE_CODE_TAKEN: 'Ya existe un artículo con ese código.',
+  ARTICLE_NOT_FOUND: 'Ese artículo ya no existe. Recarga la página.',
+  WAREHOUSE_CODE_TAKEN: 'Ya existe una bodega con ese código.',
+  WAREHOUSE_NOT_FOUND: 'Esa bodega ya no existe. Recarga la página.',
+  WAREHOUSE_STOCK_RESERVED:
+    'No se puede: esa bodega respalda unidades reservadas por recetas emitidas.',
+  WAREHOUSE_BUSY: 'La bodega está recibiendo stock. Inténtalo de nuevo.',
+};
+
+/** What to tell the user when a change of the catalog is not saved. */
+export function catalogFailureMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (Object.hasOwn(CATALOG_REFUSALS, error.code))
+      return CATALOG_REFUSALS[error.code];
+    if (error.status === 400) return 'Revisa los datos e inténtalo de nuevo.';
+  }
+  if (error instanceof SubmissionUnconfirmedError)
+    return 'No se pudo confirmar si el cambio quedó guardado. Revisa la lista antes de intentarlo de nuevo.';
+  return 'No se pudo guardar el cambio. Inténtalo de nuevo.';
+}

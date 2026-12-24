@@ -1035,6 +1035,7 @@ async function main() {
               ...isolatedEnv,
               NINA_SIMULATION_REAL_BROWSER: '1',
               NINA_SIMULATION_USERNAME: fixtures.user.username,
+              NINA_SIMULATION_INSTRUCTOR_USERNAME: fixtures.instructor.username,
               NINA_SIMULATION_PASSWORD: fixtures.password,
               NINA_SIMULATION_PATIENT_ID: fixtures.patient.id,
             },
