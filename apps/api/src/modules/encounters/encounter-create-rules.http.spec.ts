@@ -42,7 +42,7 @@ describe('creating an encounter over HTTP', () => {
     $transaction: async (
       work: (tx: unknown) => Promise<unknown>,
     ): Promise<unknown> => work(prisma),
-    $queryRaw: jest.fn(async () => [{ status: lock.status }]),
+    $queryRaw: jest.fn(async () => [{ status: lock.status, isActive: true }]),
     appointment: {
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
         professionalId: 'professional-1',

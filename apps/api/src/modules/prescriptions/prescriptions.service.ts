@@ -9,7 +9,10 @@ import { ApiErrorCode, apiError } from '../../common/api-error';
 import { paginated } from '../../common/paginated';
 import { lockActivePatient } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
-import { prepareEligibleBatches } from '../pharmacy/prepare-eligible-batches';
+import {
+  hasCalendarDate,
+  prepareEligibleBatches,
+} from '../pharmacy/prepare-eligible-batches';
 import { freeStock, lockMedicationStock } from '../pharmacy/reserved-stock';
 import type { CreatePrescriptionDto } from './create-prescription.dto';
 
@@ -118,7 +121,8 @@ export class PrescriptionsService {
     return medications
       .filter(
         ({ id, batches }) =>
-          prepareEligibleBatches(batches, id, now).length === 0,
+          prepareEligibleBatches(batches.filter(hasCalendarDate), id, now)
+            .length === 0,
       )
       .map(({ id, code, name, activePrinciple }) => ({
         id,

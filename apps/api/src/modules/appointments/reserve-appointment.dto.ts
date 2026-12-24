@@ -1,3 +1,4 @@
+import { IsAccountId } from '../../common/is-account-id';
 import { AppointmentStatus } from '@prisma/client';
 import { IsEnum, IsISO8601, IsUUID, Matches } from 'class-validator';
 
@@ -9,7 +10,7 @@ export class ReserveAppointmentDto {
   @IsUUID()
   patientId!: string;
 
-  @IsUUID()
+  @IsAccountId()
   professionalId!: string;
 
   @IsISO8601({ strict: true, strictSeparator: true })

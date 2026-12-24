@@ -52,7 +52,10 @@ describe('EncountersService', () => {
       findMany: jest.fn<(args: unknown) => Promise<unknown[]>>(),
     },
     // The lock query every write transaction runs first.
-    $queryRaw: jest.fn<() => Promise<{ status: 'ACTIVE' | 'PASSIVE' }[]>>(),
+    $queryRaw:
+      jest.fn<
+        () => Promise<{ status: 'ACTIVE' | 'PASSIVE'; isActive?: boolean }[]>
+      >(),
     $transaction:
       jest.fn<(work: unknown, options?: unknown) => Promise<unknown>>(),
   };
@@ -60,7 +63,7 @@ describe('EncountersService', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
-    prisma.$queryRaw.mockResolvedValue([{ status: 'ACTIVE' }]);
+    prisma.$queryRaw.mockResolvedValue([{ status: 'ACTIVE', isActive: true }]);
     // The callback form runs against this same double; the array form only
     // awaits its operations, like the real client.
     prisma.$transaction.mockImplementation(async (work) =>

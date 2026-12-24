@@ -9,6 +9,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { ApiErrorCode, apiError } from '../../common/api-error';
 import { lockActivePatient } from '../../patients/patient-write-lock';
 import { paginated } from '../../common/paginated';
+import { lockActiveProfessional } from '../appointments/professional-lock';
 import type { ValidationDetail } from '../../common/validation-exception';
 import { CreateEncounterDto } from './create-encounter.dto';
 import { UpdateEncounterDto } from './update-encounter.dto';
@@ -144,6 +145,7 @@ export class EncountersService {
               ),
             ),
         });
+        await lockActiveProfessional(tx, appointment.professionalId);
         const created = await tx.encounter.create({
           data: {
             appointmentId: appointment.id,

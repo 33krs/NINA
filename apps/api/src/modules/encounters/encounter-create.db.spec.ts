@@ -196,4 +196,27 @@ suite('creating an encounter against a real database', () => {
       expect(await encountersOf(ids[name])).toBe(0);
     }
   });
+
+  it('records nothing for the appointment of a deactivated professional', async () => {
+    const startTime = new Date('2035-05-02T09:00:00Z');
+    const professionalId = await professional('inactive');
+    const { id } = await prisma.appointment.create({
+      data: {
+        patientId: simulatedId,
+        professionalId,
+        startTime,
+        endTime: new Date(startTime.getTime() + 30 * 60 * 1000),
+        status: 'CONFIRMED',
+      },
+    });
+    await prisma.user.update({
+      where: { id: professionalId },
+      data: { isActive: false },
+    });
+
+    await expect(service.create(input(id))).rejects.toMatchObject({
+      response: { code: 'PROFESSIONAL_NOT_FOUND' },
+    });
+    expect(await encountersOf(id)).toBe(0);
+  });
 });

@@ -1,8 +1,9 @@
-import { IsISO8601, IsUUID, Matches } from 'class-validator';
+import { IsAccountId } from '../../common/is-account-id';
+import { IsISO8601, Matches } from 'class-validator';
 import { ZONED_DATETIME } from './reserve-appointment.dto';
 
 export class ListAppointmentsQueryDto {
-  @IsUUID()
+  @IsAccountId()
   professionalId!: string;
 
   @IsISO8601({ strict: true, strictSeparator: true })

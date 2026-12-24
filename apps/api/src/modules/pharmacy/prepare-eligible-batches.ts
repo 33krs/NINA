@@ -77,3 +77,7 @@ export function prepareEligibleBatches(
   }
   return eligible;
 }
+
+/** A batch date is a calendar label only when it is stored at UTC midnight. */
+export const hasCalendarDate = ({ expirationDate }: PersistedBatch) =>
+  expirationDate.getTime() % 86_400_000 === 0;
