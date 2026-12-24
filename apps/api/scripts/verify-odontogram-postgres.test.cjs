@@ -888,10 +888,11 @@ test('pharmacy credentials use a private exclusive file without password argv', 
   }
 });
 
-test('pharmacy migration stage omits only ledger then adds it', () => {
+test('pharmacy migration stage omits the ledger and what alters it, then adds them', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nina-stage-test-'));
   const apiRoot = path.resolve(__dirname, '..');
   const ledger = '20261010140000_add_prescription_dispensing';
+  const ledgerChanges = [ledger, '20261228120000_dispensed_by'];
   try {
     copyMigrationStage(apiRoot, root, false, 'pharmacy-ledger');
     const names = fs
@@ -901,7 +902,7 @@ test('pharmacy migration stage omits only ledger then adds it', () => {
       names,
       fs
         .readdirSync(path.join(apiRoot, 'prisma', 'migrations'))
-        .filter((name) => name !== ledger)
+        .filter((name) => !ledgerChanges.includes(name))
         .sort(),
     );
     assert.equal(fs.existsSync(path.join(root, 'prisma', '.env')), false);

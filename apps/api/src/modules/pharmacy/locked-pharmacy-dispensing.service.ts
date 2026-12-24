@@ -4,6 +4,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { ApiErrorCode, apiError } from '../../common/api-error';
 import { calculateDispensingBalance } from './dispensing-balance';
 import {
   PharmacyDispensingService,
@@ -40,10 +41,20 @@ export class LockedPharmacyDispensingService {
     try {
       acquired = await this.locks.acquire(key, owner);
     } catch {
-      throw new ServiceUnavailableException('Dispensing service unavailable');
+      throw new ServiceUnavailableException(
+        apiError(
+          ApiErrorCode.DISPENSING_SERVICE_UNAVAILABLE,
+          'Dispensing service unavailable',
+        ),
+      );
     }
     if (!acquired)
-      throw new ConflictException('Prescription is already being dispensed');
+      throw new ConflictException(
+        apiError(
+          ApiErrorCode.DISPENSING_IN_PROGRESS,
+          'Prescription is already being dispensed',
+        ),
+      );
     try {
       return await this.dispensing.dispenseItem(request);
     } finally {

@@ -6,13 +6,14 @@ A clinician prescribes medications from an open encounter of a simulated patient
 
 All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work on simulated patients only. A real or missing patient answers 404 `PATIENT_NOT_FOUND`.
 
-| Route                                                            | Result                                                                                                                             |
-| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /medications`                                               | The medications that can be prescribed (`id`, `code`, `name`, `activePrinciple`), by name. The catalog is data: the seed loads it. |
-| `GET /medications/depleted`                                      | The depleted medications (see Stock), by name: the logistic alert.                                                                 |
-| `GET /patients/:patientId/prescriptions?page=`                   | The prescriptions of the patient, newest first, 20 a page, each with its items.                                                    |
-| `POST /patients/:patientId/prescriptions`                        | Creates an `ISSUED` prescription, records who wrote it and reserves stock.                                                         |
-| `POST /patients/:patientId/prescriptions/:prescriptionId/cancel` | Cancels an `ISSUED` prescription and frees its reservation. Body `{}`.                                                             |
+| Route                                                                               | Result                                                                                                                             |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /medications`                                                                  | The medications that can be prescribed (`id`, `code`, `name`, `activePrinciple`), by name. The catalog is data: the seed loads it. |
+| `GET /medications/depleted`                                                         | The depleted medications (see Stock), by name: the logistic alert.                                                                 |
+| `GET /patients/:patientId/prescriptions?page=`                                      | The prescriptions of the patient, newest first, 20 a page, each with its items.                                                    |
+| `POST /patients/:patientId/prescriptions`                                           | Creates an `ISSUED` prescription, records who wrote it and reserves stock.                                                         |
+| `POST /patients/:patientId/prescriptions/:prescriptionId/cancel`                    | Cancels an `ISSUED` prescription and frees its reservation. Body `{}`.                                                             |
+| `POST /patients/:patientId/prescriptions/:prescriptionId/items/:itemId/dispensings` | Delivers units of one item (see Dispensing) and answers the updated prescription.                                                  |
 
 ```json
 {
@@ -35,7 +36,7 @@ The limits of 10 items and 1000 units are assumptions of this simulation.
 
 ## In the app
 
-The sheet lists the prescriptions ("Recetas"), newest first. Editing an open encounter of a patient who is not passive shows the "Receta" form: a medication and a quantity per line, "Agregar medicamento", "Quitar" and "Guardar receta". An item with a shortage reads "(sin stock reservado: 10)". An issued prescription of a patient who is not passive has "Anular receta", which asks to confirm ("Confirmar anulación").
+The sheet lists the prescriptions ("Recetas"), newest first. Editing an open encounter of a patient who is not passive shows the "Receta" form: a medication and a quantity per line, "Agregar medicamento", "Quitar" and "Guardar receta". An item with a shortage reads "(sin stock reservado: 10)". An issued prescription of a patient who is not passive has "Anular receta", which asks to confirm ("Confirmar anulación"), and each line with units pending has "Entregar": the pending quantity, editable, and "Confirmar entrega". A line with deliveries reads "(entregadas: 5)".
 
 The "Farmacia" page lists the depleted medications ("Medicamentos agotados").
 
@@ -45,7 +46,7 @@ Prescribing reserves stock in the same transaction. Batch stock is not moved: th
 
 Each item reserves the smaller of its quantity and the free stock of its medication. A medication is depleted when no batch that has not expired has a unit of it: a new prescription naming it is refused and nothing is stored. Free stock is the units in batches that have not expired, minus what `ISSUED` prescriptions already hold reserved. A partial shortage, or stock that is all reserved, never refuses the prescription: the item keeps what could be reserved, and stock that arrives later is not reserved for it.
 
-Every item carries `reservedQuantity` and `unreservedQuantity`: what is still to be delivered and has no stock reserved (0 once the prescription is no longer `ISSUED`).
+Every item carries `deliveredQuantity`, `reservedQuantity` and `unreservedQuantity`: what is still to be delivered and has no stock reserved (0 once the prescription is no longer `ISSUED`).
 
 Dispensing an item may take what it holds reserved plus the free stock. Taking more, into what is reserved for other items, is refused with a conflict and nothing changes. The reservation goes down by what is delivered. When an expiry leaves less stock than is reserved, a holder can still take up to its own reservation: first come, first served.
 
@@ -54,6 +55,31 @@ The batches of the medication are locked while its reservations are read or writ
 The plan describes this rule as a `PrescriptionCreated` event. It runs in the prescription's transaction instead: both live in the same database, so no event is emitted and no broker is needed.
 
 The plan's `StockDepleted` alert is that list, computed from the batches when it is read: stock also runs out by expiry, which happens with no operation that could emit an event. Nobody is notified.
+
+## Dispensing
+
+```json
+{ "quantity": 10, "eventId": "<UUID chosen by the client>" }
+```
+
+A delivery takes the units from the batches that expire first and may be a part of what is pending. When every item is complete the prescription becomes `DISPENSED` and the `PrescriptionDispensed` event is stored (`docs/prescription-dispensed-events.md`). `dispensedById` records who delivered; deliveries made before it, and the seed's, have none.
+
+The client chooses `eventId`: sending the same delivery again answers without delivering twice. A lock in Redis keeps one delivery of a prescription at a time.
+
+| Refusal                                                                    | Answer                               |
+| -------------------------------------------------------------------------- | ------------------------------------ |
+| `quantity` is not a whole number from 1 to 1000, or `eventId` not a UUID   | 400 `VALIDATION_FAILED`              |
+| The patient has no such prescription                                       | 404 `PRESCRIPTION_NOT_FOUND`         |
+| The prescription has no such item                                          | 404 `PRESCRIPTION_ITEM_NOT_FOUND`    |
+| More than is pending                                                       | 409 `DISPENSING_EXCEEDS_PENDING`     |
+| Not enough unexpired stock                                                 | 409 `INSUFFICIENT_STOCK`             |
+| The units are reserved for other prescriptions                             | 409 `STOCK_RESERVED`                 |
+| The prescription is dispensed or cancelled                                 | 409 `PRESCRIPTION_NOT_ISSUED`        |
+| `eventId` was used for a different delivery                                | 409 `DISPENSING_EVENT_MISMATCH`      |
+| Another delivery of the prescription is in progress                        | 409 `DISPENSING_IN_PROGRESS`         |
+| The stored history is inconsistent, or stock changed under the delivery    | 409 `DISPENSING_FAILED`              |
+| The lock service is down                                                   | 503 `DISPENSING_SERVICE_UNAVAILABLE` |
+| The patient is passive (a repeated delivery made before is still answered) | 409 `PATIENT_PASSIVE`                |
 
 ## Cancelling
 
@@ -67,4 +93,4 @@ A clinician cancels an `ISSUED` prescription whether or not its encounter is sti
 
 ## Not modeled yet
 
-Dose, frequency and duration; a reason for cancelling; a dispensing screen; expiring a reservation. A prescription that is never dispensed or cancelled keeps its stock reserved, and so does the one of a passive patient, who cannot receive deliveries.
+Dose, frequency and duration; a reason for cancelling; a queue of pending prescriptions in "Farmacia"; expiring a reservation. A prescription that is never dispensed or cancelled keeps its stock reserved, and so does the one of a passive patient, who cannot receive deliveries.

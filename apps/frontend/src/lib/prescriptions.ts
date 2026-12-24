@@ -27,6 +27,7 @@ export interface Prescription {
     medicationId: string;
     quantity: number;
     reservedQuantity: number;
+    deliveredQuantity: number;
     /** Still to be delivered and without stock reserved. */
     unreservedQuantity: number;
     medication: { code: string; name: string };
@@ -54,6 +55,76 @@ export const patientPrescriptionsPath = (id: string, { page }: PageParams) => {
 
 export const cancelPrescriptionPath = (patientId: string, id: string) =>
   `${patientDetailPath(patientId)}/prescriptions/${encodeURIComponent(id)}/cancel`;
+
+export const dispensingPath = (
+  patientId: string,
+  prescriptionId: string,
+  itemId: string,
+) =>
+  `${patientDetailPath(patientId)}/prescriptions/${encodeURIComponent(prescriptionId)}/items/${encodeURIComponent(itemId)}/dispensings`;
+
+/** What can still be delivered of a line: nothing unless it is issued. */
+export const pendingQuantity = (
+  { status }: Pick<Prescription, 'status'>,
+  {
+    quantity,
+    deliveredQuantity,
+  }: { quantity: number; deliveredQuantity: number },
+  passive: boolean,
+) => (status === 'ISSUED' && !passive ? quantity - deliveredQuantity : 0);
+
+export function deliveryQuantity(
+  text: string,
+  pending: number,
+): { ok: true; quantity: number } | { ok: false; error: string } {
+  const trimmed = text.trim();
+  const quantity = Number(trimmed);
+  return /^\d+$/.test(trimmed) && quantity >= 1 && quantity <= pending
+    ? { ok: true, quantity }
+    : {
+        ok: false,
+        error: `La cantidad es un número entero de 1 a ${pending}.`,
+      };
+}
+
+/**
+ * The event of a delivery. Sending the same quantity while the same units are
+ * pending repeats it, so a delivery whose answer was lost is not made twice.
+ */
+export function deliveryEventId(
+  sent: Map<string, string>,
+  quantity: number,
+  pending: number,
+  create: () => string,
+): string {
+  const key = `${quantity}/${pending}`;
+  const eventId = sent.get(key) ?? create();
+  sent.set(key, eventId);
+  return eventId;
+}
+
+const DISPENSE_REFUSALS: Record<string, string> = {
+  INSUFFICIENT_STOCK: 'No hay stock suficiente para esa cantidad.',
+  STOCK_RESERVED: 'Ese stock está reservado para otras recetas.',
+  DISPENSING_EXCEEDS_PENDING: 'La cantidad supera lo pendiente de entregar.',
+  PRESCRIPTION_NOT_ISSUED: 'La receta ya no está emitida: no admite entregas.',
+  DISPENSING_IN_PROGRESS:
+    'Hay otra entrega en curso de esta receta. Inténtalo de nuevo.',
+  DISPENSING_SERVICE_UNAVAILABLE:
+    'El servicio de entregas no está disponible. Inténtalo más tarde.',
+  PRESCRIPTION_NOT_FOUND: 'No se encontró la receta.',
+  PATIENT_NOT_FOUND: 'No se encontró el paciente.',
+};
+
+/** What to tell the user when a delivery fails. */
+export function dispenseFailureMessage(error: unknown): string {
+  if (isPassiveRefusal(error)) return PASSIVE_REFUSAL_MESSAGE;
+  if (error instanceof ApiError && DISPENSE_REFUSALS[error.code])
+    return DISPENSE_REFUSALS[error.code];
+  if (error instanceof SubmissionUnconfirmedError)
+    return 'No se pudo confirmar si la entrega quedó registrada. Revisa la lista antes de intentarlo de nuevo.';
+  return 'No se pudo registrar la entrega. Inténtalo de nuevo.';
+}
 
 /** A passive patient's record is frozen. */
 export const canCancelPrescription = (
@@ -94,9 +165,12 @@ export const prescriptionStatusLabel = (status: PrescriptionStatus) =>
 export const prescriptionItemLine = (item: Prescription['items'][number]) => {
   const units = item.quantity === 1 ? 'unidad' : 'unidades';
   const line = `${item.medication.name}: ${item.quantity} ${units}`;
-  return item.unreservedQuantity > 0
-    ? `${line} (sin stock reservado: ${item.unreservedQuantity})`
-    : line;
+  const notes = [
+    item.deliveredQuantity > 0 && `entregadas: ${item.deliveredQuantity}`,
+    item.unreservedQuantity > 0 &&
+      `sin stock reservado: ${item.unreservedQuantity}`,
+  ].filter(Boolean);
+  return notes.length ? `${line} (${notes.join(', ')})` : line;
 };
 
 export type PrescriptionResult =

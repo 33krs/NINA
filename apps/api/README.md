@@ -576,6 +576,14 @@ code through `apiError(ApiErrorCode.X, message)` from `src/common/api-error.ts`:
 | `INVALID_TEETH_STATES`            | 400    | `teethStates` is `null`                                     |
 | `INVALID_HISTORY_LIMIT`           | 400    | `limit` is outside 1 to 100                                 |
 | `INVALID_BEFORE_VERSION`          | 400    | `beforeVersion` is negative or not an integer               |
+| `PRESCRIPTION_ITEM_NOT_FOUND`     | 404    | The prescription has no such item                           |
+| `INSUFFICIENT_STOCK`              | 409    | Not enough unexpired stock to deliver                       |
+| `STOCK_RESERVED`                  | 409    | The units are reserved for other prescriptions              |
+| `DISPENSING_EXCEEDS_PENDING`      | 409    | More than the item has pending                              |
+| `DISPENSING_EVENT_MISMATCH`       | 409    | `eventId` was used for a different delivery                 |
+| `DISPENSING_IN_PROGRESS`          | 409    | Another delivery of the prescription is running             |
+| `DISPENSING_FAILED`               | 409    | Inconsistent history, or stock changed under the delivery   |
+| `DISPENSING_SERVICE_UNAVAILABLE`  | 503    | The dispensing lock service is unavailable                  |
 | `APPOINTMENT_SLOT_BEING_RESERVED` | 409    | Another request holds the lock for the exact slot           |
 | `APPOINTMENT_SLOT_TAKEN`          | 409    | A non-cancelled appointment already holds the exact slot    |
 | `PROFESSIONAL_NOT_FOUND`          | 404    | The professional's account is missing or inactive           |
@@ -1740,13 +1748,15 @@ not evidence of zero delivery or permission to dispense again.
 
 Foreign keys and the pure balance helper do not enforce cross-record medication
 matching, concurrent delivery limits, stock decreases or status transitions.
-The internal service below owns those rules; Redis integration remains pending.
+The internal service below owns those rules.
 The ledger itself adds no endpoint, operator identity or RabbitMQ flow.
 
 ### Internal transactional dispensing
 
 `PharmacyDispensingService.dispenseItem({ prescriptionId, itemId, quantity,
 eventId })` delivers exactly one requested positive portion or rejects it.
+It is exposed over HTTP for one patient's prescription (`docs/prescriptions.md`,
+Dispensing).
 The caller supplies a UUID event ID (matched as an exact, case-sensitive string)
 and the medication is derived from the stored prescription item. Under the
 operating contract that all deliveries are recorded in NINA, an empty `ISSUED`
@@ -1765,11 +1775,9 @@ returns recorded allocations without writes. Reusing an event ID for a different
 prescription, item or quantity rejects; a concurrent global ID collision escapes
 the transaction without blind retry. No historical balance snapshot is invented.
 Mock tests verify orchestration and failure propagation, not PostgreSQL rollback
-or concurrency. See the isolated database proof below. Redis runtime proof,
-module registration and HTTP endpoints remain pending; neither service is yet
-exposed by the application.
+or concurrency. See the isolated database proof below.
 
-### Internal Redis admission facade (not registered)
+### Redis admission facade
 
 `LockedPharmacyDispensingService` validates the request before Redis, then acquires
 a prescription-scoped lease with a fresh owner UUID per attempt (not the event
@@ -1783,9 +1791,9 @@ bounded 1.5-second sockets/commands and `SET NX PX` with a ten-second lease. Its
 explicit-URL factory reads no environment and never connects eagerly. Finally
 release uses owner-checked Lua; an expired predecessor cannot delete a successor's
 lease, and release failure logs only a fixed warning without masking the outcome.
-Shutdown destroys only its opened client. Module/configuration/API registration
-and actual Redis runtime proof remain pending. Dependency-double tests are not
-live Redis evidence. PostgreSQL row locks, stock checks and event uniqueness remain
+Shutdown destroys only its opened client. `PrescriptionsModule` registers both
+for the dispensing endpoint, with `REDIS_URL` or the local default.
+Dependency-double tests are not live Redis evidence. PostgreSQL row locks, stock checks and event uniqueness remain
 the correctness authority if a transaction outlives its Redis lease.
 
 ### Redis proof guard foundation (unwired)

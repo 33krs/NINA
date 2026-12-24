@@ -75,6 +75,7 @@ const served = {
   ...stored,
   items: stored.items.map(({ dispensingAllocations, ...item }) => ({
     ...item,
+    deliveredQuantity: dispensingAllocations.length,
     unreservedQuantity: item.quantity - dispensingAllocations.length,
   })),
 };

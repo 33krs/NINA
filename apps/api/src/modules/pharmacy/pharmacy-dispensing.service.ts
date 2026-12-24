@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, PrescriptionStatus } from '@prisma/client';
+import { ApiErrorCode, apiError } from '../../common/api-error';
 import { patientPassive } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
 import { allocateStock, type StockAllocation } from './allocate-stock';
@@ -24,6 +25,8 @@ export interface DispenseItemRequest {
   readonly itemId: string;
   readonly quantity: number;
   readonly eventId: string;
+  /** The account that delivers; the seed has none. */
+  readonly dispensedById?: string;
 }
 
 export interface DispensingResult {
@@ -67,7 +70,12 @@ export class PharmacyDispensingService {
           FOR UPDATE OF "pr" FOR SHARE OF "p"
         `;
         if (!locked.length)
-          throw new NotFoundException('Prescription not found');
+          throw new NotFoundException(
+            apiError(
+              ApiErrorCode.PRESCRIPTION_NOT_FOUND,
+              'Prescription not found',
+            ),
+          );
         const patientPassiveNow = locked[0].patientStatus === 'PASSIVE';
         const prescription = await tx.prescription.findUniqueOrThrow({
           where: { id: request.prescriptionId },
@@ -78,14 +86,22 @@ export class PharmacyDispensingService {
         );
         const item = items.get(request.itemId);
         if (!item)
-          throw new NotFoundException('Item does not belong to prescription');
+          throw new NotFoundException(
+            apiError(
+              ApiErrorCode.PRESCRIPTION_ITEM_NOT_FOUND,
+              'Item does not belong to prescription',
+            ),
+          );
         const replay = await tx.prescriptionDispensing.findUnique({
           where: { id: request.eventId },
           include: { allocations: { select: allocationSelection } },
         });
         if (replay && replay.prescriptionId !== prescription.id) {
           throw new ConflictException(
-            'Event ID belongs to another prescription',
+            apiError(
+              ApiErrorCode.DISPENSING_EVENT_MISMATCH,
+              'Event ID belongs to another prescription',
+            ),
           );
         }
         // Include incoming foreign events too: FKs alone do not prove ownership.
@@ -105,7 +121,12 @@ export class PharmacyDispensingService {
             !owner ||
             owner.medicationId !== allocation.batch.medicationId
           ) {
-            throw new ConflictException('Inconsistent dispensing history');
+            throw new ConflictException(
+              apiError(
+                ApiErrorCode.DISPENSING_FAILED,
+                'Inconsistent dispensing history',
+              ),
+            );
           }
         }
         const balances = new Map(
@@ -135,7 +156,10 @@ export class PharmacyDispensingService {
             ).pending !== 0
           ) {
             throw new ConflictException(
-              'Event ID does not match requested delivery',
+              apiError(
+                ApiErrorCode.DISPENSING_EVENT_MISMATCH,
+                'Event ID does not match requested delivery',
+              ),
             );
           }
           return {
@@ -150,12 +174,18 @@ export class PharmacyDispensingService {
         if (patientPassiveNow) throw patientPassive();
         if (prescription.status !== PrescriptionStatus.ISSUED) {
           throw new ConflictException(
-            'Prescription does not admit new deliveries',
+            apiError(
+              ApiErrorCode.PRESCRIPTION_NOT_ISSUED,
+              'Prescription does not admit new deliveries',
+            ),
           );
         }
         if (request.quantity > balances.get(item.id)!.pending) {
           throw new ConflictException(
-            'Requested quantity exceeds pending quantity',
+            apiError(
+              ApiErrorCode.DISPENSING_EXCEEDS_PENDING,
+              'Requested quantity exceeds pending quantity',
+            ),
           );
         }
         // Shared medication stock is serialized across different prescriptions.
@@ -171,7 +201,15 @@ export class PharmacyDispensingService {
           request.quantity > item.reservedQuantity + freeStock(medicationStock)
         ) {
           throw new ConflictException(
-            'Stock is reserved for other prescriptions',
+            apiError(
+              ApiErrorCode.STOCK_RESERVED,
+              'Stock is reserved for other prescriptions',
+            ),
+          );
+        }
+        if (request.quantity > medicationStock.eligible) {
+          throw new ConflictException(
+            apiError(ApiErrorCode.INSUFFICIENT_STOCK, 'Insufficient stock'),
           );
         }
         const allocations = allocateStock(
@@ -197,13 +235,17 @@ export class PharmacyDispensingService {
             },
             data: { stock: { decrement: allocation.quantity } },
           });
-          if (updated.count !== 1) throw new ConflictException('Stock changed');
+          if (updated.count !== 1)
+            throw new ConflictException(
+              apiError(ApiErrorCode.DISPENSING_FAILED, 'Stock changed'),
+            );
         }
         // A global event-ID collision throws and rolls back; never blindly retry.
         await tx.prescriptionDispensing.create({
           data: {
             id: request.eventId,
             prescriptionId: prescription.id,
+            dispensedById: request.dispensedById,
             allocations: {
               create: allocations.map((allocation) => ({
                 ...allocation,

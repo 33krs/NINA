@@ -12,6 +12,8 @@ import { PageQueryDto } from '../../common/page-query';
 import type { VerifiedAccessSession } from '../auth/access-credential.service';
 import { CLINICAL_ROLES, CurrentAccount, Roles } from '../auth/access-boundary';
 import { CreatePrescriptionDto } from './create-prescription.dto';
+import { DispenseItemDto } from './dispense-item.dto';
+import { PatientDispensingService } from './patient-dispensing.service';
 import { PrescriptionsService } from './prescriptions.service';
 
 @Controller('medications')
@@ -33,7 +35,10 @@ export class MedicationsController {
 @Controller('patients/:patientId/prescriptions')
 @Roles(...CLINICAL_ROLES)
 export class PatientPrescriptionsController {
-  constructor(private readonly prescriptions: PrescriptionsService) {}
+  constructor(
+    private readonly prescriptions: PrescriptionsService,
+    private readonly dispensing: PatientDispensingService,
+  ) {}
 
   @Get()
   list(
@@ -50,6 +55,23 @@ export class PatientPrescriptionsController {
     @CurrentAccount() session: VerifiedAccessSession,
   ) {
     return this.prescriptions.prescribe(patientId, dto, session.account.id);
+  }
+
+  @Post(':prescriptionId/items/:itemId/dispensings')
+  dispense(
+    @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Param('prescriptionId', ParseUUIDPipe) prescriptionId: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @Body() dto: DispenseItemDto,
+    @CurrentAccount() session: VerifiedAccessSession,
+  ) {
+    return this.dispensing.dispense(
+      patientId,
+      prescriptionId,
+      itemId,
+      dto,
+      session.account.id,
+    );
   }
 
   @Post(':prescriptionId/cancel')
