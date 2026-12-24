@@ -200,13 +200,19 @@ export function prescriptionInput(
 }
 
 /** What to tell the user when prescribing fails. */
-export function savePrescriptionFailureMessage(error: unknown): string {
+export function savePrescriptionFailureMessage(
+  error: unknown,
+  /** Names of the prescribed medications that are depleted, if known. */
+  depleted: readonly string[] = [],
+): string {
   if (isPassiveRefusal(error)) return PASSIVE_REFUSAL_MESSAGE;
   if (error instanceof ApiError) {
     if (error.code === 'ENCOUNTER_COMPLETED')
       return 'El encuentro está completado: ya no admite recetas.';
     if (error.code === 'ENCOUNTER_NOT_FOUND')
       return 'No se encontró el encuentro.';
+    if (error.code === 'MEDICATION_DEPLETED' && depleted.length)
+      return `Agotado: ${depleted.join(', ')}. Quítalo o reemplázalo.`;
     if (error.code === 'MEDICATION_DEPLETED')
       return 'Un medicamento de la receta está agotado: quítalo o reemplázalo.';
     if (error.code === 'PATIENT_NOT_FOUND')

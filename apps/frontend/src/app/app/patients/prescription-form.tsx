@@ -3,7 +3,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { getApiClient } from '@/lib/api';
+import { ApiError } from '@/lib/api-client';
 import {
+  DEPLETED_MEDICATIONS_PATH,
   MAX_PRESCRIPTION_ITEMS,
   MEDICATIONS_PATH,
   emptyPrescriptionLine,
@@ -48,6 +50,16 @@ export function PrescriptionForm({
       setLines([emptyPrescriptionLine()]);
       setSaved(true);
     },
+  });
+
+  // The refusal does not say which one, so the list is asked for it.
+  const depleted = useQuery({
+    queryKey: queryKeys.medications.depleted(),
+    queryFn: () => getApiClient().get<Medication[]>(DEPLETED_MEDICATIONS_PATH),
+    enabled:
+      save.error instanceof ApiError &&
+      save.error.code === 'MEDICATION_DEPLETED',
+    staleTime: 0,
   });
 
   if (medications.isError && !medications.data)
@@ -144,7 +156,15 @@ export function PrescriptionForm({
       {saved && <p role="status">Receta guardada.</p>}
       {(error || save.isError) && (
         <p role="alert" className="text-red-700">
-          {error ?? savePrescriptionFailureMessage(save.error)}
+          {error ??
+            savePrescriptionFailureMessage(
+              save.error,
+              (depleted.data ?? [])
+                .filter(({ id }) =>
+                  lines.some((line) => line.medicationId === id),
+                )
+                .map(({ name }) => name),
+            )}
         </p>
       )}
       <div className="flex flex-wrap gap-2">

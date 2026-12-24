@@ -26,7 +26,7 @@ A patient who becomes passive stays on the list and can be removed from it.
 
 ## In the app
 
-The agenda shows "Lista de espera" with the waiting patients of the signed-in professional, "Agregar paciente" and "Quitar". After a cancellation it says which slot was freed and who is waiting for it, leaving out passive patients, until another slot is chosen or the week changes.
+The agenda shows "Lista de espera" with the waiting patients of the signed-in professional, "Agregar paciente" and "Quitar". After a cancellation it says which slot was freed and who is waiting for it, leaving out passive patients, until another slot is chosen or the week changes. The list is read again on each cancellation, and a failed "Quitar" can be dismissed ("Entendido").
 
 ## What happens on a cancellation
 

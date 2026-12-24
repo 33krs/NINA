@@ -3,6 +3,7 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { EncounterStatus } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { env } from 'node:process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { URL } from 'node:url';
 import { PrismaService } from '../../prisma/prisma.service';
 import { EncountersService } from './encounters.service';
@@ -195,5 +196,62 @@ suite('creating an encounter against a real database', () => {
       });
       expect(await encountersOf(ids[name])).toBe(0);
     }
+  });
+
+  it('records nothing for the appointment of a deactivated professional', async () => {
+    const startTime = new Date('2035-05-02T09:00:00Z');
+    const professionalId = await professional('inactive');
+    const { id } = await prisma.appointment.create({
+      data: {
+        patientId: simulatedId,
+        professionalId,
+        startTime,
+        endTime: new Date(startTime.getTime() + 30 * 60 * 1000),
+        status: 'CONFIRMED',
+      },
+    });
+    await prisma.user.update({
+      where: { id: professionalId },
+      data: { isActive: false },
+    });
+
+    await expect(service.create(input(id))).rejects.toMatchObject({
+      response: { code: 'PROFESSIONAL_NOT_FOUND' },
+    });
+    expect(await encountersOf(id)).toBe(0);
+  });
+
+  it('waits for a deactivation in flight and then records nothing', async () => {
+    const startTime = new Date('2035-05-03T09:00:00Z');
+    const professionalId = await professional('deactivating');
+    const { id } = await prisma.appointment.create({
+      data: {
+        patientId: simulatedId,
+        professionalId,
+        startTime,
+        endTime: new Date(startTime.getTime() + 30 * 60 * 1000),
+        status: 'CONFIRMED',
+      },
+    });
+    let held!: () => void;
+    const holding = new Promise<void>((resolve) => (held = resolve));
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const deactivation = prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: professionalId },
+        data: { isActive: false },
+      });
+      held();
+      await released;
+    });
+    await holding;
+    const refused = expect(service.create(input(id))).rejects.toMatchObject({
+      response: { code: 'PROFESSIONAL_NOT_FOUND' },
+    });
+    void delay(300).then(release);
+    await refused;
+    await deactivation;
+    expect(await encountersOf(id)).toBe(0);
   });
 });

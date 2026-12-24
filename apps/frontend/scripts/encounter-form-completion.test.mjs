@@ -312,3 +312,16 @@ test('failure message: the API refusal (exact real body) shows the completion me
     true,
   );
 });
+
+test('says why a deactivated professional takes no encounter', () => {
+  assert.equal(
+    saveEncounterFailureMessage(
+      new ApiError({
+        statusCode: 404,
+        code: 'PROFESSIONAL_NOT_FOUND',
+        message: 'x',
+      }),
+    ),
+    'La cuenta del profesional de la cita no está activa: no admite un encuentro.',
+  );
+});

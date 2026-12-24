@@ -448,4 +448,40 @@ suite('stock reservations against a real database', () => {
     expect(await stockOf(id)).toBe(8);
     expect((await itemOf(held.id)).reservedQuantity).toBe(0);
   });
+
+  it('lists the depleted medications despite a batch with a malformed date', async () => {
+    const malformed = await medication([5]);
+    await prisma.batch.updateMany({
+      where: { medicationId: malformed },
+      data: { expirationDate: new Date('2099-01-01T10:00:00Z') },
+    });
+
+    const listed = (await service.depleted()).map(({ id }) => id);
+
+    expect(listed).toContain(malformed);
+    // The batch must not stay for other readers of the whole catalog.
+    await prisma.batch.updateMany({
+      where: { medicationId: malformed },
+      data: { expirationDate: new Date('2099-01-01') },
+    });
+  });
+
+  it('counts only the well-dated batches of a medication as depleted stock', async () => {
+    const id = await medication([5], [5]);
+    const [first] = await prisma.batch.findMany({
+      where: { medicationId: id },
+    });
+    const setDate = (expirationDate: Date) =>
+      prisma.batch.update({
+        where: { id: first.id },
+        data: { expirationDate },
+      });
+    await setDate(new Date('1969-06-01T10:00:00Z'));
+    try {
+      const listed = (await service.depleted()).map((entry) => entry.id);
+      expect(listed).not.toContain(id);
+    } finally {
+      await setDate(new Date('2099-01-01'));
+    }
+  });
 });

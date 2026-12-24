@@ -1,7 +1,8 @@
+import { IsAccountId } from '../../common/is-account-id';
 import { IsUUID } from 'class-validator';
 
 export class ListWaitlistQueryDto {
-  @IsUUID()
+  @IsAccountId()
   professionalId!: string;
 }
 

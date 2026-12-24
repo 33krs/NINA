@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
 import { env } from 'node:process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LockedPharmacyDispensingService } from '../pharmacy/locked-pharmacy-dispensing.service';
 import { PharmacyDispensingService } from '../pharmacy/pharmacy-dispensing.service';
@@ -311,5 +312,70 @@ suite('dispensing to a patient against a real database', () => {
     await expect(
       deliver(await prescribed(10, 10), 3, cancelledEvent),
     ).rejects.toMatchObject(refusal(409, 'DISPENSING_EVENT_MISMATCH'));
+  });
+
+  it('refuses one event sent at once to two prescriptions', async () => {
+    const targets = [await prescribed(5, 10), await prescribed(5, 10)];
+    const eventId = randomUUID();
+
+    const results = await Promise.allSettled(
+      targets.map((target) => deliver(target, 2, eventId)),
+    );
+
+    expect(results.find((r) => r.status === 'rejected')).toMatchObject({
+      reason: refusal(409, 'DISPENSING_EVENT_MISMATCH'),
+    });
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  });
+
+  it('answers a coded 503 when the stock stays locked too long', async () => {
+    const target = await prescribed(5, 10);
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let held!: () => void;
+    const holding = new Promise<void>((resolve) => (held = resolve));
+    const holder = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "Batch" WHERE "medicationId" = ${target.medicationId} FOR UPDATE`;
+        held();
+        await released;
+      },
+      { timeout: 20000 },
+    );
+    await holding;
+    void delay(5600).then(release);
+
+    await expect(deliver(target, 2)).rejects.toMatchObject(
+      refusal(503, 'DISPENSING_SERVICE_UNAVAILABLE'),
+    );
+    await holder;
+    expect(await stockOf(target.medicationId)).toBe(10);
+  }, 20000);
+
+  it('takes the same event in upper case as the same delivery', async () => {
+    const target = await prescribed(10, 10);
+    const eventId = randomUUID();
+
+    await deliver(target, 2, eventId);
+    await deliver(target, 2, eventId.toUpperCase());
+
+    expect(await stockOf(target.medicationId)).toBe(8);
+  });
+
+  it('replays an upper-case event id stored before ids were lower-cased', async () => {
+    const target = await prescribed(10, 10);
+    const eventId = randomUUID().toUpperCase();
+    await new PharmacyDispensingService(prisma).dispenseItem({
+      prescriptionId: target.prescriptionId,
+      itemId: target.itemId,
+      quantity: 2,
+      eventId,
+    });
+
+    await deliver(target, 2, eventId);
+    await deliver(target, 2, eventId.toLowerCase());
+
+    expect(await stockOf(target.medicationId)).toBe(8);
+    expect(await deliveries(target.prescriptionId)).toHaveLength(1);
   });
 });

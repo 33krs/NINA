@@ -129,6 +129,16 @@ describe('Pharmacy lease adapter (Redis dependency double)', () => {
     expect(redis.connect).not.toHaveBeenCalled();
   });
 
+  it('reconnects to release a lease after the connection went idle', async () => {
+    redis.isOpen = redis.isReady = false;
+    redis.connect.mockResolvedValue();
+
+    await service.release('key', 'owner');
+
+    expect(redis.connect).toHaveBeenCalledTimes(1);
+    expect(redis.eval).toHaveBeenCalled();
+  });
+
   it('reports contention without releasing an unowned lease', async () => {
     redis.set.mockResolvedValue(null);
     await expect(service.acquire('key', 'owner')).resolves.toBe(false);

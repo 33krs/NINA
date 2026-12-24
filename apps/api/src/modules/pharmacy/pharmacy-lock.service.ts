@@ -42,12 +42,7 @@ export class PharmacyLockService implements OnModuleDestroy {
   ) {}
 
   async acquire(key: string, owner: string): Promise<boolean> {
-    if (!this.redis.isReady) {
-      this.connecting ??= this.redis.connect().finally(() => {
-        this.connecting = undefined;
-      });
-      await this.connecting;
-    }
+    await this.connected();
     const reply = await this.redis
       .withCommandOptions({ timeout: 1500 })
       .set(key, owner, { NX: true, PX: PHARMACY_LOCK_TTL_MS });
@@ -58,12 +53,22 @@ export class PharmacyLockService implements OnModuleDestroy {
 
   async release(key: string, owner: string): Promise<void> {
     try {
+      // The idle connection may have closed while the delivery ran.
+      await this.connected();
       await this.redis
         .withCommandOptions({ timeout: 1500 })
         .eval(PHARMACY_RELEASE_LOCK, { keys: [key], arguments: [owner] });
     } catch {
       this.logger.warn('Dispensing lock release failed; lease will expire');
     }
+  }
+
+  private async connected(): Promise<void> {
+    if (this.redis.isReady) return;
+    this.connecting ??= this.redis.connect().finally(() => {
+      this.connecting = undefined;
+    });
+    await this.connecting;
   }
 
   onModuleDestroy(): void {
