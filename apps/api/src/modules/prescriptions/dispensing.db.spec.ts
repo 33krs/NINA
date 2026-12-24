@@ -361,4 +361,21 @@ suite('dispensing to a patient against a real database', () => {
 
     expect(await stockOf(target.medicationId)).toBe(8);
   });
+
+  it('replays an upper-case event id stored before ids were lower-cased', async () => {
+    const target = await prescribed(10, 10);
+    const eventId = randomUUID().toUpperCase();
+    await new PharmacyDispensingService(prisma).dispenseItem({
+      prescriptionId: target.prescriptionId,
+      itemId: target.itemId,
+      quantity: 2,
+      eventId,
+    });
+
+    await deliver(target, 2, eventId);
+    await deliver(target, 2, eventId.toLowerCase());
+
+    expect(await stockOf(target.medicationId)).toBe(8);
+    expect(await deliveries(target.prescriptionId)).toHaveLength(1);
+  });
 });

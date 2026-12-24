@@ -465,4 +465,23 @@ suite('stock reservations against a real database', () => {
       data: { expirationDate: new Date('2099-01-01') },
     });
   });
+
+  it('counts only the well-dated batches of a medication as depleted stock', async () => {
+    const id = await medication([5], [5]);
+    const [first] = await prisma.batch.findMany({
+      where: { medicationId: id },
+    });
+    const setDate = (expirationDate: Date) =>
+      prisma.batch.update({
+        where: { id: first.id },
+        data: { expirationDate },
+      });
+    await setDate(new Date('1969-06-01T10:00:00Z'));
+    try {
+      const listed = (await service.depleted()).map((entry) => entry.id);
+      expect(listed).not.toContain(id);
+    } finally {
+      await setDate(new Date('2099-01-01'));
+    }
+  });
 });

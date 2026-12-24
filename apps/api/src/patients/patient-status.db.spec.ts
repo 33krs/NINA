@@ -38,13 +38,21 @@ suite('patient status against a real database', () => {
     created.push(patient.id);
     return patient;
   };
-  const ids = async (status?: 'ACTIVE' | 'PASSIVE' | 'ALL', search = true) =>
-    (
-      await service.findAll({
-        ...(search ? { search: `Status-${run}` } : {}),
-        status,
-      })
-    ).items.map((patient) => patient.id);
+  const ids = async (status?: 'ACTIVE' | 'PASSIVE' | 'ALL') =>
+    (await service.findAll({ search: `Status-${run}`, status })).items.map(
+      (patient) => patient.id,
+    );
+
+  // Without a search the database holds other suites' patients too, so every
+  // page is read: the one looked for may not be on the first.
+  const listed = async (status?: 'PASSIVE') => {
+    const found: string[] = [];
+    for (let page = 1; ; page += 1) {
+      const { items } = await service.findAll({ status, page });
+      if (!items.length) return found;
+      found.push(...items.map((patient) => patient.id));
+    }
+  };
 
   beforeAll(async () => {
     prisma = new PrismaService({ datasourceUrl: url });
@@ -79,8 +87,8 @@ suite('patient status against a real database', () => {
       expect.arrayContaining([kept.id, hidden.id]),
     );
     // The same without a search text, which takes the other query.
-    expect(await ids(undefined, false)).not.toContain(hidden.id);
-    expect(await ids('PASSIVE', false)).toContain(hidden.id);
+    expect(await listed()).not.toContain(hidden.id);
+    expect(await listed('PASSIVE')).toContain(hidden.id);
     // A passive patient is still read by id.
     await expect(service.findOne(hidden.id)).resolves.toMatchObject({
       status: 'PASSIVE',

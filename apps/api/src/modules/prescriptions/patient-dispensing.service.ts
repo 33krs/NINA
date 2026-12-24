@@ -25,7 +25,8 @@ function refusalOf(error: unknown) {
         'Event ID belongs to another prescription',
       ),
     );
-  // The transaction waited too long for a lock and was rolled back.
+  // The transaction outlived its time, waiting for a lock as a rule. Should it
+  // have committed anyway, sending the same event again answers without repeating.
   if (error.code === 'P2028')
     return new ServiceUnavailableException(
       apiError(
@@ -70,13 +71,18 @@ export class PatientDispensingService {
       throw new NotFoundException(
         apiError(ApiErrorCode.PRESCRIPTION_NOT_FOUND, 'Prescription not found'),
       );
+    // A UUID means the same in any case, but the pharmacy matches it exactly:
+    // repeat the stored spelling, or write the next one in lower case.
+    const stored = await this.prisma.prescriptionDispensing.findFirst({
+      where: { prescriptionId, id: { equals: eventId, mode: 'insensitive' } },
+      select: { id: true },
+    });
     try {
       await this.dispensing.dispenseItem({
         prescriptionId,
         itemId,
         quantity,
-        // The pharmacy matches it exactly; a UUID means the same in any case.
-        eventId: eventId.toLowerCase(),
+        eventId: stored?.id ?? eventId.toLowerCase(),
         dispensedById,
       });
     } catch (error) {

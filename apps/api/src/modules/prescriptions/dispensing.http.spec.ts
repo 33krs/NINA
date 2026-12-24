@@ -16,6 +16,7 @@ describe('POST a dispensing over HTTP (dependency doubles)', () => {
   const prisma = {
     patient: { findUnique: jest.fn(async () => ({ id: ID })) },
     prescription: { count: jest.fn(async () => 1) },
+    prescriptionDispensing: { findFirst: jest.fn(async () => null) },
   };
   const redis = {
     isOpen: false,
