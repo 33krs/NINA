@@ -306,7 +306,10 @@ describe('PharmacyDispensingService', () => {
     'rejects event-key reuse with different prescription/item/quantity',
     async (replay) => {
       tx.prescriptionDispensing.findUnique.mockResolvedValue(replay);
-      await expect(service.dispenseItem(request)).rejects.toThrow();
+      await expect(service.dispenseItem(request)).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'DISPENSING_EVENT_MISMATCH' },
+      });
       expect(tx.batch.updateMany).not.toHaveBeenCalled();
     },
   );

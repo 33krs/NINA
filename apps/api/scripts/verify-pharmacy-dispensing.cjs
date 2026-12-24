@@ -109,7 +109,7 @@ async function verifyReplayAndRollback(db, service, completed) {
   );
   assertUnchanged(replaySnapshot, await databaseSnapshot(db));
   for (const [change, message] of [
-    [{ quantity: 1 }, /Overdelivery exceeds the prescribed quantity/],
+    [{ quantity: 1 }, /Event ID does not match requested delivery/],
     [{ quantity: 3 }, /Event ID does not match requested delivery/],
     [{ itemId: 'first' }, /Event ID does not match requested delivery/],
     [

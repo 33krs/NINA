@@ -150,10 +150,10 @@ export class PharmacyDispensingService {
                 allocation.dispensing.prescriptionId !== prescription.id ||
                 allocation.batch.medicationId !== item.medicationId,
             ) ||
-            calculateDispensingBalance(
-              request.quantity,
-              replay.allocations.map((allocation) => allocation.quantity),
-            ).pending !== 0
+            replay.allocations.reduce(
+              (total, allocation) => total + allocation.quantity,
+              0,
+            ) !== request.quantity
           ) {
             throw new ConflictException(
               apiError(
