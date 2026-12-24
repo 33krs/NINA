@@ -15,6 +15,7 @@ import {
   emptyReceptionLine,
   formatPesos,
   receptionEventId,
+  forgetReceptionEvent,
   receptionFailureMessage,
   receptionInput,
   receptionPath,
@@ -304,10 +305,24 @@ test('a refused or unconfirmed reception says what to do', () => {
   );
   assert.equal(
     receptionFailureMessage(new SubmissionUnconfirmedError()),
-    'No se pudo confirmar si la recepción quedó registrada. Puedes confirmarla de nuevo sin cambiar los datos: no se recibirá dos veces.',
+    'No se pudo confirmar si la recepción quedó registrada. Puedes confirmarla de nuevo sin cambiar los datos ni salir de esta vista: no se recibirá dos veces.',
   );
   assert.equal(
     receptionFailureMessage(new Error('boom')),
     'No se pudo registrar la recepción. Inténtalo de nuevo.',
   );
+});
+
+test('a confirmed reception forgets only its own event', () => {
+  const sent = new Map();
+  let created = 0;
+  const create = () => `event-${(created += 1)}`;
+  const unconfirmed = { originName: 'A' };
+  const confirmed = { originName: 'B' };
+  assert.equal(receptionEventId(sent, unconfirmed, create), 'event-1');
+  assert.equal(receptionEventId(sent, confirmed, create), 'event-2');
+  forgetReceptionEvent(sent, confirmed);
+  assert.equal(receptionEventId(sent, unconfirmed, create), 'event-1');
+  // The same data after a confirmation is another delivery.
+  assert.equal(receptionEventId(sent, confirmed, create), 'event-3');
 });

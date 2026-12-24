@@ -16,6 +16,7 @@ import {
   documentText,
   emptyReceptionDraft,
   emptyReceptionLine,
+  forgetReceptionEvent,
   formatPesos,
   optionLabel,
   receptionEventId,
@@ -56,8 +57,14 @@ export function ReceptionForm({
   const [reviewed, setReviewed] = useState<ReceptionInput>();
   const [invalid, setInvalid] = useState('');
   const save = useMutation({
-    mutationFn: (body: ReceptionInput & { eventId: string }) =>
-      getApiClient().post<Reception>(RECEPTIONS_PATH, body),
+    mutationFn: ({
+      input,
+      eventId,
+    }: {
+      input: ReceptionInput;
+      eventId: string;
+    }) =>
+      getApiClient().post<Reception>(RECEPTIONS_PATH, { ...input, eventId }),
     onSettled: () =>
       Promise.all(
         [
@@ -66,8 +73,8 @@ export function ReceptionForm({
           queryKeys.medications.depleted(),
         ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       ),
-    onSuccess: (reception) => {
-      sent.current.clear();
+    onSuccess: (reception, { input }) => {
+      forgetReceptionEvent(sent.current, input);
       onRegistered(reception.number);
     },
   });
@@ -157,7 +164,7 @@ export function ReceptionForm({
             disabled={save.isPending}
             onClick={() =>
               save.mutate({
-                ...reviewed,
+                input: reviewed,
                 eventId: receptionEventId(sent.current, reviewed, () =>
                   globalThis.crypto.randomUUID(),
                 ),

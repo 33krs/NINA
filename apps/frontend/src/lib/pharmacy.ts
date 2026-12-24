@@ -357,6 +357,17 @@ export function receptionEventId(
   return eventId;
 }
 
+/**
+ * Once confirmed, the same data is a new delivery. The events of other
+ * receptions still unconfirmed are kept.
+ */
+export function forgetReceptionEvent(
+  sent: Map<string, string>,
+  input: object,
+): void {
+  sent.delete(JSON.stringify(input));
+}
+
 const PESOS = new Intl.NumberFormat('es-CL', {
   style: 'currency',
   currency: 'CLP',
@@ -384,6 +395,6 @@ export function receptionFailureMessage(error: unknown): string {
       return 'Revisa los datos: la bodega y los artículos deben seguir activos.';
   }
   if (error instanceof SubmissionUnconfirmedError)
-    return 'No se pudo confirmar si la recepción quedó registrada. Puedes confirmarla de nuevo sin cambiar los datos: no se recibirá dos veces.';
+    return 'No se pudo confirmar si la recepción quedó registrada. Puedes confirmarla de nuevo sin cambiar los datos ni salir de esta vista: no se recibirá dos veces.';
   return 'No se pudo registrar la recepción. Inténtalo de nuevo.';
 }
