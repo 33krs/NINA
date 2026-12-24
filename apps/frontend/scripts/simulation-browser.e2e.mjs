@@ -2636,6 +2636,44 @@ try {
       settled(async () => (await rowOf('E2E-GUANTE')).includes('Inactivo')),
       'the deactivated article',
     );
+    // Someone else changes an article while its form is open: saving sends only
+    // what was changed here, and undoes nothing.
+    const storedGlove = async (patch) =>
+      evalInPage(`(async () => {
+        const read = async () => (await (await fetch('/articles', { credentials: 'same-origin' })).json()).data.find((article) => article.code === 'E2E-GUANTE');
+        const patch = ${JSON.stringify(patch ?? null)};
+        if (patch) await fetch('/articles/' + (await read()).id, {
+          method: 'PATCH',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+          body: JSON.stringify(patch),
+        });
+        const { name, minimumStock, criticalStock } = await read();
+        return JSON.stringify([name, minimumStock, criticalStock]);
+      })()`);
+    await evalInPage(
+      `document.querySelector('button[aria-label="Editar Guante de práctica"]')?.click()`,
+    );
+    await until(
+      settled(() => hasSelector('[name=minimumStock]')),
+      'the form of the article about to change',
+    );
+    await storedGlove({ name: 'Guante renombrado', minimumStock: 8 });
+    // The window gets the focus back, and the catalog is read again.
+    await evalInPage("window.dispatchEvent(new Event('visibilitychange'))");
+    await until(
+      settled(() => text('Editar Guante renombrado')),
+      'the article read again under the open form',
+    );
+    await fill('criticalStock', '3');
+    await click('Guardar');
+    await until(
+      settled(async () => !(await hasSelector('[name=minimumStock]'))),
+      'the save over a changed article',
+    );
+    const gloveNow = await storedGlove();
+    if (gloveNow !== JSON.stringify(['Guante renombrado', 8, 3]))
+      throw new Error(`Saving undid a change made meanwhile: ${gloveNow}`);
     // A stock level set in the catalog marks the article in the stock.
     const levelled = 'Paracetamol 500 mg (práctica)';
     await evalInPage(

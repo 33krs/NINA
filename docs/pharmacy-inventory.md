@@ -37,7 +37,7 @@ The article catalog is the `Medication` table. An article has a unique `code` (2
 | `POST /articles`      | `ADMIN`, `INSTRUCTOR` | Creates one: `{code, name, kind, activePrinciple?, minimumStock?, criticalStock?}` (`activePrinciple` is required for a medication)                                                                                                      |
 | `PATCH /articles/:id` | `ADMIN`, `INSTRUCTOR` | Changes `name`, `activePrinciple`, `kind`, `isActive`, `minimumStock` or `criticalStock`; at least one. A level sent as `null` is removed. Turning a supply into a medication needs an active principle in the request or already stored |
 
-Errors: `400` as for warehouses; `404 ARTICLE_NOT_FOUND`; `409 ARTICLE_CODE_TAKEN`.
+Errors: `400` for a body that does not validate, that changes nothing or that would leave the critical stock above the minimum (`VALIDATION_FAILED`; only a stock level accepts `null`, and only in a `PATCH`), or an id that is not a UUID (a plain `BAD_REQUEST`); `404 ARTICLE_NOT_FOUND`; `409 ARTICLE_CODE_TAKEN`. A `PATCH` that waits more than 5 seconds for the article, held by another change, answers `500` and changes nothing: send it again.
 
 ### Stock levels
 

@@ -19,6 +19,9 @@ export function ArticleForm({
   article,
   onClose,
 }: Readonly<{ article?: Article; onClose: () => void }>) {
+  // What the form was opened with: only what was changed here is sent, even if
+  // the article is read again meanwhile with someone else's changes.
+  const [opened] = useState(article);
   const [draft, setDraft] = useState({
     code: article?.code ?? '',
     name: article?.name ?? '',
@@ -36,16 +39,14 @@ export function ArticleForm({
     setDraft((current) => ({ ...current, ...part }));
   };
   const submit = () => {
-    const result = article
-      ? articleChanges(article, draft)
-      : articleInput(draft);
+    const result = opened ? articleChanges(opened, draft) : articleInput(draft);
     setInvalid(result.ok ? '' : result.error);
     if (result.ok)
       save.mutate(
-        article
+        opened
           ? {
               method: 'patch',
-              path: articlePath(article.id),
+              path: articlePath(opened.id),
               body: result.input,
             }
           : { method: 'post', path: ARTICLES_PATH, body: result.input },
