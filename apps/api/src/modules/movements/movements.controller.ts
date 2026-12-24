@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import type { VerifiedAccessSession } from '../auth/access-credential.service';
 import { CLINICAL_ROLES, CurrentAccount, Roles } from '../auth/access-boundary';
+import { AnnulMovementDto } from './annul-movement.dto';
 import { CreateMovementDto } from './create-movement.dto';
 import { ListMovementsQueryDto } from './list-movements-query.dto';
 import { MovementsService } from './movements.service';
@@ -34,5 +35,15 @@ export class MovementsController {
   @Get(':id')
   get(@Param('id', ParseUUIDPipe) id: string) {
     return this.movements.get(id);
+  }
+
+  @Post(':id/annulment')
+  @Roles('ADMIN', 'INSTRUCTOR')
+  annul(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AnnulMovementDto,
+    @CurrentAccount() session: VerifiedAccessSession,
+  ) {
+    return this.movements.annul(id, dto, session.account.id);
   }
 }

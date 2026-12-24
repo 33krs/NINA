@@ -64,6 +64,7 @@ describe('movements over HTTP (the service is a double)', () => {
       paginated([], { total: 0, page: 1, pageSize: 20 }),
     ),
     get: jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => VIEW),
+    annul: jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => VIEW),
   };
   let app: INestApplication;
   let url: string;
@@ -158,6 +159,58 @@ describe('movements over HTTP (the service is a double)', () => {
         status,
       );
     }
+  });
+
+  describe('annulling', () => {
+    const path = `/movements/${ID}/annulment`;
+
+    it('is for administrators and instructors only', async () => {
+      for (const role of ['ADMIN', 'INSTRUCTOR'])
+        expect((await call('POST', path, { reason: 'x' }, role))[0]).toBe(201);
+      service.annul.mockClear();
+      for (const [role, status] of [
+        ['STUDENT', 403],
+        ['OTHER', 403],
+        [null, 401],
+      ] as const)
+        expect((await call('POST', path, { reason: 'x' }, role))[0]).toBe(
+          status,
+        );
+      expect(service.annul).not.toHaveBeenCalled();
+    });
+
+    it('hands over the movement, the trimmed reason and the account', async () => {
+      service.annul.mockClear();
+      await call('POST', path, { reason: '  Error  ' }, 'INSTRUCTOR');
+      expect(service.annul).toHaveBeenCalledWith(ID, { reason: 'Error' }, ID);
+    });
+
+    it.each<[string, object]>([
+      ['no body', {}],
+      ['a blank reason', { reason: '  ' }],
+      ['a null reason', { reason: null }],
+      ['a number', { reason: 7 }],
+      ['a list', { reason: ['x'] }],
+      ['501 characters', { reason: 'x'.repeat(501) }],
+      ['half an emoji', { reason: 'a\ud83d' }],
+      ['another field', { reason: 'x', annulledById: ID }],
+    ])('refuses %s', async (_, body) => {
+      service.annul.mockClear();
+      const [status, code] = await call('POST', path, body, 'ADMIN');
+      expect([status, code]).toEqual([400, 'VALIDATION_FAILED']);
+      expect(service.annul).not.toHaveBeenCalled();
+    });
+
+    it('takes 500 characters and refuses an id that is not one', async () => {
+      expect(
+        (await call('POST', path, { reason: 'x'.repeat(500) }, 'ADMIN'))[0],
+      ).toBe(201);
+      expect(
+        (
+          await call('POST', '/movements/x/annulment', { reason: 'x' }, 'ADMIN')
+        )[0],
+      ).toBe(400);
+    });
   });
 
   it('records the account of the session', async () => {

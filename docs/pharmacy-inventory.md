@@ -75,7 +75,7 @@ Always in this order, so a reception cannot deadlock with reserving, dispensing,
 
 ## Movements
 
-A movement takes units out of lots of one warehouse (RAYEN's "Movimiento de Artículos"). It is **append-only**, like a reception.
+A movement takes units out of lots of one warehouse (RAYEN's "Movimiento de Artículos"). It is **append-only**, like a reception: a mistaken one is [annulled](#annulling-a-movement), not edited.
 
 | `type`          | In RAYEN                          | Destination                               | `reason`                                                    |
 | --------------- | --------------------------------- | ----------------------------------------- | ----------------------------------------------------------- |
@@ -90,11 +90,12 @@ A field that does not belong to the type is refused. The types and the reasons o
 
 The rest of the body: `eventId`, `originWarehouseId`, `note` (optional, 1 to 500 characters) and `lines` (1 to 50): `batchId`, a lot of the origin warehouse named once, and `quantity`, a whole number from 1 to 1,000,000. `destinationName` has 1 to 120 characters. The movement also records `recordedById`, `createdAt` and a correlative `number`.
 
-| Method and path      | Roles               | Does                                                                                                                                                                                                                                               |
-| -------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /movements`    | every clinical role | Records it (201) and answers it with its lines and `totalQuantity`                                                                                                                                                                                 |
-| `GET /movements`     | every clinical role | Newest first, 20 per page, with `lineCount` and `totalQuantity`. Filters, together: `page`, `type`, `originWarehouseId`, `destinationWarehouseId`, `medicationId`, `from` and `to` (days on the Chile clock, both included, of years 1000 to 2999) |
-| `GET /movements/:id` | every clinical role | One movement with its lines                                                                                                                                                                                                                        |
+| Method and path                 | Roles                 | Does                                                                                                                                                                                                                                                                                              |
+| ------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /movements`               | every clinical role   | Records it (201) and answers it with its lines and `totalQuantity`                                                                                                                                                                                                                                |
+| `GET /movements`                | every clinical role   | Newest first, 20 per page, with `lineCount`, `totalQuantity` and `annulledAt` (`null` when it is not annulled). Filters, together: `page`, `type`, `originWarehouseId`, `destinationWarehouseId`, `medicationId`, `from` and `to` (days on the Chile clock, both included, of years 1000 to 2999) |
+| `POST /movements/:id/annulment` | `ADMIN`, `INSTRUCTOR` | Annuls it (201) with a `reason` of 1 to 500 characters and answers it                                                                                                                                                                                                                             |
+| `GET /movements/:id`            | every clinical role   | One movement with its lines and its `annulment`: `null`, or the `reason`, `annulledById` and `createdAt`                                                                                                                                                                                          |
 
 ### What a movement does
 
@@ -105,6 +106,19 @@ In one transaction, each line lowers its lot. A transfer also adds the units to 
 - A movement cannot leave an article with less deliverable stock than issued prescriptions hold reserved (`409 MOVEMENT_STOCK_RESERVED`), the rule a warehouse that stops dispensing follows. Expired stock, and stock of a warehouse that does not dispense, promises nothing and never blocks. A transfer between two warehouses that dispense moves reserved units freely.
 
 Refusals: `400` for a body that does not validate, a lot that is not in the origin, a destination that does not exist or is inactive, or an expired lot; `404 MOVEMENT_NOT_FOUND`; `409 MOVEMENT_STOCK_SHORT` when a lot has fewer units than asked; `409 MOVEMENT_STOCK_RESERVED`; `409 MOVEMENT_STOCK_LIMIT` when a lot of the destination would pass 1,000,000,000 units; `409 MOVEMENT_EVENT_MISMATCH`. A refused movement changes nothing. An `eventId` sent again behaves as in a reception.
+
+### Annulling a movement
+
+RAYEN edits a saved movement. Here nothing is edited: an annulment gives back what the movement took and is recorded beside it, once, so the movement and its correction both stay.
+
+The units return to the lots they left, and those of a transfer leave the lots they arrived in. It is refused, changing nothing, when:
+
+- those lots no longer have the units (`409 MOVEMENT_STOCK_SHORT`): they were delivered or moved since;
+- taking them would leave an article with less deliverable stock than issued prescriptions hold reserved (`409 MOVEMENT_STOCK_RESERVED`);
+- a lot would pass 1,000,000,000 units (`409 MOVEMENT_STOCK_LIMIT`);
+- it was already annulled (`409 MOVEMENT_ALREADY_ANNULLED`), or it does not exist (`404 MOVEMENT_NOT_FOUND`).
+
+The expiry of a lot does not matter, as nothing is delivered. Sending the `eventId` of an annulled movement again answers it, annulment included, and moves nothing. An annulment locks like a movement, after an advisory lock on the movement.
 
 ### Locks of a movement
 
