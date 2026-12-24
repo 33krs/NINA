@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { AppModule } from '../../app.module';
 import { PrismaService } from '../../prisma/prisma.service';
 import { BrowserRequestPolicy } from '../auth/browser-request-policy';
+import { seedProfessional } from '../../testing/professional.fixture';
 
 const { fetch } = globalThis;
 const ORIGIN = 'https://localhost:3001';
@@ -115,7 +116,7 @@ suite('appointment waitlist end to end', () => {
     ).id;
 
   it('covers the S3 status codes, order and response shape', async () => {
-    const professionalId = `s3-${run}`;
+    const professionalId = await seedProfessional(prisma, `s3-${run}`);
     const a = await patient();
     const b = await patient();
     const real = await patient({ isSimulated: false });
@@ -166,7 +167,7 @@ suite('appointment waitlist end to end', () => {
   });
 
   it('enforces roles, CSRF and strict input', async () => {
-    const professionalId = `auth-${run}`;
+    const professionalId = await seedProfessional(prisma, `auth-${run}`);
     const patientId = await patient();
     for (const role of ['ADMIN', 'INSTRUCTOR', 'STUDENT'])
       expect(
@@ -235,7 +236,7 @@ suite('appointment waitlist end to end', () => {
   });
 
   it('keeps one entry under many duplicate POSTs', async () => {
-    const professionalId = `dup-${run}`;
+    const professionalId = await seedProfessional(prisma, `dup-${run}`);
     const patientId = await patient();
     const results = await Promise.all(
       Array.from({ length: 12 }, () =>
@@ -252,7 +253,7 @@ suite('appointment waitlist end to end', () => {
   });
 
   it('answers one 204 and one 404 to concurrent DELETEs', async () => {
-    const professionalId = `del-${run}`;
+    const professionalId = await seedProfessional(prisma, `del-${run}`);
     for (let i = 0; i < 10; i += 1) {
       const { data } = await call('POST', '/waitlist', {
         patientId: await patient(),
@@ -267,7 +268,7 @@ suite('appointment waitlist end to end', () => {
   });
 
   it('makes a POST wait for an in-flight passivation and then refuses it', async () => {
-    const professionalId = `pas-${run}`;
+    const professionalId = await seedProfessional(prisma, `pas-${run}`);
     const patientId = await patient();
     let commit!: () => void;
     let locked!: () => void;

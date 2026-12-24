@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { env } from 'node:process';
 import { PrismaService } from '../../prisma/prisma.service';
 import { WaitlistService } from './waitlist.service';
+import { seedProfessional } from '../../testing/professional.fixture';
 
 const url = env.NINA_APPOINTMENTS_TEST_DATABASE_URL;
 const suite =
@@ -60,12 +61,12 @@ suite('appointment waitlist against a real database', () => {
   });
 
   it('lists a professional’s patients, oldest first, with who added them', async () => {
-    const professional = `p1-${run}`;
+    const professional = await seedProfessional(prisma, `p1-${run}`);
     const first = await patient();
     const second = await patient();
     await add(first, professional);
     await add(second, professional);
-    await add(second, `other-${run}`);
+    await add(second, await seedProfessional(prisma, `other-${run}`));
 
     expect(await waiting(professional)).toEqual([first, second]);
     expect(
@@ -76,7 +77,7 @@ suite('appointment waitlist against a real database', () => {
   });
 
   it('keeps a patient once when added twice at the same time', async () => {
-    const professional = `p2-${run}`;
+    const professional = await seedProfessional(prisma, `p2-${run}`);
     const id = await patient();
 
     const results = await Promise.allSettled([
@@ -91,7 +92,7 @@ suite('appointment waitlist against a real database', () => {
   });
 
   it('refuses a passive, a real and a missing patient', async () => {
-    const professional = `p3-${run}`;
+    const professional = await seedProfessional(prisma, `p3-${run}`);
     const passive = await patient({ status: 'PASSIVE' });
     const real = await patient({ isSimulated: false });
 
@@ -104,7 +105,7 @@ suite('appointment waitlist against a real database', () => {
   });
 
   it('removes an entry once, also of a patient who became passive', async () => {
-    const professional = `p4-${run}`;
+    const professional = await seedProfessional(prisma, `p4-${run}`);
     const id = await patient();
     const entry = await add(id, professional);
     await prisma.patient.update({

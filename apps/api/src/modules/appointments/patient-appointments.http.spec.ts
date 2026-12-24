@@ -32,7 +32,7 @@ describe('patient appointments over HTTP', () => {
   const appointment = {
     id: 'a1',
     patientId: SIMULATED,
-    professionalId: 'professional-1',
+    professionalId: '00000000-0000-4000-8000-000000000001',
     startTime: '2030-01-01T10:00:00.000Z',
     endTime: '2030-01-01T10:30:00.000Z',
     status: 'CONFIRMED',

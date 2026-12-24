@@ -142,7 +142,7 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
     await psql(`SELECT
       (SELECT bool_and("isSimulated") FROM "Patient")
       AND (SELECT bool_and("isSimulated") FROM "Family")
-      AND (SELECT count(*) FROM "Appointment" a JOIN "User" u ON u."id"::text = a."professionalId" WHERE u."username" = '${ACTIVE}') = (SELECT count(*) FROM "Appointment")
+      AND (SELECT count(*) FROM "Appointment" a JOIN "User" u ON u."id" = a."professionalId" WHERE u."username" = '${ACTIVE}') = (SELECT count(*) FROM "Appointment")
       AND NOT EXISTS (SELECT 1 FROM "Encounter" e JOIN "Appointment" a ON a."id" = e."appointmentId" WHERE a."status" = 'CANCELLED' OR a."professionalId" <> e."professionalId" OR a."patientId" <> e."patientId" OR a."startTime" <> e."date")
       AND NOT EXISTS (SELECT 1 FROM "PrescriptionItem" i JOIN (SELECT "prescriptionItemId", sum("quantity") AS delivered FROM "PrescriptionDispensingAllocation" GROUP BY 1) d ON d."prescriptionItemId" = i."id" WHERE d.delivered <> i."quantity")
       AND (SELECT min("stock") FROM "Batch") >= 0

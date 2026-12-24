@@ -12,7 +12,7 @@ describe('AppointmentsService', () => {
   const appointment = {
     id: 'appointment-1',
     patientId: 'patient-1',
-    professionalId: 'professional-1',
+    professionalId: '00000000-0000-4000-8000-000000000001',
     startTime: new Date('2030-01-01T10:00:00.000Z'),
     endTime: new Date('2030-01-01T10:30:00.000Z'),
     status: AppointmentStatus.CONFIRMED as AppointmentStatus,
@@ -233,7 +233,11 @@ describe('AppointmentsService', () => {
     const DAY = 24 * 60 * 60 * 1000;
     const from = '2030-01-01T00:00:00.000Z';
     const to = '2030-01-08T00:00:00.000Z';
-    const query = { professionalId: 'professional-1', from, to };
+    const query = {
+      professionalId: '00000000-0000-4000-8000-000000000001',
+      from,
+      to,
+    };
 
     it('lists the appointments that overlap the window, earliest first', async () => {
       prisma.appointment.findMany.mockResolvedValue([appointment]);
@@ -242,7 +246,7 @@ describe('AppointmentsService', () => {
       await expect(service.list(query)).resolves.toEqual([appointment]);
       expect(prisma.appointment.findMany).toHaveBeenCalledWith({
         where: {
-          professionalId: 'professional-1',
+          professionalId: '00000000-0000-4000-8000-000000000001',
           startTime: { lt: new Date(to) },
           endTime: { gt: new Date(from) },
         },

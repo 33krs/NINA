@@ -9,6 +9,10 @@ import { URL } from 'node:url';
 import { AppModule } from '../app.module';
 import { BrowserRequestPolicy } from '../modules/auth/browser-request-policy';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  professionalIdOf,
+  seedProfessional,
+} from '../testing/professional.fixture';
 
 // Opt-in (see patient-passive-http.db.spec.ts, including the loopback Redis). The race specs hold a lock to
 // force one interleaving; this one lets the real application race: every kind
@@ -70,6 +74,7 @@ suite('a passivation racing every write', () => {
 
   beforeAll(async () => {
     prisma = new PrismaService({ datasourceUrl: url });
+    await seedProfessional(prisma, `storm-${run}`);
     await prisma.$executeRaw`INSERT INTO "User" ("id", "username", "passwordHash", "role", "updatedAt") VALUES (${actorId}::uuid, ${`storm.${run}`}, 'x', 'STUDENT'::"UserRole", now())`;
     const moduleRef = await Test.createTestingModule({
       imports: [
@@ -114,7 +119,7 @@ suite('a passivation racing every write', () => {
         },
       })
     ).id;
-    const professionalId = `storm-${run}`;
+    const professionalId = professionalIdOf(`storm-${run}`);
     const hours = (n: number) => ({
       startTime: new Date(Date.UTC(2051, 0, 1) + n * 3_600_000),
       endTime: new Date(Date.UTC(2051, 0, 1) + n * 3_600_000 + 1_800_000),

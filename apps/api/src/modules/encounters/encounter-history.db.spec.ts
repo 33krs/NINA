@@ -5,6 +5,10 @@ import { env } from 'node:process';
 import { URL } from 'node:url';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ENCOUNTERS_PAGE_SIZE, EncountersService } from './encounters.service';
+import {
+  professionalIdOf,
+  seedProfessional,
+} from '../../testing/professional.fixture';
 
 // Opt-in like appointments.live.spec.ts: a private loopback database that
 // already ran `prisma migrate deploy`. The real EncountersService reads it
@@ -22,7 +26,7 @@ suite('patient encounter history against a real database', () => {
   const simulatedId = randomUUID();
   const otherId = randomUUID();
   const realId = randomUUID();
-  const professionalId = `hist-${run}`;
+  const professionalId = professionalIdOf(`hist-${run}`);
   // Many encounters share a date, so only the `id` tie-break keeps pages stable.
   const COUNT = 2 * ENCOUNTERS_PAGE_SIZE + 5;
   let prisma: PrismaService;
@@ -42,6 +46,7 @@ suite('patient encounter history against a real database', () => {
 
   beforeAll(async () => {
     prisma = new PrismaService({ datasourceUrl: url });
+    await seedProfessional(prisma, `hist-${run}`);
     service = new EncountersService(prisma);
     await patient(simulatedId, true);
     await patient(otherId, true);

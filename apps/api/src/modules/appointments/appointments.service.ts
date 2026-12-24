@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AppointmentLockService } from './appointment-lock.service';
 import { ListAppointmentsQueryDto } from './list-appointments-query.dto';
+import { lockActiveProfessional } from './professional-lock';
 import { ReserveAppointmentDto } from './reserve-appointment.dto';
 import { ApiErrorCode, apiError } from '../../common/api-error';
 import { lockActivePatient } from '../../patients/patient-write-lock';
@@ -64,7 +65,7 @@ export class AppointmentsService {
         ),
       );
     }
-    const key = `appointment:slot:${JSON.stringify([input.professionalId, startTime.toISOString(), endTime.toISOString()])}`;
+    const key = `appointment:slot:${JSON.stringify([input.professionalId.toLowerCase(), startTime.toISOString(), endTime.toISOString()])}`;
     const owner = randomUUID();
     let acquired: boolean;
     try {
@@ -89,6 +90,7 @@ export class AppointmentsService {
         // Share-locks the patient: a passivation waits for this reservation,
         // and a passive patient (or a real one) is refused.
         await lockActivePatient(tx, input.patientId);
+        await lockActiveProfessional(tx, input.professionalId);
         return tx.appointment.create({
           data: { ...input, startTime, endTime },
         });
@@ -101,7 +103,7 @@ export class AppointmentsService {
             'Exact slot is already reserved',
           ),
         );
-      // The patient's own answers: not found, or passive.
+      // The patient's and the professional's own answers.
       if (
         error instanceof NotFoundException ||
         error instanceof ConflictException

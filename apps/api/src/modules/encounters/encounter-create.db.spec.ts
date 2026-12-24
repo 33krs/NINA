@@ -6,6 +6,7 @@ import { env } from 'node:process';
 import { URL } from 'node:url';
 import { PrismaService } from '../../prisma/prisma.service';
 import { EncountersService } from './encounters.service';
+import { seedProfessional } from '../../testing/professional.fixture';
 
 // Opt-in like appointments.live.spec.ts: a private loopback database that
 // already ran `prisma migrate deploy`. One appointment, one encounter, and none
@@ -22,7 +23,8 @@ suite('creating an encounter against a real database', () => {
   const run = randomUUID();
   const simulatedId = randomUUID();
   const realId = randomUUID();
-  const professional = (name: string) => `ec-${run}-${name}`;
+  const professional = (name: string) =>
+    seedProfessional(prisma, `ec-${run}-${name}`);
   let prisma: PrismaService;
   let service: EncountersService;
   const ids: Record<string, string> = {};
@@ -62,7 +64,7 @@ suite('creating an encounter against a real database', () => {
       const created = await prisma.appointment.create({
         data: {
           patientId,
-          professionalId: professional(name),
+          professionalId: await professional(name),
           startTime,
           endTime: new Date(startTime.getTime() + 30 * 60 * 1000),
           status,
@@ -83,7 +85,7 @@ suite('creating an encounter against a real database', () => {
       where: { patient: { rut: { startsWith: `ec-${run}-` } } },
     });
     await prisma.appointment.deleteMany({
-      where: { professionalId: { startsWith: `ec-${run}-` } },
+      where: { patientId: { in: [simulatedId, realId] } },
     });
     await prisma.patient.deleteMany({
       where: { rut: { startsWith: `ec-${run}-` } },

@@ -8,6 +8,10 @@ import { URL } from 'node:url';
 import { AppModule } from '../app.module';
 import { BrowserRequestPolicy } from '../modules/auth/browser-request-policy';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  professionalIdOf,
+  seedProfessional,
+} from '../testing/professional.fixture';
 
 // Opt-in like patient-passive-writes.db.spec.ts: a private loopback database
 // that already ran `prisma migrate deploy`, and the loopback Redis that
@@ -119,6 +123,7 @@ suite('passive patients over HTTP against a real database', () => {
 
   beforeAll(async () => {
     prisma = new PrismaService({ datasourceUrl: url });
+    await seedProfessional(prisma, `h-${run}`);
     for (const role of ROLES)
       await prisma.$executeRaw`INSERT INTO "User" ("id", "username", "passwordHash", "role", "updatedAt") VALUES (${userIds[role]}::uuid, ${`http.${role.toLowerCase()}.${run}`}, 'x', ${role}::"UserRole", now())`;
     const moduleRef = await Test.createTestingModule({
@@ -237,7 +242,7 @@ suite('passive patients over HTTP against a real database', () => {
     const openAppointment = await prisma.appointment.create({
       data: {
         patientId: id,
-        professionalId: `h-${run}`,
+        professionalId: professionalIdOf(`h-${run}`),
         ...datesOf(slot()),
         status: 'PENDING',
       },
@@ -245,7 +250,7 @@ suite('passive patients over HTTP against a real database', () => {
     const bookedAppointment = await prisma.appointment.create({
       data: {
         patientId: id,
-        professionalId: `h-${run}`,
+        professionalId: professionalIdOf(`h-${run}`),
         ...datesOf(slot()),
         status: 'PENDING',
       },
@@ -254,7 +259,7 @@ suite('passive patients over HTTP against a real database', () => {
       data: {
         appointmentId: bookedAppointment.id,
         patientId: id,
-        professionalId: `h-${run}`,
+        professionalId: professionalIdOf(`h-${run}`),
         date: bookedAppointment.startTime,
         status: 'IN_PROGRESS',
       },
@@ -273,7 +278,7 @@ suite('passive patients over HTTP against a real database', () => {
         'reserve',
         {
           patientId: id,
-          professionalId: `h-${run}`,
+          professionalId: professionalIdOf(`h-${run}`),
           ...slot(),
           status: 'PENDING',
         },

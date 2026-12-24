@@ -1,9 +1,7 @@
-import { IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import { IsUUID } from 'class-validator';
 
 export class ListWaitlistQueryDto {
-  @IsString()
-  @Matches(/\S/)
-  @MaxLength(128)
+  @IsUUID()
   professionalId!: string;
 }
 

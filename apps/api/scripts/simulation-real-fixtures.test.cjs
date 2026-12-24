@@ -17,7 +17,8 @@ test('creates distinct synthetic student and simulated patient fixtures with has
   assert.notEqual(first.cancelledAppointment.id, first.appointment.id);
   assert.equal(first.openAppointments.length, 2);
   assert.equal(
-    new Set([first.appointment.id, ...first.openAppointments.map((a) => a.id)]).size,
+    new Set([first.appointment.id, ...first.openAppointments.map((a) => a.id)])
+      .size,
     3,
   );
   assert.ok(first.password.length >= 15);
@@ -72,7 +73,9 @@ test('builds a fixed synthetic fixture insert with validated values', async () =
     'the seeded RUTs must not match the search of the flow',
   );
   assert.ok(
-    sql.includes(`'${fixture.cancelledAppointment.id}', '${fixture.patient.id}'`),
+    sql.includes(
+      `'${fixture.cancelledAppointment.id}', '${fixture.patient.id}'`,
+    ),
     'the cancelled appointment belongs to the patient',
   );
   assert.ok(
@@ -91,7 +94,7 @@ test('builds a fixed synthetic fixture insert with validated values', async () =
   fixture.family.code = `synthetic-family-${'a'.repeat(36)}`;
   fixture.appointment.professionalId = 'x\'); DROP TABLE "Appointment"; --';
   assert.throws(() => fixtureSql(fixture));
-  fixture.appointment.professionalId = 'synthetic-professional';
+  fixture.appointment.professionalId = fixture.professional.id;
   fixture.cancelledAppointment.id = 'x\'); DROP TABLE "Appointment"; --';
   assert.throws(() => fixtureSql(fixture));
   fixture.cancelledAppointment.id = '11111111-1111-4111-8111-111111111111';

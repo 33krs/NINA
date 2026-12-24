@@ -9,6 +9,10 @@ import type { AddressInfo } from 'node:net';
 import { AppModule } from '../../app.module';
 import { BrowserRequestPolicy } from '../auth/browser-request-policy';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  professionalIdOf,
+  seedProfessional,
+} from '../../testing/professional.fixture';
 
 // "Completing an encounter needs a diagnosis" (docs/encounter-diagnosis.md),
 // derived from the spec by an independent verifier rather than from the
@@ -75,7 +79,7 @@ suite(
         await prisma.appointment.create({
           data: {
             patientId,
-            professionalId: `vf-${run}`,
+            professionalId: professionalIdOf(`vf-${run}`),
             startTime,
             endTime: new Date(startTime.getTime() + 30 * 60 * 1000),
             status: 'CONFIRMED',
@@ -92,7 +96,7 @@ suite(
       const encounter = await prisma.encounter.create({
         data: {
           patientId: patientId ?? (await patient()),
-          professionalId: `vf-${run}`,
+          professionalId: professionalIdOf(`vf-${run}`),
           date: new Date('2036-01-01T10:00:00Z'),
           status,
           soapSubjective: 'original',
@@ -127,6 +131,7 @@ suite(
 
     beforeAll(async () => {
       prisma = new PrismaService({ datasourceUrl: url });
+      await seedProfessional(prisma, `vf-${run}`);
       await prisma.$executeRaw`INSERT INTO "User" ("id", "username", "passwordHash", "role", "updatedAt") VALUES (${userId}::uuid, ${`vf.${run}`}, 'x', 'STUDENT'::"UserRole", now())`;
       const moduleRef = await Test.createTestingModule({
         imports: [

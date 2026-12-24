@@ -19,6 +19,10 @@ import { PharmacyDispensingService } from '../modules/pharmacy/pharmacy-dispensi
 import { VitalSignsService } from '../modules/vital-signs/vital-signs.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PatientsService } from './patients.service';
+import {
+  professionalIdOf,
+  seedProfessional,
+} from '../testing/professional.fixture';
 
 // Opt-in like patient-status.db.spec.ts: a private loopback database that
 // already ran `prisma migrate deploy`. The real services and the real schema
@@ -36,7 +40,7 @@ suite('a passive patient against a real database', () => {
   const run = randomUUID().slice(0, 8);
   const patientId = randomUUID();
   const actorId = randomUUID();
-  const professionalId = `pw-${run}`;
+  const professionalId = professionalIdOf(`pw-${run}`);
   let prisma: PrismaService;
   // An independent connection that only watches the database's lock waits.
   let monitor: PrismaService;
@@ -241,6 +245,7 @@ suite('a passive patient against a real database', () => {
 
   beforeAll(async () => {
     prisma = new PrismaService({ datasourceUrl: url });
+    await seedProfessional(prisma, `pw-${run}`);
     monitor = new PrismaService({ datasourceUrl: url });
     await prisma.$connect();
     await monitor.$connect();

@@ -42,6 +42,10 @@ import { SimulatedImmunizationPostgresRepository } from '../immunization/simulat
 import { SimulatedImmunizationStore } from '../immunization/simulated-immunization-store';
 import { SimulatedPatientPostgresReader } from '../immunization/simulated-patient-reader';
 import { mountSimulationRoutes } from '../immunization/simulation-mount';
+import {
+  professionalIdOf,
+  seedProfessional,
+} from '../../testing/professional.fixture';
 
 const RUN_ID = 'NINA_ODONTOGRAM_PG15_RUN_ID';
 const PROOF_FILE = 'NINA_ODONTOGRAM_PG15_PROOF_FILE';
@@ -1110,7 +1114,7 @@ postgres15(
         const realAppt = await baselineDb.appointment.create({
           data: {
             patientId: real,
-            professionalId: `pro-${real}`,
+            professionalId: await seedProfessional(baselineDb, `pro-${real}`),
             startTime: new Date('2031-01-01T10:00:00Z'),
             endTime: new Date('2031-01-01T10:30:00Z'),
             status: 'PENDING',
@@ -1119,7 +1123,7 @@ postgres15(
         const simAppt = await baselineDb.appointment.create({
           data: {
             patientId: sim,
-            professionalId: `pro-${sim}`,
+            professionalId: await seedProfessional(baselineDb, `pro-${sim}`),
             startTime: new Date('2031-01-01T10:00:00Z'),
             endTime: new Date('2031-01-01T10:30:00Z'),
             status: 'PENDING',
@@ -1138,12 +1142,14 @@ postgres15(
         };
         const slot = (patientId: string) => ({
           patientId,
-          professionalId: `pro2-${patientId}`,
+          professionalId: professionalIdOf(`pro2-${patientId}`),
           startTime: '2032-01-01T10:00:00Z',
           endTime: '2032-01-01T10:30:00Z',
           status: 'PENDING',
         });
         const missing = randomUUID();
+        for (const patientId of [real, sim])
+          await seedProfessional(baselineDb, `pro2-${patientId}`);
 
         const observed = {
           anonList: (await call('GET', '/patients')).status,

@@ -1,10 +1,8 @@
-import { IsISO8601, IsString, Matches, MaxLength } from 'class-validator';
+import { IsISO8601, IsUUID, Matches } from 'class-validator';
 import { ZONED_DATETIME } from './reserve-appointment.dto';
 
 export class ListAppointmentsQueryDto {
-  @IsString()
-  @Matches(/\S/)
-  @MaxLength(128)
+  @IsUUID()
   professionalId!: string;
 
   @IsISO8601({ strict: true, strictSeparator: true })

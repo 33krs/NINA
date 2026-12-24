@@ -14,6 +14,10 @@ import {
   LOCK_TTL_MS,
   RELEASE_LOCK,
 } from './appointment-lock.service';
+import {
+  professionalIdOf,
+  seedProfessional,
+} from '../../testing/professional.fixture';
 
 interface CleanupContext {
   redisReady: () => boolean;
@@ -202,7 +206,7 @@ live('live appointment persistence (access boundary overridden)', () => {
   let redis: ReturnType<typeof createClient> | undefined;
   const input = {
     patientId: fixture,
-    professionalId: `step5-test-${fixture}`,
+    professionalId: professionalIdOf(`step5-test-${fixture}`),
     startTime: '2035-01-01T10:00:00Z',
     endTime: '2035-01-01T10:30:00Z',
     status: 'PENDING',
@@ -251,6 +255,7 @@ live('live appointment persistence (access boundary overridden)', () => {
       },
     });
     created = true;
+    await seedProfessional(prisma, `step5-test-${fixture}`);
   });
 
   afterAll(async () => {

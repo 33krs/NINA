@@ -8,6 +8,10 @@ import type { AddressInfo } from 'node:net';
 import { AppModule } from '../../app.module';
 import { BrowserRequestPolicy } from '../auth/browser-request-policy';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  professionalIdOf,
+  seedProfessional,
+} from '../../testing/professional.fixture';
 
 // Opt-in like patient-gestation-http.db.spec.ts: a private loopback database
 // that already ran `prisma migrate deploy`. The whole application answers over
@@ -41,7 +45,7 @@ const codes = (list?: Diagnosis[]) =>
 suite('encounter diagnoses over HTTP against a real database', () => {
   const run = randomUUID().slice(0, 8);
   const userId = randomUUID();
-  const professionalId = `ed-http-${run}`;
+  const professionalId = professionalIdOf(`ed-http-${run}`);
   let app: INestApplication;
   let prisma: PrismaService;
   let base: string;
@@ -120,6 +124,7 @@ suite('encounter diagnoses over HTTP against a real database', () => {
 
   beforeAll(async () => {
     prisma = new PrismaService({ datasourceUrl: url });
+    await seedProfessional(prisma, `ed-http-${run}`);
     await prisma.$executeRaw`INSERT INTO "User" ("id", "username", "passwordHash", "role", "updatedAt") VALUES (${userId}::uuid, ${`ed.http.${run}`}, 'x', 'STUDENT'::"UserRole", now())`;
     patientId = await patient();
     const moduleRef = await Test.createTestingModule({
