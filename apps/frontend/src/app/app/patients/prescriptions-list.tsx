@@ -8,13 +8,15 @@ import {
   canCancelPrescription,
   cancelPrescriptionFailureMessage,
   cancelPrescriptionPath,
+  pendingQuantity,
   prescriptionItemLine,
   prescriptionStatusLabel,
   type Prescription,
 } from '@/lib/prescriptions';
 import { queryKeys } from '@/lib/query-keys';
+import { DeliveryForm } from './delivery-form';
 
-/** The prescriptions of one page; an issued one can be cancelled. */
+/** The prescriptions of one page; an issued one is delivered or cancelled. */
 export function PrescriptionsList({
   patientId,
   items,
@@ -80,9 +82,23 @@ function PrescriptionEntry({
         )}
       </p>
       <ul>
-        {prescription.items.map((item) => (
-          <li key={item.id}>{prescriptionItemLine(item)}</li>
-        ))}
+        {prescription.items.map((item) => {
+          const pending = pendingQuantity(prescription, item, passive);
+          return (
+            <li key={item.id} className="flex flex-col gap-1">
+              <span>{prescriptionItemLine(item)}</span>
+              {pending > 0 && (
+                <DeliveryForm
+                  patientId={patientId}
+                  prescriptionId={prescription.id}
+                  itemId={item.id}
+                  medication={item.medication.name}
+                  pending={pending}
+                />
+              )}
+            </li>
+          );
+        })}
       </ul>
       {cancel.isError && (
         <p role="alert" className="text-red-700">

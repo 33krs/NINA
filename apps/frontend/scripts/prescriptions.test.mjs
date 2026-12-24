@@ -12,6 +12,10 @@ import {
   prescriptionItemLine,
   prescriptionStatusLabel,
   savePrescriptionFailureMessage,
+  deliveryQuantity,
+  dispenseFailureMessage,
+  dispensingPath,
+  pendingQuantity,
 } from '../src/lib/prescriptions.ts';
 import { queryKeys } from '../src/lib/query-keys.ts';
 
@@ -148,5 +152,70 @@ test('a refused or unconfirmed cancellation says what happened', () => {
   assert.equal(
     refused(500, 'INTERNAL_ERROR'),
     'No se pudo anular la receta. Inténtalo de nuevo.',
+  );
+});
+
+test('offers to deliver what is pending of an issued prescription', () => {
+  const issued = { status: 'ISSUED' };
+  const line = { quantity: 10, deliveredQuantity: 4 };
+
+  assert.equal(pendingQuantity(issued, line, false), 6);
+  assert.equal(pendingQuantity(issued, line, true), 0);
+  assert.equal(pendingQuantity({ status: 'CANCELLED' }, line, false), 0);
+  assert.equal(
+    pendingQuantity(issued, { quantity: 10, deliveredQuantity: 10 }, false),
+    0,
+  );
+});
+
+test('says on each line what was already delivered', () => {
+  const line = prescriptionItemLine({
+    medication: { code: 'X', name: 'Paracetamol' },
+    quantity: 10,
+    deliveredQuantity: 4,
+    unreservedQuantity: 0,
+  });
+
+  assert.equal(line, 'Paracetamol: 10 unidades (entregadas: 4)');
+});
+
+test('accepts a quantity between 1 and what is pending', () => {
+  assert.deepEqual(deliveryQuantity(' 6 ', 6), { ok: true, quantity: 6 });
+  for (const text of ['', '0', '7', '1.5', '-1', 'dos'])
+    assert.deepEqual(deliveryQuantity(text, 6), {
+      ok: false,
+      error: 'La cantidad es un número entero de 1 a 6.',
+    });
+});
+
+test('explains why a delivery was refused', () => {
+  const refused = (code, status = 409) =>
+    dispenseFailureMessage(
+      new ApiError({ statusCode: status, code, message: 'x' }),
+    );
+
+  assert.match(refused('INSUFFICIENT_STOCK'), /No hay stock suficiente/);
+  assert.match(refused('STOCK_RESERVED'), /reservado para otras recetas/);
+  assert.match(refused('DISPENSING_EXCEEDS_PENDING'), /supera lo pendiente/);
+  assert.match(refused('PRESCRIPTION_NOT_ISSUED'), /ya no está emitida/);
+  assert.match(refused('DISPENSING_IN_PROGRESS'), /otra entrega en curso/);
+  assert.match(
+    refused('DISPENSING_SERVICE_UNAVAILABLE', 503),
+    /no está disponible/,
+  );
+  assert.match(
+    dispenseFailureMessage(new SubmissionUnconfirmedError()),
+    /No se pudo confirmar si la entrega/,
+  );
+  assert.equal(
+    dispenseFailureMessage(new Error()),
+    'No se pudo registrar la entrega. Inténtalo de nuevo.',
+  );
+});
+
+test('builds the dispensing path of an item', () => {
+  assert.equal(
+    dispensingPath('p 1', 'r', 'i'),
+    '/patients/p%201/prescriptions/r/items/i/dispensings',
   );
 });

@@ -1257,6 +1257,33 @@ try {
       throw new Error(
         `A completed encounter should refuse a prescription: ${prescriptionRefused}`,
       );
+    // A part is delivered: the form refuses more than is pending, the real API
+    // takes the units from stock and the line says what was delivered.
+    await click('Entregar');
+    await until(
+      settled(() => hasSelector('[name=deliveryQuantity]')),
+      'the delivery form',
+    );
+    await fill('deliveryQuantity', '31');
+    await click('Confirmar entrega');
+    await seen(
+      'more than pending refused by the form',
+      'La cantidad es un número entero de 1 a 30.',
+    );
+    await fill('deliveryQuantity', '5');
+    await click('Confirmar entrega');
+    await seen(
+      'the partial delivery listed',
+      'Paracetamol 500 mg (práctica): 30 unidades (entregadas: 5, sin stock reservado: 10)',
+    );
+    // More than the stock left answers a clear refusal, not a failure.
+    await click('Entregar');
+    await click('Confirmar entrega');
+    await seen(
+      'the lack of stock explained',
+      'No hay stock suficiente para esa cantidad.',
+    );
+    await click('Volver');
     // Cancelling asks first, frees what was reserved and works after the
     // encounter is completed.
     await click('Anular receta');
