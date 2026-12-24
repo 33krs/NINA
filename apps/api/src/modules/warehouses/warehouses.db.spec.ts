@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
+import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
 import { env } from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -396,6 +396,80 @@ suite('warehouses against a real database', () => {
               refusal(409, 'WAREHOUSE_STOCK_RESERVED'),
             );
       }
+    });
+
+    it('looks again after waiting for the warehouse when a reception added a batch meanwhile', async () => {
+      const target = await warehouse();
+      const elsewhere = await warehouse();
+      const id = await medication([5, elsewhere]);
+      // Issued prescriptions hold 8 of it, which the 5 elsewhere cannot cover:
+      // it is the stock a reception is adding to `target` that backs them.
+      await prisma.prescription.create({
+        data: {
+          patientId,
+          encounterId,
+          recordedById: actorId,
+          status: 'ISSUED',
+          items: {
+            create: { medicationId: id, quantity: 8, reservedQuantity: 8 },
+          },
+        },
+      });
+      // A reception in flight: it holds the warehouse row and adds the first
+      // batch of this medication to it, which nobody else can see yet.
+      let commit!: () => void;
+      const committed = new Promise<void>((resolve) => (commit = resolve));
+      let inserted!: () => void;
+      const ready = new Promise<void>((resolve) => (inserted = resolve));
+      const reception = prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "Warehouse" WHERE "id" = ${target} FOR SHARE`;
+        await tx.batch.create({
+          data: {
+            medicationId: id,
+            warehouseId: target,
+            lotNumber: 'IN-FLIGHT',
+            expirationDate: new Date('2040-01-01T00:00:00Z'),
+            stock: 10,
+          },
+        });
+        inserted();
+        await committed;
+      });
+      await ready;
+
+      // It has no batch of this medication to lock, and waits for the row.
+      const change = warehouses.update(target, { isActive: false });
+      const outcome = expect(change).rejects.toMatchObject(
+        refusal(409, 'WAREHOUSE_STOCK_RESERVED'),
+      );
+      await delay(300);
+      commit();
+      await reception;
+      await outcome;
+
+      expect(await isActive(target)).toBe(true);
+    });
+
+    it('gives up with WAREHOUSE_BUSY when batches keep appearing under it', async () => {
+      const target = await warehouse();
+      const stray = jest
+        .spyOn(
+          WarehousesService.prototype as unknown as {
+            strayBatches: () => Promise<string[]>;
+          },
+          'strayBatches',
+        )
+        .mockResolvedValue(['a-batch-it-never-locked']);
+
+      try {
+        await expect(
+          warehouses.update(target, { isActive: false }),
+        ).rejects.toMatchObject(refusal(409, 'WAREHOUSE_BUSY'));
+        expect(stray).toHaveBeenCalledTimes(3);
+      } finally {
+        stray.mockRestore();
+      }
+      expect(await isActive(target)).toBe(true);
     });
 
     it('allows the change when nothing is reserved, and turning it back on', async () => {

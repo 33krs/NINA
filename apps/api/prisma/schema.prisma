@@ -29,6 +29,7 @@ model User {
   recordedHealthProblems HealthProblem[]          @relation("HealthProblemRecordedBy")
   resolvedHealthProblems HealthProblem[]          @relation("HealthProblemResolvedBy")
   prescriptions          Prescription[]
+  stockReceptions        StockReception[]
   cancelledPrescriptions Prescription[]           @relation("PrescriptionCanceller")
   dispensings            PrescriptionDispensing[] @relation("PrescriptionDispenser")
   waitlistEntries        WaitlistEntry[]          @relation("WaitlistCreatedBy")
@@ -390,14 +391,15 @@ model Medication {
 /// A place where stock is kept. Only an active warehouse that is not
 /// `storageOnly` dispenses; the migration creates the default one.
 model Warehouse {
-  id          String   @id @default(uuid())
-  code        String   @unique
+  id          String           @id @default(uuid())
+  code        String           @unique
   name        String
   /// Keeps stock but does not dispense it.
-  storageOnly Boolean  @default(false)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
+  storageOnly Boolean          @default(false)
+  isActive    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
   batches     Batch[]
+  receptions  StockReception[]
 }
 
 model Batch {
@@ -407,6 +409,7 @@ model Batch {
   /// Rows written before warehouses (and SQL that names none) land in the default one.
   warehouseId           String                             @default("00000000-0000-4000-8000-000000000001")
   warehouse             Warehouse                          @relation(fields: [warehouseId], references: [id])
+  receptionLines        StockReceptionLine[]
   lotNumber             String
   expirationDate        DateTime
   stock                 Int
@@ -556,4 +559,65 @@ model WaitlistEntry {
   @@unique([professionalId, patientId])
   @@index([patientId])
   @@index([createdById])
+}
+
+enum ReceptionOriginType {
+  INSTITUTION
+  PATIENT_RETURN
+  OTHER
+}
+
+enum ReceptionDocumentType {
+  INVOICE
+  DISPATCH_GUIDE
+  RECEIPT
+  NONE
+}
+
+enum ReceptionReason {
+  PURCHASE
+  DONATION
+  RETURN
+  LOAN
+  OTHER
+}
+
+/// Stock received into a warehouse. Append-only, like the dispensing ledger: a
+/// correction is a movement, never an edit of a reception.
+model StockReception {
+  id             String                @id @default(uuid())
+  /// Correlative: increasing, and a reception that rolled back leaves a gap.
+  number         Int                   @unique @default(autoincrement())
+  /// Chosen by the client: sending it again never receives twice.
+  eventId        String                @unique @db.Uuid
+  warehouseId    String
+  warehouse      Warehouse             @relation(fields: [warehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  originType     ReceptionOriginType
+  originName     String
+  originRut      String?
+  documentType   ReceptionDocumentType
+  /// Required unless the document type is NONE (the database checks it).
+  documentNumber String?
+  reason         ReceptionReason
+  receivedById   String                @db.Uuid
+  receivedBy     User                  @relation(fields: [receivedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt      DateTime              @default(now())
+  lines          StockReceptionLine[]
+
+  @@index([warehouseId])
+}
+
+/// What one reception added to one batch.
+model StockReceptionLine {
+  id          String         @id @default(uuid())
+  receptionId String
+  reception   StockReception @relation(fields: [receptionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  batchId     String
+  batch       Batch          @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  quantity    Int
+  /// Whole Chilean pesos per unit.
+  unitPrice   Int
+
+  @@index([receptionId])
+  @@index([batchId])
 }

@@ -38,6 +38,12 @@ interface WarehouseState {
 const dispenses = ({ isActive, storageOnly }: WarehouseState) =>
   isActive && !storageOnly;
 
+/** A change looks at the warehouse again this many times before giving up. */
+const MAX_ATTEMPTS = 3;
+
+/** Batches showed up in the warehouse while a change waited for its row. */
+class BatchesAppeared extends Error {}
+
 const notFound = () =>
   new NotFoundException(
     apiError(ApiErrorCode.WAREHOUSE_NOT_FOUND, 'Warehouse not found'),
@@ -105,6 +111,26 @@ export class WarehousesService {
         details: [{ field: 'body', message }],
       });
     }
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.change(id, changes);
+      } catch (error) {
+        if (!(error instanceof BatchesAppeared)) throw error;
+        if (attempt >= MAX_ATTEMPTS)
+          throw new ConflictException(
+            apiError(
+              ApiErrorCode.WAREHOUSE_BUSY,
+              'The warehouse is receiving stock; try again',
+            ),
+          );
+      }
+    }
+  }
+
+  private change(
+    id: string,
+    changes: { name?: string; storageOnly?: boolean; isActive?: boolean },
+  ) {
     return this.prisma.$transaction(
       async (tx) => {
         // The batches of every medication stored here, by id, as dispensing
@@ -124,6 +150,16 @@ export class WarehousesService {
           WHERE "id" = ${id} FOR NO KEY UPDATE
         `;
         if (!current) throw notFound();
+        // A reception takes the row shared before it adds a batch, so none can
+        // be added now. One that did while this waited was not in the snapshot
+        // above, and a reservation could already count it: start again, with
+        // it locked this time.
+        const stray = await this.strayBatches(
+          tx,
+          id,
+          batches.map((batch) => batch.id),
+        );
+        if (stray.length) throw new BatchesAppeared();
         const next = { ...current, ...changes };
         if (dispenses(current) && !dispenses(next) && batches.length)
           await this.refuseIfReserved(tx, id, batches);
@@ -135,6 +171,19 @@ export class WarehousesService {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
+  }
+
+  /** Batches of the warehouse that `locked` does not have. */
+  private async strayBatches(
+    tx: Prisma.TransactionClient,
+    id: string,
+    locked: readonly string[],
+  ): Promise<string[]> {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "Batch"
+      WHERE "warehouseId" = ${id} AND "id" <> ALL(${[...locked]}::text[])
+    `;
+    return rows.map((row) => row.id);
   }
 
   private async refuseIfReserved(

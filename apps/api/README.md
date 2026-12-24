@@ -587,6 +587,10 @@ code through `apiError(ApiErrorCode.X, message)` from `src/common/api-error.ts`:
 | `DISPENSING_SERVICE_UNAVAILABLE`  | 503    | The dispensing lock service is unavailable                  |
 | `ARTICLE_NOT_FOUND`               | 404    | No article has that id                                      |
 | `ARTICLE_CODE_TAKEN`              | 409    | Another article already has that code                       |
+| `RECEPTION_NOT_FOUND`             | 404    | No reception has that id                                    |
+| `RECEPTION_EVENT_MISMATCH`        | 409    | `eventId` was used for a different reception                |
+| `RECEPTION_STOCK_LIMIT`           | 409    | The reception would take a batch past 1,000,000,000 units   |
+| `WAREHOUSE_BUSY`                  | 409    | The warehouse kept receiving stock while it was changed     |
 | `WAREHOUSE_NOT_FOUND`             | 404    | No warehouse has that id                                    |
 | `WAREHOUSE_CODE_TAKEN`            | 409    | Another warehouse already has that code                     |
 | `WAREHOUSE_STOCK_RESERVED`        | 409    | Issued prescriptions hold stock of the warehouse reserved   |

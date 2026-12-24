@@ -22,6 +22,8 @@ Deactivating a warehouse or turning it storage-only removes its stock from what 
 
 The check and the update run in one transaction that locks the batches of the medications stored in the warehouse, by id, then the warehouse row. Reserving and dispensing lock batches by id and share-lock the warehouse row after them, so a delivery in flight finishes before the change, and one that starts later no longer sees the stock.
 
+A reception can add a batch to the warehouse while the change waits for the row, and that batch was not in the set the change locked. Once the change holds the row, it looks for batches it did not lock; if there are any it starts over with them locked, up to 3 times, and then answers `409 WAREHOUSE_BUSY`.
+
 ## Articles
 
 The article catalog is the `Medication` table. An article has a unique `code` (2 to 30 characters: capital letters, digits and hyphens; it never changes), a `name` and an `activePrinciple` (1 to 120 characters each), a `kind` and `isActive`.
@@ -42,3 +44,31 @@ Errors: `400` as for warehouses; `404 ARTICLE_NOT_FOUND`; `409 ARTICLE_CODE_TAKE
 Only an **active medication** is prescribed: the prescribing catalog (`GET /medications`), the depleted list and `POST /patients/:id/prescriptions` leave out supplies and deactivated articles, and a prescription that names one is refused with `400` (`items has a medication that cannot be prescribed`).
 
 Deactivating an article, or turning it into a supply, never touches what was already issued: those prescriptions keep their reservation and can still be dispensed and cancelled, and the stock stays in its warehouse.
+
+## Receptions
+
+A reception brings stock into a warehouse (RAYEN's "Recepción de Artículos"). It has a header and lines, and it is **append-only**: it is never edited or deleted, and a correction is a movement (stage 2). The database rejects an `UPDATE` or `DELETE` of either table, like the dispensing ledger.
+
+Header: `warehouseId`, `originType` (`INSTITUTION`, `PATIENT_RETURN`, `OTHER`), `originName` (1 to 120 characters), `originRut` (optional, 1 to 20), `documentType` (`INVOICE`, `DISPATCH_GUIDE`, `RECEIPT`, `NONE`), `documentNumber` (1 to 30; required unless the type is `NONE`), `reason` (`PURCHASE`, `DONATION`, `RETURN`, `LOAN`, `OTHER`) and `eventId`. The manual shows the document types and reasons only in screenshots, so those lists are assumptions of this simulation. The reception also records `receivedById` (the account that sent it), `createdAt` and a correlative `number` (increasing; a reception that rolled back leaves a gap).
+
+Lines (1 to 50): `medicationId` (an active article, a medication or a supply), `lotNumber` (1 to 40), `expirationDate` (a real day, `YYYY-MM-DD`, not before today on the Chile clock), `quantity` (a whole number from 1 to 1,000,000) and `unitPrice` (whole Chilean pesos, 0 to 10,000,000). Two lines may not name the same article, lot and expiry: send the sum.
+
+| Method and path         | Roles               | Does                                                                                                                            |
+| ----------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /receptions`      | every clinical role | Receives the lines (201) and answers the reception with its lines and `totalPrice`                                              |
+| `GET /receptions?page=` | every clinical role | The receptions newest first, 20 per page: `number`, `createdAt`, warehouse, origin, document, reason, `lineCount`, `totalPrice` |
+| `GET /receptions/:id`   | every clinical role | One reception with its lines                                                                                                    |
+
+### What a reception does
+
+In one transaction, each line adds its quantity to the batch with the same article, warehouse, lot and expiry (the one with the lowest id, if a lot was ever split), or creates a batch when there is none. A batch cannot go past 1,000,000,000 units (`409 RECEPTION_STOCK_LIMIT`). A storage-only warehouse can receive; an inactive one cannot. A reception that is refused changes nothing.
+
+Refusals: `400` for a body that does not validate, an unknown or inactive warehouse, an unknown or inactive article, or an expiry that has passed; `404 RECEPTION_NOT_FOUND` for an id that is not there; `409 RECEPTION_EVENT_MISMATCH`; `409 RECEPTION_STOCK_LIMIT`.
+
+### Sending it again
+
+`eventId` is chosen by the client. Sending the same one again answers the stored reception (also `201`) and receives nothing more, even if the world changed meanwhile: the rules are not asked again. Sending it with different content is `409 RECEPTION_EVENT_MISMATCH`. The id is a `uuid` column, so one written in upper case is the same event.
+
+### Locks
+
+Always in this order, so a reception cannot deadlock with reserving, dispensing or a change of warehouse: an advisory lock on the event; an advisory lock per article, sorted (two receptions never create the same new lot twice); the batches of those articles in the warehouse, by id (`FOR UPDATE`); and the warehouse row, shared (`FOR SHARE`), whose state is read under that lock.
