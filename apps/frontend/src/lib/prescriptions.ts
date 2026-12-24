@@ -87,6 +87,22 @@ export function deliveryQuantity(
       };
 }
 
+/**
+ * The event of a delivery. Sending the same quantity while the same units are
+ * pending repeats it, so a delivery whose answer was lost is not made twice.
+ */
+export function deliveryEventId(
+  sent: Map<string, string>,
+  quantity: number,
+  pending: number,
+  create: () => string,
+): string {
+  const key = `${quantity}/${pending}`;
+  const eventId = sent.get(key) ?? create();
+  sent.set(key, eventId);
+  return eventId;
+}
+
 const DISPENSE_REFUSALS: Record<string, string> = {
   INSUFFICIENT_STOCK: 'No hay stock suficiente para esa cantidad.',
   STOCK_RESERVED: 'Ese stock está reservado para otras recetas.',

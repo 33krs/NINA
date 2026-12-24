@@ -1,9 +1,10 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
+  deliveryEventId,
   deliveryQuantity,
   dispenseFailureMessage,
   dispensingPath,
@@ -26,8 +27,9 @@ export function DeliveryForm({
   pending: number;
 }>) {
   const queryClient = useQueryClient();
-  // One event per quantity: sending it again never delivers twice.
-  const [draft, setDraft] = useState<{ text: string; eventId: string }>();
+  // Events already sent and not confirmed; kept when the form is closed.
+  const sent = useRef(new Map<string, string>());
+  const [draft, setDraft] = useState<string>();
   const [invalid, setInvalid] = useState('');
   const deliver = useMutation({
     mutationFn: (body: { quantity: number; eventId: string }) =>
@@ -39,22 +41,23 @@ export function DeliveryForm({
       queryClient.invalidateQueries({
         queryKey: queryKeys.prescriptions.all(patientId),
       }),
-    onSuccess: () => setDraft(undefined),
+    onSuccess: () => {
+      sent.current.clear();
+      setDraft(undefined);
+    },
   });
-  const edit = (text: string) =>
-    setDraft({ text, eventId: globalThis.crypto.randomUUID() });
   const close = () => {
     setDraft(undefined);
     setInvalid('');
     deliver.reset();
   };
 
-  if (!draft)
+  if (draft === undefined)
     return (
       <button
         type="button"
         aria-label={`Entregar ${medication}`}
-        onClick={() => edit(String(pending))}
+        onClick={() => setDraft(String(pending))}
         className="self-start rounded border px-3 py-1"
       >
         Entregar
@@ -63,10 +66,15 @@ export function DeliveryForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const result = deliveryQuantity(draft.text, pending);
+    const result = deliveryQuantity(draft, pending);
     setInvalid(result.ok ? '' : result.error);
     if (result.ok)
-      deliver.mutate({ quantity: result.quantity, eventId: draft.eventId });
+      deliver.mutate({
+        quantity: result.quantity,
+        eventId: deliveryEventId(sent.current, result.quantity, pending, () =>
+          globalThis.crypto.randomUUID(),
+        ),
+      });
   };
   const error =
     invalid || (deliver.isError ? dispenseFailureMessage(deliver.error) : '');
@@ -78,8 +86,9 @@ export function DeliveryForm({
         <input
           name="deliveryQuantity"
           inputMode="numeric"
-          value={draft.text}
-          onChange={(event) => edit(event.target.value)}
+          value={draft}
+          disabled={deliver.isPending}
+          onChange={(event) => setDraft(event.target.value)}
           className="w-32 rounded border px-2 py-1"
         />
       </label>

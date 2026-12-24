@@ -12,6 +12,7 @@ import {
   prescriptionItemLine,
   prescriptionStatusLabel,
   savePrescriptionFailureMessage,
+  deliveryEventId,
   deliveryQuantity,
   dispenseFailureMessage,
   dispensingPath,
@@ -218,4 +219,18 @@ test('builds the dispensing path of an item', () => {
     dispensingPath('p 1', 'r', 'i'),
     '/patients/p%201/prescriptions/r/items/i/dispensings',
   );
+});
+
+test('repeats the event of a delivery that may already be recorded', () => {
+  let next = 0;
+  const sent = new Map();
+  const event = (quantity, pending) =>
+    deliveryEventId(sent, quantity, pending, () => `event-${++next}`);
+
+  assert.equal(event(5, 10), 'event-1');
+  assert.equal(event(6, 10), 'event-2');
+  // Edited back to 5 while nothing shows as delivered: the same delivery.
+  assert.equal(event(5, 10), 'event-1');
+  // The list now shows a delivery, so 5 more is a new one.
+  assert.equal(event(5, 5), 'event-3');
 });
