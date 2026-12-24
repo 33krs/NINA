@@ -7,31 +7,23 @@ import {
   type Medication,
 } from '@/lib/prescriptions';
 import { queryKeys } from '@/lib/query-keys';
+import { LoadError } from './load-error';
 
 /** The logistic alert: the medications that take no new prescriptions. */
-export function PharmacyScreen() {
+export function DepletedAlert() {
   const depleted = useQuery({
     queryKey: queryKeys.medications.depleted(),
     queryFn: () => getApiClient().get<Medication[]>(DEPLETED_MEDICATIONS_PATH),
   });
 
   return (
-    <section className="flex max-w-2xl flex-col gap-4">
-      <h1 className="text-xl font-semibold">Farmacia</h1>
+    <section className="flex flex-col gap-2">
       <h2 className="font-semibold">Medicamentos agotados</h2>
       {depleted.isError && (
-        <div role="alert" className="flex flex-col items-start gap-2">
-          <p className="text-red-700">
-            No se pudieron cargar los medicamentos agotados.
-          </p>
-          <button
-            type="button"
-            onClick={() => void depleted.refetch()}
-            className="rounded border px-3 py-1"
-          >
-            Reintentar
-          </button>
-        </div>
+        <LoadError
+          message="No se pudieron cargar los medicamentos agotados."
+          onRetry={() => void depleted.refetch()}
+        />
       )}
       {depleted.isPending && <p>Cargando…</p>}
       {depleted.data?.length === 0 && <p>No hay medicamentos agotados.</p>}

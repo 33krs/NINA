@@ -1,0 +1,39 @@
+'use client';
+
+import { useSearchParams } from 'next/navigation';
+import { Suspense } from 'react';
+import { PHARMACY_VIEWS, pharmacyViewFromSearch } from '@/lib/pharmacy';
+import { StockView } from './stock-view';
+
+export function PharmacyRoute() {
+  return (
+    <Suspense fallback={<p>Cargando…</p>}>
+      <Route />
+    </Suspense>
+  );
+}
+
+function Route() {
+  const view = pharmacyViewFromSearch(useSearchParams().get('view'));
+  return (
+    <section className="flex max-w-4xl flex-col gap-4">
+      <h1 className="text-xl font-semibold">Farmacia</h1>
+      <nav aria-label="Farmacia">
+        <ul className="flex flex-wrap gap-4 border-b pb-2">
+          {PHARMACY_VIEWS.map(({ id, label, href }) => (
+            <li key={id}>
+              <a
+                href={href}
+                aria-current={view === id ? 'page' : undefined}
+                className={view === id ? 'font-semibold' : 'underline'}
+              >
+                {label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      {view === 'stock' && <StockView />}
+    </section>
+  );
+}

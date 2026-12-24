@@ -1,5 +1,5 @@
-import { PharmacyScreen } from './pharmacy-screen';
+import { PharmacyRoute } from './pharmacy-route';
 
 export default function PharmacyPage() {
-  return <PharmacyScreen />;
+  return <PharmacyRoute />;
 }
