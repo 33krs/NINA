@@ -34,17 +34,29 @@ function observedWaiters(rows, identities, table) {
       )
     );
   }
-  return writers.every(({ pid }) => {
-    const row = byPid.get(pid);
-    return (
-      row.state === 'active' &&
-      row.wait === 'Lock' &&
-      typeof row.query === 'string' &&
-      row.query.includes(`FROM "${table}"`) &&
-      /\bFOR UPDATE\b/.test(row.query) &&
-      reachesBlocker(pid, new Set())
-    );
-  });
+  const waiting = writers.map(({ pid }) => byPid.get(pid));
+  if (
+    !waiting.every(
+      (row) =>
+        row.state === 'active' &&
+        row.wait === 'Lock' &&
+        typeof row.query === 'string' &&
+        reachesBlocker(row.pid, new Set()),
+    )
+  )
+    return false;
+  const onRow = (row) =>
+    row.query.includes(`FROM "${table}"`) && /\bFOR UPDATE\b/.test(row.query);
+  if (table === 'Prescription') return waiting.every(onRow);
+  // The article is locked before its batches: one writer holds it and waits for
+  // the held batch, and the other waits for that writer alone.
+  const first = waiting.find(onRow);
+  const second = waiting.find((row) => row !== first);
+  return (
+    first !== undefined &&
+    second.query.includes('pg_advisory_xact_lock') &&
+    second.blockers.every((pid) => pid === first.pid)
+  );
 }
 
 function gate() {
@@ -419,7 +431,7 @@ async function verifyIdempotency(db, context) {
   );
   assert.deepEqual(beforeCollision.events, []);
   assert.deepEqual(beforeCollision.allocations, []);
-  // Both observed Batch waits occur after absent replay lookups, before either event insert.
+  // Both observed waits occur after absent replay lookups, before either event insert.
   const results = await race(
     context,
     'Batch',

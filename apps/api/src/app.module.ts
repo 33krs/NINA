@@ -15,13 +15,14 @@ import { VitalSignsModule } from './modules/vital-signs/vital-signs.module';
 import { HealthControlsModule } from './modules/health-controls/health-controls.module';
 import { PrescriptionsModule } from './modules/prescriptions/prescriptions.module';
 import { ArticlesModule } from './modules/articles/articles.module';
+import { MovementsModule } from './modules/movements/movements.module';
 import { ReceptionsModule } from './modules/receptions/receptions.module';
 import { StockModule } from './modules/stock/stock.module';
 import { WarehousesModule } from './modules/warehouses/warehouses.module';
 import { HealthProblemsModule } from './modules/health-problems/health-problems.module';
 import { SupervisionCalendarModule } from './modules/supervision-calendar/supervision-calendar.module';
 import { validationException } from './common/validation-exception';
-import { RejectNullBytesPipe } from './common/reject-null-bytes.pipe';
+import { RejectUnstorableTextPipe } from './common/reject-unstorable-text.pipe';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 import { ResponseEnvelopeInterceptor } from './common/response-envelope.interceptor';
 import { AccessBoundaryGuard } from './modules/auth/access-boundary.guard';
@@ -47,6 +48,7 @@ import {
     WarehousesModule,
     ArticlesModule,
     ReceptionsModule,
+    MovementsModule,
     StockModule,
     HealthProblemsModule,
     SupervisionCalendarModule,
@@ -59,7 +61,7 @@ import {
     { provide: APP_INTERCEPTOR, useClass: ResponseEnvelopeInterceptor },
     { provide: APP_FILTER, useClass: HttpExceptionFilter },
     // Before the validation pipe, so it sees the input as it arrived.
-    { provide: APP_PIPE, useClass: RejectNullBytesPipe },
+    { provide: APP_PIPE, useClass: RejectUnstorableTextPipe },
     {
       provide: APP_PIPE,
       useValue: new ValidationPipe({

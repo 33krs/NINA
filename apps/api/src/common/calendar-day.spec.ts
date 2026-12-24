@@ -1,5 +1,11 @@
 import { describe, expect, it } from '@jest/globals';
-import { addDays, addMonths, chileDay, isCalendarDay } from './calendar-day';
+import {
+  addDays,
+  addMonths,
+  chileDay,
+  chileDayStart,
+  isCalendarDay,
+} from './calendar-day';
 
 describe('isCalendarDay', () => {
   it.each(['2026-12-20', '2024-02-29', '2000-02-29', '1980-01-01'])(
@@ -93,5 +99,23 @@ describe('addDays', () => {
   it('counts a leap day only in a leap year', () => {
     expect(addDays(day('2024-02-25'), 7)).toBe('2024-03-03');
     expect(addDays(day('2025-02-25'), 7)).toBe('2025-03-04');
+  });
+});
+
+describe('chileDayStart', () => {
+  it.each([
+    ['2026-01-15', '2026-01-15T03:00:00.000Z', 'summer'],
+    ['2026-07-15', '2026-07-15T04:00:00.000Z', 'winter'],
+    // The clock goes from 23:59 to 01:00: midnight does not exist.
+    ['2026-09-06', '2026-09-06T04:00:00.000Z', 'the day summer time starts'],
+    // The clock goes back at midnight, so the day before lasts 25 hours.
+    ['2026-04-05', '2026-04-05T04:00:00.000Z', 'the day summer time ends'],
+  ])('%s starts at %s (%s)', (day, start) => {
+    const instant = chileDayStart(day);
+    expect(instant.toISOString()).toBe(start);
+    expect(chileDay(instant)).toBe(day);
+    expect(chileDay(new Date(instant.getTime() - 1))).toBe(
+      addDays(new Date(`${day}T00:00:00.000Z`), -1),
+    );
   });
 });

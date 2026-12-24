@@ -97,12 +97,63 @@ test('accepts a soft queue through the peer writer', () => {
   assert.equal(observedWaiters(snapshot, identities, 'Prescription'), true);
 });
 
-test('observes the expected shared batch query, not a prescription query', () => {
+// One writer holds the article and waits for the batch; the other waits for it.
+function batchRows([first, second] = [1, 2]) {
   const snapshot = rows();
-  for (const row of snapshot) row.query = 'SELECT "id" FROM "Batch" FOR UPDATE';
-  assert.equal(observedWaiters(snapshot, identities, 'Batch'), true);
-  assert.equal(observedWaiters(snapshot, identities, 'Prescription'), false);
+  snapshot[first].query = 'SELECT b."id" FROM "Batch" b FOR UPDATE OF b';
+  snapshot[second].query =
+    'SELECT 1 AS "locked" FROM pg_advisory_xact_lock(hashtextextended($1, 0))';
+  snapshot[second].blockers = [snapshot[first].pid];
+  return snapshot;
+}
+
+test('observes one writer on the shared batch and its peer on the article, in either order', () => {
+  for (const order of [
+    [1, 2],
+    [2, 1],
+  ]) {
+    assert.equal(observedWaiters(batchRows(order), identities, 'Batch'), true);
+    assert.equal(
+      observedWaiters(batchRows(order), identities, 'Prescription'),
+      false,
+    );
+  }
 });
+
+for (const [name, change] of [
+  [
+    'both writers on the batch, without the article lock',
+    (snapshot) => {
+      snapshot[2].query = snapshot[1].query;
+      snapshot[2].blockers = [1];
+    },
+  ],
+  [
+    'both writers on the article',
+    (snapshot) => {
+      snapshot[1].query = snapshot[2].query;
+    },
+  ],
+  [
+    'an article held by the blocker instead of the peer',
+    (snapshot) => (snapshot[2].blockers = [1]),
+  ],
+  [
+    'an article also held by an unrelated backend',
+    (snapshot) => snapshot[2].blockers.push(99),
+  ],
+  [
+    'a batch held by an unrelated backend',
+    (snapshot) => (snapshot[1].blockers = [99]),
+  ],
+  ['a peer that is not waiting', (snapshot) => (snapshot[2].wait = 'Client')],
+]) {
+  test(`rejects a batch race with ${name}`, () => {
+    const snapshot = batchRows();
+    change(snapshot);
+    assert.equal(observedWaiters(snapshot, identities, 'Batch'), false);
+  });
+}
 
 test('rejects unknown tables and duplicate expected identities', () => {
   assert.equal(observedWaiters(rows(), identities, 'Patient'), false);

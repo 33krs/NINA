@@ -7,7 +7,7 @@ import {
   prepareEligibleBatches,
 } from '../pharmacy/prepare-eligible-batches';
 import { freeStock, reservedByMedication } from '../pharmacy/reserved-stock';
-import { dispenses } from '../warehouses/warehouses.service';
+import { dispenses } from '../pharmacy/lots';
 
 const ARTICLE = {
   id: true,

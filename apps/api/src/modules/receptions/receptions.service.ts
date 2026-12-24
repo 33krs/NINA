@@ -9,12 +9,16 @@ import { ApiErrorCode, apiError } from '../../common/api-error';
 import { paginated } from '../../common/paginated';
 import { PrismaService } from '../../prisma/prisma.service';
 import { isBatchExpired } from '../pharmacy/batch-expiry';
+import {
+  MAX_BATCH_STOCK,
+  addToLot,
+  advisoryLock,
+  lockArticles,
+  type Lot,
+} from '../pharmacy/lots';
 import type { CreateReceptionDto } from './create-reception.dto';
 
 export const RECEPTIONS_PAGE_SIZE = 20;
-
-/** A batch never holds more than this: far below what an `Int` column takes. */
-export const MAX_BATCH_STOCK = 1_000_000_000;
 
 const WAREHOUSE = { select: { id: true, code: true, name: true } } as const;
 
@@ -111,11 +115,6 @@ function refuse(field: string, message: string): never {
     message: [message],
     details: [{ field, message }],
   });
-}
-
-/** One transaction holds this until it ends: others with the key wait. */
-async function advisoryLock(tx: Prisma.TransactionClient, key: string) {
-  await tx.$queryRaw`SELECT 1 AS "locked" FROM pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
 }
 
 /** What identifies a line, whatever batch it ended up in. */
@@ -250,7 +249,7 @@ export class ReceptionsService {
         });
         const medicationIds = [
           ...new Set(request.lines.map((line) => line.medicationId)),
-        ].sort();
+        ];
         const articles = new Map(
           (
             await tx.medication.findMany({
@@ -273,17 +272,8 @@ export class ReceptionsService {
             );
         });
 
-        for (const medicationId of medicationIds)
-          await advisoryLock(tx, `stock-reception:article:${medicationId}`);
-        const existing = await tx.$queryRaw<
-          {
-            id: string;
-            medicationId: string;
-            lotNumber: string;
-            expirationDate: Date;
-            stock: number;
-          }[]
-        >`
+        await lockArticles(tx, medicationIds);
+        const existing = await tx.$queryRaw<Lot[]>`
           SELECT "id", "medicationId", "lotNumber", "expirationDate", "stock"
           FROM "Batch"
           WHERE "warehouseId" = ${request.warehouseId}
@@ -310,42 +300,19 @@ export class ReceptionsService {
             a.expirationDate.localeCompare(b.expirationDate),
         );
         for (const line of ordered) {
-          const expiration = new Date(`${line.expirationDate}T00:00:00.000Z`);
-          // `existing` is by id: the lowest id wins if a lot was ever split.
-          const match = existing.find(
-            (batch) =>
-              batch.medicationId === line.medicationId &&
-              batch.lotNumber === line.lotNumber &&
-              batch.expirationDate.getTime() === expiration.getTime(),
-          );
-          let batchId: string;
-          if (match) {
-            if (match.stock + line.quantity > MAX_BATCH_STOCK)
-              throw new ConflictException(
-                apiError(
-                  ApiErrorCode.RECEPTION_STOCK_LIMIT,
-                  `A batch cannot hold more than ${MAX_BATCH_STOCK} units`,
-                ),
-              );
-            await tx.batch.update({
-              where: { id: match.id },
-              data: { stock: { increment: line.quantity } },
-            });
-            batchId = match.id;
-          } else {
-            batchId = (
-              await tx.batch.create({
-                data: {
-                  medicationId: line.medicationId,
-                  warehouseId: request.warehouseId,
-                  lotNumber: line.lotNumber,
-                  expirationDate: expiration,
-                  stock: line.quantity,
-                },
-                select: { id: true },
-              })
-            ).id;
-          }
+          const batchId = await addToLot(tx, existing, request.warehouseId, {
+            medicationId: line.medicationId,
+            lotNumber: line.lotNumber,
+            expirationDate: new Date(`${line.expirationDate}T00:00:00.000Z`),
+            stock: line.quantity,
+          });
+          if (!batchId)
+            throw new ConflictException(
+              apiError(
+                ApiErrorCode.RECEPTION_STOCK_LIMIT,
+                `A batch cannot hold more than ${MAX_BATCH_STOCK} units`,
+              ),
+            );
           lines.push({
             batchId,
             quantity: line.quantity,

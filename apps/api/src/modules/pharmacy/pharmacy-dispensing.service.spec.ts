@@ -34,8 +34,18 @@ const batch = (id = 'batch', stock = 5, date = '2035-01-01') => ({
   id,
   stock,
   medicationId: item.medicationId,
+  warehouseId: 'warehouse',
   expirationDate: new Date(`${date}T00:00:00.000Z`),
 });
+/** Answers the queries that lock the stock: the article, batches, warehouse. */
+const shelf =
+  (load: () => ReturnType<typeof batch>[]) =>
+  async (query: TemplateStringsArray) => {
+    const sql = query.join('?');
+    if (sql.includes('FROM "Warehouse"'))
+      return [{ id: 'warehouse', isActive: true, storageOnly: false }];
+    return sql.includes('FROM "Batch"') ? load() : [];
+  };
 const prescription = {
   id: request.prescriptionId,
   status: PrescriptionStatus.ISSUED as PrescriptionStatus,
@@ -89,7 +99,7 @@ describe('PharmacyDispensingService', () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-10-11T12:00:00Z'));
     tx.$queryRaw
       .mockResolvedValueOnce([{ id: prescription.id }])
-      .mockResolvedValue([batch()]);
+      .mockImplementation(shelf(() => [batch()]));
     tx.prescription.findUniqueOrThrow.mockResolvedValue(prescription);
     tx.prescriptionDispensing.findUnique.mockResolvedValue(null);
     tx.prescriptionDispensingAllocation.findMany.mockResolvedValue([]);
@@ -129,28 +139,32 @@ describe('PharmacyDispensingService', () => {
     });
   });
 
-  it('locks prescription before reads and shared batches in deterministic order', async () => {
+  it('locks prescription before reads, then the article, its shared batches and their warehouses, each in deterministic order', async () => {
     await service.dispenseItem(request);
     const [parent, parentId] = tx.$queryRaw.mock.calls[0];
-    const [stock, medicationId] = tx.$queryRaw.mock.calls[1];
+    const [article, articleKey] = tx.$queryRaw.mock.calls[1];
+    const [stock, medicationId] = tx.$queryRaw.mock.calls[2];
     expect(parent.join('')).toContain('FROM "Prescription"');
     expect(parent.join('')).toContain('FOR UPDATE');
     expect(parentId).toBe(prescription.id);
-    // Batches by id, each with its warehouse share-locked after it, and only
-    // warehouses that dispense.
-    const stockSql = stock.join('?').replace(/\s+/g, ' ');
-    expect(stockSql).toContain(
-      'JOIN "Warehouse" w ON w."id" = b."warehouseId"',
+    expect(article.join('')).toContain('pg_advisory_xact_lock');
+    expect(articleKey).toBe(`stock:article:${item.medicationId}`);
+    // Every batch by id, and only then the warehouses: locking each with its
+    // batch can deadlock with a change of the warehouse.
+    const flat = (query: TemplateStringsArray) =>
+      query.join('?').replace(/\s+/g, ' ').trim();
+    expect(flat(stock)).toMatch(/FROM "Batch" .*ORDER BY "id" FOR UPDATE$/);
+    expect(flat(stock)).not.toContain('"Warehouse"');
+    const [warehouse, warehouseId] = tx.$queryRaw.mock.calls[3];
+    expect(flat(warehouse)).toMatch(
+      /FROM "Warehouse" .*ORDER BY "id" FOR SHARE$/,
     );
-    expect(stockSql).toContain('w."isActive" AND NOT w."storageOnly"');
-    expect(stockSql).toContain(
-      'ORDER BY b."id" FOR UPDATE OF b FOR SHARE OF w',
-    );
+    expect(warehouseId).toMatchObject({ values: ['warehouse'] });
     expect(medicationId).toMatchObject({ values: [item.medicationId] });
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
       tx.prescription.findUniqueOrThrow.mock.invocationCallOrder[0],
     );
-    expect(tx.$queryRaw.mock.invocationCallOrder[1]).toBeLessThan(
+    expect(tx.$queryRaw.mock.invocationCallOrder[3]).toBeLessThan(
       tx.batch.updateMany.mock.invocationCallOrder[0],
     );
     expect(tx.prescriptionDispensingAllocation.findMany).toHaveBeenCalledWith(
@@ -174,7 +188,7 @@ describe('PharmacyDispensingService', () => {
     tx.$queryRaw
       .mockReset()
       .mockResolvedValueOnce([{ id: prescription.id }])
-      .mockResolvedValue(batches);
+      .mockImplementation(shelf(() => batches));
     await expect(service.dispenseItem(request)).resolves.toEqual({
       eventId: request.eventId,
       allocations: [
@@ -341,7 +355,7 @@ describe('PharmacyDispensingService', () => {
       tx.$queryRaw
         .mockReset()
         .mockResolvedValueOnce([{ id: prescription.id }])
-        .mockResolvedValue(batches);
+        .mockImplementation(shelf(() => batches));
       await expect(service.dispenseItem(request)).rejects.toThrow(
         'Insufficient stock',
       );
@@ -354,10 +368,12 @@ describe('PharmacyDispensingService', () => {
     tx.$queryRaw
       .mockReset()
       .mockResolvedValueOnce([{ id: prescription.id }])
-      .mockImplementation(async () => {
-        jest.setSystemTime(new Date('2035-01-02T12:00:00Z'));
-        return [batch()];
-      });
+      .mockImplementation(
+        shelf(() => {
+          jest.setSystemTime(new Date('2035-01-02T12:00:00Z'));
+          return [batch()];
+        }),
+      );
     await expect(service.dispenseItem(request)).rejects.toThrow(
       'Insufficient stock',
     );
@@ -367,9 +383,11 @@ describe('PharmacyDispensingService', () => {
     tx.$queryRaw
       .mockReset()
       .mockResolvedValueOnce([{ id: prescription.id }])
-      .mockResolvedValue([
-        { ...batch(), expirationDate: new Date('2035-01-01T12:00:00Z') },
-      ]);
+      .mockImplementation(
+        shelf(() => [
+          { ...batch(), expirationDate: new Date('2035-01-01T12:00:00Z') },
+        ]),
+      );
     await expect(service.dispenseItem(request)).rejects.toThrow('UTC midnight');
     expect(tx.batch.updateMany).not.toHaveBeenCalled();
   });
@@ -440,7 +458,7 @@ describe('PharmacyDispensingService', () => {
       .mockResolvedValueOnce([
         { id: prescription.id, patientStatus: 'PASSIVE' } as never,
       ])
-      .mockResolvedValue([batch()]);
+      .mockImplementation(shelf(() => [batch()]));
     const refused = await service
       .dispenseItem(request)
       .catch((error: unknown) => error);

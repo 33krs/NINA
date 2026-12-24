@@ -47,7 +47,7 @@ Deactivating an article, or turning it into a supply, never touches what was alr
 
 ## Receptions
 
-A reception brings stock into a warehouse (RAYEN's "Recepción de Artículos"). It has a header and lines, and it is **append-only**: it is never edited or deleted, and a correction is a movement (stage 2). The database rejects an `UPDATE` or `DELETE` of either table, like the dispensing ledger.
+A reception brings stock into a warehouse (RAYEN's "Recepción de Artículos"). It has a header and lines, and it is **append-only**: it is never edited or deleted, and a correction is a [movement](#movements) or another reception. The database rejects an `UPDATE` or `DELETE` of either table, like the dispensing ledger.
 
 Header: `warehouseId`, `originType` (`INSTITUTION`, `PATIENT_RETURN`, `OTHER`), `originName` (1 to 120 characters), `originRut` (optional, 1 to 20), `documentType` (`INVOICE`, `DISPATCH_GUIDE`, `RECEIPT`, `NONE`), `documentNumber` (1 to 30; required unless the type is `NONE`), `reason` (`PURCHASE`, `DONATION`, `RETURN`, `LOAN`, `OTHER`) and `eventId`. The manual shows the document types and reasons only in screenshots, so those lists are assumptions of this simulation. The reception also records `receivedById` (the account that sent it), `createdAt` and a correlative `number` (increasing; a reception that rolled back leaves a gap).
 
@@ -71,7 +71,50 @@ Refusals: `400` for a body that does not validate, an unknown or inactive wareho
 
 ### Locks
 
-Always in this order, so a reception cannot deadlock with reserving, dispensing or a change of warehouse: an advisory lock on the event; an advisory lock per article, sorted (two receptions never create the same new lot twice); the batches of those articles in the warehouse, by id (`FOR UPDATE`); and the warehouse row, shared (`FOR SHARE`), whose state is read under that lock.
+Always in this order, so a reception cannot deadlock with reserving, dispensing, a movement or a change of warehouse: an advisory lock on the event; an advisory lock per article, sorted (two writers never create the same new lot twice); the batches of those articles in the warehouse, by id (`FOR UPDATE`); and the warehouse row, shared (`FOR SHARE`), whose state is read under that lock.
+
+## Movements
+
+A movement takes units out of lots of one warehouse (RAYEN's "Movimiento de Artículos"). It is **append-only**, like a reception.
+
+| `type`          | In RAYEN                          | Destination                               | `reason`                                                    |
+| --------------- | --------------------------------- | ----------------------------------------- | ----------------------------------------------------------- |
+| `INTERNAL_UNIT` | Despacho a Unidad Interna         | `destinationName`                         | `EXCHANGE`, `DEMONSTRATION`, `REGULAR`, `SWAP` or `OTHER`   |
+| `LOAN`          | Préstamo de Artículos             | `destinationName`                         | none                                                        |
+| `LOAN_RETURN`   | Devolución de Artículos Prestados | `destinationName`                         | none                                                        |
+| `DONATION`      | Traspaso por Donación             | `destinationName`                         | none                                                        |
+| `TRANSFER`      | Traspaso por Almacenamiento       | `destinationWarehouseId`, another, active | none                                                        |
+| `WASTE`         | Registrar Mermas                  | none                                      | `EXPIRED`, `DAMAGED`, `LOST`, `STOCK_ADJUSTMENT` or `OTHER` |
+
+A field that does not belong to the type is refused. The types and the reasons of an internal unit are those of the manual (pages 52 and 53); it does not show the reasons of a waste, so that list is an assumption.
+
+The rest of the body: `eventId`, `originWarehouseId`, `note` (optional, 1 to 500 characters) and `lines` (1 to 50): `batchId`, a lot of the origin warehouse named once, and `quantity`, a whole number from 1 to 1,000,000. `destinationName` has 1 to 120 characters. The movement also records `recordedById`, `createdAt` and a correlative `number`.
+
+| Method and path      | Roles               | Does                                                                                                                                                                                                                                               |
+| -------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /movements`    | every clinical role | Records it (201) and answers it with its lines and `totalQuantity`                                                                                                                                                                                 |
+| `GET /movements`     | every clinical role | Newest first, 20 per page, with `lineCount` and `totalQuantity`. Filters, together: `page`, `type`, `originWarehouseId`, `destinationWarehouseId`, `medicationId`, `from` and `to` (days on the Chile clock, both included, of years 1000 to 2999) |
+| `GET /movements/:id` | every clinical role | One movement with its lines                                                                                                                                                                                                                        |
+
+### What a movement does
+
+In one transaction, each line lowers its lot. A transfer also adds the units to the lot with the same article, number and expiry in the destination, or creates it: the number and the expiry of a lot never change.
+
+- Any warehouse can be the origin, also an inactive or a storage-only one: what it holds has to be able to leave.
+- An expired lot leaves only as a `WASTE` or a `TRANSFER` (`400` otherwise). RAYEN offers expired lots for every type; here one is never delivered, lent or donated.
+- A movement cannot leave an article with less deliverable stock than issued prescriptions hold reserved (`409 MOVEMENT_STOCK_RESERVED`), the rule a warehouse that stops dispensing follows. Expired stock, and stock of a warehouse that does not dispense, promises nothing and never blocks. A transfer between two warehouses that dispense moves reserved units freely.
+
+Refusals: `400` for a body that does not validate, a lot that is not in the origin, a destination that does not exist or is inactive, or an expired lot; `404 MOVEMENT_NOT_FOUND`; `409 MOVEMENT_STOCK_SHORT` when a lot has fewer units than asked; `409 MOVEMENT_STOCK_RESERVED`; `409 MOVEMENT_STOCK_LIMIT` when a lot of the destination would pass 1,000,000,000 units; `409 MOVEMENT_EVENT_MISMATCH`. A refused movement changes nothing. An `eventId` sent again behaves as in a reception.
+
+### Locks of a movement
+
+The order of a reception: the event, the articles, every batch of those articles by id and, once it has them all, the warehouses, shared. Prescribing, dispensing and cancelling a prescription follow it too. A warehouse is never locked along with its batches one by one: a change of that warehouse could hold a batch and wait for it, and both would wait forever.
+
+Prescribing, dispensing and cancelling a prescription also lock the articles before the batches: a transfer can move a lot to a batch that does not exist yet, and whoever waited only for the old batch would find it empty and miss the new one.
+
+A change of warehouse does not lock the articles. If it waits for a transfer to a new lot elsewhere, it does not count that lot and may answer `409 WAREHOUSE_STOCK_RESERVED` when it could go ahead; asking again is enough.
+
+Like a reception, a movement that waits more than 5 seconds for these locks answers `500` and changes nothing: send it again with the same `eventId`.
 
 ## Stock
 

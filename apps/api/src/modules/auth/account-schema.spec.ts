@@ -59,6 +59,8 @@ describe('training account schema foundation', () => {
       'resolvedHealthProblems',
       'prescriptions',
       'stockReceptions',
+      // Who recorded each movement (StockMovement.recordedById, RESTRICT).
+      'stockMovements',
       'cancelledPrescriptions',
       // Who delivered (PrescriptionDispensing.dispensedById, RESTRICT).
       'dispensings',

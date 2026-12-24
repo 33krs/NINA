@@ -30,6 +30,7 @@ model User {
   resolvedHealthProblems HealthProblem[]          @relation("HealthProblemResolvedBy")
   prescriptions          Prescription[]
   stockReceptions        StockReception[]
+  stockMovements         StockMovement[]
   cancelledPrescriptions Prescription[]           @relation("PrescriptionCanceller")
   dispensings            PrescriptionDispensing[] @relation("PrescriptionDispenser")
   waitlistEntries        WaitlistEntry[]          @relation("WaitlistCreatedBy")
@@ -391,15 +392,17 @@ model Medication {
 /// A place where stock is kept. Only an active warehouse that is not
 /// `storageOnly` dispenses; the migration creates the default one.
 model Warehouse {
-  id          String           @id @default(uuid())
-  code        String           @unique
-  name        String
+  id           String           @id @default(uuid())
+  code         String           @unique
+  name         String
   /// Keeps stock but does not dispense it.
-  storageOnly Boolean          @default(false)
-  isActive    Boolean          @default(true)
-  createdAt   DateTime         @default(now())
-  batches     Batch[]
-  receptions  StockReception[]
+  storageOnly  Boolean          @default(false)
+  isActive     Boolean          @default(true)
+  createdAt    DateTime         @default(now())
+  batches      Batch[]
+  receptions   StockReception[]
+  movementsOut StockMovement[]  @relation("MovementOrigin")
+  movementsIn  StockMovement[]  @relation("MovementDestination")
 }
 
 model Batch {
@@ -410,6 +413,8 @@ model Batch {
   warehouseId           String                             @default("00000000-0000-4000-8000-000000000001")
   warehouse             Warehouse                          @relation(fields: [warehouseId], references: [id])
   receptionLines        StockReceptionLine[]
+  movementLines         StockMovementLine[]                @relation("MovementLineOrigin")
+  movedInto             StockMovementLine[]                @relation("MovementLineDestination")
   lotNumber             String
   expirationDate        DateTime
   stock                 Int
@@ -620,4 +625,73 @@ model StockReceptionLine {
 
   @@index([receptionId])
   @@index([batchId])
+}
+
+/// The movement types of RAYEN: "Despacho a Unidad Interna", "Devolución de
+/// Artículos Prestados", "Préstamo de Artículos", "Registrar Mermas", "Traspaso
+/// por Almacenamiento" and "Traspaso por Donación".
+enum StockMovementType {
+  INTERNAL_UNIT
+  LOAN_RETURN
+  LOAN
+  WASTE
+  TRANSFER
+  DONATION
+}
+
+/// EXCHANGE to SWAP are reasons of an internal unit, EXPIRED to
+/// STOCK_ADJUSTMENT of a waste, OTHER of both (the database checks it).
+enum StockMovementReason {
+  EXCHANGE
+  DEMONSTRATION
+  REGULAR
+  SWAP
+  EXPIRED
+  DAMAGED
+  LOST
+  STOCK_ADJUSTMENT
+  OTHER
+}
+
+/// Stock that left a warehouse, or went to another. Append-only, like receptions.
+model StockMovement {
+  id                     String               @id @default(uuid())
+  /// Correlative: increasing, and a movement that rolled back leaves a gap.
+  number                 Int                  @unique @default(autoincrement())
+  /// Chosen by the client: sending it again never moves twice.
+  eventId                String               @unique @db.Uuid
+  type                   StockMovementType
+  /// Only an internal unit and a waste have one (the database checks it).
+  reason                 StockMovementReason?
+  originWarehouseId      String
+  origin                 Warehouse            @relation("MovementOrigin", fields: [originWarehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// Only a transfer has one (the database checks it).
+  destinationWarehouseId String?
+  destination            Warehouse?           @relation("MovementDestination", fields: [destinationWarehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// Who receives it, when it is neither a transfer nor a waste.
+  destinationName        String?
+  note                   String?
+  recordedById           String               @db.Uuid
+  recordedBy             User                 @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt              DateTime             @default(now())
+  lines                  StockMovementLine[]
+
+  @@index([originWarehouseId])
+  @@index([destinationWarehouseId])
+}
+
+/// What one movement took from one batch, and the batch a transfer added it to.
+model StockMovementLine {
+  id                 String        @id @default(uuid())
+  movementId         String
+  movement           StockMovement @relation(fields: [movementId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  batchId            String
+  batch              Batch         @relation("MovementLineOrigin", fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  destinationBatchId String?
+  destinationBatch   Batch?        @relation("MovementLineDestination", fields: [destinationBatchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  quantity           Int
+
+  @@index([movementId])
+  @@index([batchId])
+  @@index([destinationBatchId])
 }
