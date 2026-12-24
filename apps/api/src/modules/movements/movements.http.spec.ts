@@ -269,6 +269,7 @@ describe('movements over HTTP (the service is a double)', () => {
     ['a name of 121 characters', { ...LOAN, destinationName: 'x'.repeat(121) }],
     ['a blank note', { ...WASTE, note: '  ' }],
     ['a null note', { ...WASTE, note: null }],
+    ['a note with half an emoji', { ...WASTE, note: 'a\ud83d' }],
     ['a note of 501 characters', { ...WASTE, note: 'x'.repeat(501) }],
     ['no lines', without(WASTE, 'lines')],
     ['an empty list of lines', { ...WASTE, lines: [] }],

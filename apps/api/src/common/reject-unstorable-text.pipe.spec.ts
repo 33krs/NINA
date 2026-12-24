@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import { BadRequestException, type ArgumentMetadata } from '@nestjs/common';
-import { RejectNullBytesPipe } from './reject-null-bytes.pipe';
+import { RejectUnstorableTextPipe } from './reject-unstorable-text.pipe';
 
 const NUL = String.fromCharCode(0);
 const meta = (
@@ -10,15 +10,15 @@ const meta = (
 
 const refusal = (value: unknown, metadata: ArgumentMetadata) => {
   try {
-    new RejectNullBytesPipe().transform(value, metadata);
+    new RejectUnstorableTextPipe().transform(value, metadata);
   } catch (error: unknown) {
     return error;
   }
   throw new Error('The pipe accepted a NUL character');
 };
 
-describe('RejectNullBytesPipe', () => {
-  const pipe = new RejectNullBytesPipe();
+describe('RejectUnstorableTextPipe', () => {
+  const pipe = new RejectUnstorableTextPipe();
 
   it('hands back, untouched, every value without a NUL character', () => {
     const body = {
@@ -54,6 +54,40 @@ describe('RejectNullBytesPipe', () => {
     const { details } = error.getResponse() as { details: { field: string }[] };
 
     expect(details.map((detail) => detail.field)).toEqual(fields);
+  });
+
+  it.each([
+    ['the first half', '\ud83d'],
+    ['the second half', '\ude00'],
+    ['the halves in the wrong order', '\ude00\ud83d'],
+    ['a half inside a text', 'a\ud83db'],
+  ])('refuses %s of a surrogate pair, in a value and in a key', (_, text) => {
+    const error = refusal(
+      { note: text, list: [{ [text]: 1 }] },
+      meta('body'),
+    ) as BadRequestException;
+
+    expect(error.getResponse()).toEqual({
+      message: [
+        'note must be well-formed Unicode text',
+        `list.0.${text} must be well-formed Unicode text`,
+      ],
+      details: [
+        { field: 'note', message: 'note must be well-formed Unicode text' },
+        {
+          field: `list.0.${text}`,
+          message: `list.0.${text} must be well-formed Unicode text`,
+        },
+      ],
+    });
+  });
+
+  it('takes whole surrogate pairs', () => {
+    const body = {
+      note: 'ok \u{1f600}',
+      ['\u{20bb7}']: '\u{1f468}\u200d\u{1f469}',
+    };
+    expect(pipe.transform(body, meta('body'))).toBe(body);
   });
 
   it('uses the parameter kind when it has no name', () => {
