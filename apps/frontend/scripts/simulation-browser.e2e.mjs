@@ -2530,6 +2530,119 @@ try {
     );
     if (received !== '["7"]')
       throw new Error(`The stock was not received exactly once: ${received}`);
+    // Movements: a lot about to expire is alerted, and a student records a
+    // waste, loses the answer and sends it again without taking units twice.
+    const soon = await evalInPage(`(async () => {
+      const articles = (await (await fetch('/articles', { credentials: 'same-origin' })).json()).data;
+      const expirationDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(Date.now() + 30 * 86400000);
+      const response = await fetch('/receptions', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+        body: JSON.stringify({
+          eventId: crypto.randomUUID(),
+          warehouseId: '00000000-0000-4000-8000-000000000001',
+          originType: 'INSTITUTION',
+          originName: 'Proveedor de práctica',
+          documentType: 'NONE',
+          reason: 'PURCHASE',
+          lines: [{ medicationId: articles.find((article) => article.code === 'E2E-PARACETAMOL').id, lotNumber: 'E2E-CORTO', expirationDate, quantity: 5, unitPrice: 1 }],
+        }),
+      });
+      return response.status;
+    })()`);
+    if (soon !== 201)
+      throw new Error(`The lot about to expire was not received: ${soon}`);
+    await clickLink('Movimientos');
+    await until(
+      settled(
+        async () =>
+          (await text('Lotes vencidos y por vencer')) &&
+          (await text('E2E-CORTO')) &&
+          (await text('Vence en')) &&
+          (await text('Todavía no hay movimientos.')),
+      ),
+      'the expiry alert and the empty list of movements',
+    );
+    await click('Nuevo movimiento');
+    await until(
+      settled(() => chooseOption('originWarehouseId', 'Bodega de farmacia')),
+      'the warehouses of the movement form',
+    );
+    await fill('movementType', 'WASTE');
+    await fill('movementReason', 'DAMAGED');
+    await until(
+      settled(() => chooseOption('batchId-0', 'E2E-RECIBIDO')),
+      'the lots of the origin warehouse',
+    );
+    const typed = () =>
+      evalInPage(`document.querySelector('[name=movementQuantity-0]').value`);
+    await fill('movementQuantity-0', '100');
+    if ((await typed()) !== '7')
+      throw new Error(`The quantity was not lowered: ${await typed()}`);
+    await fill('movementQuantity-0', '2');
+    await click('Revisar movimiento');
+    await until(
+      settled(
+        async () =>
+          (await text('Revisa antes de confirmar')) &&
+          (await text('Motivo: Deterioro')) &&
+          (await text('E2E-RECIBIDO')),
+      ),
+      'the movement to confirm',
+    );
+    await evalInPage("window.__loseAnswer = '/movements'");
+    await click('Confirmar movimiento');
+    await until(
+      settled(() =>
+        text('No se pudo confirmar si el movimiento quedó registrado.'),
+      ),
+      'the unconfirmed movement',
+    );
+    await click('Confirmar movimiento');
+    await until(
+      settled(
+        async () =>
+          (await text('Movimiento N.º 1 registrado.')) &&
+          (await text('Vigente')),
+      ),
+      'the movement registered once',
+    );
+    await fill('filterType', 'LOAN');
+    await until(
+      settled(() => text('No hay movimientos con esos filtros.')),
+      'the filtered list',
+    );
+    await fill('filterType', '');
+    const openButton = 'button[aria-label="Ver el movimiento 1"]';
+    const openFirst = () =>
+      evalInPage(
+        `document.querySelector(${JSON.stringify(openButton)}).click()`,
+      );
+    await until(
+      settled(() => hasSelector(openButton)),
+      'the movement listed again',
+    );
+    await openFirst();
+    await until(
+      settled(
+        async () =>
+          (await text('Movimiento N.º 1 ·')) &&
+          (await text('Motivo: Deterioro')),
+      ),
+      'the opened movement',
+    );
+    if (await text('Anular movimiento'))
+      throw new Error('A student was offered to annul a movement');
+    const receivedUnits = () =>
+      evalInPage(
+        "JSON.stringify([...document.querySelectorAll('tr')].filter((row) => row.textContent.includes('E2E-RECIBIDO')).map((row) => row.children[3].textContent))",
+      );
+    await clickLink('Stock');
+    await until(
+      settled(async () => (await receivedUnits()) === '["5"]'),
+      'the stock without the wasted units, taken once',
+    );
     // A student reads the catalog and the warehouses, without forms to change them.
     await clickLink('Catálogo y bodegas');
     await until(
@@ -2705,6 +2818,33 @@ try {
           )) === JSON.stringify([levelled]),
       ),
       'only the marked articles',
+    );
+    // An instructor annuls the movement, and the units come back.
+    await clickLink('Movimientos');
+    await until(
+      settled(() => hasSelector(openButton)),
+      'the movements of an instructor',
+    );
+    await openFirst();
+    await until(
+      settled(() => text('Anular movimiento')),
+      'the movement an instructor can annul',
+    );
+    await click('Anular movimiento');
+    await fill('annulmentReason', 'Registro equivocado');
+    await click('Confirmar anulación');
+    await until(
+      settled(
+        async () =>
+          (await text('Anulado el')) &&
+          (await text('Motivo: Registro equivocado')),
+      ),
+      'the annulled movement',
+    );
+    await clickLink('Stock');
+    await until(
+      settled(async () => (await receivedUnits()) === '["7"]'),
+      'the units back in their lot',
     );
     await click('Cerrar sesión');
     await until(

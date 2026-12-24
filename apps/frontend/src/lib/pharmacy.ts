@@ -2,7 +2,7 @@
 
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
 
-export type PharmacyView = 'stock' | 'receptions' | 'catalog';
+export type PharmacyView = 'stock' | 'receptions' | 'movements' | 'catalog';
 
 /**
  * The API serves only the listed HTML pages, so the views travel in the query
@@ -20,6 +20,11 @@ export const PHARMACY_VIEWS: readonly {
     href: '/app/pharmacy?view=receptions',
   },
   {
+    id: 'movements',
+    label: 'Movimientos',
+    href: '/app/pharmacy?view=movements',
+  },
+  {
     id: 'catalog',
     label: 'Catálogo y bodegas',
     href: '/app/pharmacy?view=catalog',
@@ -28,7 +33,7 @@ export const PHARMACY_VIEWS: readonly {
 
 /** The view a `?view=` asks for; anything else is the stock. */
 export const pharmacyViewFromSearch = (raw: string | null): PharmacyView =>
-  raw === 'receptions' || raw === 'catalog' ? raw : 'stock';
+  PHARMACY_VIEWS.find(({ id }) => id === raw)?.id ?? 'stock';
 
 export const STOCK_PATH = '/stock';
 
