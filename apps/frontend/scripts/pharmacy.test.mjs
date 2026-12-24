@@ -21,6 +21,14 @@ import {
   receptionPath,
   receptionTotal,
   receptionsPath,
+  articleChanges,
+  articleInput,
+  articlePath,
+  canManageCatalog,
+  catalogFailureMessage,
+  warehouseChanges,
+  warehouseInput,
+  warehousePath,
 } from '../src/lib/pharmacy.ts';
 import { ApiError, SubmissionUnconfirmedError } from '../src/lib/api-client.ts';
 import { queryKeys } from '../src/lib/query-keys.ts';
@@ -310,6 +318,187 @@ test('a refused or unconfirmed reception says what to do', () => {
   assert.equal(
     receptionFailureMessage(new Error('boom')),
     'No se pudo registrar la recepción. Inténtalo de nuevo.',
+  );
+});
+
+test('only administrators and instructors change the catalog', () => {
+  assert.equal(canManageCatalog('ADMIN'), true);
+  assert.equal(canManageCatalog('INSTRUCTOR'), true);
+  for (const role of ['STUDENT', 'OTHER', '', null, undefined])
+    assert.equal(canManageCatalog(role), false, String(role));
+  assert.equal(articlePath('a/b'), '/articles/a%2Fb');
+  assert.equal(warehousePath('a/b'), '/warehouses/a%2Fb');
+});
+
+const newArticle = (over = {}) => ({
+  code: ' med-10 ',
+  name: ' Aspirina ',
+  kind: 'MEDICATION',
+  activePrinciple: ' Ácido acetilsalicílico ',
+  ...over,
+});
+
+test('a new article is sent trimmed with its code in capitals', () => {
+  assert.deepEqual(articleInput(newArticle()), {
+    ok: true,
+    input: {
+      code: 'MED-10',
+      name: 'Aspirina',
+      kind: 'MEDICATION',
+      activePrinciple: 'Ácido acetilsalicílico',
+    },
+  });
+  const supply = articleInput(
+    newArticle({ kind: 'SUPPLY', activePrinciple: '  ' }),
+  );
+  assert.equal(supply.ok, true);
+  assert.equal('activePrinciple' in supply.input, false);
+  const error = (over) => articleInput(newArticle(over)).error;
+  for (const code of ['', 'A', '-AB', 'A B', 'x'.repeat(31)])
+    assert.equal(
+      error({ code }),
+      'El código usa de 2 a 30 letras, números o guiones, y no empieza con guion.',
+      code,
+    );
+  assert.equal(error({ name: ' ' }), 'Escribe el nombre.');
+  assert.equal(
+    error({ name: 'x'.repeat(121) }),
+    'El nombre admite hasta 120 caracteres.',
+  );
+  assert.equal(
+    error({ activePrinciple: '' }),
+    'Un medicamento necesita un principio activo.',
+  );
+  assert.equal(
+    error({ activePrinciple: 'x'.repeat(121) }),
+    'El principio activo admite hasta 120 caracteres.',
+  );
+});
+
+const stored = {
+  id: 'a1',
+  code: 'MED-1',
+  name: 'Aspirina',
+  kind: 'MEDICATION',
+  activePrinciple: 'AAS',
+  isActive: true,
+};
+const edited = (over = {}) => ({
+  name: 'Aspirina',
+  kind: 'MEDICATION',
+  activePrinciple: 'AAS',
+  isActive: true,
+  ...over,
+});
+
+test('editing an article sends only what changed', () => {
+  assert.deepEqual(
+    articleChanges(stored, edited({ name: ' Otra ', isActive: false })),
+    { ok: true, input: { name: 'Otra', isActive: false } },
+  );
+  assert.deepEqual(articleChanges(stored, edited({ kind: 'SUPPLY' })), {
+    ok: true,
+    input: { kind: 'SUPPLY' },
+  });
+  const error = (over) => articleChanges(stored, edited(over)).error;
+  assert.equal(error({}), 'No hay cambios para guardar.');
+  assert.equal(error({ name: '' }), 'Escribe el nombre.');
+  assert.equal(
+    error({ activePrinciple: ' ' }),
+    'El principio activo no se puede borrar.',
+  );
+  const supply = { ...stored, kind: 'SUPPLY', activePrinciple: null };
+  assert.equal(
+    articleChanges(supply, edited({ activePrinciple: '' })).error,
+    'Un medicamento necesita un principio activo.',
+  );
+  assert.deepEqual(articleChanges(supply, edited()), {
+    ok: true,
+    input: { kind: 'MEDICATION', activePrinciple: 'AAS' },
+  });
+  // A medication stored without a principle can still be renamed.
+  const legacy = { ...stored, activePrinciple: null };
+  assert.deepEqual(
+    articleChanges(legacy, edited({ name: 'B', activePrinciple: '' })),
+    { ok: true, input: { name: 'B' } },
+  );
+});
+
+test('a warehouse is created and edited the same way', () => {
+  assert.deepEqual(
+    warehouseInput({ code: ' sur ', name: ' Bodega sur ', storageOnly: true }),
+    {
+      ok: true,
+      input: { code: 'SUR', name: 'Bodega sur', storageOnly: true },
+    },
+  );
+  const fresh = { code: 'SUR', name: 'Sur', storageOnly: false };
+  assert.equal(
+    warehouseInput({ ...fresh, code: 'x'.repeat(21) }).error,
+    'El código usa de 2 a 20 letras, números o guiones, y no empieza con guion.',
+  );
+  assert.equal(
+    warehouseInput({ ...fresh, name: '' }).error,
+    'Escribe el nombre.',
+  );
+  assert.equal(
+    warehouseInput({ ...fresh, name: 'x'.repeat(81) }).error,
+    'El nombre admite hasta 80 caracteres.',
+  );
+  const current = {
+    id: 'w',
+    code: 'SUR',
+    name: 'Sur',
+    storageOnly: false,
+    isActive: true,
+  };
+  const same = { name: 'Sur', storageOnly: false, isActive: true };
+  assert.equal(
+    warehouseChanges(current, same).error,
+    'No hay cambios para guardar.',
+  );
+  assert.deepEqual(
+    warehouseChanges(current, { ...same, storageOnly: true, isActive: false }),
+    { ok: true, input: { storageOnly: true, isActive: false } },
+  );
+  assert.deepEqual(warehouseChanges(current, { ...same, name: ' Norte ' }), {
+    ok: true,
+    input: { name: 'Norte' },
+  });
+});
+
+test('a refused catalog change says why', () => {
+  const refused = (status, code) =>
+    catalogFailureMessage(
+      new ApiError({ statusCode: status, code, message: 'x' }),
+    );
+  assert.equal(
+    refused(409, 'ARTICLE_CODE_TAKEN'),
+    'Ya existe un artículo con ese código.',
+  );
+  assert.equal(
+    refused(409, 'WAREHOUSE_CODE_TAKEN'),
+    'Ya existe una bodega con ese código.',
+  );
+  assert.equal(
+    refused(409, 'WAREHOUSE_STOCK_RESERVED'),
+    'No se puede: esa bodega respalda unidades reservadas por recetas emitidas.',
+  );
+  assert.equal(
+    refused(409, 'WAREHOUSE_BUSY'),
+    'La bodega está recibiendo stock. Inténtalo de nuevo.',
+  );
+  assert.equal(
+    refused(400, 'VALIDATION_FAILED'),
+    'Revisa los datos e inténtalo de nuevo.',
+  );
+  assert.equal(
+    catalogFailureMessage(new SubmissionUnconfirmedError()),
+    'No se pudo confirmar si el cambio quedó guardado. Revisa la lista antes de intentarlo de nuevo.',
+  );
+  assert.equal(
+    catalogFailureMessage(new Error('boom')),
+    'No se pudo guardar el cambio. Inténtalo de nuevo.',
   );
 });
 

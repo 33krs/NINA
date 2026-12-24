@@ -398,3 +398,162 @@ export function receptionFailureMessage(error: unknown): string {
     return 'No se pudo confirmar si la recepción quedó registrada. Puedes confirmarla de nuevo sin cambiar los datos ni salir de esta vista: no se recibirá dos veces.';
   return 'No se pudo registrar la recepción. Inténtalo de nuevo.';
 }
+
+export const articlePath = (id: string) =>
+  `${ARTICLES_PATH}/${encodeURIComponent(id)}`;
+export const warehousePath = (id: string) =>
+  `${WAREHOUSES_PATH}/${encodeURIComponent(id)}`;
+
+/** The API decides; this only hides forms the role could not use. */
+export const canManageCatalog = (role: string | null | undefined) =>
+  role === 'ADMIN' || role === 'INSTRUCTOR';
+
+/** What an article is edited as; the code never changes. */
+export interface ArticleDraft {
+  name: string;
+  kind: ArticleKind;
+  activePrinciple: string;
+  isActive: boolean;
+}
+
+export interface WarehouseDraft {
+  name: string;
+  storageOnly: boolean;
+  isActive: boolean;
+}
+
+type FormResult<T> = { ok: true; input: T } | { ok: false; error: string };
+
+const refuse = (error: string) => ({ ok: false as const, error });
+
+function codeError(code: string, max: number): string | null {
+  return new RegExp(`^[A-Z0-9][A-Z0-9-]{1,${max - 1}}$`).test(code)
+    ? null
+    : `El código usa de 2 a ${max} letras, números o guiones, y no empieza con guion.`;
+}
+
+function nameError(name: string, max: number): string | null {
+  if (!name) return 'Escribe el nombre.';
+  return name.length > max ? `El nombre admite hasta ${max} caracteres.` : null;
+}
+
+const NEEDS_PRINCIPLE = 'Un medicamento necesita un principio activo.';
+const LONG_PRINCIPLE = 'El principio activo admite hasta 120 caracteres.';
+
+export function articleInput(draft: {
+  code: string;
+  name: string;
+  kind: ArticleKind;
+  activePrinciple: string;
+}): FormResult<{
+  code: string;
+  name: string;
+  kind: ArticleKind;
+  activePrinciple?: string;
+}> {
+  const code = draft.code.trim().toUpperCase();
+  const name = draft.name.trim();
+  const activePrinciple = draft.activePrinciple.trim();
+  const error = codeError(code, 30) ?? nameError(name, 120);
+  if (error) return refuse(error);
+  if (draft.kind === 'MEDICATION' && !activePrinciple)
+    return refuse(NEEDS_PRINCIPLE);
+  if (activePrinciple.length > 120) return refuse(LONG_PRINCIPLE);
+  return {
+    ok: true,
+    input: {
+      code,
+      name,
+      kind: draft.kind,
+      ...(activePrinciple ? { activePrinciple } : {}),
+    },
+  };
+}
+
+const NO_CHANGES = 'No hay cambios para guardar.';
+
+/** The body of the PATCH: only what differs from the stored article. */
+export function articleChanges(
+  current: Article,
+  draft: ArticleDraft,
+): FormResult<Partial<ArticleDraft>> {
+  const name = draft.name.trim();
+  const activePrinciple = draft.activePrinciple.trim();
+  const stored = current.activePrinciple ?? '';
+  const error = nameError(name, 120);
+  if (error) return refuse(error);
+  if (stored && !activePrinciple)
+    return refuse('El principio activo no se puede borrar.');
+  if (
+    current.kind === 'SUPPLY' &&
+    draft.kind === 'MEDICATION' &&
+    !activePrinciple
+  )
+    return refuse(NEEDS_PRINCIPLE);
+  if (activePrinciple.length > 120) return refuse(LONG_PRINCIPLE);
+  const input: Partial<ArticleDraft> = {
+    ...(name !== current.name ? { name } : {}),
+    ...(draft.kind !== current.kind ? { kind: draft.kind } : {}),
+    ...(activePrinciple && activePrinciple !== stored
+      ? { activePrinciple }
+      : {}),
+    ...(draft.isActive !== current.isActive
+      ? { isActive: draft.isActive }
+      : {}),
+  };
+  return Object.keys(input).length ? { ok: true, input } : refuse(NO_CHANGES);
+}
+
+export function warehouseInput(draft: {
+  code: string;
+  name: string;
+  storageOnly: boolean;
+}): FormResult<{ code: string; name: string; storageOnly: boolean }> {
+  const code = draft.code.trim().toUpperCase();
+  const name = draft.name.trim();
+  const error = codeError(code, 20) ?? nameError(name, 80);
+  return error
+    ? refuse(error)
+    : { ok: true, input: { code, name, storageOnly: draft.storageOnly } };
+}
+
+export function warehouseChanges(
+  current: Warehouse,
+  draft: WarehouseDraft,
+): FormResult<Partial<WarehouseDraft>> {
+  const name = draft.name.trim();
+  const error = nameError(name, 80);
+  if (error) return refuse(error);
+  const input: Partial<WarehouseDraft> = {
+    ...(name !== current.name ? { name } : {}),
+    ...(draft.storageOnly !== current.storageOnly
+      ? { storageOnly: draft.storageOnly }
+      : {}),
+    ...(draft.isActive !== current.isActive
+      ? { isActive: draft.isActive }
+      : {}),
+  };
+  return Object.keys(input).length ? { ok: true, input } : refuse(NO_CHANGES);
+}
+
+const CATALOG_REFUSALS: Record<string, string> = {
+  ARTICLE_CODE_TAKEN: 'Ya existe un artículo con ese código.',
+  ARTICLE_NOT_FOUND: 'Ese artículo ya no existe. Recarga la página.',
+  WAREHOUSE_CODE_TAKEN: 'Ya existe una bodega con ese código.',
+  WAREHOUSE_NOT_FOUND: 'Esa bodega ya no existe. Recarga la página.',
+  WAREHOUSE_STOCK_RESERVED:
+    'No se puede: esa bodega respalda unidades reservadas por recetas emitidas.',
+  WAREHOUSE_BUSY: 'La bodega está recibiendo stock. Inténtalo de nuevo.',
+};
+
+/** What to tell the user when a change of the catalog is not saved. */
+export function catalogFailureMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (Object.hasOwn(CATALOG_REFUSALS, error.code))
+      return CATALOG_REFUSALS[error.code];
+    if (error.status === 400) return 'Revisa los datos e inténtalo de nuevo.';
+  }
+  if (error instanceof SubmissionUnconfirmedError)
+    return 'No se pudo confirmar si el cambio quedó guardado. Revisa la lista antes de intentarlo de nuevo.';
+  return 'No se pudo guardar el cambio. Inténtalo de nuevo.';
+}

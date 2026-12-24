@@ -2530,6 +2530,24 @@ try {
     );
     if (received !== '["7"]')
       throw new Error(`The stock was not received exactly once: ${received}`);
+    // A student reads the catalog and the warehouses, without forms to change them.
+    await clickLink('Catálogo y bodegas');
+    await until(
+      settled(
+        async () =>
+          (await text(
+            'Solo administradores e instructores pueden modificar el catálogo y las bodegas.',
+          )) &&
+          (await text('E2E-PARACETAMOL')) &&
+          (await text('FARMACIA')),
+      ),
+      'the read-only catalog of a student',
+    );
+    const offered = await evalInPage(
+      "JSON.stringify([...document.querySelectorAll('button')].map((button) => button.textContent.trim()).filter((label) => ['Nuevo artículo', 'Nueva bodega', 'Editar'].includes(label)))",
+    );
+    if (offered !== '[]')
+      throw new Error(`A student was offered catalog changes: ${offered}`);
     if (
       !(await sessionCookies()).some(
         (cookie) => cookie.httpOnly && cookie.secure,
@@ -2555,6 +2573,73 @@ try {
     await until(
       settled(() => hasSelector('[name=username]')),
       'the sign-in form after reloading a page',
+    );
+    // An instructor changes the pharmacy catalog through the forms.
+    browserStage = 'pharmacy';
+    await dev.call(
+      'Page.navigate',
+      { url: `${origin}/app/pharmacy?view=catalog` },
+      id,
+    );
+    await until(
+      settled(() => hasSelector('[name=username]')),
+      'the sign-in form of the catalog',
+    );
+    await fill('username', process.env.NINA_SIMULATION_INSTRUCTOR_USERNAME);
+    await fill('password', password);
+    await click('Ingresar');
+    const rowOf = (code) =>
+      evalInPage(
+        `[...document.querySelectorAll('tr')].find((row) => row.children[0]?.textContent === ${JSON.stringify(code)})?.textContent ?? ''`,
+      );
+    const toggle = (name) =>
+      evalInPage(`document.querySelector('[name=${name}]')?.click()`);
+    await until(
+      settled(async () => (await rowOf('FARMACIA')).includes('Dispensa')),
+      'the catalog of an instructor',
+    );
+    await click('Nueva bodega');
+    await fill('warehouseCode', 'e2e-sur');
+    await fill('warehouseName', 'Bodega sur');
+    await toggle('storageOnly');
+    await click('Guardar');
+    await until(
+      settled(async () =>
+        (await rowOf('E2E-SUR')).includes('Solo almacenamiento'),
+      ),
+      'the new warehouse',
+    );
+    const newSupply = async () => {
+      await click('Nuevo artículo');
+      await fill('articleCode', 'e2e-guante');
+      await fill('articleName', 'Guante de práctica');
+      await fill('articleKind', 'SUPPLY');
+      await click('Guardar');
+    };
+    await newSupply();
+    await until(
+      settled(async () => (await rowOf('E2E-GUANTE')).includes('Insumo')),
+      'the new article',
+    );
+    await newSupply();
+    await until(
+      settled(() => text('Ya existe un artículo con ese código.')),
+      'the refused article code',
+    );
+    await click('Cancelar');
+    await evalInPage(
+      `document.querySelector('button[aria-label="Editar Guante de práctica"]')?.click()`,
+    );
+    await toggle('articleActive');
+    await click('Guardar');
+    await until(
+      settled(async () => (await rowOf('E2E-GUANTE')).includes('Inactivo')),
+      'the deactivated article',
+    );
+    await click('Cerrar sesión');
+    await until(
+      settled(() => hasSelector('[name=username]')),
+      'the sign-in form after the instructor logs out',
     );
     passedReal = true;
   } else {
