@@ -20,6 +20,19 @@ export function chileDay(instant: Date): string {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
+/**
+ * The first instant of a day (YYYY-MM-DD) on a Chile clock, or of the day that
+ * is `plusDays` after it. Chile moves its clocks at midnight, so a day may start
+ * at 01:00 and midnight cannot be assumed to exist.
+ */
+export function chileDayStart(day: string, plusDays = 0): Date {
+  const utcMidnight = Date.parse(`${day}T00:00:00.000Z`) + plusDays * 864e5;
+  // Chile is 3 or 4 hours behind UTC.
+  const [summer, winter] = [3, 4].map((hours) => utcMidnight + hours * 36e5);
+  const starts = chileDay(new Date(summer)) !== chileDay(new Date(summer - 1));
+  return new Date(starts ? summer : winter);
+}
+
 const DAY_FORMAT = /^\d{4}-\d{2}-\d{2}$/;
 
 /**

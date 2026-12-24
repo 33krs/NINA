@@ -129,13 +129,16 @@ describe('PharmacyDispensingService', () => {
     });
   });
 
-  it('locks prescription before reads and shared batches in deterministic order', async () => {
+  it('locks prescription before reads, then the article and its shared batches in deterministic order', async () => {
     await service.dispenseItem(request);
     const [parent, parentId] = tx.$queryRaw.mock.calls[0];
-    const [stock, medicationId] = tx.$queryRaw.mock.calls[1];
+    const [article, articleKey] = tx.$queryRaw.mock.calls[1];
+    const [stock, medicationId] = tx.$queryRaw.mock.calls[2];
     expect(parent.join('')).toContain('FROM "Prescription"');
     expect(parent.join('')).toContain('FOR UPDATE');
     expect(parentId).toBe(prescription.id);
+    expect(article.join('')).toContain('pg_advisory_xact_lock');
+    expect(articleKey).toBe(`stock:article:${item.medicationId}`);
     // Batches by id, each with its warehouse share-locked after it, and only
     // warehouses that dispense.
     const stockSql = stock.join('?').replace(/\s+/g, ' ');
@@ -150,7 +153,7 @@ describe('PharmacyDispensingService', () => {
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
       tx.prescription.findUniqueOrThrow.mock.invocationCallOrder[0],
     );
-    expect(tx.$queryRaw.mock.invocationCallOrder[1]).toBeLessThan(
+    expect(tx.$queryRaw.mock.invocationCallOrder[2]).toBeLessThan(
       tx.batch.updateMany.mock.invocationCallOrder[0],
     );
     expect(tx.prescriptionDispensingAllocation.findMany).toHaveBeenCalledWith(

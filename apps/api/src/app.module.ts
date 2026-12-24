@@ -15,6 +15,7 @@ import { VitalSignsModule } from './modules/vital-signs/vital-signs.module';
 import { HealthControlsModule } from './modules/health-controls/health-controls.module';
 import { PrescriptionsModule } from './modules/prescriptions/prescriptions.module';
 import { ArticlesModule } from './modules/articles/articles.module';
+import { MovementsModule } from './modules/movements/movements.module';
 import { ReceptionsModule } from './modules/receptions/receptions.module';
 import { StockModule } from './modules/stock/stock.module';
 import { WarehousesModule } from './modules/warehouses/warehouses.module';
@@ -47,6 +48,7 @@ import {
     WarehousesModule,
     ArticlesModule,
     ReceptionsModule,
+    MovementsModule,
     StockModule,
     HealthProblemsModule,
     SupervisionCalendarModule,

@@ -8,11 +8,11 @@ import { Prisma } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
-  hasCalendarDate,
-  prepareEligibleBatches,
-  type PersistedBatch,
-} from '../pharmacy/prepare-eligible-batches';
-import { reservedByMedication } from '../pharmacy/reserved-stock';
+  breaksReservations,
+  dispenses,
+  type WarehouseUse,
+} from '../pharmacy/deliverable-stock';
+import type { PersistedBatch } from '../pharmacy/prepare-eligible-batches';
 import type { CreateWarehouseDto } from './create-warehouse.dto';
 import type { UpdateWarehouseDto } from './update-warehouse.dto';
 
@@ -28,18 +28,9 @@ const SELECTION = {
   createdAt: true,
 } as const;
 
-interface WarehouseState {
+interface WarehouseState extends WarehouseUse {
   readonly id: string;
-  readonly isActive: boolean;
-  readonly storageOnly: boolean;
 }
-
-/** Only a warehouse that is active and not storage-only dispenses. */
-export const dispenses = ({
-  isActive,
-  storageOnly,
-}: Pick<WarehouseState, 'isActive' | 'storageOnly'>) =>
-  isActive && !storageOnly;
 
 /** A change looks at the warehouse again this many times before giving up. */
 const MAX_ATTEMPTS = 3;
@@ -155,11 +146,11 @@ export class WarehousesService {
         if (!current) throw notFound();
         const next = { ...current, ...changes };
         if (dispenses(current) && !dispenses(next)) {
-          // A reception takes the row shared before it adds a batch, so none
-          // can be added now. One that did while this waited was not in the
-          // snapshot above, and a reservation could already count it: start
-          // again, with it locked this time. No other change takes stock away,
-          // so none of them has to look.
+          // A reception and a transfer take the row shared before they add a
+          // batch, so none can be added now. One that did while this waited was
+          // not in the snapshot above, and a reservation could already count
+          // it: start again, with it locked this time. No other change of a
+          // warehouse takes stock away, so none of them has to look.
           const stray = await this.strayBatches(
             tx,
             id,
@@ -206,42 +197,16 @@ export class WarehousesService {
         })
       ).map((state) => [state.id, state]),
     );
-    // Read after the locks: waiting for them may cross midnight.
-    const now = new Date();
-    const eligible = (
-      medicationId: string,
-      keep: (batch: { warehouseId: string }) => boolean,
-    ) =>
-      prepareEligibleBatches(
-        batches.filter(
-          (batch) =>
-            hasCalendarDate(batch) &&
-            keep(batch) &&
-            dispenses(states.get(batch.warehouseId)!),
-        ),
-        medicationId,
-        now,
-      ).reduce((total, batch) => total + batch.stock, 0);
-
-    const losing = [
-      ...new Set(
-        batches.filter((b) => b.warehouseId === id).map((b) => b.medicationId),
-      ),
-    ]
-      .map((medicationId) => ({
-        medicationId,
-        after: eligible(medicationId, (batch) => batch.warehouseId !== id),
-        before: eligible(medicationId, () => true),
-      }))
-      .filter(({ after, before }) => after < before);
-    if (!losing.length) return;
-    const reserved = await reservedByMedication(
-      tx,
-      losing.map(({ medicationId }) => medicationId),
-    );
+    const located = batches.map((batch) => ({
+      ...batch,
+      warehouse: states.get(batch.warehouseId)!,
+    }));
     if (
-      losing.some(
-        ({ medicationId, after }) => (reserved.get(medicationId) ?? 0) > after,
+      await breaksReservations(
+        tx,
+        located,
+        located.filter((batch) => batch.warehouseId !== id),
+        new Date(),
       )
     )
       throw new ConflictException(

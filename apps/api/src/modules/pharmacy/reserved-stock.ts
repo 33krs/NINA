@@ -1,4 +1,5 @@
 import { PrescriptionStatus, Prisma } from '@prisma/client';
+import { lockArticles } from './lots';
 import {
   prepareEligibleBatches,
   type PersistedBatch,
@@ -34,11 +35,16 @@ export async function reservedByMedication(
  * their stock. Every writer of reservations or stock takes this lock first, in
  * batch id order, so no unit is counted twice. The transaction must be READ
  * COMMITTED: what is read after the lock includes what the previous holder did.
+ *
+ * The articles are locked before the batches: a transfer may be moving a lot to
+ * a batch that does not exist yet, and waiting for the old one alone would find
+ * it empty and miss the new one.
  */
 export async function lockMedicationStock(
   tx: Prisma.TransactionClient,
   medicationIds: readonly string[],
 ) {
+  await lockArticles(tx, medicationIds);
   // Only a warehouse that is active and not storage-only dispenses. Its row is
   // share-locked with the batch (batches by id first, then warehouses): a change
   // of its state waits for this transaction, or is seen by it.
