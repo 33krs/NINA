@@ -386,6 +386,10 @@ model Medication {
   /// A deactivated article is no longer prescribed; what was issued with it
   /// can still be dispensed and cancelled.
   isActive        Boolean            @default(true)
+  /// Stock levels the pharmacy is warned by; the database checks that neither
+  /// is negative and that the critical one is not above the minimum.
+  minimumStock    Int?
+  criticalStock   Int?
   batches         Batch[]
   prescriptions   PrescriptionItem[]
 }

@@ -292,6 +292,118 @@ suite('the article catalog against a real database', () => {
     });
   });
 
+  describe('stock levels', () => {
+    const levelsOf = (id: string) =>
+      prisma.medication.findUniqueOrThrow({
+        where: { id },
+        select: { minimumStock: true, criticalStock: true },
+      });
+    const levelled = () =>
+      articles.create({
+        ...medicationData(),
+        minimumStock: 20,
+        criticalStock: 5,
+      });
+
+    it('are optional, stored and listed', async () => {
+      const without = await articles.create(medicationData());
+      const both = await levelled();
+
+      expect(without).toMatchObject({
+        minimumStock: null,
+        criticalStock: null,
+      });
+      expect(both).toMatchObject({ minimumStock: 20, criticalStock: 5 });
+      expect(
+        (await articles.list()).find(({ id }) => id === both.id),
+      ).toMatchObject({ minimumStock: 20, criticalStock: 5 });
+    });
+
+    it('are changed and removed one at a time, leaving the rest', async () => {
+      const { id } = await levelled();
+
+      for (const [changes, minimumStock, criticalStock] of [
+        [{ criticalStock: 20 }, 20, 20],
+        [{ name: 'Renamed' }, 20, 20],
+        [{ minimumStock: null }, null, 20],
+        [{ criticalStock: null }, null, null],
+        [{ minimumStock: 0 }, 0, null],
+        // Both at once: the minimum removed no longer bounds the critical one.
+        [{ minimumStock: null, criticalStock: 30 }, null, 30],
+      ] as const)
+        expect(await articles.update(id, changes)).toMatchObject({
+          minimumStock,
+          criticalStock,
+        });
+    });
+
+    it.each([
+      ['both at once', { minimumStock: 5, criticalStock: 6 }],
+      ['the critical alone', { criticalStock: 21 }],
+      ['the minimum alone', { minimumStock: 4 }],
+    ])(
+      'refuses to leave the critical stock above the minimum: %s',
+      async (_label, changes) => {
+        const { id } = await levelled();
+
+        await expect(articles.update(id, changes)).rejects.toMatchObject({
+          status: 400,
+        });
+        expect(await levelsOf(id)).toEqual({
+          minimumStock: 20,
+          criticalStock: 5,
+        });
+      },
+    );
+
+    it('refuses a new article with a critical stock above its minimum', async () => {
+      const data = medicationData();
+
+      await expect(
+        articles.create({ ...data, minimumStock: 1, criticalStock: 2 }),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(
+        await prisma.medication.findUnique({ where: { code: data.code } }),
+      ).toBeNull();
+    });
+
+    it('refuses one of two changes that only fit alone', async () => {
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        const { id } = await articles.create({
+          ...medicationData(),
+          minimumStock: 20,
+        });
+
+        const results = await Promise.allSettled([
+          articles.update(id, { criticalStock: 10 }),
+          articles.update(id, { minimumStock: 5 }),
+        ]);
+
+        const refused = results.flatMap((result) =>
+          result.status === 'rejected' ? [result.reason as unknown] : [],
+        );
+        expect(refused).toHaveLength(1);
+        expect(refused[0]).toMatchObject({ status: 400 });
+      }
+    });
+
+    it.each([
+      ['a negative minimum', -1, null],
+      ['a negative critical stock', null, -1],
+      ['a critical stock above the minimum', 1, 2],
+    ])('cannot be written by SQL with %s', async (_label, min, critical) => {
+      const { id } = await articles.create(medicationData());
+
+      await expect(
+        prisma.$executeRaw`UPDATE "Medication"
+          SET "minimumStock" = ${min}::int, "criticalStock" = ${critical}::int
+          WHERE "id" = ${id}`,
+      ).rejects.toThrow(
+        /Medication_(minimumStock|criticalStock|stockLevels)_check/,
+      );
+    });
+  });
+
   describe('what is prescribed', () => {
     it('lists only active medications in the prescribing catalog and the depleted list', async () => {
       const prescribable = await articles.create(medicationData());

@@ -3,16 +3,20 @@ import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
+  IsInt,
   IsString,
+  Max,
   MaxLength,
+  Min,
   MinLength,
   ValidateIf,
 } from 'class-validator';
 import { trimmed } from '../../common/trimmed';
-import { MAX_ARTICLE_TEXT } from './create-article.dto';
+import { MAX_ARTICLE_TEXT, MAX_STOCK_LEVEL } from './create-article.dto';
 
-// The code never changes. None of these is nullable: only an omitted field may
-// skip validation, so an explicit null gets the same 400 as a bad value.
+// The code never changes. Only the two stock levels are nullable, which removes
+// them; for the rest only an omitted field may skip validation, so an explicit
+// null gets the same 400 as a bad value.
 export class UpdateArticleDto {
   @ValidateIf((body: UpdateArticleDto) => body.name !== undefined)
   @Transform(trimmed)
@@ -35,4 +39,16 @@ export class UpdateArticleDto {
   @ValidateIf((body: UpdateArticleDto) => body.isActive !== undefined)
   @IsBoolean()
   isActive?: boolean;
+
+  @ValidateIf((body: UpdateArticleDto) => body.minimumStock != null)
+  @IsInt()
+  @Min(0)
+  @Max(MAX_STOCK_LEVEL)
+  minimumStock?: number | null;
+
+  @ValidateIf((body: UpdateArticleDto) => body.criticalStock != null)
+  @IsInt()
+  @Min(0)
+  @Max(MAX_STOCK_LEVEL)
+  criticalStock?: number | null;
 }

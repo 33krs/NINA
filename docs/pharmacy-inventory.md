@@ -26,18 +26,29 @@ A reception can add a batch to the warehouse while the change waits for the row,
 
 ## Articles
 
-The article catalog is the `Medication` table. An article has a unique `code` (2 to 30 characters: capital letters, digits and hyphens; it never changes), a `name` and an `activePrinciple` (1 to 120 characters each), a `kind` and `isActive`.
+The article catalog is the `Medication` table. An article has a unique `code` (2 to 30 characters: capital letters, digits and hyphens; it never changes), a `name` and an `activePrinciple` (1 to 120 characters each), a `kind` and `isActive`. It may also have two [stock levels](#stock-levels).
 
 - `kind` is `MEDICATION` or `SUPPLY`. A medication needs an active principle; a supply may have none. The database checks it, so SQL cannot store a medication whose principle is `NULL` (a blank one is not checked).
 - Rows written before this existed, and SQL that names neither column, are active medications.
 
-| Method and path       | Roles                 | Does                                                                                                                                                                 |
-| --------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /articles`       | every clinical role   | Lists every article, inactive ones included, by name, with `kind` and `isActive`                                                                                     |
-| `POST /articles`      | `ADMIN`, `INSTRUCTOR` | Creates one: `{code, name, kind, activePrinciple?}` (`activePrinciple` is required for a medication)                                                                 |
-| `PATCH /articles/:id` | `ADMIN`, `INSTRUCTOR` | Changes `name`, `activePrinciple`, `kind` or `isActive`; at least one. Turning a supply into a medication needs an active principle in the request or already stored |
+| Method and path       | Roles                 | Does                                                                                                                                                                                                                                     |
+| --------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /articles`       | every clinical role   | Lists every article, inactive ones included, by name, with `kind`, `isActive`, `minimumStock` and `criticalStock`                                                                                                                        |
+| `POST /articles`      | `ADMIN`, `INSTRUCTOR` | Creates one: `{code, name, kind, activePrinciple?, minimumStock?, criticalStock?}` (`activePrinciple` is required for a medication)                                                                                                      |
+| `PATCH /articles/:id` | `ADMIN`, `INSTRUCTOR` | Changes `name`, `activePrinciple`, `kind`, `isActive`, `minimumStock` or `criticalStock`; at least one. A level sent as `null` is removed. Turning a supply into a medication needs an active principle in the request or already stored |
 
-Errors: `400` as for warehouses; `404 ARTICLE_NOT_FOUND`; `409 ARTICLE_CODE_TAKEN`.
+Errors: `400` for a body that does not validate, that changes nothing or that would leave the critical stock above the minimum (`VALIDATION_FAILED`; only a stock level accepts `null`, and only in a `PATCH`), or an id that is not a UUID (a plain `BAD_REQUEST`); `404 ARTICLE_NOT_FOUND`; `409 ARTICLE_CODE_TAKEN`. A `PATCH` that waits more than 5 seconds for the article, held by another change, answers `500` and changes nothing: send it again.
+
+### Stock levels
+
+An article may have a `minimumStock` and a `criticalStock` (RAYEN's "stock mínimo" and "stock crítico"): whole numbers from 0 to 1,000,000,000, each optional. With both, the critical one is not above the minimum (`400` otherwise; the database checks it too). The [stock view](#screens) compares them with the `available` units of an active article:
+
+| Mark             | When                                           |
+| ---------------- | ---------------------------------------------- |
+| `Crítico`        | `available` is at or below `criticalStock`     |
+| `Bajo el mínimo` | Otherwise, `available` is below `minimumStock` |
+
+A level only warns: it never stops a prescription, a delivery or a movement.
 
 ### What is prescribed
 
@@ -134,7 +145,7 @@ Like a reception, a movement or an annulment that waits more than 5 seconds for 
 
 `GET /stock` (every clinical role) answers what each article has, by warehouse and lot. It only reads.
 
-Each entry has the `article` (`id`, `code`, `name`, `kind`, `isActive`), its `batches` and four amounts:
+Each entry has the `article` (`id`, `code`, `name`, `kind`, `isActive`, `minimumStock`, `criticalStock`; a level that is not set is `null`), its `batches` and four amounts:
 
 | Field       | Meaning                                                                                                          |
 | ----------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -151,10 +162,10 @@ Listed are the active articles, with or without stock, and an inactive one while
 
 The "Farmacia" page (`/app/pharmacy`) has three views, chosen in the query (`?view=`) because the API serves only listed pages. Every clinical role can open them.
 
-| View               | Address                         | Does                                                                                                                  |
-| ------------------ | ------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Stock              | `/app/pharmacy`                 | The depleted medications, and the stock of every article by warehouse and lot, with a search by name or code          |
-| Recepciones        | `/app/pharmacy?view=receptions` | Lists and opens receptions, and registers one: general data, article lines, then a summary to confirm                 |
-| Catálogo y bodegas | `/app/pharmacy?view=catalog`    | Lists articles and warehouses. `ADMIN` and `INSTRUCTOR` also create, edit and deactivate them; a `STUDENT` only reads |
+| View               | Address                         | Does                                                                                                                                                                                             |
+| ------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Stock              | `/app/pharmacy`                 | The depleted medications, and the stock of every article by warehouse and lot, with a search by name or code. Marks the articles that are `Crítico` or `Bajo el mínimo`, and can show only those |
+| Recepciones        | `/app/pharmacy?view=receptions` | Lists and opens receptions, and registers one: general data, article lines, then a summary to confirm                                                                                            |
+| Catálogo y bodegas | `/app/pharmacy?view=catalog`    | Lists articles and warehouses. `ADMIN` and `INSTRUCTOR` also create, edit and deactivate them, and set the stock levels of an article; a `STUDENT` only reads                                    |
 
 The reception form repeats the `eventId` when the same data is sent again, so a reception whose answer was lost is not received twice. Closing the form keeps it. Changing view or reloading loads the page again and forgets it, so check the list before sending that reception again.

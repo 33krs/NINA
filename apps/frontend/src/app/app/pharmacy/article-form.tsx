@@ -19,12 +19,17 @@ export function ArticleForm({
   article,
   onClose,
 }: Readonly<{ article?: Article; onClose: () => void }>) {
+  // What the form was opened with: only what was changed here is sent, even if
+  // the article is read again meanwhile with someone else's changes.
+  const [opened] = useState(article);
   const [draft, setDraft] = useState({
     code: article?.code ?? '',
     name: article?.name ?? '',
     kind: article?.kind ?? ('MEDICATION' as ArticleKind),
     activePrinciple: article?.activePrinciple ?? '',
     isActive: article?.isActive ?? true,
+    minimumStock: article?.minimumStock?.toString() ?? '',
+    criticalStock: article?.criticalStock?.toString() ?? '',
   });
   const [invalid, setInvalid] = useState('');
   const save = useCatalogChange(queryKeys.pharmacy.articles(), onClose);
@@ -34,16 +39,14 @@ export function ArticleForm({
     setDraft((current) => ({ ...current, ...part }));
   };
   const submit = () => {
-    const result = article
-      ? articleChanges(article, draft)
-      : articleInput(draft);
+    const result = opened ? articleChanges(opened, draft) : articleInput(draft);
     setInvalid(result.ok ? '' : result.error);
     if (result.ok)
       save.mutate(
-        article
+        opened
           ? {
               method: 'patch',
-              path: articlePath(article.id),
+              path: articlePath(opened.id),
               body: result.input,
             }
           : { method: 'post', path: ARTICLES_PATH, body: result.input },
@@ -99,6 +102,26 @@ export function ArticleForm({
           name="activePrinciple"
           value={draft.activePrinciple}
           onChange={(event) => change({ activePrinciple: event.target.value })}
+          className={field}
+        />
+      </label>
+      <label className="flex flex-col gap-1">
+        Stock mínimo (opcional)
+        <input
+          name="minimumStock"
+          inputMode="numeric"
+          value={draft.minimumStock}
+          onChange={(event) => change({ minimumStock: event.target.value })}
+          className={field}
+        />
+      </label>
+      <label className="flex flex-col gap-1">
+        Stock crítico (opcional)
+        <input
+          name="criticalStock"
+          inputMode="numeric"
+          value={draft.criticalStock}
+          onChange={(event) => change({ criticalStock: event.target.value })}
           className={field}
         />
       </label>

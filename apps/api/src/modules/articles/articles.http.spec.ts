@@ -17,6 +17,8 @@ const ROW = {
   activePrinciple: 'Paracetamol',
   kind: 'MEDICATION',
   isActive: true,
+  minimumStock: null,
+  criticalStock: null,
 };
 const VALID = {
   code: 'GASA-10',
@@ -33,6 +35,12 @@ describe('articles over HTTP (dependency doubles)', () => {
       create: jest.fn(async (): Promise<typeof ROW> => ROW),
       update: jest.fn(async (): Promise<typeof ROW> => ROW),
     },
+    // A change locks its row and reads it in one transaction.
+    $queryRaw: jest.fn(async () => []),
+    $transaction: jest.fn(
+      async (work: (tx: unknown) => Promise<unknown>): Promise<unknown> =>
+        work(prisma),
+    ),
   };
   let app: INestApplication;
   let url: string;
@@ -170,6 +178,18 @@ describe('articles over HTTP (dependency doubles)', () => {
       { ...VALID, activePrinciple: 'x'.repeat(121) },
     ],
     ['an extra field', { ...VALID, isActive: false }],
+    ['a negative minimum stock', { ...VALID, minimumStock: -1 }],
+    ['a minimum stock with decimals', { ...VALID, minimumStock: 1.5 }],
+    ['a minimum stock as text', { ...VALID, minimumStock: '5' }],
+    [
+      'a minimum stock above the limit',
+      { ...VALID, minimumStock: 1_000_000_001 },
+    ],
+    ['a critical stock as null', { ...VALID, criticalStock: null }],
+    [
+      'a critical stock above the minimum',
+      { ...VALID, minimumStock: 1, criticalStock: 2 },
+    ],
   ])('refuses to create with %s', async (_label, body) => {
     prisma.medication.create.mockClear();
 
@@ -226,12 +246,30 @@ describe('articles over HTTP (dependency doubles)', () => {
       { activePrinciple: 'x'.repeat(121) },
     ],
     ['a code (it never changes)', ID, { code: 'OTRO' }],
+    ['a negative critical stock', ID, { criticalStock: -1 }],
+    ['a critical stock as text', ID, { criticalStock: '1' }],
+    ['a minimum stock above the limit', ID, { minimumStock: 1_000_000_001 }],
     ['nothing to change', ID, {}],
   ])('refuses to update with %s', async (_label, id, body) => {
     expect(await call('PATCH', `/articles/${id}`, body, 'ADMIN')).toEqual([
       400,
       'VALIDATION_FAILED',
     ]);
+  });
+
+  it.each([
+    ['sets', { minimumStock: 20, criticalStock: 0 }],
+    ['removes', { minimumStock: null, criticalStock: null }],
+  ])('%s the stock levels of an article', async (_label, levels) => {
+    prisma.medication.findUnique.mockResolvedValueOnce(ROW);
+    prisma.medication.update.mockClear();
+
+    expect(
+      (await call('PATCH', `/articles/${ID}`, levels, 'INSTRUCTOR'))[0],
+    ).toBe(200);
+    expect(prisma.medication.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: levels }),
+    );
   });
 
   it('refuses an id that is not a UUID', async () => {
