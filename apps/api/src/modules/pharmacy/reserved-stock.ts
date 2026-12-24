@@ -11,6 +11,24 @@ export interface MedicationStock {
   readonly reserved: number;
 }
 
+/** Units that issued prescriptions hold reserved, by medication. */
+export async function reservedByMedication(
+  tx: Pick<Prisma.TransactionClient, 'prescriptionItem'>,
+  medicationIds: readonly string[],
+): Promise<Map<string, number>> {
+  const held = await tx.prescriptionItem.groupBy({
+    by: ['medicationId'],
+    where: {
+      medicationId: { in: [...medicationIds] },
+      prescription: { status: PrescriptionStatus.ISSUED },
+    },
+    _sum: { reservedQuantity: true },
+  });
+  return new Map(
+    held.map((row) => [row.medicationId, row._sum.reservedQuantity ?? 0]),
+  );
+}
+
 /**
  * Locks the batches of these medications until the transaction ends and reads
  * their stock. Every writer of reservations or stock takes this lock first, in
@@ -21,21 +39,19 @@ export async function lockMedicationStock(
   tx: Prisma.TransactionClient,
   medicationIds: readonly string[],
 ) {
+  // Only a warehouse that is active and not storage-only dispenses. Its row is
+  // share-locked with the batch (batches by id first, then warehouses): a change
+  // of its state waits for this transaction, or is seen by it.
   const batches = await tx.$queryRaw<PersistedBatch[]>`
-    SELECT "id", "medicationId", "expirationDate", "stock" FROM "Batch"
-    WHERE "medicationId" IN (${Prisma.join([...medicationIds])})
-    ORDER BY "id" FOR UPDATE
+    SELECT b."id", b."medicationId", b."expirationDate", b."stock"
+    FROM "Batch" b JOIN "Warehouse" w ON w."id" = b."warehouseId"
+    WHERE b."medicationId" IN (${Prisma.join([...medicationIds])})
+      AND w."isActive" AND NOT w."storageOnly"
+    ORDER BY b."id" FOR UPDATE OF b FOR SHARE OF w
   `;
   // Read after the lock: waiting for it may cross midnight and expire a batch.
   const now = new Date();
-  const held = await tx.prescriptionItem.groupBy({
-    by: ['medicationId'],
-    where: {
-      medicationId: { in: [...medicationIds] },
-      prescription: { status: PrescriptionStatus.ISSUED },
-    },
-    _sum: { reservedQuantity: true },
-  });
+  const held = await reservedByMedication(tx, medicationIds);
   const stock = new Map<string, MedicationStock>(
     medicationIds.map((medicationId) => [
       medicationId,
@@ -44,9 +60,7 @@ export async function lockMedicationStock(
           (total, batch) => total + batch.stock,
           0,
         ),
-        reserved:
-          held.find((row) => row.medicationId === medicationId)?._sum
-            .reservedQuantity ?? 0,
+        reserved: held.get(medicationId) ?? 0,
       },
     ]),
   );

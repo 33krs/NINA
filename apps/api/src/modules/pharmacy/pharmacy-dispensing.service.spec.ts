@@ -136,7 +136,16 @@ describe('PharmacyDispensingService', () => {
     expect(parent.join('')).toContain('FROM "Prescription"');
     expect(parent.join('')).toContain('FOR UPDATE');
     expect(parentId).toBe(prescription.id);
-    expect(stock.join('')).toContain('ORDER BY "id" FOR UPDATE');
+    // Batches by id, each with its warehouse share-locked after it, and only
+    // warehouses that dispense.
+    const stockSql = stock.join('?').replace(/\s+/g, ' ');
+    expect(stockSql).toContain(
+      'JOIN "Warehouse" w ON w."id" = b."warehouseId"',
+    );
+    expect(stockSql).toContain('w."isActive" AND NOT w."storageOnly"');
+    expect(stockSql).toContain(
+      'ORDER BY b."id" FOR UPDATE OF b FOR SHARE OF w',
+    );
     expect(medicationId).toMatchObject({ values: [item.medicationId] });
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
       tx.prescription.findUniqueOrThrow.mock.invocationCallOrder[0],

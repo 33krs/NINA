@@ -14,6 +14,7 @@ import { SimulatedImmunizationModule } from './modules/immunization/simulated-im
 import { VitalSignsModule } from './modules/vital-signs/vital-signs.module';
 import { HealthControlsModule } from './modules/health-controls/health-controls.module';
 import { PrescriptionsModule } from './modules/prescriptions/prescriptions.module';
+import { WarehousesModule } from './modules/warehouses/warehouses.module';
 import { HealthProblemsModule } from './modules/health-problems/health-problems.module';
 import { SupervisionCalendarModule } from './modules/supervision-calendar/supervision-calendar.module';
 import { validationException } from './common/validation-exception';
@@ -40,6 +41,7 @@ import {
     VitalSignsModule,
     HealthControlsModule,
     PrescriptionsModule,
+    WarehousesModule,
     HealthProblemsModule,
     SupervisionCalendarModule,
   ],

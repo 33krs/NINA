@@ -44,6 +44,8 @@ The "Farmacia" page lists the depleted medications ("Medicamentos agotados").
 
 Prescribing reserves stock in the same transaction. Batch stock is not moved: that happens at dispensing.
 
+Only batches in a warehouse that is active and not storage-only count as stock for reserving, dispensing and the depleted list (`docs/pharmacy-inventory.md`).
+
 Each item reserves the smaller of its quantity and the free stock of its medication. A medication is depleted when no batch that has not expired has a unit of it: a new prescription naming it is refused and nothing is stored. The list of depleted medications counts a batch whose date is not stored at UTC midnight as no stock; prescribing and dispensing reject it. Free stock is the units in batches that have not expired, minus what `ISSUED` prescriptions already hold reserved. A partial shortage, or stock that is all reserved, never refuses the prescription: the item keeps what could be reserved, and stock that arrives later is not reserved for it.
 
 Every item carries `deliveredQuantity`, `reservedQuantity` and `unreservedQuantity`: what is still to be delivered and has no stock reserved (0 once the prescription is no longer `ISSUED`).

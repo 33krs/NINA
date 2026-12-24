@@ -585,6 +585,9 @@ code through `apiError(ApiErrorCode.X, message)` from `src/common/api-error.ts`:
 | `DISPENSING_IN_PROGRESS`          | 409    | Another delivery of the prescription is running             |
 | `DISPENSING_FAILED`               | 409    | Inconsistent history, or stock changed under the delivery   |
 | `DISPENSING_SERVICE_UNAVAILABLE`  | 503    | The dispensing lock service is unavailable                  |
+| `WAREHOUSE_NOT_FOUND`             | 404    | No warehouse has that id                                    |
+| `WAREHOUSE_CODE_TAKEN`            | 409    | Another warehouse already has that code                     |
+| `WAREHOUSE_STOCK_RESERVED`        | 409    | Issued prescriptions hold stock of the warehouse reserved   |
 | `APPOINTMENT_SLOT_BEING_RESERVED` | 409    | Another request holds the lock for the exact slot           |
 | `APPOINTMENT_SLOT_TAKEN`          | 409    | A non-cancelled appointment already holds the exact slot    |
 | `PROFESSIONAL_NOT_FOUND`          | 404    | The professional's account is missing or inactive           |
