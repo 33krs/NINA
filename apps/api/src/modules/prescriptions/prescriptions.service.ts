@@ -4,7 +4,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { EncounterStatus, PrescriptionStatus, Prisma } from '@prisma/client';
+import {
+  EncounterStatus,
+  MedicationKind,
+  PrescriptionStatus,
+  Prisma,
+} from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
 import { paginated } from '../../common/paginated';
 import { lockActivePatient } from '../../patients/patient-write-lock';
@@ -17,6 +22,24 @@ import { freeStock, lockMedicationStock } from '../pharmacy/reserved-stock';
 import type { CreatePrescriptionDto } from './create-prescription.dto';
 
 export const PRESCRIPTIONS_PAGE_SIZE = 20;
+
+/** What can be prescribed: an active medication. A supply never is. */
+const PRESCRIBABLE = {
+  isActive: true,
+  kind: MedicationKind.MEDICATION,
+} satisfies Prisma.MedicationWhereInput;
+
+/** A medication always has an active principle: the database checks it. */
+const withPrinciple = <T extends { activePrinciple: string | null }>(
+  medication: T,
+) => ({ ...medication, activePrinciple: medication.activePrinciple! });
+
+function refuseItems(message: string): never {
+  throw new BadRequestException({
+    message: [message],
+    details: [{ field: 'items', message }],
+  });
+}
 
 const PRESCRIPTION_SELECT = {
   id: true,
@@ -87,12 +110,14 @@ export async function findPrescription(
 export class PrescriptionsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** The medications that can be prescribed. */
-  catalog() {
-    return this.prisma.medication.findMany({
+  /** The medications that can be prescribed: the active ones, never a supply. */
+  async catalog() {
+    const medications = await this.prisma.medication.findMany({
+      where: PRESCRIBABLE,
       select: { id: true, code: true, name: true, activePrinciple: true },
       orderBy: [{ name: 'asc' }, { code: 'asc' }],
     });
+    return medications.map(withPrinciple);
   }
 
   /**
@@ -101,6 +126,7 @@ export class PrescriptionsService {
    */
   async depleted() {
     const medications = await this.prisma.medication.findMany({
+      where: PRESCRIBABLE,
       select: {
         id: true,
         code: true,
@@ -126,12 +152,9 @@ export class PrescriptionsService {
           prepareEligibleBatches(batches.filter(hasCalendarDate), id, now)
             .length === 0,
       )
-      .map(({ id, code, name, activePrinciple }) => ({
-        id,
-        code,
-        name,
-        activePrinciple,
-      }));
+      .map(({ id, code, name, activePrinciple }) =>
+        withPrinciple({ id, code, name, activePrinciple }),
+      );
   }
 
   async prescribe(
@@ -141,18 +164,21 @@ export class PrescriptionsService {
   ) {
     await this.requireSimulatedPatient(patientId);
     // Medications are never deleted, and the foreign key would refuse one that
-    // was; this answers an unknown id with a clear 400.
+    // was; this answers an unknown id with a clear 400. An article that is a
+    // supply or was deactivated is refused too. A deactivation that lands right
+    // after this read is no different from one right after the prescription.
     const known = await this.prisma.medication.findMany({
       where: { id: { in: items.map((item) => item.medicationId) } },
-      select: { id: true },
+      select: { id: true, kind: true, isActive: true },
     });
-    if (known.length !== items.length) {
-      const message = 'items has a medication that does not exist';
-      throw new BadRequestException({
-        message: [message],
-        details: [{ field: 'items', message }],
-      });
-    }
+    if (known.length !== items.length)
+      refuseItems('items has a medication that does not exist');
+    if (
+      known.some(
+        ({ kind, isActive }) => !isActive || kind !== PRESCRIBABLE.kind,
+      )
+    )
+      refuseItems('items has a medication that cannot be prescribed');
 
     const stored = await this.prisma.$transaction(
       async (tx) => {
