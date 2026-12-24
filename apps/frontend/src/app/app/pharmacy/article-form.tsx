@@ -25,6 +25,8 @@ export function ArticleForm({
     kind: article?.kind ?? ('MEDICATION' as ArticleKind),
     activePrinciple: article?.activePrinciple ?? '',
     isActive: article?.isActive ?? true,
+    minimumStock: article?.minimumStock?.toString() ?? '',
+    criticalStock: article?.criticalStock?.toString() ?? '',
   });
   const [invalid, setInvalid] = useState('');
   const save = useCatalogChange(queryKeys.pharmacy.articles(), onClose);
@@ -99,6 +101,26 @@ export function ArticleForm({
           name="activePrinciple"
           value={draft.activePrinciple}
           onChange={(event) => change({ activePrinciple: event.target.value })}
+          className={field}
+        />
+      </label>
+      <label className="flex flex-col gap-1">
+        Stock mínimo (opcional)
+        <input
+          name="minimumStock"
+          inputMode="numeric"
+          value={draft.minimumStock}
+          onChange={(event) => change({ minimumStock: event.target.value })}
+          className={field}
+        />
+      </label>
+      <label className="flex flex-col gap-1">
+        Stock crítico (opcional)
+        <input
+          name="criticalStock"
+          inputMode="numeric"
+          value={draft.criticalStock}
+          onChange={(event) => change({ criticalStock: event.target.value })}
           className={field}
         />
       </label>

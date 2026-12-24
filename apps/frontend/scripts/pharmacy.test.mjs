@@ -6,6 +6,7 @@ import {
   articleKindLabel,
   calendarDate,
   filterStock,
+  stockAlert,
   lotStatus,
   pharmacyViewFromSearch,
   RECEPTIONS_PATH,
@@ -335,6 +336,8 @@ const newArticle = (over = {}) => ({
   name: ' Aspirina ',
   kind: 'MEDICATION',
   activePrinciple: ' Ácido acetilsalicílico ',
+  minimumStock: '',
+  criticalStock: '',
   ...over,
 });
 
@@ -382,13 +385,92 @@ const stored = {
   kind: 'MEDICATION',
   activePrinciple: 'AAS',
   isActive: true,
+  minimumStock: null,
+  criticalStock: null,
 };
 const edited = (over = {}) => ({
   name: 'Aspirina',
   kind: 'MEDICATION',
   activePrinciple: 'AAS',
   isActive: true,
+  minimumStock: '',
+  criticalStock: '',
   ...over,
+});
+
+test('the stock levels of a new article are sent as numbers', () => {
+  const { input } = articleInput(
+    newArticle({ minimumStock: ' 20 ', criticalStock: '0' }),
+  );
+  assert.equal(input.minimumStock, 20);
+  assert.equal(input.criticalStock, 0);
+  assert.equal('minimumStock' in articleInput(newArticle()).input, false);
+  assert.equal(
+    articleInput(newArticle({ criticalStock: '5' })).input.criticalStock,
+    5,
+  );
+  const error = (over) => articleInput(newArticle(over)).error;
+  for (const text of ['-1', '1.5', 'x', '1000000001']) {
+    assert.equal(
+      error({ minimumStock: text }),
+      'El stock mínimo es un número entero de 0 a 1000000000.',
+      text,
+    );
+    assert.equal(
+      error({ criticalStock: text }),
+      'El stock crítico es un número entero de 0 a 1000000000.',
+      text,
+    );
+  }
+  assert.equal(
+    error({ minimumStock: '4', criticalStock: '5' }),
+    'El stock crítico no puede superar el mínimo.',
+  );
+});
+
+test('editing the stock levels sends the ones that changed, null to remove', () => {
+  const levelled = { ...stored, minimumStock: 20, criticalStock: 5 };
+  const draft = (minimumStock, criticalStock) =>
+    edited({ minimumStock, criticalStock });
+  assert.deepEqual(articleChanges(levelled, draft('30', '5')).input, {
+    minimumStock: 30,
+  });
+  assert.deepEqual(articleChanges(levelled, draft('', ' ')).input, {
+    minimumStock: null,
+    criticalStock: null,
+  });
+  assert.equal(
+    articleChanges(levelled, draft('20', '5')).error,
+    'No hay cambios para guardar.',
+  );
+  assert.equal(
+    articleChanges(levelled, draft('4', '5')).error,
+    'El stock crítico no puede superar el mínimo.',
+  );
+  assert.equal(
+    articleChanges(levelled, draft('a', '5')).error,
+    'El stock mínimo es un número entero de 0 a 1000000000.',
+  );
+});
+
+test('an article is marked by comparing its levels with its available units', () => {
+  const mark = (available, minimumStock, criticalStock, isActive = true) =>
+    stockAlert({
+      available,
+      article: { isActive, minimumStock, criticalStock },
+    });
+  assert.equal(mark(20, 20, 5), '');
+  assert.equal(mark(19, 20, 5), 'Bajo el mínimo');
+  assert.equal(mark(6, 20, 5), 'Bajo el mínimo');
+  assert.equal(mark(5, 20, 5), 'Crítico');
+  assert.equal(mark(0, 20, 5), 'Crítico');
+  assert.equal(mark(0, null, 0), 'Crítico');
+  assert.equal(mark(1, null, 0), '');
+  assert.equal(mark(0, 0, null), '');
+  assert.equal(mark(3, 10, null), 'Bajo el mínimo');
+  assert.equal(mark(0, null, null), '');
+  // A discontinued article that runs out is expected.
+  assert.equal(mark(0, 20, 5, false), '');
 });
 
 test('editing an article sends only what changed', () => {

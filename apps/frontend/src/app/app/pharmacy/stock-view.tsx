@@ -9,6 +9,7 @@ import {
   calendarDate,
   filterStock,
   lotStatus,
+  stockAlert,
   type StockEntry,
 } from '@/lib/pharmacy';
 import { queryKeys } from '@/lib/query-keys';
@@ -17,11 +18,13 @@ import { LoadError } from './load-error';
 
 export function StockView() {
   const [search, setSearch] = useState('');
+  const [onlyAlerts, setOnlyAlerts] = useState(false);
   const stock = useQuery({
     queryKey: queryKeys.pharmacy.stock(),
     queryFn: () => getApiClient().get<StockEntry[]>(STOCK_PATH),
   });
-  const entries = stock.data && filterStock(stock.data, search);
+  const found = stock.data && filterStock(stock.data, search);
+  const entries = onlyAlerts ? found?.filter(stockAlert) : found;
 
   return (
     <>
@@ -36,6 +39,15 @@ export function StockView() {
             onChange={(event) => setSearch(event.target.value)}
             className="rounded border px-2 py-1"
           />
+        </label>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            name="stockAlertsOnly"
+            checked={onlyAlerts}
+            onChange={(event) => setOnlyAlerts(event.target.checked)}
+          />
+          Solo críticos o bajo el mínimo
         </label>
         {stock.isError && (
           <LoadError
@@ -57,6 +69,14 @@ export function StockView() {
 
 function StockItem({ entry }: Readonly<{ entry: StockEntry }>) {
   const { article, available, reserved, eligible, total, batches } = entry;
+  const alert = stockAlert(entry);
+  const levels = [
+    ['Mínimo', article.minimumStock],
+    ['Crítico', article.criticalStock],
+  ]
+    .filter(([, level]) => level !== null)
+    .map(([name, level]) => `${name}: ${level}`)
+    .join(' · ');
   return (
     <li className="flex flex-col gap-2 rounded border p-3">
       <h3 className="font-semibold">{article.name}</h3>
@@ -68,6 +88,8 @@ function StockItem({ entry }: Readonly<{ entry: StockEntry }>) {
         Disponible: {available} · Reservado: {reserved} · Entregable: {eligible}{' '}
         · Total: {total}
       </p>
+      {levels && <p className="text-sm">{levels}</p>}
+      {alert && <p className="font-semibold text-red-700">{alert}</p>}
       {batches.length === 0 ? (
         <p>Sin stock.</p>
       ) : (

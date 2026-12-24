@@ -63,6 +63,8 @@ export interface StockEntry {
     name: string;
     kind: ArticleKind;
     isActive: boolean;
+    minimumStock: number | null;
+    criticalStock: number | null;
   };
   total: number;
   eligible: number;
@@ -91,6 +93,27 @@ export function filterStock<
   return entries.filter(({ article }) =>
     [article.name, article.code].some((text) => folded(text).includes(wanted)),
   );
+}
+
+/**
+ * How the available units of an article compare with its levels; '' when there
+ * is nothing to warn about. A discontinued article is not warned about.
+ */
+export function stockAlert({
+  article: { isActive, minimumStock, criticalStock },
+  available,
+}: {
+  article: Pick<
+    StockEntry['article'],
+    'isActive' | 'minimumStock' | 'criticalStock'
+  >;
+  available: number;
+}): 'Crítico' | 'Bajo el mínimo' | '' {
+  if (!isActive) return '';
+  if (criticalStock !== null && available <= criticalStock) return 'Crítico';
+  return minimumStock !== null && available < minimumStock
+    ? 'Bajo el mínimo'
+    : '';
 }
 
 /** Why the units of a lot cannot be delivered; nothing when they can. */
@@ -124,12 +147,15 @@ export interface Article {
   activePrinciple: string | null;
   kind: ArticleKind;
   isActive: boolean;
+  minimumStock: number | null;
+  criticalStock: number | null;
 }
 
 /** The limits of the API (docs/pharmacy-inventory.md). */
 export const MAX_RECEPTION_LINES = 50;
 const MAX_LINE_QUANTITY = 1_000_000;
 const MAX_UNIT_PRICE = 10_000_000;
+const MAX_STOCK_LEVEL = 1_000_000_000;
 
 export type OriginType = 'INSTITUTION' | 'PATIENT_RETURN' | 'OTHER';
 export type DocumentType = 'INVOICE' | 'DISPATCH_GUIDE' | 'RECEIPT' | 'NONE';
@@ -414,6 +440,9 @@ export interface ArticleDraft {
   kind: ArticleKind;
   activePrinciple: string;
   isActive: boolean;
+  /** The text typed; empty is no level. */
+  minimumStock: string;
+  criticalStock: string;
 }
 
 export interface WarehouseDraft {
@@ -437,6 +466,31 @@ function nameError(name: string, max: number): string | null {
   return name.length > max ? `El nombre admite hasta ${max} caracteres.` : null;
 }
 
+/** The levels written in a draft, or the first thing to correct. */
+function stockLevels(draft: {
+  minimumStock: string;
+  criticalStock: string;
+}):
+  | { minimumStock: number | null; criticalStock: number | null }
+  | { error: string } {
+  const read = (text: string) =>
+    text.trim() ? wholeNumber(text, 0, MAX_STOCK_LEVEL) : null;
+  const minimumStock = read(draft.minimumStock);
+  const criticalStock = read(draft.criticalStock);
+  const unreadable = (name: string) => ({
+    error: `El stock ${name} es un número entero de 0 a ${MAX_STOCK_LEVEL}.`,
+  });
+  if (draft.minimumStock.trim() && minimumStock === null)
+    return unreadable('mínimo');
+  if (draft.criticalStock.trim() && criticalStock === null)
+    return unreadable('crítico');
+  return minimumStock !== null &&
+    criticalStock !== null &&
+    criticalStock > minimumStock
+    ? { error: 'El stock crítico no puede superar el mínimo.' }
+    : { minimumStock, criticalStock };
+}
+
 const NEEDS_PRINCIPLE = 'Un medicamento necesita un principio activo.';
 const LONG_PRINCIPLE = 'El principio activo admite hasta 120 caracteres.';
 
@@ -445,11 +499,15 @@ export function articleInput(draft: {
   name: string;
   kind: ArticleKind;
   activePrinciple: string;
+  minimumStock: string;
+  criticalStock: string;
 }): FormResult<{
   code: string;
   name: string;
   kind: ArticleKind;
   activePrinciple?: string;
+  minimumStock?: number;
+  criticalStock?: number;
 }> {
   const code = draft.code.trim().toUpperCase();
   const name = draft.name.trim();
@@ -459,6 +517,9 @@ export function articleInput(draft: {
   if (draft.kind === 'MEDICATION' && !activePrinciple)
     return refuse(NEEDS_PRINCIPLE);
   if (activePrinciple.length > 120) return refuse(LONG_PRINCIPLE);
+  const levels = stockLevels(draft);
+  if ('error' in levels) return refuse(levels.error);
+  const { minimumStock, criticalStock } = levels;
   return {
     ok: true,
     input: {
@@ -466,17 +527,28 @@ export function articleInput(draft: {
       name,
       kind: draft.kind,
       ...(activePrinciple ? { activePrinciple } : {}),
+      ...(minimumStock !== null ? { minimumStock } : {}),
+      ...(criticalStock !== null ? { criticalStock } : {}),
     },
   };
 }
 
 const NO_CHANGES = 'No hay cambios para guardar.';
 
+type ArticleChanges = Partial<
+  Pick<Article, 'name' | 'kind' | 'isActive'> & {
+    activePrinciple: string;
+    /** null removes the level. */
+    minimumStock: number | null;
+    criticalStock: number | null;
+  }
+>;
+
 /** The body of the PATCH: only what differs from the stored article. */
 export function articleChanges(
   current: Article,
   draft: ArticleDraft,
-): FormResult<Partial<ArticleDraft>> {
+): FormResult<ArticleChanges> {
   const name = draft.name.trim();
   const activePrinciple = draft.activePrinciple.trim();
   const stored = current.activePrinciple ?? '';
@@ -491,7 +563,10 @@ export function articleChanges(
   )
     return refuse(NEEDS_PRINCIPLE);
   if (activePrinciple.length > 120) return refuse(LONG_PRINCIPLE);
-  const input: Partial<ArticleDraft> = {
+  const levels = stockLevels(draft);
+  if ('error' in levels) return refuse(levels.error);
+  const { minimumStock, criticalStock } = levels;
+  const input: ArticleChanges = {
     ...(name !== current.name ? { name } : {}),
     ...(draft.kind !== current.kind ? { kind: draft.kind } : {}),
     ...(activePrinciple && activePrinciple !== stored
@@ -500,6 +575,8 @@ export function articleChanges(
     ...(draft.isActive !== current.isActive
       ? { isActive: draft.isActive }
       : {}),
+    ...(minimumStock !== current.minimumStock ? { minimumStock } : {}),
+    ...(criticalStock !== current.criticalStock ? { criticalStock } : {}),
   };
   return Object.keys(input).length ? { ok: true, input } : refuse(NO_CHANGES);
 }

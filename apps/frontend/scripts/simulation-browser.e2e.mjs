@@ -2636,6 +2636,38 @@ try {
       settled(async () => (await rowOf('E2E-GUANTE')).includes('Inactivo')),
       'the deactivated article',
     );
+    // A stock level set in the catalog marks the article in the stock.
+    const levelled = 'Paracetamol 500 mg (práctica)';
+    await evalInPage(
+      `document.querySelector(${JSON.stringify(`button[aria-label="Editar ${levelled}"]`)})?.click()`,
+    );
+    await until(
+      settled(() => fill('minimumStock', '100000')),
+      'the article form with its levels',
+    );
+    await click('Guardar');
+    await until(
+      settled(async () => !(await hasSelector('[name=minimumStock]'))),
+      'the saved stock level',
+    );
+    await clickLink('Stock');
+    await until(
+      settled(
+        async () =>
+          (await text('Mínimo: 100000')) && (await text('Bajo el mínimo')),
+      ),
+      'the article below its minimum',
+    );
+    await toggle('stockAlertsOnly');
+    await until(
+      settled(
+        async () =>
+          (await evalInPage(
+            "JSON.stringify([...document.querySelectorAll('li > h3')].map((heading) => heading.textContent))",
+          )) === JSON.stringify([levelled]),
+      ),
+      'only the marked articles',
+    );
     await click('Cerrar sesión');
     await until(
       settled(() => hasSelector('[name=username]')),
