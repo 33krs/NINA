@@ -39,7 +39,7 @@ Still allowed on a passive patient: `PATCH /appointments/:id/cancel` (it only fr
 
 A retry of `POST /simulation/immunizations/register` with the same idempotency key, of a registration that landed before the passivation, is answered like any other replay (204) and writes nothing. A new key is a new registration and is refused.
 
-Dispensing a prescription item (`PharmacyDispensingService.dispenseItem`, internal: no HTTP route, only the seed calls it) follows the same rule: a new delivery for a passive patient is refused with `PATIENT_PASSIVE`, and the replay of a delivery made before the passivation answers what it stored. It locks the patient row with `FOR SHARE` in the same statement that locks the prescription.
+Dispensing a prescription item (`PharmacyDispensingService.dispenseItem`, behind `POST …/dispensings` and the seed) follows the same rule: a new delivery for a passive patient is refused with `PATIENT_PASSIVE`, and the replay of a delivery made before the passivation answers what it stored. It locks the patient row with `FOR SHARE` in the same statement that locks the prescription.
 
 **Assumption:** this exact set. RAYEN names the operation, not the rules.
 

@@ -52,6 +52,7 @@ function toPrescription({ items, ...prescription }: StoredPrescription) {
       );
       return {
         ...item,
+        deliveredQuantity: delivered,
         unreservedQuantity:
           prescription.status === PrescriptionStatus.ISSUED
             ? Math.max(0, item.quantity - delivered - item.reservedQuantity)
@@ -59,6 +60,19 @@ function toPrescription({ items, ...prescription }: StoredPrescription) {
       };
     }),
   };
+}
+
+/** One prescription as the API answers it. */
+export async function findPrescription(
+  prisma: Pick<Prisma.TransactionClient, 'prescription'>,
+  id: string,
+) {
+  return toPrescription(
+    await prisma.prescription.findUniqueOrThrow({
+      where: { id },
+      select: PRESCRIPTION_SELECT,
+    }),
+  );
 }
 
 /**

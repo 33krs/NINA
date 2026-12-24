@@ -590,15 +590,19 @@ function copyMigrationStage(
     if (name === 'migration_lock.toml') continue;
     const omitted =
       suite !== 'odontogram'
-        ? '20261010140000_add_prescription_dispensing'
-        : '20261010130000_add_odontogram_history';
+        ? [
+            '20261010140000_add_prescription_dispensing',
+            // Alters a table of the migration above.
+            '20261228120000_dispensed_by',
+          ]
+        : ['20261010130000_add_odontogram_history'];
     if (
       suite !== 'auth-session-revocation' &&
       suite !== 'simulation-postgres' &&
       suite !== 'simulation-real' &&
       suite !== 'seed' &&
       !includeHistory &&
-      name === omitted
+      omitted.includes(name)
     )
       continue;
     fs.cpSync(

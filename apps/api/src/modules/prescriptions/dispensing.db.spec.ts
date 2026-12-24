@@ -1,0 +1,231 @@
+import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
+import { randomUUID } from 'node:crypto';
+import { env } from 'node:process';
+import { PrismaService } from '../../prisma/prisma.service';
+import { LockedPharmacyDispensingService } from '../pharmacy/locked-pharmacy-dispensing.service';
+import { PharmacyDispensingService } from '../pharmacy/pharmacy-dispensing.service';
+import { PatientDispensingService } from './patient-dispensing.service';
+
+const url = env.NINA_APPOINTMENTS_TEST_DATABASE_URL;
+const suite =
+  env.NINA_APPOINTMENTS_LIVE_TESTS === '1' ? describe : describe.skip;
+
+suite('dispensing to a patient against a real database', () => {
+  const run = randomUUID().slice(0, 8);
+  const actorId = randomUUID();
+  let prisma: PrismaService;
+  let service: PatientDispensingService;
+  let locked = false;
+  let n = 0;
+
+  const patient = async (data: object = {}) => {
+    n += 1;
+    return (
+      await prisma.patient.create({
+        data: {
+          rut: `disp-${run}-${n}`,
+          firstName: 'Dispensing',
+          lastName: `Patient ${n}`,
+          dateOfBirth: new Date('1990-01-01'),
+          isSimulated: true,
+          ...data,
+        },
+      })
+    ).id;
+  };
+  const medication = async (stock: number) => {
+    n += 1;
+    const { id } = await prisma.medication.create({
+      data: {
+        code: `disp-${run}-${n}`,
+        name: `Medication ${n}`,
+        activePrinciple: 'Synthetic',
+        batches: {
+          create: {
+            lotNumber: 'L',
+            expirationDate: new Date('2099-01-01'),
+            stock,
+          },
+        },
+      },
+    });
+    return id;
+  };
+  const prescribed = async (
+    quantity: number,
+    stock: number,
+    patientId?: string,
+    reservedQuantity = 0,
+  ) => {
+    const owner = patientId ?? (await patient());
+    const medicationId = await medication(stock);
+    const prescription = await prisma.prescription.create({
+      data: {
+        patientId: owner,
+        date: new Date(),
+        status: 'ISSUED',
+        items: { create: { medicationId, quantity, reservedQuantity } },
+      },
+      include: { items: true },
+    });
+    return {
+      patientId: owner,
+      medicationId,
+      prescriptionId: prescription.id,
+      itemId: prescription.items[0].id,
+    };
+  };
+  type Target = Awaited<ReturnType<typeof prescribed>>;
+  const deliver = (
+    target: Target,
+    quantity: number,
+    eventId: string = randomUUID(),
+  ) =>
+    service.dispense(
+      target.patientId,
+      target.prescriptionId,
+      target.itemId,
+      { quantity, eventId },
+      actorId,
+    );
+  const refusal = (status: number, code: string) => ({
+    status,
+    response: { code },
+  });
+  const stockOf = async (medicationId: string) =>
+    (await prisma.batch.findFirstOrThrow({ where: { medicationId } })).stock;
+  const deliveries = (prescriptionId: string) =>
+    prisma.prescriptionDispensing.findMany({ where: { prescriptionId } });
+
+  beforeAll(async () => {
+    prisma = new PrismaService({ datasourceUrl: url });
+    await prisma.$connect();
+    await prisma.user.create({
+      data: {
+        id: actorId,
+        username: `disp${run}`,
+        passwordHash: 'not-a-real-hash',
+        role: 'STUDENT',
+      },
+    });
+    service = new PatientDispensingService(
+      prisma,
+      new LockedPharmacyDispensingService(
+        new PharmacyDispensingService(prisma),
+        {
+          acquire: async () => !locked,
+          release: async () => undefined,
+        } as never,
+      ),
+    );
+  });
+
+  afterAll(async () => {
+    await prisma?.$disconnect();
+  });
+
+  it('delivers in parts, records who delivered and closes the prescription', async () => {
+    const target = await prescribed(10, 25);
+
+    const partial = await deliver(target, 4);
+    expect(partial.status).toBe('ISSUED');
+    expect(partial.items[0]).toMatchObject({ deliveredQuantity: 4 });
+
+    const complete = await deliver(target, 6);
+    expect(complete.status).toBe('DISPENSED');
+    expect(complete.items[0]).toMatchObject({ deliveredQuantity: 10 });
+    expect(await stockOf(target.medicationId)).toBe(15);
+    expect(
+      (await deliveries(target.prescriptionId)).map((row) => row.dispensedById),
+    ).toEqual([actorId, actorId]);
+    expect(
+      await prisma.prescriptionDispensedOutbox.count({
+        where: { prescriptionId: target.prescriptionId },
+      }),
+    ).toBe(1);
+  });
+
+  it('answers a repeated delivery without delivering twice', async () => {
+    const target = await prescribed(10, 25);
+    const eventId = randomUUID();
+
+    await deliver(target, 4, eventId);
+    await deliver(target, 4, eventId);
+
+    expect(await stockOf(target.medicationId)).toBe(21);
+    await expect(deliver(target, 5, eventId)).rejects.toMatchObject(
+      refusal(409, 'DISPENSING_EVENT_MISMATCH'),
+    );
+  });
+
+  it('refuses with a code and delivers nothing', async () => {
+    const short = await prescribed(10, 3);
+    const none = await prescribed(10, 0);
+    const held = await prescribed(10, 5);
+    await prisma.prescription.create({
+      data: {
+        patientId: held.patientId,
+        date: new Date(),
+        status: 'ISSUED',
+        items: {
+          create: {
+            medicationId: held.medicationId,
+            quantity: 5,
+            reservedQuantity: 5,
+          },
+        },
+      },
+    });
+    const cancelled = await prescribed(10, 20);
+    await prisma.prescription.update({
+      where: { id: cancelled.prescriptionId },
+      data: {
+        status: 'CANCELLED',
+        cancelledAt: new Date(),
+        cancelledById: actorId,
+      },
+    });
+    const open = await prescribed(10, 20);
+    const other = await patient();
+    const real = await prescribed(
+      10,
+      20,
+      await patient({ isSimulated: false }),
+    );
+    const passive = await prescribed(10, 20);
+    await prisma.patient.update({
+      where: { id: passive.patientId },
+      data: { status: 'PASSIVE', statusChangedAt: new Date() },
+    });
+
+    const cases: [Target, number, number, string][] = [
+      [short, 4, 409, 'INSUFFICIENT_STOCK'],
+      [none, 1, 409, 'INSUFFICIENT_STOCK'],
+      [held, 1, 409, 'STOCK_RESERVED'],
+      [open, 11, 409, 'DISPENSING_EXCEEDS_PENDING'],
+      [cancelled, 1, 409, 'PRESCRIPTION_NOT_ISSUED'],
+      [
+        { ...open, itemId: randomUUID() },
+        1,
+        404,
+        'PRESCRIPTION_ITEM_NOT_FOUND',
+      ],
+      [{ ...open, patientId: other }, 1, 404, 'PRESCRIPTION_NOT_FOUND'],
+      [{ ...open, patientId: randomUUID() }, 1, 404, 'PATIENT_NOT_FOUND'],
+      [real, 1, 404, 'PATIENT_NOT_FOUND'],
+      [passive, 1, 409, 'PATIENT_PASSIVE'],
+    ];
+    for (const [target, quantity, status, code] of cases) {
+      await expect(deliver(target, quantity)).rejects.toMatchObject(
+        refusal(status, code),
+      );
+      expect(await deliveries(target.prescriptionId)).toEqual([]);
+    }
+
+    locked = true;
+    await expect(deliver(open, 1)).rejects.toMatchObject(
+      refusal(409, 'DISPENSING_IN_PROGRESS'),
+    );
+    locked = false;
+  });
+});
