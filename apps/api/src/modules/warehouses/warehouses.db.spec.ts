@@ -332,6 +332,72 @@ suite('warehouses against a real database', () => {
       ).toBe(true);
     });
 
+    it('always changes a warehouse that only holds expired stock, even when reservations exceed what is left elsewhere', async () => {
+      const covering = await warehouse();
+      const expired = await warehouse();
+      const id = await medication([10, covering], [50, expired, '2020-01-01']);
+      await prescribe(id, 6);
+      await prisma.batch.updateMany({
+        where: { medicationId: id, warehouseId: covering },
+        data: { stock: 2 },
+      });
+
+      await warehouses.update(expired, { isActive: false });
+
+      expect(await isActive(expired)).toBe(false);
+    });
+
+    it('always changes a warehouse that only holds empty batches, even when reservations exceed what is left elsewhere', async () => {
+      const covering = await warehouse();
+      const empty = await warehouse();
+      const id = await medication([10, covering], [0, empty]);
+      await prescribe(id, 6);
+      await prisma.batch.updateMany({
+        where: { medicationId: id, warehouseId: covering },
+        data: { stock: 2 },
+      });
+
+      await warehouses.update(empty, { storageOnly: true });
+
+      expect(
+        (await prisma.warehouse.findUniqueOrThrow({ where: { id: empty } }))
+          .storageOnly,
+      ).toBe(true);
+    });
+
+    it('ignores a batch whose expiry is not a calendar date', async () => {
+      const kept = await warehouse();
+      const odd = await warehouse();
+      await medication([10, kept], [5, odd, '2040-01-01T10:30:00Z']);
+
+      await warehouses.update(odd, { isActive: false });
+
+      expect(await isActive(odd)).toBe(false);
+    });
+
+    it('refuses the second of two changes that together would strand a reservation', async () => {
+      for (let round = 0; round < 10; round += 1) {
+        const first = await warehouse();
+        const second = await warehouse();
+        const id = await medication([5, first], [5, second]);
+        await prescribe(id, 4);
+
+        const outcomes = await Promise.allSettled([
+          warehouses.update(first, { isActive: false }),
+          warehouses.update(second, { storageOnly: true }),
+        ]);
+
+        expect(
+          outcomes.filter(({ status }) => status === 'fulfilled'),
+        ).toHaveLength(1);
+        for (const outcome of outcomes)
+          if (outcome.status === 'rejected')
+            expect(outcome.reason).toMatchObject(
+              refusal(409, 'WAREHOUSE_STOCK_RESERVED'),
+            );
+      }
+    });
+
     it('allows the change when nothing is reserved, and turning it back on', async () => {
       const target = await warehouse();
       await medication([10, target]);

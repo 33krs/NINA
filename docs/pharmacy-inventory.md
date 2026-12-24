@@ -14,7 +14,7 @@ Only batches in a warehouse that is **active and not storage-only** count as sto
 | `POST /warehouses`      | `ADMIN`, `INSTRUCTOR` | Creates one: `{code, name, storageOnly?}`                 |
 | `PATCH /warehouses/:id` | `ADMIN`, `INSTRUCTOR` | Changes `name`, `storageOnly` or `isActive`; at least one |
 
-Errors: `400` for a body that does not validate; `404 WAREHOUSE_NOT_FOUND`; `409 WAREHOUSE_CODE_TAKEN`; `409 WAREHOUSE_STOCK_RESERVED`.
+Errors: `400` for a body that does not validate (`VALIDATION_FAILED`; `null` is never accepted for a field) or an id that is not a UUID (a plain `BAD_REQUEST`); `404 WAREHOUSE_NOT_FOUND`; `409 WAREHOUSE_CODE_TAKEN`; `409 WAREHOUSE_STOCK_RESERVED`.
 
 ### A warehouse that stops dispensing
 

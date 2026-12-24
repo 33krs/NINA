@@ -74,15 +74,22 @@ describe('warehouses over HTTP (dependency doubles)', () => {
     path: string,
     body?: object,
     role: string | null = 'STUDENT',
+    headers: Record<string, string | undefined> = {},
   ) => {
+    const sent: Record<string, string | undefined> = {
+      ...(body ? { 'content-type': 'application/json' } : {}),
+      origin: ORIGIN,
+      'x-nina-csrf-protection': '1',
+      ...(role ? { cookie: `__Host-nina-access=t.${role}.x` } : {}),
+      ...headers,
+    };
     const response = await fetch(`${url}${path}`, {
       method,
-      headers: {
-        ...(body ? { 'content-type': 'application/json' } : {}),
-        origin: ORIGIN,
-        'x-nina-csrf-protection': '1',
-        ...(role ? { cookie: `__Host-nina-access=t.${role}.x` } : {}),
-      },
+      headers: Object.fromEntries(
+        Object.entries(sent).filter(
+          (entry): entry is [string, string] => entry[1] !== undefined,
+        ),
+      ),
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     const json = (await response.json()) as {
@@ -123,6 +130,8 @@ describe('warehouses over HTTP (dependency doubles)', () => {
       'storageOnly as text',
       { code: 'BODEGA-2', name: 'S', storageOnly: 'yes' },
     ],
+    ['storageOnly as null', { code: 'BODEGA-2', name: 'S', storageOnly: null }],
+    ['name as null', { code: 'BODEGA-2', name: null }],
     ['an extra field', { code: 'BODEGA-2', name: 'S', isActive: false }],
   ])('refuses to create with %s', async (_label, body) => {
     prisma.warehouse.create.mockClear();
@@ -156,6 +165,9 @@ describe('warehouses over HTTP (dependency doubles)', () => {
   it.each([
     ['a name of 0 characters', ID, { name: '' }],
     ['isActive as text', ID, { isActive: 'no' }],
+    ['name as null', ID, { name: null }],
+    ['storageOnly as null', ID, { storageOnly: null }],
+    ['isActive as null', ID, { isActive: null }],
     ['a code (it never changes)', ID, { code: 'OTRO' }],
     ['nothing to change', ID, {}],
   ])('refuses to update with %s', async (_label, id, body) => {
@@ -163,6 +175,34 @@ describe('warehouses over HTTP (dependency doubles)', () => {
       400,
       'VALIDATION_FAILED',
     ]);
+  });
+
+  it.each([
+    ['no csrf header', { 'x-nina-csrf-protection': undefined }],
+    ['a csrf header other than 1', { 'x-nina-csrf-protection': '0' }],
+    ['a foreign origin', { origin: 'https://evil.example' }],
+    ['no origin', { origin: undefined }],
+    ['text/plain', { 'content-type': 'text/plain' }],
+    ['no content type', { 'content-type': undefined }],
+  ])('refuses a write with %s, even from an admin', async (_label, headers) => {
+    prisma.warehouse.create.mockClear();
+    const body = { code: 'BODEGA-2', name: 'Segunda' };
+
+    expect((await call('POST', '/warehouses', body, 'ADMIN', headers))[0]).toBe(
+      403,
+    );
+    expect(
+      (
+        await call(
+          'PATCH',
+          `/warehouses/${ID}`,
+          { name: 'x' },
+          'ADMIN',
+          headers,
+        )
+      )[0],
+    ).toBe(403);
+    expect(prisma.warehouse.create).not.toHaveBeenCalled();
   });
 
   it('refuses an id that is not a UUID', async () => {

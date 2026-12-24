@@ -1,11 +1,11 @@
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
-  IsOptional,
   IsString,
   Matches,
   MaxLength,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 export const MAX_WAREHOUSE_NAME = 80;
@@ -28,8 +28,11 @@ export class CreateWarehouseDto {
   @MaxLength(MAX_WAREHOUSE_NAME)
   name!: string;
 
-  /** Keeps stock but does not dispense it. */
-  @IsOptional()
+  /**
+   * Keeps stock but does not dispense it. Not nullable: only an omitted value
+   * may skip validation, so an explicit null gets the same 400 as a bad one.
+   */
+  @ValidateIf((body: CreateWarehouseDto) => body.storageOnly !== undefined)
   @IsBoolean()
   storageOnly?: boolean;
 }
