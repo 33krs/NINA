@@ -17,14 +17,12 @@ import { isBatchExpired } from '../pharmacy/batch-expiry';
 import {
   breaksReservations,
   type LocatedBatch,
-  type WarehouseUse,
 } from '../pharmacy/deliverable-stock';
 import {
   MAX_BATCH_STOCK,
   addToLot,
   advisoryLock,
-  lockArticles,
-  type Lot,
+  lockLots,
 } from '../pharmacy/lots';
 import { hasCalendarDate } from '../pharmacy/prepare-eligible-batches';
 import type { CreateMovementDto } from './create-movement.dto';
@@ -70,8 +68,6 @@ const DETAIL = {
 } satisfies Prisma.StockMovementSelect;
 
 type Stored = Prisma.StockMovementGetPayload<{ select: typeof DETAIL }>;
-
-type LocatedLot = Lot & { readonly warehouseId: string };
 
 function refuse(field: string, message: string): never {
   throw new BadRequestException({
@@ -206,19 +202,11 @@ export class MovementsService {
     const medicationIds = [
       ...new Set([...named.values()].map((batch) => batch.medicationId)),
     ];
-    await lockArticles(tx, medicationIds);
-    const lots = await tx.$queryRaw<LocatedLot[]>`
-      SELECT "id", "medicationId", "warehouseId", "lotNumber", "expirationDate", "stock"
-      FROM "Batch"
-      WHERE "medicationId" IN (${Prisma.join(medicationIds)})
-      ORDER BY "id" FOR UPDATE
-    `;
-    const warehouses = await this.lockWarehouses(tx, [
-      ...lots.map((lot) => lot.warehouseId),
-      ...(request.destinationWarehouseId
-        ? [request.destinationWarehouseId]
-        : []),
-    ]);
+    const { lots, warehouses } = await lockLots(
+      tx,
+      medicationIds,
+      request.destinationWarehouseId ? [request.destinationWarehouseId] : [],
+    );
     const destination = request.destinationWarehouseId
       ? warehouses.get(request.destinationWarehouseId)
       : null;
@@ -302,19 +290,6 @@ export class MovementsService {
       lines.push({ batchId: lot.id, destinationBatchId, quantity });
     }
     return lines;
-  }
-
-  /** Shared, by id: a change of one waits for this, or is seen by it. */
-  private async lockWarehouses(
-    tx: Prisma.TransactionClient,
-    ids: readonly string[],
-  ) {
-    const rows = await tx.$queryRaw<(WarehouseUse & { id: string })[]>`
-      SELECT "id", "isActive", "storageOnly" FROM "Warehouse"
-      WHERE "id" IN (${Prisma.join([...new Set(ids)])})
-      ORDER BY "id" FOR SHARE
-    `;
-    return new Map(rows.map((row) => [row.id, row]));
   }
 
   /** Newest first. */

@@ -7,11 +7,8 @@ import {
 import { Prisma } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
 import { PrismaService } from '../../prisma/prisma.service';
-import {
-  breaksReservations,
-  dispenses,
-  type WarehouseUse,
-} from '../pharmacy/deliverable-stock';
+import { breaksReservations } from '../pharmacy/deliverable-stock';
+import { dispenses, type WarehouseUse } from '../pharmacy/lots';
 import type { PersistedBatch } from '../pharmacy/prepare-eligible-batches';
 import type { CreateWarehouseDto } from './create-warehouse.dto';
 import type { UpdateWarehouseDto } from './update-warehouse.dto';

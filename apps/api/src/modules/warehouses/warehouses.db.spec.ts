@@ -504,6 +504,68 @@ suite('warehouses against a real database', () => {
       expect(await isActive(target)).toBe(true);
     });
 
+    it('does not deadlock with a prescription that already sees a lot the change did not', async () => {
+      const target = await warehouse();
+      const [fresh, shared, last] = [
+        await medication(),
+        await medication(),
+        await medication(),
+      ];
+      // By id: the lot that appears, one both need, and one that is held.
+      const lot = (first: string, medicationId: string) =>
+        prisma.batch.create({
+          data: {
+            id: `${first.repeat(8)}${randomUUID().slice(8)}`,
+            medicationId,
+            warehouseId: target,
+            lotNumber: `WH-${run}-${first}`,
+            expirationDate: new Date('2040-01-01T00:00:00Z'),
+            stock: 10,
+          },
+        });
+      await lot('8', shared);
+      const held = await lot('f', last);
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      let locked!: () => void;
+      const ready = new Promise<void>((resolve) => (locked = resolve));
+      const holder = prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "Batch" WHERE "id" = ${held.id} FOR UPDATE`;
+        locked();
+        await released;
+      });
+      await ready;
+
+      // The change locks the shared lot and waits for the held one.
+      const change = warehouses.update(target, { storageOnly: true });
+      const refused = expect(change).rejects.toMatchObject(
+        refusal(409, 'WAREHOUSE_STOCK_RESERVED'),
+      );
+      await delay(300);
+      // The prescription locks the new lot and waits for the shared one.
+      await lot('0', fresh);
+      const prescribed = prescriptions.prescribe(
+        patientId,
+        {
+          encounterId,
+          items: [
+            { medicationId: fresh, quantity: 1 },
+            { medicationId: shared, quantity: 1 },
+          ],
+        },
+        actorId,
+      );
+      const issued = expect(prescribed).resolves.toMatchObject({
+        status: 'ISSUED',
+      });
+      await delay(300);
+      release();
+      await holder;
+
+      await issued;
+      await refused;
+    });
+
     it('lets the reservation be delivered or the change be refused, never both undone', async () => {
       for (let round = 0; round < 8; round += 1) {
         const target = await warehouse();

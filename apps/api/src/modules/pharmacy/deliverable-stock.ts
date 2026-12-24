@@ -1,19 +1,11 @@
 import type { Prisma } from '@prisma/client';
+import { dispenses, type WarehouseUse } from './lots';
 import {
   hasCalendarDate,
   prepareEligibleBatches,
   type PersistedBatch,
 } from './prepare-eligible-batches';
 import { reservedByMedication } from './reserved-stock';
-
-export interface WarehouseUse {
-  readonly isActive: boolean;
-  readonly storageOnly: boolean;
-}
-
-/** Only a warehouse that is active and not storage-only dispenses. */
-export const dispenses = ({ isActive, storageOnly }: WarehouseUse) =>
-  isActive && !storageOnly;
 
 export interface LocatedBatch extends PersistedBatch {
   readonly warehouse: WarehouseUse;

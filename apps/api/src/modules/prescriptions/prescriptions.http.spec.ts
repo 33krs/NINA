@@ -160,9 +160,12 @@ describe('prescriptions over HTTP', () => {
         return Object.entries(shelf).map(([medicationId, units]) => ({
           id: `batch-${medicationId}`,
           medicationId,
+          warehouseId: 'warehouse',
           expirationDate: new Date('2040-01-01'),
           stock: units,
         }));
+      if (strings.join('?').includes('FROM "Warehouse"'))
+        return [{ id: 'warehouse', isActive: true, storageOnly: false }];
       if (strings.join('?').includes('FROM "Prescription"'))
         return lock.prescription ? [{ status: lock.prescription }] : [];
       if (strings.join('?').includes('FROM "Patient"'))

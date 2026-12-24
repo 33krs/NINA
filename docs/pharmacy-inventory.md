@@ -108,9 +108,13 @@ Refusals: `400` for a body that does not validate, a lot that is not in the orig
 
 ### Locks of a movement
 
-The order of a reception: the event, the articles, every batch of those articles by id, and the warehouses, shared. Prescribing, dispensing and cancelling a prescription also lock the articles before the batches: a transfer can move a lot to a batch that does not exist yet, and whoever waited only for the old batch would find it empty and miss the new one.
+The order of a reception: the event, the articles, every batch of those articles by id and, once it has them all, the warehouses, shared. Prescribing, dispensing and cancelling a prescription follow it too. A warehouse is never locked along with its batches one by one: a change of that warehouse could hold a batch and wait for it, and both would wait forever.
+
+Prescribing, dispensing and cancelling a prescription also lock the articles before the batches: a transfer can move a lot to a batch that does not exist yet, and whoever waited only for the old batch would find it empty and miss the new one.
 
 A change of warehouse does not lock the articles. If it waits for a transfer to a new lot elsewhere, it does not count that lot and may answer `409 WAREHOUSE_STOCK_RESERVED` when it could go ahead; asking again is enough.
+
+Like a reception, a movement that waits more than 5 seconds for these locks answers `500` and changes nothing: send it again with the same `eventId`.
 
 ## Stock
 
