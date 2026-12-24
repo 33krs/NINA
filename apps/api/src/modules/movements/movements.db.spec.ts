@@ -1093,6 +1093,38 @@ suite('movements against a real database', () => {
       await keeps(recorded.id, refusal(409, 'MOVEMENT_STOCK_LIMIT'));
     });
 
+    it('leaves exactly what is reserved', async () => {
+      const [stored, pharmacy] = [
+        await warehouse({ storageOnly: true }),
+        await warehouse(),
+      ];
+      const x = await article();
+      const source = await lot(x, stored, 10);
+      await lot(x, pharmacy, 4);
+      const recorded = await record(
+        transfer(stored, pharmacy, [{ batchId: source, quantity: 10 }]),
+      );
+      await prescribe(x, 4);
+
+      await annul(recorded.id);
+
+      expect(await stockOf(source)).toBe(10);
+    });
+
+    it('fills a lot up to the stock limit', async () => {
+      const w = await warehouse();
+      const id = await lot(await article(), w, 10);
+      const recorded = await record(waste(w, [{ batchId: id, quantity: 10 }]));
+      await prisma.batch.update({
+        where: { id },
+        data: { stock: 999_999_990 },
+      });
+
+      await annul(recorded.id);
+
+      expect(await stockOf(id)).toBe(1_000_000_000);
+    });
+
     it('happens once, and needs a movement that exists', async () => {
       const w = await warehouse();
       const id = await lot(await article(), w, 10);

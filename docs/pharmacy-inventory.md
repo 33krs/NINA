@@ -128,7 +128,7 @@ Prescribing, dispensing and cancelling a prescription also lock the articles bef
 
 A change of warehouse does not lock the articles. If it waits for a transfer to a new lot elsewhere, it does not count that lot and may answer `409 WAREHOUSE_STOCK_RESERVED` when it could go ahead; asking again is enough.
 
-Like a reception, a movement that waits more than 5 seconds for these locks answers `500` and changes nothing: send it again with the same `eventId`.
+Like a reception, a movement or an annulment that waits more than 5 seconds for these locks answers `500` and changes nothing: send it again, a movement with the same `eventId`.
 
 ## Stock
 
