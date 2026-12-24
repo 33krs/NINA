@@ -936,6 +936,334 @@ suite('movements against a real database', () => {
     });
   });
 
+  describe('annulling', () => {
+    const annul = (id: string, reason = 'Cargado por error') =>
+      movements.annul(id, { reason }, recorderId);
+    /** Expects the annulment to be refused like `expected`, writing nothing. */
+    const keeps = async (id: string, expected: Record<string, unknown>) => {
+      const before = await prisma.batch.findMany({ orderBy: { id: 'asc' } });
+      const count = await prisma.stockMovementAnnulment.count();
+      await expect(annul(id)).rejects.toMatchObject(expected);
+      expect(await prisma.stockMovementAnnulment.count()).toBe(count);
+      expect(await prisma.batch.findMany({ orderBy: { id: 'asc' } })).toEqual(
+        before,
+      );
+    };
+
+    it('returns what left to its lots and records why and by whom', async () => {
+      const w = await warehouse();
+      const x = await article();
+      const one = await lot(x, w, 10);
+      const two = await lot(await article(), w, 4);
+      const recorded = await record(
+        waste(w, [
+          { batchId: one, quantity: 3 },
+          { batchId: two, quantity: 4 },
+        ]),
+      );
+      expect(recorded.annulment).toBeNull();
+
+      const annulled = await annul(recorded.id, '  Se contó mal  ');
+
+      expect(await stockOf(one)).toBe(10);
+      expect(await stockOf(two)).toBe(4);
+      expect(annulled).toEqual({
+        ...recorded,
+        annulment: {
+          reason: 'Se contó mal',
+          annulledById: recorderId,
+          createdAt: expect.any(Date),
+        },
+      });
+      expect(await movements.get(recorded.id)).toEqual(annulled);
+      const [row] = (await movements.list({ originWarehouseId: w })).items;
+      expect(row.annulledAt).toEqual(annulled.annulment?.createdAt);
+    });
+
+    it('takes a transfer back from the destination', async () => {
+      const [from, to] = [await warehouse(), await warehouse()];
+      const x = await article();
+      const source = await lot(x, from, 10, { lotNumber: 'BACK' });
+      const recorded = await record(
+        transfer(from, to, [{ batchId: source, quantity: 6 }]),
+      );
+
+      await annul(recorded.id);
+
+      expect(await stockOf(source)).toBe(10);
+      expect(await batchesIn(x, to)).toMatchObject([
+        { lotNumber: 'BACK', stock: 0 },
+      ]);
+    });
+
+    it('takes back together what two lots brought to one batch', async () => {
+      const [from, to] = [await warehouse(), await warehouse()];
+      const x = await article();
+      const half = { lotNumber: 'HALF' };
+      const one = await lot(x, from, 5, half);
+      const two = await lot(x, from, 5, half);
+      const recorded = await record(
+        transfer(from, to, [
+          { batchId: one, quantity: 3 },
+          { batchId: two, quantity: 4 },
+        ]),
+      );
+      const [joined] = await batchesIn(x, to);
+      // Enough for either line, not for both.
+      await prisma.batch.update({
+        where: { id: joined.id },
+        data: { stock: 6 },
+      });
+      await keeps(recorded.id, refusal(409, 'MOVEMENT_STOCK_SHORT'));
+
+      await prisma.batch.update({
+        where: { id: joined.id },
+        data: { stock: 7 },
+      });
+      await annul(recorded.id);
+
+      expect(await stockOf(joined.id)).toBe(0);
+      expect(await stockOf(one)).toBe(5);
+      expect(await stockOf(two)).toBe(5);
+    });
+
+    it('is refused when the destination no longer has the units', async () => {
+      const [from, to] = [await warehouse(), await warehouse()];
+      const x = await article();
+      const source = await lot(x, from, 10);
+      const recorded = await record(
+        transfer(from, to, [{ batchId: source, quantity: 5 }]),
+      );
+      const [moved] = await batchesIn(x, to);
+      await record(waste(to, [{ batchId: moved.id, quantity: 3 }]));
+
+      await keeps(recorded.id, refusal(409, 'MOVEMENT_STOCK_SHORT'));
+    });
+
+    it('does not leave a reservation without the stock it holds', async () => {
+      const [stored, pharmacy] = [
+        await warehouse({ storageOnly: true }),
+        await warehouse(),
+      ];
+      const x = await article();
+      const source = await lot(x, stored, 10);
+      const recorded = await record(
+        transfer(stored, pharmacy, [{ batchId: source, quantity: 10 }]),
+      );
+      await prescribe(x, 4);
+
+      await keeps(recorded.id, refusal(409, 'MOVEMENT_STOCK_RESERVED'));
+    });
+
+    it('is free between warehouses that dispense', async () => {
+      const [from, to] = [await warehouse(), await warehouse()];
+      const x = await article();
+      const source = await lot(x, from, 10);
+      const recorded = await record(
+        transfer(from, to, [{ batchId: source, quantity: 10 }]),
+      );
+      await prescribe(x, 4);
+
+      await annul(recorded.id);
+
+      expect(await stockOf(source)).toBe(10);
+    });
+
+    it('returns an expired lot, whatever the movement was', async () => {
+      const w = await warehouse();
+      const id = await lot(await article(), w, 5, {
+        expirationDate: '2020-01-01',
+      });
+      const recorded = await record(waste(w, [{ batchId: id, quantity: 5 }]));
+
+      await annul(recorded.id);
+
+      expect(await stockOf(id)).toBe(5);
+    });
+
+    it('refuses to take a lot past the stock limit', async () => {
+      const w = await warehouse();
+      const id = await lot(await article(), w, 10);
+      const recorded = await record(waste(w, [{ batchId: id, quantity: 10 }]));
+      await prisma.batch.update({
+        where: { id },
+        data: { stock: 1_000_000_000 },
+      });
+
+      await keeps(recorded.id, refusal(409, 'MOVEMENT_STOCK_LIMIT'));
+    });
+
+    it('leaves exactly what is reserved', async () => {
+      const [stored, pharmacy] = [
+        await warehouse({ storageOnly: true }),
+        await warehouse(),
+      ];
+      const x = await article();
+      const source = await lot(x, stored, 10);
+      await lot(x, pharmacy, 4);
+      const recorded = await record(
+        transfer(stored, pharmacy, [{ batchId: source, quantity: 10 }]),
+      );
+      await prescribe(x, 4);
+
+      await annul(recorded.id);
+
+      expect(await stockOf(source)).toBe(10);
+    });
+
+    it('fills a lot up to the stock limit', async () => {
+      const w = await warehouse();
+      const id = await lot(await article(), w, 10);
+      const recorded = await record(waste(w, [{ batchId: id, quantity: 10 }]));
+      await prisma.batch.update({
+        where: { id },
+        data: { stock: 999_999_990 },
+      });
+
+      await annul(recorded.id);
+
+      expect(await stockOf(id)).toBe(1_000_000_000);
+    });
+
+    it('happens once, and needs a movement that exists', async () => {
+      const w = await warehouse();
+      const id = await lot(await article(), w, 10);
+      const recorded = await record(waste(w, [{ batchId: id, quantity: 4 }]));
+      await annul(recorded.id);
+
+      await keeps(recorded.id, refusal(409, 'MOVEMENT_ALREADY_ANNULLED'));
+      await keeps(randomUUID(), refusal(404, 'MOVEMENT_NOT_FOUND'));
+      expect(await stockOf(id)).toBe(10);
+    });
+
+    it('answers the event of an annulled movement without moving again', async () => {
+      const w = await warehouse();
+      const id = await lot(await article(), w, 10);
+      const dto = waste(w, [{ batchId: id, quantity: 4 }]);
+      const recorded = await record(dto);
+      const annulled = await annul(recorded.id);
+
+      expect(await record(dto)).toEqual(annulled);
+      expect(await stockOf(id)).toBe(10);
+    });
+
+    it('happens once when two arrive together', async () => {
+      const w = await warehouse();
+      const id = await lot(await article(), w, 10);
+      const recorded = await record(waste(w, [{ batchId: id, quantity: 4 }]));
+      const holder = await hold(
+        (tx) =>
+          tx.$queryRaw`SELECT "id" FROM "Batch" WHERE "id" = ${id} FOR UPDATE`,
+      );
+      const attempts = Promise.allSettled([
+        annul(recorded.id),
+        annul(recorded.id),
+      ]);
+      expect(await finishesWithin(attempts, 400)).toBe(false);
+      holder.release();
+      await holder.done;
+
+      const results = await attempts;
+      expect(results.map(({ status }) => status).sort()).toEqual([
+        'fulfilled',
+        'rejected',
+      ]);
+      expect(
+        results.find((result) => result.status === 'rejected'),
+      ).toMatchObject({ reason: refusal(409, 'MOVEMENT_ALREADY_ANNULLED') });
+      expect(await stockOf(id)).toBe(10);
+    });
+
+    it('sees what left the destination while it waited', async () => {
+      const [from, to] = [await warehouse(), await warehouse()];
+      const x = await article();
+      const source = await lot(x, from, 10);
+      const recorded = await record(
+        transfer(from, to, [{ batchId: source, quantity: 5 }]),
+      );
+      const [moved] = await batchesIn(x, to);
+      const leaving = await hold(async (tx) => {
+        await lockArticles(tx, [x]);
+        await tx.batch.update({
+          where: { id: moved.id },
+          data: { stock: 2 },
+        });
+      });
+      const attempt = annul(recorded.id);
+      const outcome = expect(attempt).rejects.toMatchObject(
+        refusal(409, 'MOVEMENT_STOCK_SHORT'),
+      );
+      expect(await finishesWithin(attempt, 400)).toBe(false);
+      leaving.release();
+      await leaving.done;
+      await outcome;
+
+      expect(await stockOf(source)).toBe(5);
+    });
+
+    it('sees a reservation made while it waited', async () => {
+      const [stored, pharmacy] = [
+        await warehouse({ storageOnly: true }),
+        await warehouse(),
+      ];
+      const x = await article();
+      const source = await lot(x, stored, 10);
+      const recorded = await record(
+        transfer(stored, pharmacy, [{ batchId: source, quantity: 10 }]),
+      );
+      const reserving = await hold(async (tx) => {
+        await lockArticles(tx, [x]);
+        await tx.prescription.create({
+          data: {
+            patientId,
+            encounterId,
+            recordedById: recorderId,
+            status: 'ISSUED',
+            items: {
+              create: { medicationId: x, quantity: 4, reservedQuantity: 4 },
+            },
+          },
+        });
+      });
+      const attempt = annul(recorded.id);
+      const outcome = expect(attempt).rejects.toMatchObject(
+        refusal(409, 'MOVEMENT_STOCK_RESERVED'),
+      );
+      expect(await finishesWithin(attempt, 400)).toBe(false);
+      reserving.release();
+      await reserving.done;
+      await outcome;
+    });
+
+    it('is stored once and never changes', async () => {
+      const w = await warehouse();
+      const id = await lot(await article(), w, 10);
+      const recorded = await record(waste(w, [{ batchId: id, quantity: 4 }]));
+      await annul(recorded.id);
+      const where = { movementId: recorded.id };
+      const row = { ...where, reason: 'Otra', annulledById: recorderId };
+
+      await expect(
+        prisma.stockMovementAnnulment.update({
+          where,
+          data: { reason: 'Cambiada' },
+        }),
+      ).rejects.toThrow(/append-only/);
+      await expect(
+        prisma.stockMovementAnnulment.delete({ where }),
+      ).rejects.toThrow(/append-only/);
+      await expect(
+        prisma.stockMovementAnnulment.create({ data: row }),
+      ).rejects.toMatchObject({ code: 'P2002' });
+      const other = await record(waste(w, [{ batchId: id, quantity: 1 }]));
+      await expect(
+        prisma.stockMovementAnnulment.create({
+          data: { ...row, movementId: other.id, reason: '   ' },
+        }),
+      ).rejects.toThrow(/reason_check/);
+    });
+  });
+
   describe('what is stored', () => {
     it('lists newest first, 20 per page, and opens each', async () => {
       const w = await warehouse();
@@ -968,6 +1296,7 @@ suite('movements against a real database', () => {
         destinationName: null,
         lineCount: 1,
         totalQuantity: 2,
+        annulledAt: null,
       });
       const last = await movements.list({ originWarehouseId: w, page: 2 });
       expect(last.items.map((row) => row.id)).toEqual([recorded[0].id]);

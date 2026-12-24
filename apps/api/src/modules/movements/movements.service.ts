@@ -25,6 +25,7 @@ import {
   lockLots,
 } from '../pharmacy/lots';
 import { hasCalendarDate } from '../pharmacy/prepare-eligible-batches';
+import type { AnnulMovementDto } from './annul-movement.dto';
 import type { CreateMovementDto } from './create-movement.dto';
 import type { ListMovementsQueryDto } from './list-movements-query.dto';
 
@@ -41,6 +42,7 @@ const HEADER = {
   origin: WAREHOUSE,
   destination: WAREHOUSE,
   destinationName: true,
+  annulment: { select: { createdAt: true } },
 } satisfies Prisma.StockMovementSelect;
 
 const DETAIL = {
@@ -48,6 +50,9 @@ const DETAIL = {
   eventId: true,
   note: true,
   recordedById: true,
+  annulment: {
+    select: { reason: true, annulledById: true, createdAt: true },
+  },
   lines: {
     select: {
       id: true,
@@ -77,6 +82,21 @@ function refuse(field: string, message: string): never {
 }
 const conflict = (code: ApiErrorCodeValue, message: string) =>
   new ConflictException(apiError(code, message));
+
+const notFound = () =>
+  new NotFoundException(
+    apiError(ApiErrorCode.MOVEMENT_NOT_FOUND, 'Movement not found'),
+  );
+const overLimit = () =>
+  conflict(
+    ApiErrorCode.MOVEMENT_STOCK_LIMIT,
+    `A batch cannot hold more than ${MAX_BATCH_STOCK} units`,
+  );
+const reservedConflict = () =>
+  conflict(
+    ApiErrorCode.MOVEMENT_STOCK_RESERVED,
+    'Issued prescriptions hold those units reserved',
+  );
 
 const day = (date: Date) => date.toISOString().slice(0, 10);
 
@@ -136,7 +156,8 @@ function toView({ lines, ...header }: Stored) {
 
 /**
  * Movements of stock out of a warehouse (docs/pharmacy-inventory.md). Like a
- * reception, a movement is append-only: it is never edited or deleted.
+ * reception, a movement is append-only: it is never edited or deleted, only
+ * annulled, which is recorded beside it.
  */
 @Injectable()
 export class MovementsService {
@@ -253,10 +274,7 @@ export class MovementsService {
           warehouse: destination,
         });
     if (await breaksReservations(tx, located, after, now))
-      throw conflict(
-        ApiErrorCode.MOVEMENT_STOCK_RESERVED,
-        'Issued prescriptions hold those units reserved',
-      );
+      throw reservedConflict();
 
     const arriving = lots.filter(
       (lot) => lot.warehouseId === request.destinationWarehouseId,
@@ -281,15 +299,83 @@ export class MovementsService {
             stock: quantity,
           },
         );
-        if (!destinationBatchId)
-          throw conflict(
-            ApiErrorCode.MOVEMENT_STOCK_LIMIT,
-            `A batch cannot hold more than ${MAX_BATCH_STOCK} units`,
-          );
+        if (!destinationBatchId) throw overLimit();
       }
       lines.push({ batchId: lot.id, destinationBatchId, quantity });
     }
     return lines;
+  }
+
+  /**
+   * Gives back what a movement took, once: the units return to the lots they
+   * left, and those of a transfer leave the lots they arrived in. Refused when
+   * those no longer have them, or for what would refuse a movement taking them.
+   * The expiry does not matter: nothing is delivered.
+   */
+  async annul(id: string, { reason }: AnnulMovementDto, annulledById: string) {
+    const stored = await this.prisma.$transaction(
+      async (tx) => {
+        await advisoryLock(tx, `stock-movement:annulment:${id}`);
+        const movement = await tx.stockMovement.findUnique({
+          where: { id },
+          select: DETAIL,
+        });
+        if (!movement) throw notFound();
+        if (movement.annulment)
+          throw conflict(
+            ApiErrorCode.MOVEMENT_ALREADY_ANNULLED,
+            'This movement was already annulled',
+          );
+        await this.giveBack(tx, movement.lines);
+        await tx.stockMovementAnnulment.create({
+          data: { movementId: id, reason: reason.trim(), annulledById },
+        });
+        return tx.stockMovement.findUniqueOrThrow({
+          where: { id },
+          select: DETAIL,
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+    return toView(stored);
+  }
+
+  private async giveBack(tx: Prisma.TransactionClient, lines: Stored['lines']) {
+    // By batch: two lots of a transfer may have arrived in the same one.
+    const change = new Map<string, number>();
+    const add = (batchId: string, quantity: number) =>
+      change.set(batchId, (change.get(batchId) ?? 0) + quantity);
+    for (const { batchId, destinationBatchId, quantity } of lines) {
+      add(batchId, quantity);
+      if (destinationBatchId) add(destinationBatchId, -quantity);
+    }
+    const { lots, warehouses } = await lockLots(tx, [
+      ...new Set(lines.map((line) => line.batch.medication.id)),
+    ]);
+    const located = lots.map((lot) => ({
+      ...lot,
+      warehouse: warehouses.get(lot.warehouseId)!,
+    }));
+    const after = located.map((lot) => ({
+      ...lot,
+      stock: lot.stock + (change.get(lot.id) ?? 0),
+    }));
+    for (const lot of after.filter(({ id }) => change.has(id))) {
+      if (lot.stock < 0)
+        throw conflict(
+          ApiErrorCode.MOVEMENT_STOCK_SHORT,
+          `Lot ${lot.lotNumber} no longer has the units that arrived`,
+        );
+      if (lot.stock > MAX_BATCH_STOCK) throw overLimit();
+    }
+    // Read after the locks: waiting for them may cross midnight.
+    if (await breaksReservations(tx, located, after, new Date()))
+      throw reservedConflict();
+    for (const [batchId, quantity] of change)
+      await tx.batch.update({
+        where: { id: batchId },
+        data: { stock: { increment: quantity } },
+      });
   }
 
   /** Newest first. */
@@ -326,10 +412,11 @@ export class MovementsService {
       { isolationLevel: 'RepeatableRead' },
     );
     return paginated(
-      rows.map(({ lines, ...row }) => ({
+      rows.map(({ lines, annulment, ...row }) => ({
         ...row,
         lineCount: lines.length,
         totalQuantity: totalQuantity(lines),
+        annulledAt: annulment?.createdAt ?? null,
       })),
       { total, page, pageSize: MOVEMENTS_PAGE_SIZE },
     );
@@ -340,10 +427,7 @@ export class MovementsService {
       where: { id },
       select: DETAIL,
     });
-    if (!stored)
-      throw new NotFoundException(
-        apiError(ApiErrorCode.MOVEMENT_NOT_FOUND, 'Movement not found'),
-      );
+    if (!stored) throw notFound();
     return toView(stored);
   }
 }

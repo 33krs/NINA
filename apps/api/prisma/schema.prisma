@@ -31,6 +31,7 @@ model User {
   prescriptions          Prescription[]
   stockReceptions        StockReception[]
   stockMovements         StockMovement[]
+  stockAnnulments        StockMovementAnnulment[]
   cancelledPrescriptions Prescription[]           @relation("PrescriptionCanceller")
   dispensings            PrescriptionDispensing[] @relation("PrescriptionDispenser")
   waitlistEntries        WaitlistEntry[]          @relation("WaitlistCreatedBy")
@@ -655,26 +656,27 @@ enum StockMovementReason {
 
 /// Stock that left a warehouse, or went to another. Append-only, like receptions.
 model StockMovement {
-  id                     String               @id @default(uuid())
+  id                     String                  @id @default(uuid())
   /// Correlative: increasing, and a movement that rolled back leaves a gap.
-  number                 Int                  @unique @default(autoincrement())
+  number                 Int                     @unique @default(autoincrement())
   /// Chosen by the client: sending it again never moves twice.
-  eventId                String               @unique @db.Uuid
+  eventId                String                  @unique @db.Uuid
   type                   StockMovementType
   /// Only an internal unit and a waste have one (the database checks it).
   reason                 StockMovementReason?
   originWarehouseId      String
-  origin                 Warehouse            @relation("MovementOrigin", fields: [originWarehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  origin                 Warehouse               @relation("MovementOrigin", fields: [originWarehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// Only a transfer has one (the database checks it).
   destinationWarehouseId String?
-  destination            Warehouse?           @relation("MovementDestination", fields: [destinationWarehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  destination            Warehouse?              @relation("MovementDestination", fields: [destinationWarehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// Who receives it, when it is neither a transfer nor a waste.
   destinationName        String?
   note                   String?
-  recordedById           String               @db.Uuid
-  recordedBy             User                 @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  createdAt              DateTime             @default(now())
+  recordedById           String                  @db.Uuid
+  recordedBy             User                    @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt              DateTime                @default(now())
   lines                  StockMovementLine[]
+  annulment              StockMovementAnnulment?
 
   @@index([originWarehouseId])
   @@index([destinationWarehouseId])
@@ -694,4 +696,14 @@ model StockMovementLine {
   @@index([movementId])
   @@index([batchId])
   @@index([destinationBatchId])
+}
+
+/// Gives back what a movement took. A movement has at most one; append-only.
+model StockMovementAnnulment {
+  movementId   String        @id
+  movement     StockMovement @relation(fields: [movementId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reason       String
+  annulledById String        @db.Uuid
+  annulledBy   User          @relation(fields: [annulledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt    DateTime      @default(now())
 }
