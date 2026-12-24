@@ -15,8 +15,8 @@ import {
   emptyReceptionDraft,
   emptyReceptionLine,
   formatPesos,
-  receptionEventId,
-  forgetReceptionEvent,
+  submissionEventId,
+  forgetSubmissionEvent,
   receptionFailureMessage,
   receptionInput,
   receptionPath,
@@ -271,10 +271,10 @@ test('sending the same reception again repeats its event', () => {
   let n = 0;
   const create = () => `e${(n += 1)}`;
   const { input } = receptionInput(draft(), TODAY);
-  assert.equal(receptionEventId(sent, input, create), 'e1');
-  assert.equal(receptionEventId(sent, { ...input }, create), 'e1');
+  assert.equal(submissionEventId(sent, input, create), 'e1');
+  assert.equal(submissionEventId(sent, { ...input }, create), 'e1');
   assert.equal(
-    receptionEventId(sent, { ...input, originName: 'Otro' }, create),
+    submissionEventId(sent, { ...input, originName: 'Otro' }, create),
     'e2',
   );
 });
@@ -590,10 +590,10 @@ test('a confirmed reception forgets only its own event', () => {
   const create = () => `event-${(created += 1)}`;
   const unconfirmed = { originName: 'A' };
   const confirmed = { originName: 'B' };
-  assert.equal(receptionEventId(sent, unconfirmed, create), 'event-1');
-  assert.equal(receptionEventId(sent, confirmed, create), 'event-2');
-  forgetReceptionEvent(sent, confirmed);
-  assert.equal(receptionEventId(sent, unconfirmed, create), 'event-1');
+  assert.equal(submissionEventId(sent, unconfirmed, create), 'event-1');
+  assert.equal(submissionEventId(sent, confirmed, create), 'event-2');
+  forgetSubmissionEvent(sent, confirmed);
+  assert.equal(submissionEventId(sent, unconfirmed, create), 'event-1');
   // The same data after a confirmation is another delivery.
-  assert.equal(receptionEventId(sent, confirmed, create), 'event-3');
+  assert.equal(submissionEventId(sent, confirmed, create), 'event-3');
 });

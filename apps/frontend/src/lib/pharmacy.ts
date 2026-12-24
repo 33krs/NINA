@@ -369,12 +369,12 @@ export function receptionInput(
 }
 
 /**
- * The event of a reception. Sending the same data again repeats it, so a
- * reception whose answer was lost is not received twice.
+ * The event of a submission. Sending the same data again repeats it, so a
+ * reception or a movement whose answer was lost is not recorded twice.
  */
-export function receptionEventId(
+export function submissionEventId(
   sent: Map<string, string>,
-  input: ReceptionInput,
+  input: object,
   create: () => string,
 ): string {
   const key = JSON.stringify(input);
@@ -385,9 +385,9 @@ export function receptionEventId(
 
 /**
  * Once confirmed, the same data is a new delivery. The events of other
- * receptions still unconfirmed are kept.
+ * submissions still unconfirmed are kept.
  */
-export function forgetReceptionEvent(
+export function forgetSubmissionEvent(
   sent: Map<string, string>,
   input: object,
 ): void {
