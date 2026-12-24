@@ -154,9 +154,11 @@ suite('dispensing to a patient against a real database', () => {
     await deliver(target, 4, eventId);
 
     expect(await stockOf(target.medicationId)).toBe(21);
-    await expect(deliver(target, 5, eventId)).rejects.toMatchObject(
-      refusal(409, 'DISPENSING_EVENT_MISMATCH'),
-    );
+    for (const other of [5, 3])
+      await expect(deliver(target, other, eventId)).rejects.toMatchObject(
+        refusal(409, 'DISPENSING_EVENT_MISMATCH'),
+      );
+    expect(await stockOf(target.medicationId)).toBe(21);
   });
 
   it('refuses with a code and delivers nothing', async () => {
