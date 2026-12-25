@@ -7,7 +7,6 @@ import {
   IsArray,
   IsIn,
   IsInt,
-  IsNumber,
   IsObject,
   IsString,
   IsUUID,
@@ -15,6 +14,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateBy,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -31,8 +31,19 @@ export const MAX_INSTRUCTIONS = 500;
 /** An absent field is skipped, an explicit null is validated and refused. */
 const given = (_dto: unknown, value: unknown) => value !== undefined;
 
+/** IsNumber's own decimal-places check throws on a number such as 1e-7. */
+const HasUpToTwoDecimals = () =>
+  ValidateBy({
+    name: 'hasUpToTwoDecimals',
+    validator: {
+      validate: (value: unknown) =>
+        typeof value === 'number' && Number(value.toFixed(2)) === value,
+      defaultMessage: () => '$property is a number with up to two decimals',
+    },
+  });
+
 export class PosologyDto {
-  @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false })
+  @HasUpToTwoDecimals()
   @Min(0.01)
   @Max(MAX_POSOLOGY_NUMBER)
   dose!: number;

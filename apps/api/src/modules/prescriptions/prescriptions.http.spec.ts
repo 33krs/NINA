@@ -477,6 +477,8 @@ describe('prescriptions over HTTP', () => {
       ['a dose of nothing', changed({ dose: 0 })],
       ['a dose of three decimals', changed({ dose: 0.125 })],
       ['a dose over the limit', changed({ dose: 1001 })],
+      ['a dose written with an exponent', changed({ dose: 1e-7 })],
+      ['a dose that is text', changed({ dose: '1' })],
       ['a time without "cada"', changed({ every: undefined })],
       ['an interval without unit', changed({ everyUnit: undefined })],
       ['"vez" with "cada"', changed({ durationUnit: 'TIMES' })],

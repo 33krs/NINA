@@ -114,6 +114,10 @@ suite('posology in the database', () => {
     ['"vez" with an interval', { durationUnit: 'TIMES' as const }],
     ['no interval for a time', { every: null, everyUnit: null }],
     ['"vez" as the interval', { everyUnit: 'TIMES' as const }],
+    ['a unit of "por" without its number', { duration: null }],
+    ['a number of "por" without its unit', { durationUnit: null }],
+    ['how long without a dose', { dose: null }],
+    ['a unit of "cada" without its number', { every: null }],
   ])('refuses %s', async (_label, data) => {
     await expect(
       prisma.prescriptionItem.update({ where: { id: itemId }, data }),

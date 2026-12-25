@@ -22,6 +22,11 @@ describe('posologyTotal', () => {
     ['a total that is not whole', every(0.5, 1, 'DAY', 3, 'DAY'), 2],
     // 0.07 * 100 is 7.000000000000001 in floating point.
     ['decimals that float badly', every(0.07, 1, 'DAY', 100, 'DAY'), 7],
+    ['0.29, 100 times', every(0.29, 1, 'DAY', 100, 'DAY'), 29],
+    ['0.57, 100 times', every(0.57, 1, 'DAY', 100, 'DAY'), 57],
+    ['1.1, 10 times', every(1.1, 1, 'DAY', 10, 'DAY'), 11],
+    ['just under the limit', every(1.01, 1, 'DAY', 990, 'DAY'), 1000],
+    ['just over the limit', every(1.02, 1, 'DAY', 981, 'DAY'), 1001],
   ])('takes %s', (_label, posology, total) => {
     expect(posologyTotal(posology)).toBe(total);
   });
