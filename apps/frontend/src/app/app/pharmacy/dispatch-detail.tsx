@@ -18,13 +18,13 @@ import { DispatchHistory, UpcomingAppointments } from './dispatch-history';
 import { LoadError } from './load-error';
 import { PrescriptionClosure } from './prescription-closure';
 
-/** One prescription: what was prescribed, delivered and still can be done. */
 /** A send the API refused, and the number of its prescription. */
 export interface Refusal {
   number: number;
   message: string;
 }
 
+/** One prescription: what was prescribed, delivered and still can be done. */
 export function DispatchDetail({
   id,
   sent,
