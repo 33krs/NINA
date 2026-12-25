@@ -121,7 +121,7 @@ export function PrescriptionLines({
     );
   return lines.map((line, index) => (
     <div key={index} className="flex flex-wrap items-end gap-2">
-      <label className="flex flex-col gap-1">
+      <label className="flex max-w-full min-w-0 flex-col gap-1">
         Medicamento {index + 1}
         <select
           name={`medication-${index}`}
@@ -134,7 +134,7 @@ export function PrescriptionLines({
               units: null,
             })
           }
-          className="rounded border px-2 py-1"
+          className="max-w-full rounded border px-2 py-1"
         >
           <option value="">Elige un medicamento</option>
           {medications.map((medication) => (

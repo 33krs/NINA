@@ -248,6 +248,20 @@ suite('paper prescriptions in the database', () => {
     expect(await count()).toBe(before);
   });
 
+  it('says when the validity its type gives already ended', async () => {
+    await expect(register({ date: daysFromToday(-31) })).rejects.toMatchObject({
+      response: {
+        details: [
+          {
+            field: 'validUntil',
+            message:
+              'the validity its type gives from that date already ended: send a validUntil',
+          },
+        ],
+      },
+    });
+  });
+
   it('accepts the oldest date with a validity still open', async () => {
     const written = await register({
       date: daysFromToday(-365),

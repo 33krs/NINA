@@ -66,9 +66,12 @@ export function DispatchView() {
   const [pending, setPending] = useState<Record<string, ReviewedDispatch>>({});
   // Why the API refused the last send, by prescription.
   const [refused, setRefused] = useState<Record<string, Refusal>>({});
+  // The prescription whose detail is on screen: none while registering.
+  const shownId = registering ? undefined : openId;
   // A refusal shown on the open prescription is read: leaving forgets it.
   const show = (id?: string) => {
-    if (openId) setRefused((current) => withEntry(current, openId, undefined));
+    if (shownId)
+      setRefused((current) => withEntry(current, shownId, undefined));
     setRegistered(undefined);
     setOpenId(id);
   };
@@ -83,8 +86,8 @@ export function DispatchView() {
     setFilters(next);
     setPage(1);
   };
-  const unresolved = Object.entries(pending).filter(([id]) => id !== openId);
-  const untold = Object.entries(refused).filter(([id]) => id !== openId);
+  const unresolved = Object.entries(pending).filter(([id]) => id !== shownId);
+  const untold = Object.entries(refused).filter(([id]) => id !== shownId);
 
   return (
     <section className="flex flex-col gap-3">

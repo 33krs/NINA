@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { addDays, chileDay } from '@/lib/agenda';
 import { getApiClient } from '@/lib/api';
+import { SubmissionUnconfirmedError } from '@/lib/api-client';
 import { diagnosisLabel } from '@/lib/diagnoses';
 import type { PrescriptionDetail } from '@/lib/dispatch';
 import {
@@ -27,6 +28,7 @@ import {
   type PrescriptionLine,
   type PrescriptionValidity,
 } from '@/lib/prescriptions';
+import { queryKeys } from '@/lib/query-keys';
 import { DiagnosisSearch } from '../patients/diagnosis-search';
 import {
   AddLineButton,
@@ -40,6 +42,7 @@ import {
   type EncounterOption,
 } from './paper-encounter-picker';
 import { refreshDispatched } from './refresh-dispatched';
+import { SameDayPrescriptions } from './same-day-prescriptions';
 
 /** What the form starts with: nothing, or what it copies. */
 function startOf(
@@ -92,6 +95,7 @@ export function PaperPrescriptionForm({
   );
   const [error, setError] = useState<string | null>(null);
   const save = useMutation({
+    mutationKey: queryKeys.pharmacy.dispatch.register(),
     mutationFn: (input: PaperPrescriptionInput) =>
       getApiClient().post<Prescription>(
         paperPrescriptionPath(patientId),
@@ -240,6 +244,12 @@ export function PaperPrescriptionForm({
         <p role="alert" className="text-red-700">
           {error ?? failure}
         </p>
+      )}
+      {save.error instanceof SubmissionUnconfirmedError && (
+        <SameDayPrescriptions
+          patientId={patientId}
+          date={save.variables!.date}
+        />
       )}
       <div className="flex flex-wrap gap-2">
         <AddLineButton

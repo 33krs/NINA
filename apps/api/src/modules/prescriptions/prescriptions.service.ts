@@ -463,7 +463,10 @@ export class PrescriptionsService {
     if (validUntil < chileDay(now) || validUntil > latestValidUntil(writtenAt))
       refuse(
         'validUntil',
-        `validUntil must be from today to ${MAX_VALIDITY_DAYS} days ${writtenAt === now ? 'ahead' : 'after its date'}`,
+        chosen.validUntil === undefined
+          ? // Only a paper old enough for its type gets here.
+            'the validity its type gives from that date already ended: send a validUntil'
+          : `validUntil must be from today to ${MAX_VALIDITY_DAYS} days ${writtenAt === now ? 'ahead' : 'after its date'}`,
       );
     const lines = items.map(itemLine);
     // Medications are never deleted, and the foreign key would refuse one that

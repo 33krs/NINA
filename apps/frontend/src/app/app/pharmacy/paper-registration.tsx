@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useIsMutating, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { getApiClient } from '@/lib/api';
 import type { PrescriptionDetail } from '@/lib/dispatch';
@@ -36,14 +36,21 @@ export function PaperRegistration({
   const medications = useQuery({
     queryKey: queryKeys.medications.catalog(),
     queryFn: () => getApiClient().get<Medication[]>(MEDICATIONS_PATH),
+    // A copy says which medications can no longer be prescribed, so the list
+    // is read anew and the form waits for it.
+    refetchOnMount: 'always',
   });
+  // Leaving while it is sent would lose what became of it.
+  const saving =
+    useIsMutating({ mutationKey: queryKeys.pharmacy.dispatch.register() }) > 0;
 
   return (
     <section className="flex flex-col gap-3">
       <button
         type="button"
+        disabled={saving}
         onClick={onClose}
-        className="self-start rounded border px-3 py-1"
+        className="self-start rounded border px-3 py-1 disabled:opacity-60"
       >
         {source ? 'Volver a la receta' : 'Volver a la cola'}
       </button>
@@ -60,8 +67,9 @@ export function PaperRegistration({
             {!source && (
               <button
                 type="button"
+                disabled={saving}
                 onClick={() => setPatient(undefined)}
-                className="rounded border px-3 py-1"
+                className="rounded border px-3 py-1 disabled:opacity-60"
               >
                 Cambiar paciente
               </button>
@@ -73,8 +81,8 @@ export function PaperRegistration({
               onRetry={() => void medications.refetch()}
             />
           )}
-          {medications.isPending && <p>Cargando medicamentos…</p>}
-          {medications.data && (
+          {!medications.isFetchedAfterMount && <p>Cargando medicamentos…</p>}
+          {medications.isFetchedAfterMount && medications.data && (
             <PaperPrescriptionForm
               key={patient.id}
               patientId={patient.id}

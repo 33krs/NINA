@@ -416,6 +416,14 @@ try {
           }
           if (window.__holdDispatch && method === 'POST' && url.split('?')[0].endsWith('/dispatches'))
             return new Promise((resolve) => setTimeout(resolve, 4000)).then(() => original.call(this, input, init));
+          if (window.__holdRegistration && method === 'POST' && url.split('?')[0].endsWith('/paper'))
+            return new Promise((resolve) => setTimeout(resolve, 2000)).then(() => original.call(this, input, init));
+          if (window.__retired && method === 'GET' && url.split('?')[0].endsWith('/medications'))
+            return original.call(this, input, init).then(async (response) => {
+              const body = await response.json();
+              const data = body.data.filter((medication) => medication.id !== window.__retired);
+              return new Response(JSON.stringify({ ...body, data }), { status: response.status, headers: { 'content-type': 'application/json' } });
+            });
           if (window.__loseAnswer && method === 'POST' && url.split('?')[0].endsWith(window.__loseAnswer)) {
             window.__loseAnswer = null;
             return original.call(this, input, init).then(() => { throw new TypeError('Answer lost for the proof'); });
@@ -1801,7 +1809,30 @@ try {
     await fill('every-0', '1');
     await fill('everyUnit-0', 'DAY');
     await fill('duration-0', '3');
+    // A lost answer: what the patient has with that date is listed, to check it
+    // before sending the registration again.
+    await evalInPage("window.__loseAnswer = '/paper'");
     await click('Registrar receta');
+    await seen(
+      'the unconfirmed registration explained',
+      'No se pudo confirmar si la receta quedó guardada.',
+    );
+    const listed = () =>
+      evalInPage(
+        `document.querySelector('[aria-label="Recetas del paciente con esa fecha"]')?.innerText ?? ''`,
+      );
+    await until(
+      settled(async () => /N\.º \d+/.test(await listed())),
+      'the registered prescription listed',
+    );
+    const paperNumber = (await listed()).match(/N\.º (\d+)/)[1];
+    await click('Volver a la cola');
+    const open = `[aria-label="Despachar la receta ${paperNumber}"]`;
+    await until(
+      settled(() => hasSelector(open)),
+      'the paper one in the queue',
+    );
+    await pressElement(open);
     const onPaper = [
       'Receta en papel, registrada el',
       `Diagnóstico: ${cold}`,
@@ -1809,11 +1840,18 @@ try {
     ];
     await seen(
       'the paper prescription registered and open',
-      'registrada.',
       'Origen: Hospital sintético',
       daysAway(-5).split('-').reverse().join('-'),
       ...onPaper,
     );
+    // A dispatch refused while its prescription is being copied is still told.
+    await until(
+      settled(() => hasSelector('[name^=quantity-]')),
+      'the lots of the paper prescription',
+    );
+    await click('Revisar despacho');
+    await evalInPage('window.__refuseDispatch = true');
+    await click('Confirmar despacho');
     await click('Copiar receta');
     await seen(
       'the copy already filled',
@@ -1838,16 +1876,42 @@ try {
       'the encounters offered',
     );
     await fill('paper-encounter', await encounterOf());
+    await evalInPage(
+      "document.querySelector('[name=medication-0]').add(new Option('Amoxicilina 500 mg / Ácido clavulánico 125 mg comprimidos recubiertos (práctica)', 'proof'))",
+    );
     const copyWidth = await atWidth(
       375,
       'document.documentElement.scrollWidth',
     );
     if (copyWidth > 375)
       throw new Error(`The copy stretches a narrow page to ${copyWidth}px`);
+    // The refusal has arrived by now, with the copy still on screen.
+    await delay(2000);
+    // While it is sent the registration cannot be left.
+    await evalInPage('window.__holdRegistration = true');
     await click('Registrar receta');
+    await until(
+      settled(() =>
+        evalInPage(
+          "[...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Volver a la receta')?.disabled === true",
+        ),
+      ),
+      'the way back held while registering',
+    );
     await seen('the copy registered and open', 'registrada.', ...onPaper);
     if (await text('Origen: Hospital sintético'))
       throw new Error('The copy of an encounter kept the origin text');
+    await seen(
+      'the refusal told after copying',
+      `Receta N.º ${paperNumber}: el despacho no se registró.`,
+    );
+    await evalInPage('window.__holdRegistration = false');
+    // A copy reads the catalog anew: an article retired meanwhile is said.
+    await evalInPage(`window.__retired = ${JSON.stringify(medicationId)}`);
+    await click('Copiar receta');
+    await seen('the retired article said', 'ya no se puede recetar');
+    await evalInPage('window.__retired = null');
+    await click('Volver a la receta');
     await dev.call('Page.navigate', { url: sheetUrl }, id);
 
     // The health controls of this patient (born in 2000, so offered the adult

@@ -83,6 +83,8 @@ export const queryKeys = {
       options: (id: string) => ['pharmacy', 'dispatch', 'options', id] as const,
       /** The mutation that dispatches a prescription. */
       send: (id: string) => ['pharmacy', 'dispatch', 'send', id] as const,
+      /** The mutation that registers a paper prescription. */
+      register: () => ['pharmacy', 'dispatch', 'register'] as const,
     },
     warehouses: () => ['pharmacy', 'warehouses'] as const,
     articles: () => ['pharmacy', 'articles'] as const,
