@@ -101,6 +101,7 @@ Sending the same `eventId` with the same content answers again without deliverin
 | The prescription is not issued                                             | 409 `PRESCRIPTION_NOT_ISSUED`        |
 | `eventId` was used for a different delivery                                | 409 `DISPENSING_EVENT_MISMATCH`      |
 | Another delivery of the prescription is in progress                        | 409 `DISPENSING_IN_PROGRESS`         |
+| The stored history is inconsistent, or stock changed under the dispatch    | 409 `DISPENSING_FAILED`              |
 | The patient is passive (a repeated dispatch made before is still answered) | 409 `PATIENT_PASSIVE`                |
 | The lock service is down, or the stock stayed locked too long              | 503 `DISPENSING_SERVICE_UNAVAILABLE` |
 

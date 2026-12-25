@@ -306,6 +306,47 @@ suite('dispatching a whole prescription against a real database', () => {
     expect(await stocks(target, 0)).toEqual([4]);
   });
 
+  it('counts what was delivered one item at a time, and lists it', async () => {
+    const target = await prescribed(
+      { quantity: 6, batches: [[10]] },
+      { quantity: 3, batches: [[10]] },
+    );
+    const single = randomUUID();
+    await service.dispense(
+      target.patientId,
+      target.id,
+      target.items[0].id,
+      { quantity: 4, eventId: single },
+      actorId,
+    );
+
+    await expect(
+      dispatch(target, [take(target, 0, [[0, 3]]), take(target, 1, [[0, 3]])]),
+    ).rejects.toMatchObject(refusal('DISPENSING_EXCEEDS_PENDING'));
+    const result = await dispatch(target, [
+      take(target, 0, [[0, 2]]),
+      take(target, 1, [[0, 3]]),
+    ]);
+
+    expect(result.state).toBe('DISPENSED');
+    expect(result.dispatches).toEqual([
+      expect.objectContaining({
+        id: single,
+        warehouse: null,
+        recipient: null,
+        homeDelivery: null,
+        shortages: [],
+        lines: [expect.objectContaining({ quantity: 4 })],
+      }),
+      expect.objectContaining({
+        warehouse: expect.objectContaining({ id: CENTRAL }),
+      }),
+    ]);
+    expect(await stocks(target, 0)).toEqual([4]);
+    expect(await reserved(target)).toEqual([0, 0]);
+    expect(await events(target)).toBe(1);
+  });
+
   it('answers the same dispatch sent again without delivering twice', async () => {
     const target = await prescribed(
       { quantity: 4, batches: [[10]] },
