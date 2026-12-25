@@ -1,0 +1,388 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  PRESCRIPTION_STATES,
+  SHORTAGE_REASONS,
+  canClose,
+  canReject,
+  closureFailureMessage,
+  closurePath,
+  closureReason,
+  dispatchFailureMessage,
+  dispatchHref,
+  dispatchInput,
+  dispatchOutcome,
+  dispatchPath,
+  draftFor,
+  emptyDispatchDraft,
+  emptyQueueFilters,
+  ignoredQueueFilters,
+  prescriptionIdFromSearch,
+  prescriptionStateLabel,
+  queueIdentification,
+  queuePath,
+  suggestedWarehouse,
+  upcomingAppointments,
+} from '../src/lib/dispatch.ts';
+import { ApiError, SubmissionUnconfirmedError } from '../src/lib/api-client.ts';
+
+const lot = (batchId, warehouseId, stock) => ({
+  batchId,
+  warehouseId,
+  stock,
+  lotNumber: `L-${batchId}`,
+  expirationDate: '2099-01-01T00:00:00.000Z',
+});
+const options = {
+  warehouses: [
+    { id: 'w1', code: 'A', name: 'Central' },
+    { id: 'w2', code: 'B', name: 'Anexo' },
+  ],
+  items: [
+    {
+      itemId: 'i1',
+      pendingQuantity: 6,
+      deliverableByWarehouse: [
+        { warehouseId: 'w1', quantity: 6 },
+        { warehouseId: 'w2', quantity: 2 },
+      ],
+      lots: [lot('b1', 'w1', 4), lot('b2', 'w1', 5), lot('b3', 'w2', 2)],
+    },
+    {
+      itemId: 'i2',
+      pendingQuantity: 3,
+      deliverableByWarehouse: [],
+      lots: [],
+    },
+    {
+      itemId: 'i3',
+      pendingQuantity: 0,
+      deliverableByWarehouse: [{ warehouseId: 'w1', quantity: 0 }],
+      lots: [lot('b4', 'w1', 9)],
+    },
+  ],
+};
+const names = { i1: 'Paracetamol', i2: 'Ibuprofeno', i3: 'Otro' };
+/** The suggestion of the first warehouse, with the shortage of i2 explained. */
+const ready = (part = {}) => ({
+  ...draftFor(options, 'w1'),
+  reasons: { i2: 'OUT_OF_STOCK' },
+  ...part,
+});
+const errorOf = (draft) => dispatchInput(draft, options, names).error;
+const refusal = (status, code) =>
+  new ApiError({ statusCode: status, code, message: 'x' });
+
+test('the states and shortage reasons are named as in RAYEN', () => {
+  assert.deepEqual(PRESCRIPTION_STATES, [
+    ['TO_DISPATCH', 'Por despachar'],
+    ['PARTIAL', 'Pendiente'],
+    ['DISPENSED', 'Despachada'],
+    ['CANCELLED', 'Anulada'],
+    ['REJECTED', 'Rechazada'],
+    ['CLOSED', 'Cerrada'],
+  ]);
+  assert.equal(prescriptionStateLabel('PARTIAL'), 'Pendiente');
+  assert.equal(prescriptionStateLabel('OTHER'), 'OTHER');
+  assert.deepEqual(SHORTAGE_REASONS, [
+    ['OUT_OF_STOCK', 'Sin Stock'],
+    ['PATIENT_REFUSES', 'Paciente rechaza fármacos'],
+    ['PATIENT_HAS_TREATMENT', 'Paciente aún posee tratamiento'],
+  ]);
+});
+
+test('the queue is asked with the filters written, and only the valid ones', () => {
+  assert.equal(queuePath(emptyQueueFilters(), 1), '/prescriptions?page=1');
+  const filters = {
+    patientId: 'p',
+    number: ' 12 ',
+    medicationId: 'm',
+    state: 'PARTIAL',
+    from: '2026-01-02',
+    to: '2026-01-03',
+  };
+  assert.equal(
+    queuePath(filters, 2),
+    '/prescriptions?page=2&patientId=p&number=12&medicationId=m&state=PARTIAL&from=2026-01-02&to=2026-01-03',
+  );
+  assert.deepEqual(ignoredQueueFilters(filters), []);
+  const wrong = {
+    ...emptyQueueFilters(),
+    number: '1e2',
+    from: '0202-01-01',
+    to: '2026-01-03',
+  };
+  assert.equal(queuePath(wrong, 1), '/prescriptions?page=1&to=2026-01-03');
+  assert.deepEqual(ignoredQueueFilters(wrong), ['N.º', 'Desde']);
+  assert.deepEqual(
+    ignoredQueueFilters({ ...emptyQueueFilters(), number: '2147483648' }),
+    ['N.º'],
+  );
+});
+
+test('a patient of the queue is identified without a document it lacks', () => {
+  assert.equal(
+    queueIdentification({ identificationType: 'RUN', rut: '11.111.111-1' }),
+    'RUT 11.111.111-1',
+  );
+  assert.equal(
+    queueIdentification({ identificationType: 'NEWBORN_NO_RUN', rut: null }),
+    'Recién nacido sin RUN',
+  );
+  assert.equal(
+    queueIdentification({ identificationType: 'FOREIGN_NO_RUN', rut: null }),
+    'Extranjero sin RUN',
+  );
+});
+
+test('a link to dispatch carries the prescription, and only an id opens one', () => {
+  const id = '00000000-0000-4000-8000-000000000001';
+  assert.equal(
+    dispatchHref(id),
+    `/app/pharmacy?view=dispatch&prescription=${id}`,
+  );
+  assert.equal(prescriptionIdFromSearch(id), id);
+  assert.equal(prescriptionIdFromSearch('nope'), null);
+  assert.equal(prescriptionIdFromSearch(null), null);
+  assert.equal(
+    dispatchPath('p', id),
+    `/patients/p/prescriptions/${id}/dispatches`,
+  );
+});
+
+test('the lots that expire first are suggested, up to what can be delivered', () => {
+  assert.deepEqual(draftFor(options, 'w1').quantities, { b1: '4', b2: '2' });
+  assert.deepEqual(draftFor(options, 'w2').quantities, { b3: '2' });
+  assert.deepEqual(draftFor(options, 'w1').reasons, {});
+  assert.equal(draftFor(options, 'w1').warehouseId, 'w1');
+  assert.deepEqual(emptyDispatchDraft().quantities, {});
+});
+
+test('a warehouse is suggested only when no other could deliver', () => {
+  assert.equal(suggestedWarehouse(options), '');
+  const onlySecond = {
+    ...options,
+    items: [
+      {
+        ...options.items[0],
+        deliverableByWarehouse: [
+          { warehouseId: 'w1', quantity: 0 },
+          { warehouseId: 'w2', quantity: 2 },
+        ],
+      },
+    ],
+  };
+  assert.equal(suggestedWarehouse(onlySecond), 'w2');
+});
+
+test('a dispatch sends every pending item with its lots and reason', () => {
+  assert.deepEqual(dispatchInput(ready(), options, names), {
+    ok: true,
+    input: {
+      warehouseId: 'w1',
+      items: [
+        {
+          itemId: 'i1',
+          lots: [
+            { batchId: 'b1', quantity: 4 },
+            { batchId: 'b2', quantity: 2 },
+          ],
+        },
+        { itemId: 'i2', lots: [], reason: 'OUT_OF_STOCK' },
+      ],
+    },
+  });
+  // A reason chosen before the item was completed is not sent.
+  const whole = dispatchInput(
+    ready({ reasons: { i1: 'PATIENT_REFUSES', i2: 'OUT_OF_STOCK' } }),
+    options,
+    names,
+  );
+  assert.equal('reason' in whole.input.items[0], false);
+  // Lots of another warehouse typed before changing it are not sent.
+  const stray = dispatchInput(
+    ready({ quantities: { b1: '4', b2: '2', b3: '1' } }),
+    options,
+    names,
+  );
+  assert.equal(stray.input.items[0].lots.length, 2);
+});
+
+test('a dispatch is checked before it is reviewed', () => {
+  assert.equal(errorOf(emptyDispatchDraft()), 'Elige la bodega.');
+  assert.equal(
+    errorOf(ready({ reasons: {} })),
+    'Ibuprofeno: elige el motivo de la entrega incompleta.',
+  );
+  assert.equal(
+    errorOf(ready({ quantities: { b1: '1.5' } })),
+    'Paracetamol: la cantidad es un número entero.',
+  );
+  assert.equal(
+    errorOf(ready({ quantities: { b1: '5' } })),
+    'Paracetamol: el lote L-b1 tiene 4 unidades.',
+  );
+  assert.equal(
+    errorOf(ready({ quantities: { b1: '4', b2: '3' } })),
+    'Paracetamol: se pueden entregar hasta 6 unidades.',
+  );
+  assert.equal(
+    errorOf(
+      ready({
+        quantities: { b1: '0', b2: '' },
+        reasons: { i1: 'PATIENT_REFUSES', i2: 'OUT_OF_STOCK' },
+      }),
+    ),
+    'Entrega al menos una unidad. Si no hay nada que entregar, rechaza o cierra la receta.',
+  );
+});
+
+test('a receiver and a home delivery are whole, in the time of Chile', () => {
+  const incomplete = ready({
+    thirdParty: true,
+    recipient: { rut: '1-9', name: ' ', relationship: 'Madre' },
+  });
+  assert.equal(
+    errorOf(incomplete),
+    'Completa el RUN, el nombre y el parentesco de quien retira.',
+  );
+  assert.equal(
+    errorOf(ready({ atHome: true, home: { responsible: 'Luis', at: '' } })),
+    'Completa quién entrega y la fecha y hora de la entrega a domicilio.',
+  );
+  assert.equal(
+    errorOf(
+      ready({
+        atHome: true,
+        home: { responsible: 'Luis', at: '0999-01-01T10:00' },
+      }),
+    ),
+    'La fecha de la entrega a domicilio no es válida.',
+  );
+  const complete = dispatchInput(
+    ready({
+      thirdParty: true,
+      recipient: { rut: ' 1-9 ', name: ' Ana ', relationship: ' Madre ' },
+      atHome: true,
+      home: { responsible: ' Luis ', at: '2026-12-26T10:00' },
+    }),
+    options,
+    names,
+  ).input;
+  assert.deepEqual(complete.recipient, {
+    rut: '1-9',
+    name: 'Ana',
+    relationship: 'Madre',
+  });
+  assert.deepEqual(complete.homeDelivery, {
+    responsible: 'Luis',
+    at: '2026-12-26T13:00:00.000Z',
+  });
+});
+
+test('only a refusal of the data says a dispatch was not recorded', () => {
+  assert.equal(
+    dispatchOutcome(refusal(409, 'DISPENSING_IN_PROGRESS')),
+    'unchanged',
+  );
+  assert.equal(dispatchOutcome(refusal(409, 'STOCK_RESERVED')), 'refused');
+  assert.equal(
+    dispatchOutcome(refusal(503, 'DISPENSING_SERVICE_UNAVAILABLE')),
+    'unconfirmed',
+  );
+  assert.equal(
+    dispatchOutcome(new SubmissionUnconfirmedError()),
+    'unconfirmed',
+  );
+});
+
+test('a refused dispatch says why', () => {
+  assert.equal(
+    dispatchFailureMessage(refusal(409, 'STOCK_RESERVED')),
+    'Ese stock está reservado para otras recetas.',
+  );
+  assert.equal(
+    dispatchFailureMessage(refusal(409, 'LOT_NOT_AVAILABLE')),
+    'Un lote ya no está disponible en esa bodega. Revisa las cantidades.',
+  );
+  assert.equal(
+    dispatchFailureMessage(refusal(409, 'PATIENT_PASSIVE')),
+    'El paciente está pasivo. Reactívalo para registrar datos nuevos.',
+  );
+  assert.equal(
+    dispatchFailureMessage(new SubmissionUnconfirmedError()),
+    'No se pudo confirmar si el despacho quedó registrado. Confírmalo de nuevo sin salir de esta vista: no se entregará dos veces.',
+  );
+  assert.equal(
+    dispatchFailureMessage(new Error('x')),
+    'No se pudo registrar el despacho. Inténtalo de nuevo.',
+  );
+});
+
+test('closing asks for 20 characters and rejecting for a reason', () => {
+  assert.deepEqual(closureReason('  corto  ', 'close'), {
+    ok: false,
+    error: 'El motivo de cierre tiene al menos 20 caracteres.',
+  });
+  assert.deepEqual(closureReason(` ${'a'.repeat(20)} `, 'close'), {
+    ok: true,
+    reason: 'a'.repeat(20),
+  });
+  assert.equal(
+    closureReason('  ', 'reject').error,
+    'Escribe el motivo del rechazo.',
+  );
+  assert.deepEqual(closureReason('x', 'reject'), { ok: true, reason: 'x' });
+  assert.equal(
+    closureReason('a'.repeat(501), 'reject').error,
+    'El motivo admite hasta 500 caracteres.',
+  );
+});
+
+test('an issued prescription closes; only one without deliveries is rejected', () => {
+  const issued = { status: 'ISSUED', state: 'TO_DISPATCH' };
+  const partial = { status: 'ISSUED', state: 'PARTIAL' };
+  assert.equal(canClose(issued, false), true);
+  assert.equal(canReject(issued, false), true);
+  assert.equal(canClose(partial, false), true);
+  assert.equal(canReject(partial, false), false);
+  assert.equal(canClose(issued, true), false);
+  assert.equal(canReject(issued, true), false);
+  assert.equal(canClose({ status: 'CLOSED', state: 'CLOSED' }, false), false);
+  assert.equal(
+    closurePath('p', 'r', 'reject'),
+    '/patients/p/prescriptions/r/reject',
+  );
+  assert.equal(
+    closureFailureMessage(
+      refusal(409, 'PRESCRIPTION_HAS_DELIVERIES'),
+      'reject',
+    ),
+    'La receta ya tiene entregas: no se puede rechazar, pero sí cerrar.',
+  );
+  assert.equal(
+    closureFailureMessage(new SubmissionUnconfirmedError(), 'close'),
+    'No se pudo confirmar si la receta quedó cerrada. Revisa su estado antes de intentarlo de nuevo.',
+  );
+});
+
+test('only the appointments still to come are shown, the next one first', () => {
+  const at = (id, startTime, status = 'CONFIRMED') => ({
+    id,
+    startTime,
+    status,
+  });
+  const shown = upcomingAppointments(
+    [
+      at('late', '2027-02-01T12:00:00Z'),
+      at('cancelled', '2027-01-15T12:00:00Z', 'CANCELLED'),
+      at('soon', '2027-01-01T12:00:00Z', 'PENDING'),
+      at('past', '2026-01-01T12:00:00Z'),
+    ],
+    new Date('2026-12-25T12:00:00Z'),
+  );
+  assert.deepEqual(
+    shown.map(({ id }) => id),
+    ['soon', 'late'],
+  );
+});

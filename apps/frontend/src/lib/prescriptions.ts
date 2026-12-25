@@ -17,8 +17,17 @@ export interface Medication {
 export type PrescriptionStatus =
   'ISSUED' | 'DISPENSED' | 'CANCELLED' | 'REJECTED' | 'CLOSED';
 
+/** The status, with an issued one told apart by its deliveries. */
+export type PrescriptionState =
+  'TO_DISPATCH' | 'PARTIAL' | 'DISPENSED' | 'CANCELLED' | 'REJECTED' | 'CLOSED';
+
 export interface Prescription {
   id: string;
+  /** Correlative, given when it was written. */
+  number: number;
+  state: PrescriptionState;
+  /** Why pharmacy closed or rejected it. */
+  closureReason: string | null;
   patientId: string;
   encounterId: string | null;
   date: string;
