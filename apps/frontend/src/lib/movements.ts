@@ -133,7 +133,8 @@ export const emptyMovementFilters = (): MovementFilters => ({
 });
 
 /** A day the API takes; a date being typed passes through others. */
-const searchableDay = (value: string) => /^[12]\d{3}-\d{2}-\d{2}$/.test(value);
+export const searchableDay = (value: string) =>
+  /^[12]\d{3}-\d{2}-\d{2}$/.test(value);
 
 /** The date filters written but not searched, by their names on screen. */
 export const ignoredDates = (filters: MovementFilters): string[] =>

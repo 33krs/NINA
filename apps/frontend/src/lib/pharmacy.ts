@@ -2,7 +2,8 @@
 
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
 
-export type PharmacyView = 'stock' | 'receptions' | 'movements' | 'catalog';
+export type PharmacyView =
+  'stock' | 'dispatch' | 'receptions' | 'movements' | 'catalog';
 
 /**
  * The API serves only the listed HTML pages, so the views travel in the query
@@ -14,6 +15,7 @@ export const PHARMACY_VIEWS: readonly {
   href: string;
 }[] = [
   { id: 'stock', label: 'Stock', href: '/app/pharmacy' },
+  { id: 'dispatch', label: 'Despacho', href: '/app/pharmacy?view=dispatch' },
   {
     id: 'receptions',
     label: 'Recepciones',

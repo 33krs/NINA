@@ -34,9 +34,10 @@ import {
 import { ApiError, SubmissionUnconfirmedError } from '../src/lib/api-client.ts';
 import { queryKeys } from '../src/lib/query-keys.ts';
 
-test('the pharmacy has three views, all on the one served page', () => {
+test('the pharmacy views are all on the one served page', () => {
   assert.deepEqual(PHARMACY_VIEWS, [
     { id: 'stock', label: 'Stock', href: '/app/pharmacy' },
+    { id: 'dispatch', label: 'Despacho', href: '/app/pharmacy?view=dispatch' },
     {
       id: 'receptions',
       label: 'Recepciones',

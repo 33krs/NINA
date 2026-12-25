@@ -3,20 +3,23 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { getApiClient } from '@/lib/api';
+import { dispatchHref } from '@/lib/dispatch';
 import { formatDateTime } from '@/lib/patient-record';
 import {
   canCancelPrescription,
   cancelPrescriptionFailureMessage,
   cancelPrescriptionPath,
-  pendingQuantity,
+  hasPendingDelivery,
   prescriptionItemLine,
   prescriptionStatusLabel,
   type Prescription,
 } from '@/lib/prescriptions';
 import { queryKeys } from '@/lib/query-keys';
-import { DeliveryForm } from './delivery-form';
 
-/** The prescriptions of one page; an issued one is delivered or cancelled. */
+/**
+ * The prescriptions of one page; an issued one is cancelled here and delivered
+ * at the pharmacy.
+ */
 export function PrescriptionsList({
   patientId,
   items,
@@ -70,6 +73,15 @@ function PrescriptionEntry({
       <p className="flex flex-wrap items-center gap-3">
         <strong>{date}</strong>
         <span>{prescriptionStatusLabel(prescription.status)}</span>
+        {hasPendingDelivery(prescription, passive) && (
+          <a
+            href={dispatchHref(prescription.id)}
+            aria-label={`Entregar la receta del ${date}`}
+            className="rounded border px-3 py-1"
+          >
+            Entregar
+          </a>
+        )}
         {cancellable && !confirming && (
           <button
             type="button"
@@ -82,24 +94,13 @@ function PrescriptionEntry({
         )}
       </p>
       <ul>
-        {prescription.items.map((item) => {
-          const pending = pendingQuantity(prescription, item, passive);
-          return (
-            <li key={item.id} className="flex flex-col gap-1">
-              <span>{prescriptionItemLine(item)}</span>
-              {pending > 0 && (
-                <DeliveryForm
-                  patientId={patientId}
-                  prescriptionId={prescription.id}
-                  itemId={item.id}
-                  medication={item.medication.name}
-                  pending={pending}
-                />
-              )}
-            </li>
-          );
-        })}
+        {prescription.items.map((item) => (
+          <li key={item.id}>{prescriptionItemLine(item)}</li>
+        ))}
       </ul>
+      {prescription.closureReason && (
+        <p>Motivo: {prescription.closureReason}</p>
+      )}
       {cancel.isError && (
         <p role="alert" className="text-red-700">
           {cancelPrescriptionFailureMessage(cancel.error)}

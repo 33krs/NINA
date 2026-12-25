@@ -357,7 +357,10 @@ try {
   // reserves the same slot for that patient, as another user would (the agenda
   // below). A PUT to an odontogram with `__rivalOdontogram` set (once) first
   // saves that chart from the same version, as another user would (the
-  // odontogram below).
+  // odontogram below). A POST to a prescription's dispatches waits with
+  // `__holdDispatch` set, and with `__refuseDispatch` set (once) is refused
+  // after a moment without reaching the API. A GET of a patient's appointments
+  // is answered from `__appointmentPages` while it is set.
   await dev.call(
     'Page.addScriptToEvaluateOnNewDocument',
     {
@@ -387,6 +390,25 @@ try {
             const rivalBody = JSON.stringify({ teethStates: rival, expectedVersion: JSON.parse(String(init.body)).expectedVersion });
             return original.call(this, input, { ...init, body: rivalBody }).then(() => original.call(this, input, init));
           }
+          if (window.__appointmentPages && method === 'GET' && url.split('?')[0].endsWith('/appointments') && url.includes('/patients/')) {
+            const asked = Number(new URL(url, window.location.origin).searchParams.get('page') || 1);
+            return Promise.resolve(new Response(JSON.stringify(window.__appointmentPages[asked - 1]), { status: 200, headers: { 'content-type': 'application/json' } }));
+          }
+          if (window.__busyDispatch && method === 'POST' && url.split('?')[0].endsWith('/dispatches')) {
+            window.__busyDispatch = false;
+            const busy = JSON.stringify({ error: { statusCode: 409, code: 'DISPENSING_IN_PROGRESS', message: 'Busy for the proof' } });
+            return new Promise((resolve) => setTimeout(resolve, 1500)).then(() => {
+              window.__busyAnswered = true;
+              return new Response(busy, { status: 409, headers: { 'content-type': 'application/json' } });
+            });
+          }
+          if (window.__refuseDispatch && method === 'POST' && url.split('?')[0].endsWith('/dispatches')) {
+            window.__refuseDispatch = false;
+            const refusal = JSON.stringify({ error: { statusCode: 409, code: 'STOCK_RESERVED', message: 'Refused for the proof' } });
+            return new Promise((resolve) => setTimeout(resolve, 1500)).then(() => new Response(refusal, { status: 409, headers: { 'content-type': 'application/json' } }));
+          }
+          if (window.__holdDispatch && method === 'POST' && url.split('?')[0].endsWith('/dispatches'))
+            return new Promise((resolve) => setTimeout(resolve, 4000)).then(() => original.call(this, input, init));
           if (window.__loseAnswer && method === 'POST' && url.split('?')[0].endsWith(window.__loseAnswer)) {
             window.__loseAnswer = null;
             return original.call(this, input, init).then(() => { throw new TypeError('Answer lost for the proof'); });
@@ -1230,6 +1252,26 @@ try {
       'Emitida',
       'Paracetamol 500 mg (práctica): 30 unidades (sin stock reservado: 10)',
     );
+    // Pharmacy will reject a second prescription: written while the encounter
+    // is open, with every unit in stock already held by the first one.
+    const second = await evalInPage(`(async () => {
+      const response = await fetch('/patients/${patientId}/prescriptions', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+        body: JSON.stringify({ encounterId: ${JSON.stringify(linked.encounterId)}, items: [{ medicationId: ${JSON.stringify(medicationId)}, quantity: 1 }] }),
+      });
+      return response.status;
+    })()`);
+    if (second !== 201)
+      throw new Error(`The second prescription answered ${second}`);
+    const written = await evalInPage(
+      `fetch('/patients/${patientId}/prescriptions', { credentials: 'same-origin' }).then((response) => response.json())`,
+    );
+    const prescribed = (quantity) =>
+      written.data.find((item) => item.items[0].quantity === quantity);
+    const toDispatch = prescribed(30);
+    const toReject = prescribed(1);
     // The encounter is completed elsewhere (another tab) while the form is open.
     const completedElsewhere = await evalInPage(`(async () => {
       const list = await (await fetch('/patients/${patientId}/encounters', { credentials: 'same-origin' })).json();
@@ -1261,42 +1303,6 @@ try {
       throw new Error(
         `A completed encounter should refuse a prescription: ${prescriptionRefused}`,
       );
-    // A part is delivered: the form refuses more than is pending, the real API
-    // takes the units from stock and the line says what was delivered.
-    await click('Entregar');
-    await until(
-      settled(() => hasSelector('[name=deliveryQuantity]')),
-      'the delivery form',
-    );
-    await fill('deliveryQuantity', '31');
-    await click('Confirmar entrega');
-    await seen(
-      'more than pending refused by the form',
-      'La cantidad es un número entero de 1 a 30.',
-    );
-    await fill('deliveryQuantity', '5');
-    await click('Confirmar entrega');
-    await seen(
-      'the partial delivery listed',
-      'Paracetamol 500 mg (práctica): 30 unidades (entregadas: 5, sin stock reservado: 10)',
-    );
-    // More than the stock left answers a clear refusal, not a failure.
-    await click('Entregar');
-    await click('Confirmar entrega');
-    await seen(
-      'the lack of stock explained',
-      'No hay stock suficiente para esa cantidad.',
-    );
-    await click('Volver');
-    // Cancelling asks first, frees what was reserved and works after the
-    // encounter is completed.
-    await click('Anular receta');
-    await click('Confirmar anulación');
-    await seen(
-      'the prescription cancelled',
-      'Anulada',
-      'Paracetamol 500 mg (práctica): 30 unidades',
-    );
     await fill('heartRateBpm', '80');
     await click('Guardar signos vitales');
     await seen(
@@ -1309,6 +1315,278 @@ try {
     await until(
       settled(async () => !(await vitalFormOpen())),
       'the encounter form closing',
+    );
+
+    // Delivering is done at the pharmacy: the sheet links to the prescription.
+    const pressElement = (selector) =>
+      evalInPage(
+        `(document.querySelector(${JSON.stringify(selector)}) || {}).click?.()`,
+      );
+    const attribute = (selector, name) =>
+      evalInPage(
+        `document.querySelector(${JSON.stringify(selector)})?.${name} ?? null`,
+      );
+    const count = (selector) =>
+      evalInPage(
+        `document.querySelectorAll(${JSON.stringify(selector)}).length`,
+      );
+    const detailTitle = () =>
+      evalInPage(
+        "document.querySelector('main article h3')?.textContent ?? ''",
+      );
+    const delivered = '[aria-label="Despachos anteriores"] > ul > li';
+    await pressElement(`a[href$="prescription=${toDispatch.id}"]`);
+    await until(
+      settled(() => hasSelector('[name=warehouseId]')),
+      'the dispatch form of the prescription',
+    );
+    await until(
+      settled(() => hasSelector('[name^=quantity-]')),
+      'the lots offered',
+    );
+    const lotField = await attribute('[name^=quantity-]', 'name');
+    const reasonField = () => attribute('[name^=reason-]', 'name');
+    const suggested = await attribute('[name^=quantity-]', 'value');
+    if (suggested !== '20')
+      throw new Error(`The lot should suggest 20 units, not ${suggested}`);
+    await click('Revisar despacho');
+    await seen(
+      'the reason asked for an incomplete delivery',
+      'Paracetamol 500 mg (práctica): elige el motivo de la entrega incompleta.',
+    );
+    await fill(lotField, '3');
+    await fill(await reasonField(), 'OUT_OF_STOCK');
+    await pressElement('[name=thirdParty]');
+    await fill('recipientRut', '11.111.111-1');
+    await fill('recipientName', 'Persona Sintética');
+    await fill('recipientRelationship', 'Madre');
+    await pressElement('[name=atHome]');
+    await fill('homeResponsible', 'Encargado Sintético');
+    await fill('homeAt', '2026-12-26T10:00');
+    await click('Revisar despacho');
+    await seen(
+      'the dispatch reviewed before it is sent',
+      'Paracetamol 500 mg (práctica): 3 unidades · Lote E2E-LOT · vence 01-01-2099',
+      'Paracetamol 500 mg (práctica): entrega incompleta · Sin Stock',
+      'Retira: Persona Sintética',
+      'Entrega a domicilio: Encargado Sintético · 26-12-2026 10:00',
+    );
+    // The answer is lost after the API recorded it: confirming again repeats
+    // the same event, so nothing is delivered twice.
+    await evalInPage("window.__loseAnswer = '/dispatches'");
+    await click('Confirmar despacho');
+    await seen(
+      'the unconfirmed dispatch explained',
+      'No se pudo confirmar si el despacho quedó registrado.',
+    );
+    // Sent again while the first send may still be running: what that one did
+    // is not known, so neither the queue nor the prescription may say that the
+    // dispatch was not recorded.
+    await evalInPage('window.__busyDispatch = true');
+    await click('Confirmar despacho');
+    await click('Volver a la cola');
+    await until(
+      settled(() => evalInPage('window.__busyAnswered === true')),
+      'the answer to the dispatch sent again',
+    );
+    await delay(500);
+    if (await text('el despacho no se registró'))
+      throw new Error('An unconfirmed dispatch was told as not recorded');
+    await seen(
+      'the unconfirmed dispatch told with its number',
+      `Receta N.º ${toDispatch.number}: hay un despacho enviado sin confirmar si quedó registrado.`,
+    );
+    await click('Revisar');
+    await seen(
+      'the dispatch still unconfirmed',
+      'No se pudo confirmar si el despacho quedó registrado.',
+    );
+    if (await text('No se pudo registrar el despacho'))
+      throw new Error('An unconfirmed dispatch was told as failed');
+    await click('Confirmar despacho');
+    await seen(
+      'the dispatch confirmed',
+      'Despacho registrado.',
+      'Retiró: Persona Sintética',
+      'Entrega a domicilio: Encargado Sintético · 26-12-2026 10:00',
+      'Sin citas futuras.',
+    );
+    if ((await count(delivered)) !== 1)
+      throw new Error('A dispatch sent again was recorded twice');
+    if (!(await detailTitle()).endsWith('Pendiente'))
+      throw new Error('A partly delivered prescription should be pending');
+    // With deliveries it can be closed but no longer rejected.
+    if (!(await text('Cerrar receta')) || (await text('Rechazar receta')))
+      throw new Error('A delivered prescription offers the wrong endings');
+    const queueRows = () =>
+      evalInPage("document.querySelector('main table tbody')?.innerText ?? ''");
+    const typeSecond = async () => {
+      await until(
+        settled(
+          async () => (await attribute('[name^=quantity-]', 'value')) === '17',
+        ),
+        'the suggestion for what is left',
+      );
+      await fill(lotField, '2');
+      await fill(await reasonField(), 'PATIENT_HAS_TREATMENT');
+      await click('Revisar despacho');
+    };
+    // A refusal that arrives after the prescription was left is still told.
+    await typeSecond();
+    await evalInPage('window.__refuseDispatch = true');
+    await click('Confirmar despacho');
+    await click('Volver a la cola');
+    const notice = `Receta N.º ${toDispatch.number}: el despacho no se registró.`;
+    await seen(
+      'the refusal told in the queue',
+      notice,
+      'Ese stock está reservado para otras recetas.',
+    );
+    await click('Revisar');
+    await seen(
+      'the refusal told on the prescription',
+      'Artículos de la receta',
+      'Ese stock está reservado para otras recetas.',
+    );
+    // Once read on the prescription, the queue no longer says it.
+    await click('Volver a la cola');
+    await until(
+      settled(async () => (await queueRows()).includes('Pendiente')),
+      'the queue after the refusal',
+    );
+    if (await text(notice))
+      throw new Error('A refusal that was read should leave the queue');
+    await pressElement(
+      `[aria-label="Despachar la receta ${toDispatch.number}"]`,
+    );
+    // A dispatch still on its way is not offered to be discarded.
+    await typeSecond();
+    await evalInPage('window.__holdDispatch = true');
+    await click('Confirmar despacho');
+    await click('Volver a la cola');
+    await click('Revisar');
+    await seen('the dispatch on its way', 'Despachando…');
+    if (await text('Descartar este envío'))
+      throw new Error('A dispatch on its way was offered to be discarded');
+    await until(
+      settled(async () => (await count(delivered)) === 2),
+      'the second dispatch listed',
+    );
+    await evalInPage('window.__holdDispatch = false');
+    // A prescription that cannot be read again says what it shows may be old.
+    await click('Volver a la cola');
+    await evalInPage(`window.__failPage = '/prescriptions/${toDispatch.id}'`);
+    await until(
+      settled(() =>
+        hasSelector(`[aria-label="Despachar la receta ${toDispatch.number}"]`),
+      ),
+      'the queue again',
+    );
+    await pressElement(
+      `[aria-label="Despachar la receta ${toDispatch.number}"]`,
+    );
+    await seen(
+      'the old prescription explained',
+      'No se pudo actualizar la receta: lo que ves puede estar desactualizado.',
+    );
+    await evalInPage('window.__failPage = null');
+    await click('Reintentar');
+    await until(
+      settled(
+        async () => !(await text('lo que ves puede estar desactualizado')),
+      ),
+      'the prescription read again',
+    );
+    await seen(
+      'both deliveries with their reasons',
+      'Paracetamol 500 mg (práctica): 2 unidades · Lote E2E-LOT · vence 01-01-2099',
+      'Paciente aún posee tratamiento',
+    );
+
+    // The queue, by state and by patient, and a rejection from it.
+    await click('Volver a la cola');
+    await until(
+      settled(async () => (await queueRows()).includes('Pendiente')),
+      'the queue of prescriptions',
+    );
+    await fill('filterState', 'DISPENSED');
+    await seen('a state nobody has', 'No hay recetas con esos filtros.');
+    await fill('filterState', '');
+    await fill('filterPatient', 'Synthetic');
+    await click('Buscar paciente');
+    const chooseFound = () =>
+      evalInPage(
+        `(() => { const found = [...document.querySelectorAll('button')].find((x) => x.textContent.startsWith('Patient, Synthetic ·')); found?.click(); return Boolean(found); })()`,
+      );
+    await until(settled(chooseFound), 'the patient found');
+    await seen('the queue of one patient', 'Paciente: Patient, Synthetic');
+    // Neither the table nor a long article name may stretch a narrow screen.
+    await until(
+      settled(() => hasSelector('main table tbody button')),
+      'the rows of the patient',
+    );
+    await dev.call(
+      'Emulation.setDeviceMetricsOverride',
+      { width: 390, height: 844, deviceScaleFactor: 1, mobile: false },
+      id,
+    );
+    await evalInPage(
+      "document.querySelector('[name=filterArticle]').add(new Option('Amoxicilina 500 mg / Ácido clavulánico 125 mg comprimidos recubiertos (práctica)', 'proof'))",
+    );
+    const width = await evalInPage('document.documentElement.scrollWidth');
+    if (width > 390)
+      throw new Error(`The queue stretches a narrow page to ${width}px`);
+    await dev.call('Emulation.clearDeviceMetricsOverride', {}, id);
+    // With more appointments than one page holds, the nearest still shows.
+    await evalInPage(`(() => {
+      const appointment = (id, startTime) => ({ id, startTime, status: 'CONFIRMED' });
+      const march = Array.from({ length: 20 }, (_, index) =>
+        appointment('march-' + index, '2027-03-' + String(20 - index).padStart(2, '0') + 'T14:00:00.000Z'));
+      window.__appointmentPages = [
+        { data: march, meta: { total: 22, page: 1, pageSize: 20 } },
+        { data: [appointment('next', '2027-01-05T14:00:00.000Z'), appointment('past', '2026-01-05T14:00:00.000Z')], meta: { total: 22, page: 2, pageSize: 20 } },
+      ];
+    })()`);
+    await until(
+      settled(() =>
+        hasSelector(`[aria-label="Despachar la receta ${toReject.number}"]`),
+      ),
+      'the prescription to reject',
+    );
+    await pressElement(`[aria-label="Despachar la receta ${toReject.number}"]`);
+    await seen('the prescription to reject open', 'Rechazar receta');
+    await seen(
+      'the nearest appointment of many',
+      '05-01-2027',
+      'Hay más citas futuras en la ficha del paciente.',
+    );
+    await evalInPage('window.__appointmentPages = null');
+    await click('Rechazar receta');
+    await click('Confirmar rechazo');
+    await seen('the reason asked for', 'Escribe el motivo del rechazo.');
+    await fill('closureReason', 'Receta sintética ilegible');
+    await click('Confirmar rechazo');
+    await seen(
+      'the prescription rejected',
+      'Receta rechazada.',
+      'Motivo: Receta sintética ilegible',
+    );
+
+    // Back on the sheet the rejection is seen, and the other one is cancelled:
+    // that frees what it held and works after the encounter is completed.
+    await clickLink('Ver ficha');
+    await seen(
+      'the deliveries and the rejection on the sheet',
+      'Rechazada',
+      'Motivo: Receta sintética ilegible',
+      'Paracetamol 500 mg (práctica): 30 unidades (entregadas: 5, sin stock reservado: 10)',
+    );
+    await click('Anular receta');
+    await click('Confirmar anulación');
+    await seen(
+      'the prescription cancelled',
+      'Anulada',
+      'Paracetamol 500 mg (práctica): 30 unidades',
     );
 
     // The health controls of this patient (born in 2000, so offered the adult

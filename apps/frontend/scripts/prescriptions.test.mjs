@@ -12,10 +12,7 @@ import {
   prescriptionItemLine,
   prescriptionStatusLabel,
   savePrescriptionFailureMessage,
-  deliveryEventId,
-  deliveryQuantity,
-  dispenseFailureMessage,
-  dispensingPath,
+  hasPendingDelivery,
   pendingQuantity,
 } from '../src/lib/prescriptions.ts';
 import { queryKeys } from '../src/lib/query-keys.ts';
@@ -182,59 +179,16 @@ test('says on each line what was already delivered', () => {
   assert.equal(line, 'Paracetamol: 10 unidades (entregadas: 4)');
 });
 
-test('accepts a quantity between 1 and what is pending', () => {
-  assert.deepEqual(deliveryQuantity(' 6 ', 6), { ok: true, quantity: 6 });
-  for (const text of ['', '0', '7', '1.5', '-1', 'dos'])
-    assert.deepEqual(deliveryQuantity(text, 6), {
-      ok: false,
-      error: 'La cantidad es un número entero de 1 a 6.',
-    });
-});
+test('a prescription is offered to dispatch while a line has units pending', () => {
+  const done = { quantity: 2, deliveredQuantity: 2 };
+  const open = { quantity: 2, deliveredQuantity: 1 };
+  const offered = (status, items, passive = false) =>
+    hasPendingDelivery({ status, items }, passive);
 
-test('explains why a delivery was refused', () => {
-  const refused = (code, status = 409) =>
-    dispenseFailureMessage(
-      new ApiError({ statusCode: status, code, message: 'x' }),
-    );
-
-  assert.match(refused('INSUFFICIENT_STOCK'), /No hay stock suficiente/);
-  assert.match(refused('STOCK_RESERVED'), /reservado para otras recetas/);
-  assert.match(refused('DISPENSING_EXCEEDS_PENDING'), /supera lo pendiente/);
-  assert.match(refused('PRESCRIPTION_NOT_ISSUED'), /ya no está emitida/);
-  assert.match(refused('DISPENSING_IN_PROGRESS'), /otra entrega en curso/);
-  assert.match(
-    refused('DISPENSING_SERVICE_UNAVAILABLE', 503),
-    /no está disponible/,
-  );
-  assert.match(
-    dispenseFailureMessage(new SubmissionUnconfirmedError()),
-    /No se pudo confirmar si la entrega/,
-  );
-  assert.equal(
-    dispenseFailureMessage(new Error()),
-    'No se pudo registrar la entrega. Inténtalo de nuevo.',
-  );
-});
-
-test('builds the dispensing path of an item', () => {
-  assert.equal(
-    dispensingPath('p 1', 'r', 'i'),
-    '/patients/p%201/prescriptions/r/items/i/dispensings',
-  );
-});
-
-test('repeats the event of a delivery that may already be recorded', () => {
-  let next = 0;
-  const sent = new Map();
-  const event = (quantity, pending) =>
-    deliveryEventId(sent, quantity, pending, () => `event-${++next}`);
-
-  assert.equal(event(5, 10), 'event-1');
-  assert.equal(event(6, 10), 'event-2');
-  // Edited back to 5 while nothing shows as delivered: the same delivery.
-  assert.equal(event(5, 10), 'event-1');
-  // The list now shows a delivery, so 5 more is a new one.
-  assert.equal(event(5, 5), 'event-3');
+  assert.equal(offered('ISSUED', [done, open]), true);
+  assert.equal(offered('ISSUED', [done]), false);
+  assert.equal(offered('ISSUED', [open], true), false);
+  assert.equal(offered('REJECTED', [open]), false);
 });
 
 test('names the depleted medications of a refused prescription', () => {
