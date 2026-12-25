@@ -2,6 +2,26 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { setTimeout: pause } = require('node:timers/promises');
 
+/** Where every batch of the fixtures lands: the default warehouse. */
+const WAREHOUSE = '00000000-0000-4000-8000-000000000001';
+
+/** A dispatch of these lines, each an item, its lot, its units and why short. */
+function dispatchRequest(prescriptionId, ...lines) {
+  return {
+    prescriptionId,
+    eventId: crypto.randomUUID(),
+    warehouseId: WAREHOUSE,
+    items: lines.map(([itemId, batchId, quantity, reason]) => ({
+      itemId,
+      lots: quantity ? [{ batchId, quantity }] : [],
+      ...(reason ? { reason } : {}),
+    })),
+  };
+}
+
+/** The database's own locks are what is proven: no Redis lock in front. */
+const unlocked = { withPrescriptionLock: (_id, work) => work() };
+
 function assertPrescriptionCollision(error) {
   // Resolve lazily: the guarded child binds the actual isolated module before this call.
   const { Prisma } = require('@prisma/client');
@@ -138,7 +158,7 @@ async function race(
     for (const [index, service] of services.entries()) {
       tasks.push(
         outcome(
-          Promise.resolve().then(() => service.dispenseItem(requests[index])),
+          Promise.resolve().then(() => service.dispatch(requests[index])),
         ),
       );
     }
@@ -205,10 +225,13 @@ async function fixture(db, name, stock, quantities) {
       },
     });
     requests.push({
-      prescriptionId: id,
+      ...dispatchRequest(id, [
+        id,
+        name,
+        4,
+        quantity > 4 ? 'PATIENT_REFUSES' : undefined,
+      ]),
       itemId: id,
-      quantity: 4,
-      eventId: crypto.randomUUID(),
     });
   }
   return requests;
@@ -250,10 +273,6 @@ async function verifyRace(
   const winner = results.findIndex((result) => result.status === 'fulfilled');
   const loser = 1 - winner;
   assert.match(results[loser].reason.message, rejection);
-  assert.deepEqual(results[winner].value, {
-    eventId: requests[winner].eventId,
-    allocations: [{ batchId: name, quantity: 4 }],
-  });
   const saved = await db.prescriptionDispensing.findMany({
     where: {
       prescriptionId: { in: requests.map((request) => request.prescriptionId) },
@@ -400,14 +419,7 @@ async function verifyIdempotency(db, context) {
     replay[0].prescriptionId,
     replay,
   );
-  for (const result of replayResults) {
-    assert.equal(result.status, 'fulfilled');
-    assert.deepEqual(result.value, {
-      eventId: replay[0].eventId,
-      allocations: [{ batchId: 'contention-replay', quantity: 4 }],
-    });
-  }
-  assert.deepEqual(replayResults[0].value, replayResults[1].value);
+  for (const result of replayResults) assert.equal(result.status, 'fulfilled');
   await assertCommittedPortion(
     db,
     replay,
@@ -446,10 +458,6 @@ async function verifyIdempotency(db, context) {
   const winner = results.findIndex(({ status }) => status === 'fulfilled');
   const error = results[1 - winner].reason;
   assertPrescriptionCollision(error);
-  assert.deepEqual(results[winner].value, {
-    eventId: collision[winner].eventId,
-    allocations: [{ batchId: 'contention-collision', quantity: 4 }],
-  });
   await assertCommittedPortion(
     db,
     collision,
@@ -460,6 +468,9 @@ async function verifyIdempotency(db, context) {
 }
 
 module.exports = {
+  WAREHOUSE,
+  dispatchRequest,
+  unlocked,
   observedWaiters,
   verifyContention,
   assertPrescriptionCollision,

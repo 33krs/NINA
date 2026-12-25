@@ -3,7 +3,11 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const Module = require('node:module');
-const { verifyContention } = require('./verify-pharmacy-contention.cjs');
+const {
+  dispatchRequest,
+  unlocked,
+  verifyContention,
+} = require('./verify-pharmacy-contention.cjs');
 const {
   dockerArgs,
   ownedContainerId,
@@ -91,6 +95,7 @@ async function databaseSnapshot(db) {
     'items', (SELECT jsonb_agg(t ORDER BY "id") FROM "PrescriptionItem" t),
     'events', (SELECT jsonb_agg(t ORDER BY "id") FROM "PrescriptionDispensing" t),
     'allocations', (SELECT jsonb_agg(t ORDER BY "id") FROM "PrescriptionDispensingAllocation" t),
+    'shortages', (SELECT jsonb_agg(t ORDER BY "dispensingId", "prescriptionItemId") FROM "PrescriptionDispensingShortage" t),
     'outbox', (SELECT jsonb_agg(t ORDER BY "id") FROM "PrescriptionDispensedOutbox" t)
   ) AS snapshot`;
   return rows[0].snapshot;
@@ -103,23 +108,17 @@ async function verifyReplayAndRollback(db, service, completed) {
   assert.equal(outbox.prescriptionId, completed.request.prescriptionId);
   assert.equal(outbox.publishedAt, null);
   const replaySnapshot = await databaseSnapshot(db);
-  assert.deepEqual(
-    await service.dispenseItem(completed.request),
-    completed.result,
-  );
+  await service.dispatch(completed.request);
   assertUnchanged(replaySnapshot, await databaseSnapshot(db));
-  for (const [change, message] of [
-    [{ quantity: 1 }, /Event ID does not match requested delivery/],
-    [{ quantity: 3 }, /Event ID does not match requested delivery/],
-    [{ itemId: 'first' }, /Event ID does not match requested delivery/],
-    [
-      { prescriptionId: 'expired', itemId: 'expired' },
-      /Event ID belongs to another prescription/,
-    ],
+  for (const change of [
+    { items: dispatchRequest('', ['second', 'available', 1]).items },
+    { items: dispatchRequest('', ['second', 'available', 3]).items },
+    { items: dispatchRequest('', ['first', 'available', 2]).items },
+    { prescriptionId: 'expired' },
   ]) {
     await assert.rejects(
-      service.dispenseItem({ ...completed.request, ...change }),
-      message,
+      service.dispatch({ ...completed.request, ...change }),
+      /Event ID does not match requested delivery/,
     );
     assertUnchanged(replaySnapshot, await databaseSnapshot(db));
   }
@@ -150,12 +149,7 @@ async function verifyReplayAndRollback(db, service, completed) {
       },
     },
   });
-  const request = {
-    prescriptionId: 'rollback',
-    itemId: 'rollback-item',
-    quantity: 2,
-    eventId: crypto.randomUUID(),
-  };
+  const request = dispatchRequest('rollback', ['rollback-item', 'rollback', 2]);
   const beforeFailure = await databaseSnapshot(db);
   try {
     // DDL injects a failure only; the actual service owns every dispensing write.
@@ -175,7 +169,7 @@ async function verifyReplayAndRollback(db, service, completed) {
     await db.$executeRawUnsafe(`CREATE TRIGGER pharmacy_proof_allocation_failure
       BEFORE INSERT ON "PrescriptionDispensingAllocation"
       FOR EACH ROW EXECUTE FUNCTION pharmacy_proof_allocation_failure()`);
-    await assert.rejects(service.dispenseItem(request), (error) => {
+    await assert.rejects(service.dispatch(request), (error) => {
       assert.ok(error instanceof Error);
       assert.match(error.message, /\bPHARMACY_PROOF_ROLLBACK_STOCK_VISIBLE\b/);
       assert.doesNotMatch(error.message, /PHARMACY_PROOF_WRONG_STOCK_STATE/);
@@ -213,7 +207,7 @@ async function verifyReplayAndRollback(db, service, completed) {
       BEFORE INSERT ON "PrescriptionDispensedOutbox"
       FOR EACH ROW EXECUTE FUNCTION pharmacy_proof_outbox_failure()`);
     await assert.rejects(
-      service.dispenseItem(request),
+      service.dispatch(request),
       /PHARMACY_PROOF_OUTBOX_FAILURE/,
     );
     assertUnchanged(beforeFailure, await databaseSnapshot(db));
@@ -225,11 +219,7 @@ async function verifyReplayAndRollback(db, service, completed) {
       'DROP FUNCTION IF EXISTS pharmacy_proof_outbox_failure()',
     );
   }
-  const result = await service.dispenseItem(request);
-  assert.deepEqual(result, {
-    eventId: request.eventId,
-    allocations: [{ batchId: 'rollback', quantity: 2 }],
-  });
+  await service.dispatch(request);
   assert.equal(
     (await db.batch.findUniqueOrThrow({ where: { id: 'rollback' } })).stock,
     2,
@@ -245,7 +235,7 @@ async function verifyReplayAndRollback(db, service, completed) {
   });
   assert.equal(saved.prescriptionId, request.prescriptionId);
   assert.equal(saved.allocations.length, 1);
-  assert.equal(saved.allocations[0].prescriptionItemId, request.itemId);
+  assert.equal(saved.allocations[0].prescriptionItemId, 'rollback-item');
   assert.equal(saved.allocations[0].batchId, 'rollback');
   assert.equal(saved.allocations[0].quantity, 2);
   assert.equal(await db.prescriptionDispensing.count(), 4);
@@ -398,7 +388,7 @@ function bindRuntime({ clientPath }) {
   const apiRoot = path.resolve(__dirname, '..');
   const servicePath = path.join(
     apiRoot,
-    'dist/modules/pharmacy/pharmacy-dispensing.service.js',
+    'dist/modules/pharmacy/pharmacy-dispatch.service.js',
   );
   const prismaPath = path.join(apiRoot, 'dist/prisma/prisma.service.js');
   const entries = [servicePath, prismaPath].map((file) =>
@@ -420,10 +410,10 @@ function bindRuntime({ clientPath }) {
   binding.loaded = true;
   binding.exports = isolated;
   require.cache[entries[0]] = binding;
-  const { PharmacyDispensingService } = require(servicePath);
+  const { PharmacyDispatchService } = require(servicePath);
   const { PrismaService } = require(prismaPath);
   assert.equal(Object.getPrototypeOf(PrismaService), isolated.PrismaClient);
-  return { PrismaClient: isolated.PrismaClient, PharmacyDispensingService };
+  return { PrismaClient: isolated.PrismaClient, PharmacyDispatchService };
 }
 
 async function main(
@@ -432,7 +422,8 @@ async function main(
   bind = bindRuntime,
 ) {
   const config = await ownedConfig(env, inspect);
-  const { PrismaClient, PharmacyDispensingService } = bind(config);
+  const { PrismaClient, PharmacyDispatchService } = bind(config);
+  const dispatcher = (client) => new PharmacyDispatchService(client, unlocked);
   const clients = [];
   try {
     for (let index = 0; index < 2; index++) {
@@ -497,24 +488,36 @@ async function main(
         },
       },
     });
-    const service = new PharmacyDispensingService(writer);
+    const service = dispatcher(writer);
+    const reason = 'PATIENT_REFUSES';
     let completed;
-    for (const [itemId, quantity, stock, status, count, delivered] of [
-      ['first', 2, 6, 'ISSUED', 1, 2],
-      ['first', 1, 5, 'ISSUED', 2, 3],
-      ['second', 2, 3, 'DISPENSED', 3, 5],
+    for (const [lines, stock, status, count, delivered] of [
+      [
+        [
+          ['first', 'available', 2, reason],
+          ['second', 'available', 0, reason],
+        ],
+        6,
+        'ISSUED',
+        1,
+        2,
+      ],
+      [
+        [
+          ['first', 'available', 1],
+          ['second', 'available', 0, reason],
+        ],
+        5,
+        'ISSUED',
+        2,
+        3,
+      ],
+      [[['second', 'available', 2]], 3, 'DISPENSED', 3, 5],
     ]) {
-      const request = {
-        prescriptionId: 'partial',
-        itemId,
-        quantity,
-        eventId: crypto.randomUUID(),
-      };
-      const result = await service.dispenseItem(request);
-      completed = { request, result };
-      assert.deepEqual(result.allocations, [
-        { batchId: 'available', quantity },
-      ]);
+      const request = dispatchRequest('partial', ...lines);
+      await service.dispatch(request);
+      completed = { request };
+      const [itemId, , quantity] = lines.find((line) => line[2] > 0);
       assert.equal(
         (await db.batch.findUniqueOrThrow({ where: { id: 'available' } }))
           .stock,
@@ -522,7 +525,9 @@ async function main(
       );
       const saved = await db.prescription.findUniqueOrThrow({
         where: { id: 'partial' },
-        include: { dispensings: { include: { allocations: true } } },
+        include: {
+          dispensings: { include: { allocations: true, shortages: true } },
+        },
       });
       assert.equal(saved.status, status);
       assert.equal(
@@ -539,22 +544,21 @@ async function main(
         delivered,
       );
       const event = saved.dispensings.find(
-        (event) => event.id === result.eventId,
+        (event) => event.id === request.eventId,
       );
       assert.ok(event);
       assert.equal(event.allocations.length, 1);
       assert.equal(event.allocations[0].prescriptionItemId, itemId);
       assert.equal(event.allocations[0].batchId, 'available');
       assert.equal(event.allocations[0].quantity, quantity);
+      assert.equal(
+        event.shortages.length,
+        lines.filter((line) => line[3]).length,
+      );
     }
     await assert.rejects(
-      service.dispenseItem({
-        prescriptionId: 'expired',
-        itemId: 'expired',
-        quantity: 1,
-        eventId: crypto.randomUUID(),
-      }),
-      /Insufficient stock/,
+      service.dispatch(dispatchRequest('expired', ['expired', 'expired', 1])),
+      /does not offer this lot/,
     );
     assert.equal(
       (await db.batch.findUniqueOrThrow({ where: { id: 'expired' } })).stock,
@@ -586,7 +590,7 @@ async function main(
       blocker,
       monitor,
       writers,
-      services: writers.map((client) => new PharmacyDispensingService(client)),
+      services: writers.map(dispatcher),
     });
   } finally {
     const disconnected = await Promise.allSettled(
