@@ -1,7 +1,11 @@
 import { instantAt } from './agenda.ts';
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
 import { searchableDay, submissionOutcome } from './movements.ts';
-import { patientDetailPath, patientIdFromSearch } from './patient-record.ts';
+import {
+  formatDay,
+  patientDetailPath,
+  patientIdFromSearch,
+} from './patient-record.ts';
 import { isPassiveRefusal, PASSIVE_REFUSAL_MESSAGE } from './patient-status.ts';
 import type { Prescription, PrescriptionState } from './prescriptions.ts';
 
@@ -266,6 +270,15 @@ export const typedUnits = (
 
 export const unitsText = (count: number) =>
   `${count} ${count === 1 ? 'unidad' : 'unidades'}`;
+
+/** A lot as it is written, with the day it expires. */
+export const lotText = ({
+  lotNumber,
+  expirationDate,
+}: {
+  lotNumber: string;
+  expirationDate: string;
+}) => `Lote ${lotNumber} · vence ${formatDay(expirationDate)}`;
 
 /** A day and time as a datetime field writes them. */
 const WRITTEN_TIME = /^([12]\d{3}-\d{2}-\d{2})T(\d{2}):(\d{2})$/;

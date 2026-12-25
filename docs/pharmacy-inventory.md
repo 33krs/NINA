@@ -160,11 +160,12 @@ Listed are the active articles, with or without stock, and an inactive one while
 
 ## Screens
 
-The "Farmacia" page (`/app/pharmacy`) has four views, chosen in the query (`?view=`) because the API serves only listed pages. Every clinical role can open them.
+The "Farmacia" page (`/app/pharmacy`) has five views, chosen in the query (`?view=`) because the API serves only listed pages. Every clinical role can open them.
 
 | View               | Address                         | Does                                                                                                                                                                                                                                                   |
 | ------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Stock              | `/app/pharmacy`                 | The depleted medications, and the stock of every article by warehouse and lot, with a search by name or code. Marks the articles that are `Crítico` or `Bajo el mínimo`, and can show only those                                                       |
+| Despacho           | `/app/pharmacy?view=dispatch`   | The queue of prescriptions and the dispatch of one (`docs/prescriptions.md`)                                                                                                                                                                           |
 | Recepciones        | `/app/pharmacy?view=receptions` | Lists and opens receptions, and registers one: general data, article lines, then a summary to confirm                                                                                                                                                  |
 | Movimientos        | `/app/pharmacy?view=movements`  | Lists the lots that expired or expire within 90 days, and the movements with their filters and detail, and records one: general data, lots of the origin warehouse, then a summary to confirm. `ADMIN` and `INSTRUCTOR` also annul one from its detail |
 | Catálogo y bodegas | `/app/pharmacy?view=catalog`    | Lists articles and warehouses. `ADMIN` and `INSTRUCTOR` also create, edit and deactivate them, and set the stock levels of an article; a `STUDENT` only reads                                                                                          |

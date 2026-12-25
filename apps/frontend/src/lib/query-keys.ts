@@ -75,6 +75,13 @@ export const queryKeys = {
       list: (path: string) => ['pharmacy', 'movements', 'list', path] as const,
       detail: (id: string) => ['pharmacy', 'movements', 'detail', id] as const,
     },
+    dispatch: {
+      /** The queue and each prescription opened from it. */
+      all: ['pharmacy', 'dispatch'] as const,
+      queue: (path: string) => ['pharmacy', 'dispatch', 'queue', path] as const,
+      detail: (id: string) => ['pharmacy', 'dispatch', 'detail', id] as const,
+      options: (id: string) => ['pharmacy', 'dispatch', 'options', id] as const,
+    },
     warehouses: () => ['pharmacy', 'warehouses'] as const,
     articles: () => ['pharmacy', 'articles'] as const,
   },

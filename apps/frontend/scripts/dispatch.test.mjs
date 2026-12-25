@@ -17,6 +17,7 @@ import {
   emptyDispatchDraft,
   emptyQueueFilters,
   ignoredQueueFilters,
+  lotText,
   prescriptionIdFromSearch,
   prescriptionStateLabel,
   queueIdentification,
@@ -384,5 +385,15 @@ test('only the appointments still to come are shown, the next one first', () => 
   assert.deepEqual(
     shown.map(({ id }) => id),
     ['soon', 'late'],
+  );
+});
+
+test('a lot is written with the day it expires, whatever the time it carries', () => {
+  assert.equal(
+    lotText({
+      lotNumber: 'A-1',
+      expirationDate: '2099-01-01T00:00:00.000Z',
+    }),
+    'Lote A-1 · vence 01-01-2099',
   );
 });
