@@ -1,6 +1,6 @@
 # Prescriptions
 
-A clinician prescribes medications from an open encounter of a simulated patient. These are the first steps of the pharmacy rules (`RAYEN_AUTONOMOUS_PLAN.md`, phase F).
+A clinician prescribes medications from an open encounter of a simulated patient, and pharmacy registers the ones written on paper. These are the first steps of the pharmacy rules (`RAYEN_AUTONOMOUS_PLAN.md`, phase F).
 
 ## Endpoints
 
@@ -12,6 +12,7 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work 
 | `GET /medications/depleted`                                          | The depleted medications (see Stock), by name: the logistic alert.                                                                                                                                                             |
 | `GET /patients/:patientId/prescriptions?page=`                       | The prescriptions of the patient, newest first, 20 a page, each with its items.                                                                                                                                                |
 | `POST /patients/:patientId/prescriptions`                            | Creates an `ISSUED` prescription, records who wrote it and reserves stock.                                                                                                                                                     |
+| `POST /patients/:patientId/prescriptions/paper`                      | Registers one written on paper (see Paper prescriptions) and reserves stock like the one above.                                                                                                                                |
 | `POST /patients/:patientId/prescriptions/:prescriptionId/cancel`     | Cancels an `ISSUED` prescription and frees its reservation. Body `{}`.                                                                                                                                                         |
 | `POST /patients/:patientId/prescriptions/:prescriptionId/dispatches` | Delivers what is due of the prescription (see Dispatching) and answers it with its deliveries.                                                                                                                                 |
 
@@ -38,18 +39,19 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work 
 
 `type` and `validUntil` are optional (see Type and validity). Each item takes a `posology` (see Posology) or a `quantity`; both only with `TIMES`.
 
-| Refusal                                                                                                                                                            | Answer                        |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
-| No items, more than 10, an unknown medication, a supply or deactivated one, a medication twice, a quantity that is not a whole number from 1 to 1000               | 400 `VALIDATION_FAILED`       |
-| The patient has no encounter with that id                                                                                                                          | 404 `ENCOUNTER_NOT_FOUND`     |
-| The encounter is completed                                                                                                                                         | 409 `ENCOUNTER_COMPLETED`     |
-| Cancelling a prescription the patient does not have                                                                                                                | 404 `PRESCRIPTION_NOT_FOUND`  |
-| Cancelling one that is not issued                                                                                                                                  | 409 `PRESCRIPTION_NOT_ISSUED` |
-| A medication of the prescription is depleted (see Stock)                                                                                                           | 409 `MEDICATION_DEPLETED`     |
-| An unknown type, a `validUntil` that is not a day from today to 365 days ahead, or a `null`                                                                        | 400 `VALIDATION_FAILED`       |
-| An item with neither `quantity` nor `posology`, or with both and not `TIMES`, a posology out of its limits or over 1000 units, or blank or too long `instructions` | 400 `VALIDATION_FAILED`       |
-| Cancelling an expired prescription                                                                                                                                 | 409 `PRESCRIPTION_EXPIRED`    |
-| The patient is passive                                                                                                                                             | 409 `PATIENT_PASSIVE`         |
+| Refusal                                                                                                                                                                                | Answer                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| No items, more than 10, an unknown medication, a supply or deactivated one, a medication twice, a quantity that is not a whole number from 1 to 1000                                   | 400 `VALIDATION_FAILED`       |
+| The patient has no encounter with that id                                                                                                                                              | 404 `ENCOUNTER_NOT_FOUND`     |
+| The encounter is completed                                                                                                                                                             | 409 `ENCOUNTER_COMPLETED`     |
+| Cancelling a prescription the patient does not have                                                                                                                                    | 404 `PRESCRIPTION_NOT_FOUND`  |
+| Cancelling one that is not issued                                                                                                                                                      | 409 `PRESCRIPTION_NOT_ISSUED` |
+| A medication of the prescription is depleted (see Stock)                                                                                                                               | 409 `MEDICATION_DEPLETED`     |
+| An unknown type, a `validUntil` that is not a day from today to 365 days ahead, or a `null`                                                                                            | 400 `VALIDATION_FAILED`       |
+| On a paper prescription: a `date` outside its limits, no diagnosis of the catalog, both or neither of `encounterId` and `origin`, or a `validUntil` past or over 365 days after `date` | 400 `VALIDATION_FAILED`       |
+| An item with neither `quantity` nor `posology`, or with both and not `TIMES`, a posology out of its limits or over 1000 units, or blank or too long `instructions`                     | 400 `VALIDATION_FAILED`       |
+| Cancelling an expired prescription                                                                                                                                                     | 409 `PRESCRIPTION_EXPIRED`    |
+| The patient is passive                                                                                                                                                                 | 409 `PATIENT_PASSIVE`         |
 
 The limits of 10 items and 1000 units are assumptions of this simulation.
 
@@ -89,6 +91,25 @@ A prescription has a `type`, one of RAYEN's, and a `validUntil`: the last day, o
 A request that names no type gets `MORBIDITY`. Whoever prescribes may choose another `validUntil`, from today to 365 days ahead. The manual gives no number of days: the defaults and the limit are assumptions. A prescription written before types (the seed's, for instance) has `type` and `validUntil` null and never expires.
 
 The day after `validUntil` an issued prescription is expired ("Caducada"). That is worked out when it is read, so no job runs. It is not dispensed, cancelled, closed or rejected, what it held reserved is free again, and what was delivered stays delivered.
+
+## Paper prescriptions
+
+Pharmacy types a prescription written on paper (RAYEN's "Registro de Receta Emitida en Papel"). The body takes `type`, `validUntil` and `items` as above, and:
+
+| Field           | Takes                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------- |
+| `date`          | The day written on it (`YYYY-MM-DD`), from 365 days ago to today; today when left out |
+| `diagnosisCode` | Required: a CIE-10 code of `GET /diagnoses`                                           |
+| `encounterId`   | An encounter of the patient, in any state                                             |
+| `origin`        | When there is no encounter, where it comes from, up to 200 characters                 |
+
+Exactly one of `encounterId` and `origin` is sent. The validity counts from `date`: by default that of the type, and at most 365 days after it. Its last day cannot be past, so a paper older than the validity of its type needs a later `validUntil` or is refused.
+
+The prescription's `date` is the day on the paper, and `paperRegisteredAt` when it was typed (`null` on one written in an encounter). It is served with `diagnosis` (`code` and `name`) and `origin`, both `null` on one written in an encounter. Everything else follows the rules of any prescription: stock, deliveries, the queue and its endings.
+
+`GET /prescriptions/:id` also answers `encounter`: its `id`, `date` and principal `diagnosis`, or `null`. It is what a copy starts from.
+
+The manual asks a diagnosis for each article; one per prescription, the limits of the date and the 200 characters are assumptions.
 
 ## Periodic delivery
 

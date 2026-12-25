@@ -27,6 +27,7 @@ export const MAX_ITEM_QUANTITY = 1000;
 /** For the dose, and for the numbers of "cada" and "por". */
 export const MAX_POSOLOGY_NUMBER = 1000;
 export const MAX_INSTRUCTIONS = 500;
+export const MAX_ORIGIN = 200;
 
 /** An absent field is skipped, an explicit null is validated and refused. */
 const given = (_dto: unknown, value: unknown) => value !== undefined;
@@ -95,10 +96,8 @@ export class PrescriptionItemDto {
   instructions?: string;
 }
 
-export class CreatePrescriptionDto {
-  @IsUUID()
-  encounterId!: string;
-
+/** What a new prescription says, however it was written. */
+export class PrescriptionContentDto {
   /** One that names none is for morbidity. */
   @ValidateIf(given)
   @IsIn(Object.values(PrescriptionType))
@@ -121,4 +120,31 @@ export class CreatePrescriptionDto {
   @ValidateNested({ each: true })
   @Type(() => PrescriptionItemDto)
   items!: PrescriptionItemDto[];
+}
+
+export class CreatePrescriptionDto extends PrescriptionContentDto {
+  @IsUUID()
+  encounterId!: string;
+}
+
+/** One pharmacy types from paper: an encounter or an origin, never both. */
+export class CreatePaperPrescriptionDto extends PrescriptionContentDto {
+  /** The day written on it; today when left out. */
+  @ValidateIf(given)
+  @IsCalendarDay()
+  date?: string;
+
+  @IsString()
+  diagnosisCode!: string;
+
+  @ValidateIf(given)
+  @IsUUID()
+  encounterId?: string;
+
+  @ValidateIf(given)
+  @Transform(trimmed)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(MAX_ORIGIN)
+  origin?: string;
 }

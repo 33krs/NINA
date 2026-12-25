@@ -16,6 +16,7 @@ import { addDays, chileDay, chileDayStart } from '../../common/calendar-day';
 import { paginated } from '../../common/paginated';
 import { lockActivePatient } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
+import { diagnosisByCode } from '../encounters/diagnosis-catalog';
 import {
   deliveryUnits,
   isPartlyReleased,
@@ -43,7 +44,9 @@ import {
 } from '../pharmacy/prescription-validity';
 import {
   MAX_ITEM_QUANTITY,
+  type CreatePaperPrescriptionDto,
   type CreatePrescriptionDto,
+  type PrescriptionContentDto,
   type PrescriptionItemDto,
 } from './create-prescription.dto';
 import { hasItsInterval, posologyTotal } from './posology';
@@ -51,6 +54,9 @@ import type { ListPrescriptionsQueryDto } from './list-prescriptions-query.dto';
 import { inState, prescriptionState } from './prescription-state';
 
 export const PRESCRIPTIONS_PAGE_SIZE = 20;
+
+/** How old the date of a prescription typed from paper may be. */
+export const MAX_PAPER_AGE_DAYS = 365;
 
 /** What can be prescribed: an active medication. A supply never is. */
 const PRESCRIBABLE = {
@@ -69,6 +75,20 @@ function refuse(field: string, message: string): never {
     details: [{ field, message }],
   });
 }
+
+const namedDiagnosis = (code: string | null | undefined) =>
+  code ? { code, name: diagnosisByCode(code)?.name ?? '' } : null;
+
+const encounterNotFound = () =>
+  new NotFoundException(
+    apiError(ApiErrorCode.ENCOUNTER_NOT_FOUND, 'Encounter not found'),
+  );
+
+/** What only the way a prescription was written knows about it. */
+type PrescriptionSource = Pick<
+  Prisma.PrescriptionUncheckedCreateInput,
+  'encounterId' | 'date' | 'diagnosisCode' | 'origin' | 'paperRegisteredAt'
+>;
 
 /** An item as it is stored: with the units it asks for. */
 function itemLine({ quantity, posology, ...item }: PrescriptionItemDto) {
@@ -105,6 +125,9 @@ const PRESCRIPTION_SELECT = {
   type: true,
   validUntil: true,
   nextDispatchDate: true,
+  paperRegisteredAt: true,
+  diagnosisCode: true,
+  origin: true,
   cancelledAt: true,
   cancelledById: true,
   closedAt: true,
@@ -157,7 +180,7 @@ type StoredPrescription = Prisma.PrescriptionGetPayload<{
  * and what it lacks reserved. An expired one holds nothing.
  */
 function toPrescription<T extends StoredPrescription>(
-  { items, ...prescription }: T,
+  { items, diagnosisCode, ...prescription }: T,
   now: Date,
 ) {
   const validUntil = dayOf(prescription.validUntil);
@@ -219,6 +242,8 @@ function toPrescription<T extends StoredPrescription>(
   });
   return {
     ...prescription,
+    // Only one typed from paper says its own.
+    diagnosis: namedDiagnosis(diagnosisCode),
     validUntil,
     // Only while a delivery is still to come.
     nextDispatchDate:
@@ -272,7 +297,8 @@ export async function findPrescription(
 }
 
 /**
- * The prescriptions of simulated patients, written from an open encounter.
+ * The prescriptions of simulated patients, written from an open encounter or
+ * typed from paper at pharmacy.
  * Writing one reserves the free stock it can and moves none: dispensing does
  * that (docs/prescriptions.md).
  */
@@ -329,17 +355,115 @@ export class PrescriptionsService {
 
   async prescribe(
     patientId: string,
-    { encounterId, items, ...chosen }: CreatePrescriptionDto,
+    { encounterId, ...content }: CreatePrescriptionDto,
     recordedById: string,
   ) {
     await this.requireSimulatedPatient(patientId);
     const now = new Date();
+    return this.write(
+      patientId,
+      content,
+      { now, writtenAt: now, recordedById },
+      async (tx) => {
+        // FOR SHARE holds the encounter row until this transaction ends, so it
+        // cannot become COMPLETED between this check and the insert.
+        const [encounter] = await tx.$queryRaw<{ status: EncounterStatus }[]>`
+          SELECT "status"::text AS "status" FROM "Encounter"
+          WHERE "id" = ${encounterId} AND "patientId" = ${patientId}
+          FOR SHARE`;
+        if (!encounter) throw encounterNotFound();
+        if (encounter.status === EncounterStatus.COMPLETED)
+          throw new ConflictException(
+            apiError(
+              ApiErrorCode.ENCOUNTER_COMPLETED,
+              'A completed encounter cannot receive new prescriptions',
+            ),
+          );
+        return { encounterId };
+      },
+    );
+  }
+
+  /** One typed from paper, which says its own date, diagnosis and origin. */
+  async registerFromPaper(
+    patientId: string,
+    {
+      date,
+      diagnosisCode,
+      encounterId,
+      origin,
+      ...content
+    }: CreatePaperPrescriptionDto,
+    recordedById: string,
+  ) {
+    await this.requireSimulatedPatient(patientId);
+    const now = new Date();
+    const today = chileDay(now);
+    const written = date ?? today;
+    if (
+      written > today ||
+      written < addDays(storedDay(today), -MAX_PAPER_AGE_DAYS)
+    )
+      refuse(
+        'date',
+        `date must be from ${MAX_PAPER_AGE_DAYS} days ago to today`,
+      );
+    if (!diagnosisByCode(diagnosisCode))
+      refuse(
+        'diagnosisCode',
+        'diagnosisCode must be a diagnosis of the catalog',
+      );
+    if ((encounterId === undefined) === (origin === undefined))
+      refuse(
+        'origin',
+        'a paper prescription names an encounterId or an origin, not both',
+      );
+    // One of today takes the time it is typed; an earlier one, its day.
+    const writtenAt = written === today ? now : chileDayStart(written);
+    return this.write(
+      patientId,
+      content,
+      { now, writtenAt, recordedById },
+      async (tx) => {
+        // Any state: the paper only says where it was written.
+        if (
+          encounterId !== undefined &&
+          !(await tx.encounter.count({
+            where: { id: encounterId, patientId },
+          }))
+        )
+          throw encounterNotFound();
+        return {
+          encounterId,
+          origin,
+          diagnosisCode,
+          date: writtenAt,
+          paperRegisteredAt: now,
+        };
+      },
+    );
+  }
+
+  /**
+   * The rules every new prescription follows. `source` runs in the transaction,
+   * once the patient is locked and before the stock is.
+   */
+  private async write(
+    patientId: string,
+    { items, ...chosen }: PrescriptionContentDto,
+    {
+      now,
+      writtenAt,
+      recordedById,
+    }: { now: Date; writtenAt: Date; recordedById: string },
+    source: (tx: Prisma.TransactionClient) => Promise<PrescriptionSource>,
+  ) {
     const type = chosen.type ?? PrescriptionType.MORBIDITY;
-    const validUntil = chosen.validUntil ?? defaultValidUntil(type, now);
-    if (validUntil < chileDay(now) || validUntil > latestValidUntil(now))
+    const validUntil = chosen.validUntil ?? defaultValidUntil(type, writtenAt);
+    if (validUntil < chileDay(now) || validUntil > latestValidUntil(writtenAt))
       refuse(
         'validUntil',
-        `validUntil must be from today to ${MAX_VALIDITY_DAYS} days ahead`,
+        `validUntil must be from today to ${MAX_VALIDITY_DAYS} days ${writtenAt === now ? 'ahead' : 'after its date'}`,
       );
     const lines = items.map(itemLine);
     // Medications are never deleted, and the foreign key would refuse one that
@@ -363,23 +487,7 @@ export class PrescriptionsService {
       async (tx) => {
         // First, so a passivation waits for this write or is seen by it.
         await lockActivePatient(tx, patientId);
-        // FOR SHARE holds the encounter row until this transaction ends, so it
-        // cannot become COMPLETED between this check and the insert.
-        const [encounter] = await tx.$queryRaw<{ status: EncounterStatus }[]>`
-        SELECT "status"::text AS "status" FROM "Encounter"
-        WHERE "id" = ${encounterId} AND "patientId" = ${patientId}
-        FOR SHARE`;
-        if (!encounter)
-          throw new NotFoundException(
-            apiError(ApiErrorCode.ENCOUNTER_NOT_FOUND, 'Encounter not found'),
-          );
-        if (encounter.status === EncounterStatus.COMPLETED)
-          throw new ConflictException(
-            apiError(
-              ApiErrorCode.ENCOUNTER_COMPLETED,
-              'A completed encounter cannot receive new prescriptions',
-            ),
-          );
+        const said = await source(tx);
         const { stock } = await lockMedicationStock(
           tx,
           items.map((item) => item.medicationId),
@@ -400,7 +508,7 @@ export class PrescriptionsService {
         return tx.prescription.create({
           data: {
             patientId,
-            encounterId,
+            ...said,
             recordedById,
             status: PrescriptionStatus.ISSUED,
             type,
@@ -608,7 +716,19 @@ export class PrescriptionsService {
       async (tx) => {
         const stored = await tx.prescription.findFirst({
           where: { id, patient: { isSimulated: true } },
-          select: QUEUED_SELECT,
+          select: {
+            ...QUEUED_SELECT,
+            encounter: {
+              select: {
+                id: true,
+                date: true,
+                diagnoses: {
+                  where: { isPrincipal: true },
+                  select: { code: true },
+                },
+              },
+            },
+          },
         });
         if (!stored)
           throw new NotFoundException(
@@ -617,8 +737,17 @@ export class PrescriptionsService {
               'Prescription not found',
             ),
           );
+        const { encounter, ...prescription } = stored;
         return {
-          ...toPrescription(stored, new Date()),
+          ...toPrescription(prescription, new Date()),
+          // What a copy of it starts from.
+          encounter: encounter
+            ? {
+                id: encounter.id,
+                date: encounter.date,
+                diagnosis: namedDiagnosis(encounter.diagnoses[0]?.code),
+              }
+            : null,
           dispatches: await dispatchesOf(tx, id),
         };
       },
