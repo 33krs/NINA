@@ -1,4 +1,5 @@
 import { addDays, chileDay } from './agenda.ts';
+import type { Diagnosis } from './diagnoses.ts';
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
 import { formatDay, patientDetailPath } from './patient-record.ts';
 import { isPassiveRefusal, PASSIVE_REFUSAL_MESSAGE } from './patient-status.ts';
@@ -198,6 +199,12 @@ export interface Prescription {
   patientId: string;
   encounterId: string | null;
   date: string;
+  /** When pharmacy typed it from paper; null on one written in an encounter. */
+  paperRegisteredAt: string | null;
+  /** Its own, only on one typed from paper. */
+  diagnosis: Diagnosis | null;
+  /** Where one typed from paper comes from, when no encounter says so. */
+  origin: string | null;
   status: PrescriptionStatus;
   items: {
     id: string;
@@ -466,6 +473,21 @@ export function prescriptionInput(
     return fail(
       `La vigencia va desde hoy hasta ${MAX_VALIDITY_DAYS} días más.`,
     );
+  const said = prescriptionItems(lines);
+  if (!said.ok) return said;
+  return {
+    ok: true,
+    input: { encounterId, type, validUntil, items: said.items },
+  };
+}
+
+/** The items to send, or the first thing to correct in a line. */
+export function prescriptionItems(
+  lines: readonly PrescriptionLine[],
+):
+  | { ok: true; items: PrescriptionInput['items'] }
+  | { ok: false; error: string } {
+  const fail = (error: string) => ({ ok: false as const, error });
   const items: PrescriptionInput['items'] = [];
   for (const [index, line] of lines.entries()) {
     const position = `Medicamento ${index + 1}`;
@@ -494,10 +516,7 @@ export function prescriptionInput(
       ...(instructions ? { instructions } : {}),
     });
   }
-  return {
-    ok: true,
-    input: { encounterId, type, validUntil, items },
-  };
+  return { ok: true, items };
 }
 
 /** What to tell the user when prescribing fails. */

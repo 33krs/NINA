@@ -11,7 +11,8 @@ import {
   queueIdentification,
   type PrescriptionDetail,
 } from '@/lib/dispatch';
-import { formatDateTime, patientSheetHref } from '@/lib/patient-record';
+import { paperLines, prescriptionDate } from '@/lib/paper-prescription';
+import { patientSheetHref } from '@/lib/patient-record';
 import { PASSIVE_REFUSAL_MESSAGE, canRecordFor } from '@/lib/patient-status';
 import {
   deliveryLine,
@@ -41,6 +42,7 @@ export function DispatchDetail({
   refused,
   onRefused,
   onClose,
+  onCopy,
 }: Readonly<{
   id: string;
   sent: RefObject<Map<string, string>>;
@@ -49,6 +51,7 @@ export function DispatchDetail({
   refused: Refusal | undefined;
   onRefused: (refusal?: Refusal) => void;
   onClose: () => void;
+  onCopy: (prescription: PrescriptionDetail) => void;
 }>) {
   const [done, setDone] = useState('');
   const detail = useQuery({
@@ -94,7 +97,7 @@ export function DispatchDetail({
     <article className="flex flex-col gap-3">
       {back}
       <h3 className="font-semibold">
-        Receta N.º {prescription.number} · {formatDateTime(prescription.date)} ·{' '}
+        Receta N.º {prescription.number} · {prescriptionDate(prescription)} ·{' '}
         {prescriptionStateLabel(prescription.state)}
       </h3>
       <p>
@@ -105,6 +108,11 @@ export function DispatchDetail({
         </a>
       </p>
       {typeLine && <p>{typeLine}</p>}
+      {paperLines(prescription).map((line) => (
+        <p key={line} className="[overflow-wrap:anywhere]">
+          {line}
+        </p>
+      ))}
       {nextLine && <p>{nextLine}</p>}
       {passive && (
         <p role="alert" className="text-red-700">
@@ -149,6 +157,16 @@ export function DispatchDetail({
           ))}
         </tbody>
       </table>
+      {/* A passive patient's record is frozen. */}
+      {!passive && (
+        <button
+          type="button"
+          onClick={() => onCopy(prescription)}
+          className="self-start rounded border px-3 py-1"
+        >
+          Copiar receta
+        </button>
+      )}
       {done && <p role="status">{done}</p>}
       {detail.isError && (
         <LoadError

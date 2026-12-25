@@ -1,7 +1,10 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/query-keys';
 
-/** Reads again what a dispatch, a closure or a rejection changes. */
+/**
+ * Reads again what a dispatch, a closure, a rejection or a registration
+ * changes.
+ */
 export const refreshDispatched = (
   queryClient: QueryClient,
   patientId: string,

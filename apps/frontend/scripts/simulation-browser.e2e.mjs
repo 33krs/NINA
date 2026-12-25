@@ -1737,6 +1737,119 @@ try {
       'Paracetamol 500 mg (práctica): 60 unidades',
     );
 
+    // Pharmacy registers a prescription written on paper, with a text for
+    // where it comes from, and copies it into one of an encounter.
+    browserStage = 'paper-prescription';
+    const sheetUrl = await evalInPage('window.location.href');
+    await dev.call(
+      'Page.navigate',
+      { url: `${origin}/app/pharmacy?view=dispatch` },
+      id,
+    );
+    await until(
+      settled(() => hasSelector('[name=filterState]')),
+      'the pharmacy queue for a paper prescription',
+    );
+    await click('Registrar receta en papel');
+    await until(
+      settled(() => hasSelector('[name=filterPatient]')),
+      'the patient search of the registration',
+    );
+    await fill('filterPatient', 'Synthetic');
+    await click('Buscar paciente');
+    await until(settled(chooseFound), 'the patient of the paper prescription');
+    await until(
+      settled(() => hasSelector('[name=medication-0]')),
+      'the paper prescription form',
+    );
+    await click('Registrar receta');
+    await seen('the missing diagnosis said', 'Elige el diagnóstico.');
+    await fill('diagnosisSearch', 'J00');
+    await click('Buscar diagnóstico');
+    const cold = 'J00 · Rinofaringitis aguda (resfriado común)';
+    await until(
+      settled(() => hasSelector(`[aria-label="Elegir ${cold}"]`)),
+      'the diagnosis found',
+    );
+    await pressElement(`[aria-label="Elegir ${cold}"]`);
+    await evalInPage(
+      "document.querySelectorAll('[name=has-encounter]')[1].click()",
+    );
+    await until(
+      settled(() => hasSelector('[name=origin]')),
+      'the field of the origin',
+    );
+    await fill('origin', 'Hospital sintético');
+    // The validity counts from the date on the paper.
+    const santiagoToday = await evalInPage(
+      "new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date())",
+    );
+    const daysAway = (days) =>
+      new Date(Date.parse(`${santiagoToday}T00:00:00Z`) + days * 864e5)
+        .toISOString()
+        .slice(0, 10);
+    await fill('paper-date', daysAway(-5));
+    await until(
+      settled(
+        async () =>
+          (await attribute('[name=valid-until]', 'value')) === daysAway(25),
+      ),
+      'the validity counted from the date on the paper',
+    );
+    await fill('medication-0', medicationId);
+    await fill('dose-0', '1');
+    await fill('every-0', '1');
+    await fill('everyUnit-0', 'DAY');
+    await fill('duration-0', '3');
+    await click('Registrar receta');
+    const onPaper = [
+      'Receta en papel, registrada el',
+      `Diagnóstico: ${cold}`,
+      '1 cada 1 día por 3 días',
+    ];
+    await seen(
+      'the paper prescription registered and open',
+      'registrada.',
+      'Origen: Hospital sintético',
+      daysAway(-5).split('-').reverse().join('-'),
+      ...onPaper,
+    );
+    await click('Copiar receta');
+    await seen(
+      'the copy already filled',
+      'Copia de la receta N.º',
+      `Elegido: ${cold}`,
+    );
+    const copied = await evalInPage(
+      `['origin', 'paper-date', 'medication-0', 'dose-0', 'duration-0'].map((name) => document.querySelector('[name=' + name + ']')?.value).join('|')`,
+    );
+    const expected = `Hospital sintético|${santiagoToday}|${medicationId}|1|3`;
+    if (copied !== expected)
+      throw new Error(`The copy should read ${expected}: ${copied}`);
+    await evalInPage(
+      "document.querySelectorAll('[name=has-encounter]')[0].click()",
+    );
+    const encounterOf = () =>
+      evalInPage(
+        "document.querySelector('[name=paper-encounter]')?.options[1]?.value ?? ''",
+      );
+    await until(
+      settled(async () => Boolean(await encounterOf())),
+      'the encounters offered',
+    );
+    await fill('paper-encounter', await encounterOf());
+    const copyWidth = await atWidth(
+      375,
+      'document.documentElement.scrollWidth',
+    );
+    if (copyWidth > 375)
+      throw new Error(`The copy stretches a narrow page to ${copyWidth}px`);
+    await click('Registrar receta');
+    await seen('the copy registered and open', 'registrada.', ...onPaper);
+    if (await text('Origen: Hospital sintético'))
+      throw new Error('The copy of an encounter kept the origin text');
+    await dev.call('Page.navigate', { url: sheetUrl }, id);
+
     // The health controls of this patient (born in 2000, so offered the adult
     // practice control), against the real API: a form that refuses what the
     // API would refuse before sending anything, two records saved, the API

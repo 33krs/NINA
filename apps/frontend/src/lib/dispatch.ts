@@ -1,4 +1,5 @@
 import { instantAt } from './agenda.ts';
+import type { Diagnosis } from './diagnoses.ts';
 import {
   ApiError,
   SubmissionUnconfirmedError,
@@ -54,6 +55,12 @@ export interface Dispatch {
 
 export interface PrescriptionDetail extends QueuedPrescription {
   dispatches: Dispatch[];
+  /** The encounter it names, with its principal diagnosis. */
+  encounter: {
+    id: string;
+    date: string;
+    diagnosis: Diagnosis | null;
+  } | null;
 }
 
 export interface OptionLot {

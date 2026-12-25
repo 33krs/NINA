@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'next/navigation';
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, useState } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
   PRESCRIPTION_STATES,
@@ -12,17 +12,12 @@ import {
   prescriptionStateLabel,
   queueIdentification,
   queuePath,
+  type PrescriptionDetail,
   type QueueFilters,
   type QueuedPrescription,
 } from '@/lib/dispatch';
-import { formatDateTime } from '@/lib/patient-record';
-import {
-  pageSummary,
-  patientIdentification,
-  patientListParams,
-  patientsPath,
-  type Patient,
-} from '@/lib/patients';
+import { prescriptionDate } from '@/lib/paper-prescription';
+import { pageSummary } from '@/lib/patients';
 import { ARTICLES_PATH, type Article } from '@/lib/pharmacy';
 import {
   isOpenPrescription,
@@ -35,6 +30,8 @@ import { useKeptPage } from '../patients/use-kept-page';
 import { DispatchDetail, type Refusal } from './dispatch-detail';
 import type { ReviewedDispatch } from './dispatch-form';
 import { LoadError } from './load-error';
+import { PaperRegistration } from './paper-registration';
+import { PatientSearch } from './patient-search';
 
 const field = 'rounded border px-2 py-1';
 
@@ -58,6 +55,11 @@ export function DispatchView() {
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState(emptyQueueFilters);
   const [patientName, setPatientName] = useState('');
+  // Registering a paper prescription, from nothing or copying one.
+  const [registering, setRegistering] = useState<{
+    source?: PrescriptionDetail;
+  }>();
+  const [registered, setRegistered] = useState<number>();
   // Events sent and not confirmed; kept while a prescription is closed.
   const sent = useRef(new Map<string, string>());
   // Sent and not known to be recorded, by prescription.
@@ -67,6 +69,7 @@ export function DispatchView() {
   // A refusal shown on the open prescription is read: leaving forgets it.
   const show = (id?: string) => {
     if (openId) setRefused((current) => withEntry(current, openId, undefined));
+    setRegistered(undefined);
     setOpenId(id);
   };
   const path = queuePath(filters, page);
@@ -94,7 +97,10 @@ export function DispatchView() {
           </p>
           <button
             type="button"
-            onClick={() => show(id)}
+            onClick={() => {
+              setRegistering(undefined);
+              show(id);
+            }}
             className="rounded border px-3 py-1"
           >
             Revisar
@@ -108,14 +114,30 @@ export function DispatchView() {
           </p>
           <button
             type="button"
-            onClick={() => show(id)}
+            onClick={() => {
+              setRegistering(undefined);
+              show(id);
+            }}
             className="rounded border px-3 py-1"
           >
             Revisar
           </button>
         </div>
       ))}
-      {openId ? (
+      {registered !== undefined && (
+        <p role="status">Receta N.º {registered} registrada.</p>
+      )}
+      {registering ? (
+        <PaperRegistration
+          source={registering.source}
+          onClose={() => setRegistering(undefined)}
+          onRegistered={({ id, number }) => {
+            setRegistering(undefined);
+            show(id);
+            setRegistered(number);
+          }}
+        />
+      ) : openId ? (
         <DispatchDetail
           key={openId}
           id={openId}
@@ -129,9 +151,20 @@ export function DispatchView() {
             setRefused((current) => withEntry(current, openId, refusal))
           }
           onClose={() => show()}
+          onCopy={(source) => {
+            setRegistered(undefined);
+            setRegistering({ source });
+          }}
         />
       ) : (
         <>
+          <button
+            type="button"
+            onClick={() => setRegistering({})}
+            className="self-start rounded border px-3 py-2"
+          >
+            Registrar receta en papel
+          </button>
           <Filters
             filters={filters}
             patientName={patientName}
@@ -205,7 +238,7 @@ function QueueTable({
               <tr key={prescription.id} className="border-t">
                 <td>{prescription.number}</td>
                 <td className="whitespace-nowrap">
-                  {formatDateTime(prescription.date)}
+                  {prescriptionDate(prescription)}
                 </td>
                 <td>{prescriptionTypeLine(prescription) ?? '—'}</td>
                 <td>
@@ -275,7 +308,8 @@ function Filters({
           </button>
         </p>
       ) : (
-        <PatientSearch onChoose={onPatient} />
+        // Passive patients included: their prescriptions can be read.
+        <PatientSearch status="ALL" onChoose={onPatient} />
       )}
       <label className="flex flex-col gap-1">
         N.º de receta
@@ -350,68 +384,5 @@ function Filters({
         </p>
       )}
     </fieldset>
-  );
-}
-
-/** Finds the patient whose prescriptions are wanted, passive ones included. */
-function PatientSearch({
-  onChoose,
-}: Readonly<{ onChoose: (patient: { id: string; name: string }) => void }>) {
-  const [text, setText] = useState('');
-  const [search, setSearch] = useState<string | null>(null);
-  const params = patientListParams(search ?? '', 1, 'ALL');
-  const found = useQuery({
-    queryKey: queryKeys.patients.list(params),
-    queryFn: () => getApiClient().getPage<Patient>(patientsPath(params)),
-    enabled: search !== null,
-  });
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    setSearch(text.trim() || null);
-  };
-
-  return (
-    <div className="flex flex-col gap-1">
-      <form onSubmit={submit} className="flex items-end gap-2">
-        <label className="flex flex-col gap-1">
-          Paciente (nombre o RUT)
-          <input
-            name="filterPatient"
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            className={field}
-          />
-        </label>
-        <button type="submit" className="rounded border px-3 py-1">
-          Buscar paciente
-        </button>
-      </form>
-      {search !== null && found.isError && (
-        <p role="alert" className="text-red-700">
-          No se pudieron buscar pacientes.
-        </p>
-      )}
-      {search !== null && found.data?.items.length === 0 && (
-        <p>No se encontraron pacientes.</p>
-      )}
-      {search !== null && !!found.data?.items.length && (
-        <ul className="flex flex-col gap-1">
-          {found.data.items.map((patient) => {
-            const name = `${patient.lastName}, ${patient.firstName}`;
-            return (
-              <li key={patient.id}>
-                <button
-                  type="button"
-                  onClick={() => onChoose({ id: patient.id, name })}
-                  className="underline"
-                >
-                  {name} · {patientIdentification(patient)}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
   );
 }
