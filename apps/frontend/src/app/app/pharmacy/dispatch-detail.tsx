@@ -24,12 +24,16 @@ export function DispatchDetail({
   sent,
   pending,
   onPending,
+  refused,
+  onRefused,
   onClose,
 }: Readonly<{
   id: string;
   sent: RefObject<Map<string, string>>;
   pending: ReviewedDispatch | undefined;
   onPending: (pending?: ReviewedDispatch) => void;
+  refused: string | undefined;
+  onRefused: (message?: string) => void;
   onClose: () => void;
 }>) {
   const [done, setDone] = useState('');
@@ -117,6 +121,12 @@ export function DispatchDetail({
         </tbody>
       </table>
       {done && <p role="status">{done}</p>}
+      {detail.isError && (
+        <LoadError
+          message="No se pudo actualizar la receta: lo que ves puede estar desactualizado."
+          onRetry={() => void detail.refetch()}
+        />
+      )}
       {(open || pending) && (
         <DispatchForm
           prescription={prescription}
@@ -124,9 +134,15 @@ export function DispatchDetail({
           sent={sent}
           pending={pending}
           onPending={onPending}
+          onRefused={onRefused}
           onStart={() => setDone('')}
           onDispatched={() => setDone('Despacho registrado.')}
         />
+      )}
+      {refused && (
+        <p role="alert" className="text-red-700">
+          {refused}
+        </p>
       )}
       {open && !pending && (
         <PrescriptionClosure prescription={prescription} onDone={setDone} />

@@ -1,6 +1,11 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useState, type FormEvent, type RefObject } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
@@ -52,6 +57,7 @@ export function DispatchForm({
   sent,
   pending,
   onPending,
+  onRefused,
   onStart,
   onDispatched,
 }: Readonly<{
@@ -60,6 +66,8 @@ export function DispatchForm({
   sent: RefObject<Map<string, string>>;
   pending: ReviewedDispatch | undefined;
   onPending: (pending?: ReviewedDispatch) => void;
+  /** Why the last send recorded nothing; none to forget it. */
+  onRefused: (message?: string) => void;
   onStart: () => void;
   onDispatched: () => void;
 }>) {
@@ -74,7 +82,11 @@ export function DispatchForm({
       getApiClient().get<DispatchOptions>(dispatchOptionsPath(prescription.id)),
     enabled: !shown,
   });
+  const mutationKey = queryKeys.pharmacy.dispatch.send(prescription.id);
+  // Counted by key: a send outlives the form that started it.
+  const inFlight = useIsMutating({ mutationKey }) > 0;
   const send = useMutation({
+    mutationKey,
     mutationFn: ({
       sending,
       eventId,
@@ -89,6 +101,7 @@ export function DispatchForm({
     // Pending from the moment it leaves: the screen can be left meanwhile.
     onMutate: ({ sending }) => {
       onStart();
+      onRefused();
       onPending(sending);
       return { before: pending };
     },
@@ -103,17 +116,19 @@ export function DispatchForm({
       const outcome = dispatchOutcome(error);
       if (outcome === 'refused') onPending(undefined);
       if (outcome === 'unchanged') onPending(context?.before);
+      // Told by the view: this form may be gone by now.
+      if (outcome !== 'unconfirmed') onRefused(dispatchFailureMessage(error));
     },
     onSettled: () => refreshDispatched(queryClient, prescription.patientId),
   });
 
   if (shown) {
-    const unconfirmed = pending !== undefined && !send.isPending;
+    const unconfirmed = pending !== undefined && !inFlight;
     const discard = () => {
       forgetSubmissionEvent(sent.current, shown.input);
       onPending(undefined);
       setReviewed(undefined);
-      send.reset();
+      onRefused();
     };
     const { recipient, homeDelivery } = shown.input;
     return (
@@ -141,17 +156,16 @@ export function DispatchForm({
           </p>
         )}
         <p>Un despacho no se puede deshacer.</p>
-        {(unconfirmed || send.isError) && (
+        {unconfirmed && (
           <p role="alert" className="text-red-700">
-            {unconfirmed
-              ? `${UNCONFIRMED_DISPATCH} Si prefieres descartarlo, revisa antes los despachos anteriores.`
-              : dispatchFailureMessage(send.error)}
+            {UNCONFIRMED_DISPATCH} Si prefieres descartarlo, revisa antes los
+            despachos anteriores.
           </p>
         )}
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={send.isPending}
+            disabled={inFlight}
             onClick={() =>
               send.mutate({
                 sending: shown,
@@ -162,7 +176,7 @@ export function DispatchForm({
             }
             className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
           >
-            {send.isPending ? 'Despachando…' : 'Confirmar despacho'}
+            {inFlight ? 'Despachando…' : 'Confirmar despacho'}
           </button>
           {unconfirmed ? (
             <button
@@ -175,10 +189,10 @@ export function DispatchForm({
           ) : (
             <button
               type="button"
-              disabled={send.isPending}
+              disabled={inFlight}
               onClick={() => {
                 setReviewed(undefined);
-                send.reset();
+                onRefused();
               }}
               className="rounded border px-3 py-2 disabled:opacity-60"
             >
@@ -214,7 +228,7 @@ export function DispatchForm({
     setInvalid(result.ok ? '' : result.error);
     if (!result.ok) return;
     const { input } = result;
-    send.reset();
+    onRefused();
     setReviewed({
       input,
       warehouse:
@@ -271,7 +285,7 @@ export function DispatchForm({
       )}
       <button
         type="submit"
-        disabled={send.isPending}
+        disabled={inFlight}
         className="self-start rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
       >
         Revisar despacho

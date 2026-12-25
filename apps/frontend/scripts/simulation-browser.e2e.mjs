@@ -357,7 +357,9 @@ try {
   // reserves the same slot for that patient, as another user would (the agenda
   // below). A PUT to an odontogram with `__rivalOdontogram` set (once) first
   // saves that chart from the same version, as another user would (the
-  // odontogram below).
+  // odontogram below). A POST to a prescription's dispatches waits with
+  // `__holdDispatch` set, and with `__refuseDispatch` set (once) is refused
+  // after a moment without reaching the API.
   await dev.call(
     'Page.addScriptToEvaluateOnNewDocument',
     {
@@ -387,6 +389,13 @@ try {
             const rivalBody = JSON.stringify({ teethStates: rival, expectedVersion: JSON.parse(String(init.body)).expectedVersion });
             return original.call(this, input, { ...init, body: rivalBody }).then(() => original.call(this, input, init));
           }
+          if (window.__refuseDispatch && method === 'POST' && url.split('?')[0].endsWith('/dispatches')) {
+            window.__refuseDispatch = false;
+            const refusal = JSON.stringify({ error: { statusCode: 409, code: 'STOCK_RESERVED', message: 'Refused for the proof' } });
+            return new Promise((resolve) => setTimeout(resolve, 1500)).then(() => new Response(refusal, { status: 409, headers: { 'content-type': 'application/json' } }));
+          }
+          if (window.__holdDispatch && method === 'POST' && url.split('?')[0].endsWith('/dispatches'))
+            return new Promise((resolve) => setTimeout(resolve, 4000)).then(() => original.call(this, input, init));
           if (window.__loseAnswer && method === 'POST' && url.split('?')[0].endsWith(window.__loseAnswer)) {
             window.__loseAnswer = null;
             return original.call(this, input, init).then(() => { throw new TypeError('Answer lost for the proof'); });
@@ -1372,19 +1381,69 @@ try {
     // With deliveries it can be closed but no longer rejected.
     if (!(await text('Cerrar receta')) || (await text('Rechazar receta')))
       throw new Error('A delivered prescription offers the wrong endings');
-    await until(
-      settled(
-        async () => (await attribute('[name^=quantity-]', 'value')) === '17',
-      ),
-      'the suggestion for what is left',
-    );
-    await fill(lotField, '2');
-    await fill(await reasonField(), 'PATIENT_HAS_TREATMENT');
-    await click('Revisar despacho');
+    const typeSecond = async () => {
+      await until(
+        settled(
+          async () => (await attribute('[name^=quantity-]', 'value')) === '17',
+        ),
+        'the suggestion for what is left',
+      );
+      await fill(lotField, '2');
+      await fill(await reasonField(), 'PATIENT_HAS_TREATMENT');
+      await click('Revisar despacho');
+    };
+    // A refusal that arrives after the prescription was left is still told.
+    await typeSecond();
+    await evalInPage('window.__refuseDispatch = true');
     await click('Confirmar despacho');
+    await click('Volver a la cola');
+    await seen(
+      'the refusal told in the queue',
+      'Ese stock está reservado para otras recetas.',
+    );
+    await click('Revisar');
+    await seen(
+      'the refusal told on the prescription',
+      'Artículos de la receta',
+      'Ese stock está reservado para otras recetas.',
+    );
+    // A dispatch still on its way is not offered to be discarded.
+    await typeSecond();
+    await evalInPage('window.__holdDispatch = true');
+    await click('Confirmar despacho');
+    await click('Volver a la cola');
+    await click('Revisar');
+    await seen('the dispatch on its way', 'Despachando…');
+    if (await text('Descartar este envío'))
+      throw new Error('A dispatch on its way was offered to be discarded');
     await until(
       settled(async () => (await count(delivered)) === 2),
       'the second dispatch listed',
+    );
+    await evalInPage('window.__holdDispatch = false');
+    // A prescription that cannot be read again says what it shows may be old.
+    await click('Volver a la cola');
+    await evalInPage(`window.__failPage = '/prescriptions/${toDispatch.id}'`);
+    await until(
+      settled(() =>
+        hasSelector(`[aria-label="Despachar la receta ${toDispatch.number}"]`),
+      ),
+      'the queue again',
+    );
+    await pressElement(
+      `[aria-label="Despachar la receta ${toDispatch.number}"]`,
+    );
+    await seen(
+      'the old prescription explained',
+      'No se pudo actualizar la receta: lo que ves puede estar desactualizado.',
+    );
+    await evalInPage('window.__failPage = null');
+    await click('Reintentar');
+    await until(
+      settled(
+        async () => !(await text('lo que ves puede estar desactualizado')),
+      ),
+      'the prescription read again',
     );
     await seen(
       'both deliveries with their reasons',

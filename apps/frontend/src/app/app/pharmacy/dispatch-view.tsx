@@ -34,6 +34,18 @@ import { LoadError } from './load-error';
 
 const field = 'rounded border px-2 py-1';
 
+/** The record with the key set, or without it when there is no value. */
+function withEntry<T>(
+  record: Record<string, T>,
+  key: string,
+  value: T | undefined,
+): Record<string, T> {
+  const next = { ...record };
+  if (value === undefined) delete next[key];
+  else next[key] = value;
+  return next;
+}
+
 /** The prescriptions waiting at the pharmacy, and the one being dispatched. */
 export function DispatchView() {
   // The sheet of a patient links here with the prescription to deliver.
@@ -46,13 +58,8 @@ export function DispatchView() {
   const sent = useRef(new Map<string, string>());
   // Sent and not known to be recorded, by prescription.
   const [pending, setPending] = useState<Record<string, ReviewedDispatch>>({});
-  const setPendingFor = (id: string, reviewed?: ReviewedDispatch) =>
-    setPending((current) => {
-      const next = { ...current };
-      if (reviewed) next[id] = reviewed;
-      else delete next[id];
-      return next;
-    });
+  // Why the API refused the last send, by prescription.
+  const [refused, setRefused] = useState<Record<string, string>>({});
   const path = queuePath(filters, page);
   const queue = useQuery({
     queryKey: queryKeys.pharmacy.dispatch.queue(path),
@@ -65,6 +72,7 @@ export function DispatchView() {
     setPage(1);
   };
   const unresolved = Object.keys(pending).filter((id) => id !== openId);
+  const untold = Object.entries(refused).filter(([id]) => id !== openId);
 
   return (
     <section className="flex flex-col gap-3">
@@ -83,13 +91,31 @@ export function DispatchView() {
           </button>
         </div>
       ))}
+      {untold.map(([id, message]) => (
+        <div key={id} role="alert" className="flex flex-wrap gap-3">
+          <p className="text-red-700">Un despacho no se registró. {message}</p>
+          <button
+            type="button"
+            onClick={() => setOpenId(id)}
+            className="rounded border px-3 py-1"
+          >
+            Revisar
+          </button>
+        </div>
+      ))}
       {openId ? (
         <DispatchDetail
           key={openId}
           id={openId}
           sent={sent}
           pending={pending[openId]}
-          onPending={(reviewed) => setPendingFor(openId, reviewed)}
+          onPending={(reviewed) =>
+            setPending((current) => withEntry(current, openId, reviewed))
+          }
+          refused={refused[openId]}
+          onRefused={(message) =>
+            setRefused((current) => withEntry(current, openId, message))
+          }
           onClose={() => setOpenId(undefined)}
         />
       ) : (
