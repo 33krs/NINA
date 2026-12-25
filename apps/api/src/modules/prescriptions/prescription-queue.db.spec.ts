@@ -225,6 +225,33 @@ suite('the prescription queue against a real database', () => {
     }
   });
 
+  it('takes no delivery once a close or a cancellation has answered', async () => {
+    for (let round = 0; round < 20; round += 1) {
+      const prescription = await issue(2);
+      const end = () =>
+        round % 2
+          ? service.close(
+              patientId,
+              prescription.id,
+              'Se fue a otro centro',
+              actorId,
+            )
+          : service.cancel(patientId, prescription.id, actorId);
+      // Both start orders, so each side wins some rounds.
+      const delivery = round % 4 < 2 ? deliver(prescription, 1) : null;
+      const [ended] = await Promise.allSettled([
+        end(),
+        delivery ?? deliver(prescription, 1),
+      ]);
+      if (ended.status !== 'fulfilled') throw ended.reason;
+      const after = await service.get(prescription.id);
+      expect(after.items[0].deliveredQuantity).toBe(
+        ended.value.items[0].deliveredQuantity,
+      );
+      expect(after.items[0].reservedQuantity).toBe(0);
+    }
+  });
+
   it('holds in the database that who, when and why go with the end', async () => {
     const { id } = await issue(1);
     for (const data of [

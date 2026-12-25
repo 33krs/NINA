@@ -28,7 +28,7 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work 
 | The patient has no encounter with that id                                                                                                            | 404 `ENCOUNTER_NOT_FOUND`     |
 | The encounter is completed                                                                                                                           | 409 `ENCOUNTER_COMPLETED`     |
 | Cancelling a prescription the patient does not have                                                                                                  | 404 `PRESCRIPTION_NOT_FOUND`  |
-| Cancelling one that is dispensed or already cancelled                                                                                                | 409 `PRESCRIPTION_NOT_ISSUED` |
+| Cancelling one that is not issued                                                                                                                    | 409 `PRESCRIPTION_NOT_ISSUED` |
 | A medication of the prescription is depleted (see Stock)                                                                                             | 409 `MEDICATION_DEPLETED`     |
 | The patient is passive                                                                                                                               | 409 `PATIENT_PASSIVE`         |
 
@@ -106,7 +106,7 @@ The client chooses `eventId`: sending the same delivery again answers without de
 | More than is pending                                                       | 409 `DISPENSING_EXCEEDS_PENDING`     |
 | Not enough unexpired stock                                                 | 409 `INSUFFICIENT_STOCK`             |
 | The units are reserved for other prescriptions                             | 409 `STOCK_RESERVED`                 |
-| The prescription is dispensed or cancelled                                 | 409 `PRESCRIPTION_NOT_ISSUED`        |
+| The prescription is not issued                                             | 409 `PRESCRIPTION_NOT_ISSUED`        |
 | `eventId` was used for a different delivery                                | 409 `DISPENSING_EVENT_MISMATCH`      |
 | Another delivery of the prescription is in progress                        | 409 `DISPENSING_IN_PROGRESS`         |
 | The stored history is inconsistent, or stock changed under the delivery    | 409 `DISPENSING_FAILED`              |
