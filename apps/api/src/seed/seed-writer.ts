@@ -203,10 +203,6 @@ async function countPresent(
 }
 
 /**
- * The lots a planned dispatch takes, the first to expire first, from what the
- * default warehouse holds now: the planned batches land there.
- */
-/**
  * What is left of a planned dispatch, or null. A dispatch is stored whole, but a
  * run made before dispatches delivered one item at a time, under the event id of
  * the first: stopped halfway, it left the other items pending.
@@ -227,6 +223,10 @@ async function stillToDeliver(
   return first ? { eventId: uuidV5(eventId, first.itemId), items: left } : null;
 }
 
+/**
+ * The lots a planned dispatch takes, the first to expire first, from what the
+ * default warehouse holds now: the planned batches land there.
+ */
 async function withLots(
   db: PrismaClient,
   medicationIds: ReadonlyMap<string, string>,
