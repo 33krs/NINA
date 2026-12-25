@@ -2985,6 +2985,15 @@ try {
       ),
       'the unconfirmed movement',
     );
+    // The lists are still being read again: until then it says "Registrando…".
+    await until(
+      settled(() =>
+        evalInPage(
+          "[...document.querySelectorAll('button')].some((button) => button.textContent.trim() === 'Confirmar movimiento' && !button.disabled)",
+        ),
+      ),
+      'the movement ready to be confirmed again',
+    );
     await click('Confirmar movimiento');
     await until(
       settled(
