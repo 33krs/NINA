@@ -123,7 +123,11 @@ export function DispatchDetail({
             <tr key={item.id} className="border-t">
               <td>
                 {item.medication.name}
-                {posologyLine(item) && <p>{posologyLine(item)}</p>}
+                {posologyLine(item) && (
+                  <p className="[overflow-wrap:anywhere]">
+                    {posologyLine(item)}
+                  </p>
+                )}
               </td>
               <td>{item.quantity}</td>
               <td>{item.deliveredQuantity}</td>

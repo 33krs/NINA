@@ -1230,6 +1230,28 @@ try {
       settled(() => hasSelector('[name=medication-0]')),
       'the prescription form under the encounter',
     );
+    const atWidth = async (width, read) => {
+      await dev.call(
+        'Emulation.setDeviceMetricsOverride',
+        { width, height: 900, deviceScaleFactor: 1, mobile: false },
+        id,
+      );
+      const result = await evalInPage(read);
+      await dev.call('Emulation.clearDeviceMetricsOverride', {}, id);
+      return result;
+    };
+    // Each unit list stays beside its number on a narrow screen.
+    const split = await atWidth(
+      375,
+      `['every', 'duration'].filter((field) => {
+        const middle = (name) => {
+          const box = document.querySelector('[name=' + name + ']').getBoundingClientRect();
+          return box.y + box.height / 2;
+        };
+        return Math.abs(middle(field + '-0') - middle(field + 'Unit-0')) > 12;
+      }).join()`,
+    );
+    if (split) throw new Error(`A unit list left its number: ${split}`);
     const catalog = await evalInPage(
       "fetch('/medications', { credentials: 'same-origin' }).then((response) => response.json())",
     );
@@ -1291,7 +1313,7 @@ try {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
-        body: JSON.stringify({ encounterId: ${JSON.stringify(linked.encounterId)}, items: [{ medicationId: ${JSON.stringify(medicationId)}, quantity: 1 }] }),
+        body: JSON.stringify({ encounterId: ${JSON.stringify(linked.encounterId)}, items: [{ medicationId: ${JSON.stringify(medicationId)}, quantity: 1, instructions: 'x'.repeat(120) }] }),
       });
       return response.status;
     })()`);
@@ -1617,6 +1639,12 @@ try {
       'Motivo: Receta sintética ilegible',
       'Paracetamol 500 mg (práctica): 30 unidades (entregadas: 5, sin stock reservado: 10)',
     );
+    const stretched = await atWidth(
+      375,
+      'document.documentElement.scrollWidth',
+    );
+    if (stretched > 375)
+      throw new Error(`Long instructions stretch the sheet to ${stretched}px`);
     await click('Anular receta');
     await click('Confirmar anulación');
     await seen(

@@ -279,60 +279,65 @@ function PosologyFields({
           className="w-20 rounded border px-2 py-1"
         />
       </label>
-      <label className="flex flex-col gap-1">
-        Cada
-        <input
-          name={`every-${index}`}
-          inputMode="numeric"
-          value={times ? '' : line.every}
+      {/* Wraps as one, so a unit stays beside its number. */}
+      <div className="flex items-end gap-1">
+        <label className="flex flex-col gap-1">
+          Cada
+          <input
+            name={`every-${index}`}
+            inputMode="numeric"
+            value={times ? '' : line.every}
+            disabled={disabled || times}
+            onChange={(event) => onChange({ every: event.target.value })}
+            className="w-20 rounded border px-2 py-1 disabled:opacity-60"
+          />
+        </label>
+        <select
+          name={`everyUnit-${index}`}
+          aria-label={`Unidad de «cada» del medicamento ${index + 1}`}
+          value={line.everyUnit}
           disabled={disabled || times}
-          onChange={(event) => onChange({ every: event.target.value })}
-          className="w-20 rounded border px-2 py-1 disabled:opacity-60"
-        />
-      </label>
-      <select
-        name={`everyUnit-${index}`}
-        aria-label={`Unidad de «cada» del medicamento ${index + 1}`}
-        value={line.everyUnit}
-        disabled={disabled || times}
-        onChange={(event) =>
-          onChange({ everyUnit: event.target.value as PosologyUnit })
-        }
-        className="rounded border px-2 py-1 disabled:opacity-60"
-      >
-        {EVERY_UNITS.map(([unit, label]) => (
-          <option key={unit} value={unit}>
-            {label}
-          </option>
-        ))}
-      </select>
-      <label className="flex flex-col gap-1">
-        Por
-        <input
-          name={`duration-${index}`}
-          inputMode="numeric"
-          value={line.duration}
+          onChange={(event) =>
+            onChange({ everyUnit: event.target.value as PosologyUnit })
+          }
+          className="rounded border px-2 py-1 disabled:opacity-60"
+        >
+          {EVERY_UNITS.map(([unit, label]) => (
+            <option key={unit} value={unit}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="flex items-end gap-1">
+        <label className="flex flex-col gap-1">
+          Por
+          <input
+            name={`duration-${index}`}
+            inputMode="numeric"
+            value={line.duration}
+            disabled={disabled}
+            onChange={(event) => onChange({ duration: event.target.value })}
+            className="w-20 rounded border px-2 py-1"
+          />
+        </label>
+        <select
+          name={`durationUnit-${index}`}
+          aria-label={`Unidad de «por» del medicamento ${index + 1}`}
+          value={line.durationUnit}
           disabled={disabled}
-          onChange={(event) => onChange({ duration: event.target.value })}
-          className="w-20 rounded border px-2 py-1"
-        />
-      </label>
-      <select
-        name={`durationUnit-${index}`}
-        aria-label={`Unidad de «por» del medicamento ${index + 1}`}
-        value={line.durationUnit}
-        disabled={disabled}
-        onChange={(event) =>
-          onChange({ durationUnit: event.target.value as DurationUnit })
-        }
-        className="rounded border px-2 py-1"
-      >
-        {DURATION_UNITS.map(([unit, label]) => (
-          <option key={unit} value={unit}>
-            {label}
-          </option>
-        ))}
-      </select>
+          onChange={(event) =>
+            onChange({ durationUnit: event.target.value as DurationUnit })
+          }
+          className="rounded border px-2 py-1"
+        >
+          {DURATION_UNITS.map(([unit, label]) => (
+            <option key={unit} value={unit}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
       <label className="flex flex-col gap-1">
         Indicaciones de uso
         <input

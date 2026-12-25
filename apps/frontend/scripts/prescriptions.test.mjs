@@ -432,3 +432,14 @@ test('a posology is read back as a sentence', () => {
   assert.equal(say(null, 'En la noche'), 'Indicaciones: En la noche');
   assert.equal(say(null), null);
 });
+
+test('the total does not drift with decimals that float badly', () => {
+  const vez = (dose, duration) =>
+    posologyTotal({ dose, duration, durationUnit: 'TIMES' });
+
+  assert.equal(vez(0.29, 100), 29);
+  assert.equal(vez(0.57, 100), 57);
+  assert.equal(vez(1.1, 10), 11);
+  assert.equal(vez(1.01, 990), 1000);
+  assert.equal(vez(1.02, 981), 1001);
+});

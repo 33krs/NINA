@@ -101,7 +101,9 @@ function PrescriptionEntry({
         {prescription.items.map((item) => (
           <li key={item.id}>
             {prescriptionItemLine(item)}
-            {posologyLine(item) && <p>{posologyLine(item)}</p>}
+            {posologyLine(item) && (
+              <p className="[overflow-wrap:anywhere]">{posologyLine(item)}</p>
+            )}
           </li>
         ))}
       </ul>
