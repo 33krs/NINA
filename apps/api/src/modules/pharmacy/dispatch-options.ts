@@ -12,7 +12,7 @@ interface OptionItem {
 
 /**
  * The warehouses that dispense and, per item, the lots they offer, the first to
- * expire first, and how much of what is pending can be delivered today.
+ * expire first, and how much of what is pending each can deliver today.
  */
 export async function dispatchOptions(
   tx: Prisma.TransactionClient,
@@ -59,7 +59,15 @@ export async function dispatchOptions(
       return {
         itemId: item.id,
         pendingQuantity: pending,
-        deliverableQuantity: Math.min(pending, eligible, usable),
+        // A dispatch takes from one warehouse, so each has its own limit.
+        deliverableByWarehouse: warehouses.flatMap(({ id }) => {
+          const held = lots.filter((lot) => lot.warehouseId === id);
+          if (held.length === 0) return [];
+          const stock = held.reduce((total, lot) => total + lot.stock, 0);
+          return [
+            { warehouseId: id, quantity: Math.min(pending, stock, usable) },
+          ];
+        }),
         lots: lots.map((lot) => ({
           batchId: lot.id,
           warehouseId: lot.warehouseId,

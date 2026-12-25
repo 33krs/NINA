@@ -586,7 +586,8 @@ suite('dispatching a whole prescription against a real database', () => {
       {
         itemId: id,
         pendingQuantity: 6,
-        deliverableQuantity: 6,
+        // A dispatch takes from one warehouse: neither covers the 6 alone.
+        deliverableByWarehouse: expect.any(Array),
         lots: [
           expect.objectContaining({
             batchId: batches[1],
@@ -601,6 +602,15 @@ suite('dispatching a whole prescription against a real database', () => {
         ],
       },
     ]);
+
+    const byWarehouse = options.items[0].deliverableByWarehouse;
+    expect(byWarehouse).toHaveLength(2);
+    expect(byWarehouse).toEqual(
+      expect.arrayContaining([
+        { warehouseId: annex, quantity: 3 },
+        { warehouseId: CENTRAL, quantity: 4 },
+      ]),
+    );
 
     await prisma.prescription.create({
       data: {
@@ -619,8 +629,23 @@ suite('dispatching a whole prescription against a real database', () => {
     });
     expect(
       (await prescriptions.dispatchOptions(target.id)).items[0]
-        .deliverableQuantity,
-    ).toBe(2);
+        .deliverableByWarehouse,
+    ).toEqual(
+      expect.arrayContaining([
+        { warehouseId: annex, quantity: 2 },
+        { warehouseId: CENTRAL, quantity: 2 },
+      ]),
+    );
+  });
+
+  it('never offers more than is pending', async () => {
+    const target = await prescribed({ quantity: 2, batches: [[10]] });
+
+    const [item] = (await prescriptions.dispatchOptions(target.id)).items;
+
+    expect(item.deliverableByWarehouse).toEqual([
+      { warehouseId: CENTRAL, quantity: 2 },
+    ]);
   });
 
   it('holds in the database that receivers are whole and reasons stay', async () => {

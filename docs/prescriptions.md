@@ -79,7 +79,7 @@ Pharmacy delivers a prescription whole, from one warehouse, choosing the lots:
 - At least one unit must be delivered. With nothing to deliver the prescription is rejected or closed instead. The manual does not say: it is an assumption.
 - Expired and empty lots are not offered, and what is reserved for other prescriptions is not taken.
 
-`GET /prescriptions/:id/dispatch-options` answers what an issued prescription can take: the `warehouses` that dispense and, per item, its `pendingQuantity`, how much of it is deliverable today (`deliverableQuantity`) and its `lots` in those warehouses, the first to expire first. The dispatch checks everything again.
+`GET /prescriptions/:id/dispatch-options` answers what an issued prescription can take: the `warehouses` that dispense and, per item, its `pendingQuantity`, how much of it each warehouse can deliver today (`deliverableByWarehouse`; a dispatch takes from one, so the amounts are not added up) and its `lots` in those warehouses, the first to expire first. The dispatch checks everything again.
 
 Each of the `dispatches` of `GET /prescriptions/:id`, oldest first, has `dispensedAt`, `dispensedBy`, `warehouse`, `recipient`, `homeDelivery`, its `lines` (item, batch, lot number, expiry, quantity) and its `shortages` (item, reason). A delivery of one item from the sheet is listed too, without warehouse, receiver or reasons. The future appointments of the patient are those of `GET /patients/:patientId/appointments`.
 
