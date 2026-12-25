@@ -10,6 +10,7 @@ import {
   cancelPrescriptionFailureMessage,
   cancelPrescriptionPath,
   hasPendingDelivery,
+  posologyLine,
   prescriptionItemLine,
   prescriptionStatusLabel,
   prescriptionTypeLine,
@@ -98,7 +99,10 @@ function PrescriptionEntry({
       {typeLine && <p>{typeLine}</p>}
       <ul>
         {prescription.items.map((item) => (
-          <li key={item.id}>{prescriptionItemLine(item)}</li>
+          <li key={item.id}>
+            {prescriptionItemLine(item)}
+            {posologyLine(item) && <p>{posologyLine(item)}</p>}
+          </li>
         ))}
       </ul>
       {prescription.closureReason && (

@@ -18,10 +18,29 @@ import {
   prescriptionTypeLine,
   PRESCRIPTION_TYPE_GROUPS,
   newPrescriptionValidity,
+  posologyLine,
+  posologyTotal,
+  lineTotal,
 } from '../src/lib/prescriptions.ts';
 import { queryKeys } from '../src/lib/query-keys.ts';
 
-const line = (medicationId, quantity) => ({ medicationId, quantity });
+/** A line that adds up to `dose` units: that dose once. */
+const line = (medicationId, dose, part = {}) => ({
+  ...emptyPrescriptionLine(),
+  medicationId,
+  dose,
+  every: '1',
+  everyUnit: 'DAY',
+  duration: '1',
+  ...part,
+});
+const posology = (dose) => ({
+  dose,
+  every: 1,
+  everyUnit: 'DAY',
+  duration: 1,
+  durationUnit: 'DAY',
+});
 
 test('the prescriptions of a patient are read a page at a time and cached under the patient', () => {
   assert.equal(
@@ -57,8 +76,8 @@ test('a complete form becomes the body of the request, with numbers', () => {
         type: 'MORBIDITY',
         validUntil: '2027-02-08',
         items: [
-          { medicationId: 'm1', quantity: 30 },
-          { medicationId: 'm2', quantity: 1000 },
+          { medicationId: 'm1', posology: posology(30) },
+          { medicationId: 'm2', posology: posology(1000) },
         ],
       },
     },
@@ -71,12 +90,28 @@ test('the form says the first line to correct', () => {
     error([emptyPrescriptionLine()]),
     'Medicamento 1: elige un medicamento.',
   );
-  for (const quantity of ['', '0', '1001', '1.5', '-1', '1e2', 'diez'])
+  for (const dose of ['', '0', '1001', '0.125', '-1', '1e2', 'diez'])
     assert.equal(
-      error([line('m1', quantity)]),
-      'Medicamento 1: la cantidad es un número entero de 1 a 1000.',
-      quantity,
+      error([line('m1', dose)]),
+      'Medicamento 1: la dosis es un número de 0,01 a 1000, con hasta dos decimales.',
+      dose,
     );
+  for (const every of ['', '0', '1001', '1,5'])
+    assert.equal(
+      error([line('m1', '1', { every })]),
+      'Medicamento 1: «Cada» es un número entero de 1 a 1000.',
+      every,
+    );
+  for (const duration of ['', '0', '1001', '1,5'])
+    assert.equal(
+      error([line('m1', '1', { duration })]),
+      'Medicamento 1: «Por» es un número entero de 1 a 1000.',
+      duration,
+    );
+  assert.equal(
+    error([line('m1', '11', { duration: '100' })]),
+    'Medicamento 1: el total recetado no puede pasar de 1000 unidades.',
+  );
   assert.equal(
     error([line('m1', '1'), line('m1', '2')]),
     'Medicamento 2: ese medicamento ya está en la receta.',
@@ -304,4 +339,96 @@ test('says that an expired prescription cannot be cancelled', () => {
     ),
     'La receta caducó: no se puede anular.',
   );
+});
+
+test('the total is computed as the API computes it', () => {
+  const of = (dose, every, everyUnit, duration, durationUnit) =>
+    posologyTotal({ dose, every, everyUnit, duration, durationUnit });
+
+  assert.equal(of(1, 8, 'HOUR', 7, 'DAY'), 21);
+  assert.equal(of(0.5, 12, 'HOUR', 30, 'DAY'), 30);
+  assert.equal(of(1, 30, 'MINUTE', 2, 'HOUR'), 4);
+  assert.equal(of(1, 1, 'DAY', 1, 'MONTH'), 30);
+  assert.equal(of(1, 1, 'WEEK', 10, 'DAY'), 2);
+  assert.equal(of(2, 1, 'MONTH', 7, 'DAY'), 2);
+  assert.equal(of(0.5, 1, 'DAY', 3, 'DAY'), 2);
+  assert.equal(of(0.07, 1, 'DAY', 100, 'DAY'), 7);
+  assert.equal(
+    posologyTotal({ dose: 1, duration: 3, durationUnit: 'TIMES' }),
+    3,
+  );
+});
+
+test('a line shows its total once it says enough', () => {
+  assert.equal(
+    lineTotal(
+      line('', '0,5', { every: '12', everyUnit: 'HOUR', duration: '30' }),
+    ),
+    30,
+  );
+  assert.equal(lineTotal(line('m1', '1', { duration: '' })), null);
+  assert.equal(lineTotal(emptyPrescriptionLine()), null);
+});
+
+test('the form sends a comma dose, "vez" without "cada" and trimmed instructions', () => {
+  const { input } = prescriptionInput('e1', [
+    line('m1', '0,5', {
+      every: '12',
+      everyUnit: 'HOUR',
+      duration: '30',
+      instructions: '  Con las comidas ',
+    }),
+    // What "cada" held is not sent once "vez" is chosen.
+    line('m2', '1', {
+      durationUnit: 'TIMES',
+      duration: '3',
+      instructions: ' ',
+    }),
+  ]);
+
+  assert.deepEqual(input.items, [
+    {
+      medicationId: 'm1',
+      posology: {
+        dose: 0.5,
+        every: 12,
+        everyUnit: 'HOUR',
+        duration: 30,
+        durationUnit: 'DAY',
+      },
+      instructions: 'Con las comidas',
+    },
+    {
+      medicationId: 'm2',
+      posology: { dose: 1, duration: 3, durationUnit: 'TIMES' },
+    },
+  ]);
+});
+
+test('a posology is read back as a sentence', () => {
+  const say = (posology, instructions = null) =>
+    posologyLine({ posology, instructions });
+  const every = {
+    dose: 0.5,
+    every: 12,
+    everyUnit: 'HOUR',
+    duration: 1,
+    durationUnit: 'MONTH',
+  };
+  const times = {
+    dose: 1,
+    every: null,
+    everyUnit: null,
+    duration: 3,
+    durationUnit: 'TIMES',
+  };
+
+  assert.equal(say(every), '0,5 cada 12 horas por 1 mes');
+  assert.equal(say(times), '1 por 3 veces');
+  assert.equal(
+    say(times, 'En la noche'),
+    '1 por 3 veces · Indicaciones: En la noche',
+  );
+  assert.equal(say(null, 'En la noche'), 'Indicaciones: En la noche');
+  assert.equal(say(null), null);
 });

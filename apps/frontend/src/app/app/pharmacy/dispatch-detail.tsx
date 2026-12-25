@@ -12,7 +12,11 @@ import {
 } from '@/lib/dispatch';
 import { formatDateTime, patientSheetHref } from '@/lib/patient-record';
 import { PASSIVE_REFUSAL_MESSAGE, canRecordFor } from '@/lib/patient-status';
-import { isOpenPrescription, prescriptionTypeLine } from '@/lib/prescriptions';
+import {
+  isOpenPrescription,
+  posologyLine,
+  prescriptionTypeLine,
+} from '@/lib/prescriptions';
 import { queryKeys } from '@/lib/query-keys';
 import { DispatchForm, type ReviewedDispatch } from './dispatch-form';
 import { DispatchHistory, UpcomingAppointments } from './dispatch-history';
@@ -117,7 +121,10 @@ export function DispatchDetail({
         <tbody>
           {items.map((item) => (
             <tr key={item.id} className="border-t">
-              <td>{item.medication.name}</td>
+              <td>
+                {item.medication.name}
+                {posologyLine(item) && <p>{posologyLine(item)}</p>}
+              </td>
               <td>{item.quantity}</td>
               <td>{item.deliveredQuantity}</td>
               <td>

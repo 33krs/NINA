@@ -1238,13 +1238,18 @@ try {
     )?.id;
     if (!medicationId) throw new Error('The catalog has no medication');
     await fill('medication-0', medicationId);
-    await fill('quantity-0', '0');
+    await fill('dose-0', '0');
     await click('Guardar receta');
     await seen(
-      'the quantity of 0 refused by the form',
-      'Medicamento 1: la cantidad es un número entero de 1 a 1000.',
+      'the dose of 0 refused by the form',
+      'Medicamento 1: la dosis es un número de 0,01 a 1000, con hasta dos decimales.',
     );
-    await fill('quantity-0', '30');
+    // Half a unit every 12 hours for 30 days adds up to 30.
+    await fill('dose-0', '0,5');
+    await fill('every-0', '12');
+    await fill('duration-0', '30');
+    await fill('instructions-0', 'Con las comidas');
+    await seen('the total of the posology', 'Total recetado: 30');
     // Typed by keyboard, the last day holds what was typed, leading zeros too.
     const typeKey = async (key, code, windowsVirtualKeyCode, text) => {
       const event = { key, code, windowsVirtualKeyCode };
@@ -1277,6 +1282,7 @@ try {
       'Emitida',
       'Crónico · vigente hasta',
       'Paracetamol 500 mg (práctica): 30 unidades (sin stock reservado: 10)',
+      '0,5 cada 12 horas por 30 días · Indicaciones: Con las comidas',
     );
     // Pharmacy will reject a second prescription: written while the encounter
     // is open, with every unit in stock already held by the first one.
