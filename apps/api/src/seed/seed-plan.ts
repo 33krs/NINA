@@ -16,6 +16,7 @@ import {
   STREETS,
   SURNAMES,
 } from './seed-dictionary';
+import type { ShortageReason } from '../modules/pharmacy/dispatch-plan';
 
 export interface PlannedFamily {
   readonly id: string;
@@ -173,12 +174,20 @@ export interface PlannedPrescription {
   }[];
 }
 
-/** One delivery of a whole prescription item, made through the dispensing service. */
+/** One item of a planned dispatch: delivered whole, or left with its reason. */
+export interface PlannedDispenseItem {
+  readonly itemId: string;
+  /** 0 when the item is left pending. */
+  readonly quantity: number;
+  readonly reason?: ShortageReason;
+}
+
+/** One dispatch of a prescription, made through the dispatch service. */
 export interface PlannedDispense {
   readonly prescriptionId: string;
-  readonly itemId: string;
-  readonly quantity: number;
   readonly eventId: string;
+  /** Every item of the prescription. */
+  readonly items: readonly PlannedDispenseItem[];
 }
 
 export interface SeedPlan {
@@ -194,6 +203,9 @@ export interface SeedPlan {
   readonly prescriptions: readonly PlannedPrescription[];
   readonly dispenses: readonly PlannedDispense[];
 }
+
+/** Why a partial dispatch leaves items pending, chosen by position. */
+const LEFT_REASONS = ['PATIENT_HAS_TREATMENT', 'PATIENT_REFUSES'] as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Weeks of history before the anchor and of upcoming agenda from it. */
@@ -401,13 +413,19 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
         : share < 0.85 && items.length > 1
           ? items.slice(0, 1)
           : [];
-    for (const item of delivered)
-      dispenses.push({
-        prescriptionId,
-        itemId: item.id,
-        quantity: item.quantity,
-        eventId: id('dispense', item.id),
-      });
+    if (delivered.length === 0) continue;
+    const reason = LEFT_REASONS[dispenses.length % LEFT_REASONS.length];
+    dispenses.push({
+      prescriptionId,
+      // Named after its first item, so a database seeded before a dispatch
+      // covered every item finds these deliveries again.
+      eventId: id('dispense', items[0].id),
+      items: items.map((item) =>
+        delivered.includes(item)
+          ? { itemId: item.id, quantity: item.quantity }
+          : { itemId: item.id, quantity: 0, reason },
+      ),
+    });
   }
 
   const demand = new Map<string, number>();
@@ -416,12 +434,9 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
       prescription.items.map((item) => [item.id, item.medicationId] as const),
     ),
   );
-  for (const dispense of dispenses) {
-    const medicationId = itemMedication.get(dispense.itemId)!;
-    demand.set(
-      medicationId,
-      (demand.get(medicationId) ?? 0) + dispense.quantity,
-    );
+  for (const { itemId, quantity } of dispenses.flatMap((d) => d.items)) {
+    const medicationId = itemMedication.get(itemId)!;
+    demand.set(medicationId, (demand.get(medicationId) ?? 0) + quantity);
   }
   // Two batches per medication, each able to cover 60 % of what is delivered,
   // expiring one to three years after the anchor.
@@ -455,7 +470,12 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
 
 /** How many rows of each kind the plan writes, plus the prescriptions it completes. */
 export function planCounts(plan: SeedPlan) {
-  const delivered = new Set(plan.dispenses.map((dispense) => dispense.itemId));
+  const delivered = new Set(
+    plan.dispenses
+      .flatMap((dispense) => dispense.items)
+      .filter((item) => item.quantity > 0)
+      .map((item) => item.itemId),
+  );
   return {
     families: plan.families.length,
     patients: plan.patients.length,

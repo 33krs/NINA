@@ -20,7 +20,8 @@ export interface DispatchRequest {
   readonly items: readonly RequestedItem[];
   readonly recipient?: { rut: string; name: string; relationship: string };
   readonly homeDelivery?: { responsible: string; at: Date };
-  readonly dispensedById: string;
+  /** The account that delivers; the seed has none. */
+  readonly dispensedById?: string;
 }
 
 type Stored = Prisma.PrescriptionDispensingGetPayload<{
