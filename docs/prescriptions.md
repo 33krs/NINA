@@ -116,9 +116,16 @@ The other refusals are those of cancelling.
 
 ## In the app
 
-The sheet lists the prescriptions ("Recetas"), newest first. Editing an open encounter of a patient who is not passive shows the "Receta" form: a medication and a quantity per line, "Agregar medicamento", "Quitar" and "Guardar receta". An item with a shortage reads "(sin stock reservado: 10)". An issued prescription of a patient who is not passive has "Anular receta", which asks to confirm ("Confirmar anulación"), and each line with units pending has "Entregar": the pending quantity, editable, and "Confirmar entrega". A line with deliveries reads "(entregadas: 5)".
+The sheet lists the prescriptions ("Recetas"), newest first. Editing an open encounter of a patient who is not passive shows the "Receta" form: a medication and a quantity per line, "Agregar medicamento", "Quitar" and "Guardar receta". An item with a shortage reads "(sin stock reservado: 10)" and a line with deliveries "(entregadas: 5)". An issued prescription of a patient who is not passive has "Anular receta", which asks to confirm ("Confirmar anulación"), and, while units are pending, "Entregar": a link to its dispatch screen, the one place to deliver. A rejected or closed prescription shows its "Motivo".
 
-The "Farmacia" page lists the depleted medications ("Medicamentos agotados").
+"Farmacia" has the "Despacho" view (`/app/pharmacy?view=dispatch`, and `&prescription=<id>` to open one):
+
+- **Queue**: the prescriptions of every simulated patient with their state, 20 a page. Filters: patient (searched by name or RUT), "N.º de receta", "Artículo", "Estado", "Desde" and "Hasta".
+- **A prescription**: its items, the previous dispatches with their lots, receivers and shortage reasons, and the patient's appointments still to come.
+- **Dispatch**: a warehouse (chosen already when only one can deliver), the lots with the ones that expire first filled in, a "Motivo" for each item delivered short, and optionally "Retira un tercero" and "Entrega a domicilio". "Revisar despacho" shows what will be sent before "Confirmar despacho". A dispatch whose answer was lost stays on screen: confirming again repeats the same event, or "Descartar este envío" drops it. It is kept while the page is not reloaded.
+- **Ending**: "Cerrar receta", and "Rechazar receta" while nothing was delivered, each with its reason and a confirmation.
+
+A passive patient's prescription can be read, not dispatched or ended. The "Stock" view lists the depleted medications ("Medicamentos agotados").
 
 ## Stock
 
@@ -175,4 +182,4 @@ A clinician cancels an `ISSUED` prescription whether or not its encounter is sti
 
 ## Not modeled yet
 
-Dose, frequency and duration; a reason for cancelling; the screens of the pharmacy queue and of dispatching; expiring a reservation. A prescription that is never dispensed or ended keeps its stock reserved, and so does the one of a passive patient, who cannot receive deliveries.
+Dose, frequency and duration; a reason for cancelling; expiring a reservation. A prescription that is never dispensed or ended keeps its stock reserved, and so does the one of a passive patient, who cannot receive deliveries.
