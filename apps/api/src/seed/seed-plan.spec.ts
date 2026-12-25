@@ -34,6 +34,12 @@ function ids(value: SeedPlan): string[] {
   ].map((row) => row.id);
 }
 
+/** The lines of a plan's dispatches that take units. */
+const delivered = (plan: SeedPlan) =>
+  plan.dispenses
+    .flatMap((dispense) => dispense.items)
+    .filter((line) => line.quantity > 0);
+
 describe('buildSeedPlan', () => {
   it('builds the same dataset for the same options', () => {
     expect(buildSeedPlan(options)).toEqual(plan);
@@ -300,13 +306,12 @@ describe('buildSeedPlan', () => {
     // in the encounter loop would move every prescription and delivery after it.
     expect(plan.encounters).toHaveLength(57);
     expect(plan.prescriptions).toHaveLength(32);
-    expect(plan.dispenses).toHaveLength(29);
-    expect(plan.dispenses.reduce((sum, row) => sum + row.quantity, 0)).toBe(
-      707,
-    );
+    const lines = delivered(plan);
+    expect(lines).toHaveLength(29);
+    expect(lines.reduce((sum, line) => sum + line.quantity, 0)).toBe(707);
     expect(plan.encounters[0].soapAssessment).toBe('Crisis asmática leve');
     expect(plan.dispenses.at(-1)!.eventId).toBe(
-      'ac6ed860-77b3-54c9-86f9-e0ad723926db',
+      '974c6c06-8c58-583b-8387-806d88bbea24',
     );
   });
 
@@ -333,16 +338,16 @@ describe('buildSeedPlan', () => {
       const stock = plan.batches
         .filter((batch) => batch.medicationId === medication.id)
         .reduce((sum, batch) => sum + batch.stock, 0);
-      const delivered = plan.dispenses
+      const taken = delivered(plan)
         .filter(
-          (dispense) =>
+          (line) =>
             plan.prescriptions
               .flatMap((p) => p.items)
-              .find((item) => item.id === dispense.itemId)!.medicationId ===
+              .find((item) => item.id === line.itemId)!.medicationId ===
             medication.id,
         )
-        .reduce((sum, dispense) => sum + dispense.quantity, 0);
-      expect(stock).toBeGreaterThan(delivered);
+        .reduce((sum, line) => sum + line.quantity, 0);
+      expect(stock).toBeGreaterThan(taken);
     }
     for (const batch of plan.batches)
       expect(batch.expirationDate.getTime() - anchor).toBeGreaterThan(
@@ -350,26 +355,36 @@ describe('buildSeedPlan', () => {
       );
   });
 
-  it('delivers whole items of planned prescriptions, completing some prescriptions and not others', () => {
-    const items = new Map(
-      plan.prescriptions.flatMap((prescription) =>
-        prescription.items.map(
-          (item) => [item.id, { prescription, item }] as const,
-        ),
-      ),
-    );
-    for (const dispense of plan.dispenses) {
-      const owner = items.get(dispense.itemId)!;
-      expect(owner.prescription.id).toBe(dispense.prescriptionId);
-      expect(dispense.quantity).toBe(owner.item.quantity);
+  it('dispatches whole prescriptions, delivering each item or saying why not', () => {
+    // Large enough to hold prescriptions delivered only in part.
+    const large = buildSeedPlan({ ...SEED_DEFAULTS, professionals: ['ana'] });
+    const prescriptions = new Map(large.prescriptions.map((p) => [p.id, p]));
+    for (const dispense of large.dispenses) {
+      const { items } = prescriptions.get(dispense.prescriptionId)!;
+      expect(dispense.items.map((line) => line.itemId)).toEqual(
+        items.map((item) => item.id),
+      );
+      for (const [index, line] of dispense.items.entries())
+        if (line.reason) expect(line.quantity).toBe(0);
+        else expect(line.quantity).toBe(items[index].quantity);
+      expect(dispense.items.some((line) => line.quantity > 0)).toBe(true);
     }
-    const delivered = new Set(plan.dispenses.map((d) => d.itemId));
-    const complete = plan.prescriptions.filter((p) =>
-      p.items.every((item) => delivered.has(item.id)),
+    expect(
+      new Set(large.dispenses.map((dispense) => dispense.prescriptionId)).size,
+    ).toBe(large.dispenses.length);
+    const complete = large.dispenses.filter((dispense) =>
+      dispense.items.every((line) => !line.reason),
     );
     expect(complete.length).toBeGreaterThan(0);
-    expect(complete.length).toBeLessThan(plan.prescriptions.length);
-    expect(planCounts(plan).completedPrescriptions).toBe(complete.length);
+    expect(complete.length).toBeLessThan(large.dispenses.length);
+    expect(planCounts(large).completedPrescriptions).toBe(complete.length);
+    expect(
+      new Set(
+        large.dispenses.flatMap((dispense) =>
+          dispense.items.flatMap((line) => line.reason ?? []),
+        ),
+      ),
+    ).toEqual(new Set(['PATIENT_HAS_TREATMENT', 'PATIENT_REFUSES']));
   });
 
   it('caps appointments well below the free slots, so a small agenda still fits', () => {

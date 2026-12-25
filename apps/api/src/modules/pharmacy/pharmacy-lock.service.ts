@@ -1,10 +1,14 @@
 import {
+  ConflictException,
   Inject,
   Injectable,
   Logger,
+  ServiceUnavailableException,
   type OnModuleDestroy,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { createClient } from 'redis';
+import { ApiErrorCode, apiError } from '../../common/api-error';
 
 export const PHARMACY_REDIS = 'PHARMACY_REDIS';
 export const PHARMACY_LOCK_TTL_MS = 10000;
@@ -40,6 +44,39 @@ export class PharmacyLockService implements OnModuleDestroy {
     @Inject(PHARMACY_REDIS)
     private readonly redis: ReturnType<typeof createClient>,
   ) {}
+
+  /** One delivery of a prescription at a time. */
+  async withPrescriptionLock<T>(
+    prescriptionId: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const key = `pharmacy:prescription:${JSON.stringify([prescriptionId])}`;
+    const owner = randomUUID();
+    let acquired: boolean;
+    try {
+      acquired = await this.acquire(key, owner);
+    } catch {
+      throw new ServiceUnavailableException(
+        apiError(
+          ApiErrorCode.DISPENSING_SERVICE_UNAVAILABLE,
+          'Dispensing service unavailable',
+        ),
+      );
+    }
+    if (!acquired)
+      throw new ConflictException(
+        apiError(
+          ApiErrorCode.DISPENSING_IN_PROGRESS,
+          'Prescription is already being dispensed',
+        ),
+      );
+    try {
+      return await work();
+    } finally {
+      // The owner-checked release preserves committed success and the original failure.
+      await this.release(key, owner);
+    }
+  }
 
   async acquire(key: string, owner: string): Promise<boolean> {
     await this.connected();

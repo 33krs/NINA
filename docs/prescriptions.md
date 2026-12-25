@@ -6,15 +6,14 @@ A clinician prescribes medications from an open encounter of a simulated patient
 
 All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work on simulated patients only. A real or missing patient answers 404 `PATIENT_NOT_FOUND`.
 
-| Route                                                                               | Result                                                                                                                                                                                                                         |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /medications`                                                                  | The medications that can be prescribed (`id`, `code`, `name`, `activePrinciple`), by name: the active ones, never a supply. The catalog is data: the seed loads it, and `/articles` manages it (`docs/pharmacy-inventory.md`). |
-| `GET /medications/depleted`                                                         | The depleted medications (see Stock), by name: the logistic alert.                                                                                                                                                             |
-| `GET /patients/:patientId/prescriptions?page=`                                      | The prescriptions of the patient, newest first, 20 a page, each with its items.                                                                                                                                                |
-| `POST /patients/:patientId/prescriptions`                                           | Creates an `ISSUED` prescription, records who wrote it and reserves stock.                                                                                                                                                     |
-| `POST /patients/:patientId/prescriptions/:prescriptionId/cancel`                    | Cancels an `ISSUED` prescription and frees its reservation. Body `{}`.                                                                                                                                                         |
-| `POST /patients/:patientId/prescriptions/:prescriptionId/items/:itemId/dispensings` | Delivers units of one item (see Dispensing) and answers the updated prescription.                                                                                                                                              |
-| `POST /patients/:patientId/prescriptions/:prescriptionId/dispatches`                | Delivers the whole prescription at once (see Dispatching) and answers it with its deliveries.                                                                                                                                  |
+| Route                                                                | Result                                                                                                                                                                                                                         |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /medications`                                                   | The medications that can be prescribed (`id`, `code`, `name`, `activePrinciple`), by name: the active ones, never a supply. The catalog is data: the seed loads it, and `/articles` manages it (`docs/pharmacy-inventory.md`). |
+| `GET /medications/depleted`                                          | The depleted medications (see Stock), by name: the logistic alert.                                                                                                                                                             |
+| `GET /patients/:patientId/prescriptions?page=`                       | The prescriptions of the patient, newest first, 20 a page, each with its items.                                                                                                                                                |
+| `POST /patients/:patientId/prescriptions`                            | Creates an `ISSUED` prescription, records who wrote it and reserves stock.                                                                                                                                                     |
+| `POST /patients/:patientId/prescriptions/:prescriptionId/cancel`     | Cancels an `ISSUED` prescription and frees its reservation. Body `{}`.                                                                                                                                                         |
+| `POST /patients/:patientId/prescriptions/:prescriptionId/dispatches` | Delivers the whole prescription at once (see Dispatching) and answers it with its deliveries.                                                                                                                                  |
 
 ```json
 {
@@ -58,7 +57,7 @@ An unknown parameter or a malformed value answers 400.
 
 ## Dispatching
 
-Pharmacy delivers a prescription whole, from one warehouse, choosing the lots:
+Pharmacy delivers a prescription whole, from one warehouse, choosing the lots. It is the only way units leave for a prescription:
 
 ```json
 {
@@ -81,9 +80,11 @@ Pharmacy delivers a prescription whole, from one warehouse, choosing the lots:
 
 `GET /prescriptions/:id/dispatch-options` answers what an issued prescription can take: the `warehouses` that dispense and, per item, its `pendingQuantity`, how much of it each warehouse can deliver today (`deliverableByWarehouse`; a dispatch takes from one, so the amounts are not added up) and its `lots` in those warehouses, the first to expire first. The dispatch checks everything again.
 
-Each of the `dispatches` of `GET /prescriptions/:id`, oldest first, has `dispensedAt`, `dispensedBy`, `warehouse`, `recipient`, `homeDelivery`, its `lines` (item, batch, lot number, expiry, quantity) and its `shortages` (item, reason). A delivery of one item from the sheet is listed too, without warehouse, receiver or reasons. The future appointments of the patient are those of `GET /patients/:patientId/appointments`.
+Each of the `dispatches` of `GET /prescriptions/:id`, oldest first, has `dispensedAt`, `dispensedBy`, `warehouse`, `recipient`, `homeDelivery`, its `lines` (item, batch, lot number, expiry, quantity) and its `shortages` (item, reason). A delivery of one item made before dispatches is listed too, without warehouse, receiver or reasons. The future appointments of the patient are those of `GET /patients/:patientId/appointments`.
 
-Sending the same `eventId` with the same content answers again without delivering twice.
+When every item is complete the prescription becomes `DISPENSED` and the `PrescriptionDispensed` event is stored (`docs/prescription-dispensed-events.md`). `dispensedById` records who delivered; deliveries made before it was recorded, and the seed's, have none.
+
+The client chooses `eventId`: sending the same dispatch again, in any letter case, answers without delivering twice. A lock in Redis keeps one delivery of a prescription at a time.
 
 | Refusal                                                                    | Answer                               |
 | -------------------------------------------------------------------------- | ------------------------------------ |
@@ -144,31 +145,6 @@ The batches of the medication are locked while its reservations are read or writ
 The plan describes this rule as a `PrescriptionCreated` event. It runs in the prescription's transaction instead: both live in the same database, so no event is emitted and no broker is needed.
 
 The plan's `StockDepleted` alert is that list, computed from the batches when it is read: stock also runs out by expiry, which happens with no operation that could emit an event. Nobody is notified.
-
-## Dispensing
-
-```json
-{ "quantity": 10, "eventId": "<UUID chosen by the client>" }
-```
-
-A delivery takes the units from the batches that expire first and may be a part of what is pending. When every item is complete the prescription becomes `DISPENSED` and the `PrescriptionDispensed` event is stored (`docs/prescription-dispensed-events.md`). `dispensedById` records who delivered; deliveries made before it, and the seed's, have none.
-
-The client chooses `eventId`: sending the same delivery again answers without delivering twice, in any letter case. A lock in Redis keeps one delivery of a prescription at a time.
-
-| Refusal                                                                    | Answer                               |
-| -------------------------------------------------------------------------- | ------------------------------------ |
-| `quantity` is not a whole number from 1 to 1000, or `eventId` not a UUID   | 400 `VALIDATION_FAILED`              |
-| The patient has no such prescription                                       | 404 `PRESCRIPTION_NOT_FOUND`         |
-| The prescription has no such item                                          | 404 `PRESCRIPTION_ITEM_NOT_FOUND`    |
-| More than is pending                                                       | 409 `DISPENSING_EXCEEDS_PENDING`     |
-| Not enough unexpired stock                                                 | 409 `INSUFFICIENT_STOCK`             |
-| The units are reserved for other prescriptions                             | 409 `STOCK_RESERVED`                 |
-| The prescription is not issued                                             | 409 `PRESCRIPTION_NOT_ISSUED`        |
-| `eventId` was used for a different delivery                                | 409 `DISPENSING_EVENT_MISMATCH`      |
-| Another delivery of the prescription is in progress                        | 409 `DISPENSING_IN_PROGRESS`         |
-| The stored history is inconsistent, or stock changed under the delivery    | 409 `DISPENSING_FAILED`              |
-| The lock service is down, or the stock stayed locked too long              | 503 `DISPENSING_SERVICE_UNAVAILABLE` |
-| The patient is passive (a repeated delivery made before is still answered) | 409 `PATIENT_PASSIVE`                |
 
 ## Cancelling
 

@@ -114,10 +114,12 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
       .map((diagnosis) => diagnosis.code),
   ).size;
   const stock = plan.batches.reduce((sum, batch) => sum + batch.stock, 0);
-  const delivered = plan.dispenses.reduce(
-    (sum, item) => sum + item.quantity,
-    0,
-  );
+  const delivered = plan.dispenses
+    .flatMap((dispense) => dispense.items)
+    .reduce((sum, item) => sum + item.quantity, 0);
+  const left = plan.dispenses
+    .flatMap((dispense) => dispense.items)
+    .filter((item) => item.reason).length;
   assert.deepEqual(first, {
     Family: counts.families,
     Patient: counts.patients,
@@ -146,6 +148,9 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
       AND NOT EXISTS (SELECT 1 FROM "Encounter" e JOIN "Appointment" a ON a."id" = e."appointmentId" WHERE a."status" = 'CANCELLED' OR a."professionalId" <> e."professionalId" OR a."patientId" <> e."patientId" OR a."startTime" <> e."date")
       AND NOT EXISTS (SELECT 1 FROM "PrescriptionItem" i JOIN (SELECT "prescriptionItemId", sum("quantity") AS delivered FROM "PrescriptionDispensingAllocation" GROUP BY 1) d ON d."prescriptionItemId" = i."id" WHERE d.delivered <> i."quantity")
       AND (SELECT min("stock") FROM "Batch") >= 0
+      AND (SELECT count(*) FROM "PrescriptionDispensing" WHERE "warehouseId" IS NULL) = 0
+      AND (SELECT count(*) FROM "PrescriptionDispensingShortage") = ${left}
+      AND NOT EXISTS (SELECT 1 FROM "PrescriptionDispensing" d JOIN "PrescriptionItem" i ON i."prescriptionId" = d."prescriptionId" WHERE NOT EXISTS (SELECT 1 FROM "PrescriptionDispensingAllocation" a WHERE a."dispensingId" = d."id" AND a."prescriptionItemId" = i."id") AND NOT EXISTS (SELECT 1 FROM "PrescriptionDispensingShortage" s WHERE s."dispensingId" = d."id" AND s."prescriptionItemId" = i."id"))
       AND (SELECT count(*) FROM "Patient" WHERE "healthInsurance" IS NULL) = 0
       AND (SELECT count(DISTINCT "healthInsurance") FROM "Patient") = 5
       AND (SELECT count(*) FROM "Patient" WHERE "gestationalWeeksAtBirth" IS NOT NULL AND "gestationalWeeksAtBirth" < 37) > 0
@@ -164,7 +169,7 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
       AND NOT EXISTS (SELECT 1 FROM "Encounter" e JOIN "EncounterDiagnosis" d ON d."encounterId" = e."id" AND d."isPrincipal" GROUP BY e."soapAssessment" HAVING count(DISTINCT d."code") > 1)
       AND (SELECT count(DISTINCT d."code") FROM "EncounterDiagnosis" d WHERE d."isPrincipal") = ${principalCodes}`),
     't',
-    'every patient and family simulated, appointments of the named account, encounters matching their live appointment, items delivered whole, no negative stock, every patient with a previsión and all five present, a gestational age on some (premature and term) and both numbers or neither, a birth weight on some (low, usual and macrosomia, none for others, every premature one under 2500 g), every encounter with exactly one principal diagnosis (the same code for the same assessment, as many codes as the plan has) and some with a secondary, none without its encounter',
+    'every patient and family simulated, appointments of the named account, encounters matching their live appointment, items delivered whole or left with a reason, every dispatch from a warehouse, no negative stock, every patient with a previsión and all five present, a gestational age on some (premature and term) and both numbers or neither, a birth weight on some (low, usual and macrosomia, none for others, every premature one under 2500 g), every encounter with exactly one principal diagnosis (the same code for the same assessment, as many codes as the plan has) and some with a secondary, none without its encounter',
   );
 
   assert.equal(

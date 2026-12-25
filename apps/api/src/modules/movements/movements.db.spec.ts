@@ -11,7 +11,7 @@ import {
   seedProfessional,
 } from '../../testing/professional.fixture';
 import { lockArticles } from '../pharmacy/lots';
-import { PharmacyDispensingService } from '../pharmacy/pharmacy-dispensing.service';
+import { oneItemDispatches } from '../../testing/one-item-dispatch.fixture';
 import { PrescriptionsService } from '../prescriptions/prescriptions.service';
 import { ReceptionsService } from '../receptions/receptions.service';
 import { WarehousesService } from '../warehouses/warehouses.service';
@@ -39,7 +39,7 @@ suite('movements against a real database', () => {
   let receptions: ReceptionsService;
   let warehouses: WarehousesService;
   let prescriptions: PrescriptionsService;
-  let dispensing: PharmacyDispensingService;
+  let dispatches: ReturnType<typeof oneItemDispatches>;
 
   const refusal = (status: number, code: string) => ({
     status,
@@ -191,7 +191,7 @@ suite('movements against a real database', () => {
     receptions = new ReceptionsService(prisma);
     warehouses = new WarehousesService(prisma);
     prescriptions = new PrescriptionsService(prisma);
-    dispensing = new PharmacyDispensingService(prisma);
+    dispatches = oneItemDispatches(prisma);
     await prisma.user.create({
       data: {
         id: recorderId,
@@ -693,12 +693,17 @@ suite('movements against a real database', () => {
 
       await record(transfer(from, to, [{ batchId: source, quantity: 5 }]));
 
-      const delivery = await dispensing.dispenseItem({
+      const delivery = await dispatches.request({
         ...target,
         quantity: 5,
-        eventId: randomUUID(),
+        warehouseId: to,
       });
-      expect(delivery.allocations).toHaveLength(1);
+      await dispatches.send(delivery);
+      expect(
+        await prisma.prescriptionDispensingAllocation.count({
+          where: { dispensingId: delivery.eventId },
+        }),
+      ).toBe(1);
       expect((await batchesIn(id, to))[0].stock).toBe(0);
     });
 
@@ -772,11 +777,7 @@ suite('movements against a real database', () => {
         const only = await lot(id, w, 10);
         const target = await prescribe(id, 6);
         const [delivery, moved] = await Promise.allSettled([
-          dispensing.dispenseItem({
-            ...target,
-            quantity: 6,
-            eventId: randomUUID(),
-          }),
+          dispatches.deliver({ ...target, quantity: 6, warehouseId: w }),
           record(waste(w, [{ batchId: only, quantity: 4 }])),
         ]);
         expect([delivery.status, moved.status]).toEqual([
@@ -787,12 +788,17 @@ suite('movements against a real database', () => {
       }
     });
 
-    it('lets a prescription and a delivery that waited for a transfer find the lot where it went', async () => {
+    it('lets a prescription that waited for a transfer find the lot where it went, and refuses a delivery of the lot that left', async () => {
       const from = await warehouse();
       const to = await warehouse();
       const id = await article();
       const source = await lot(id, from, 10, { lotNumber: 'GONE' });
       const target = await prescribe(id, 4);
+      const delivery = await dispatches.request({
+        ...target,
+        quantity: 4,
+        warehouseId: from,
+      });
       // A transfer of the whole lot that has not committed yet.
       const moving = await hold(async (tx) => {
         await lockArticles(tx, [id]);
@@ -813,11 +819,7 @@ suite('movements against a real database', () => {
           { encounterId, items: [{ medicationId: id, quantity: 6 }] },
           recorderId,
         ),
-        dispensing.dispenseItem({
-          ...target,
-          quantity: 4,
-          eventId: randomUUID(),
-        }),
+        dispatches.send(delivery),
       ]);
       expect(await finishesWithin(attempts, 400)).toBe(false);
       moving.release();
@@ -825,13 +827,16 @@ suite('movements against a real database', () => {
 
       const [prescribed, delivered] = await attempts;
       expect(prescribed).toMatchObject({ status: 'fulfilled' });
-      expect(delivered).toMatchObject({ status: 'fulfilled' });
+      expect(delivered).toMatchObject({
+        status: 'rejected',
+        reason: { response: { code: 'LOT_NOT_AVAILABLE' } },
+      });
       const { _sum } = await prisma.prescriptionItem.aggregate({
         where: { medicationId: id },
         _sum: { reservedQuantity: true },
       });
-      expect(_sum.reservedQuantity).toBe(6);
-      expect((await batchesIn(id, to))[0].stock).toBe(6);
+      expect(_sum.reservedQuantity).toBe(10);
+      expect((await batchesIn(id, to))[0].stock).toBe(10);
     });
 
     it('does not deadlock on opposite transfers of the same articles', async () => {

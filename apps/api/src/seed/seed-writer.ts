@@ -1,6 +1,10 @@
 import type { PrismaClient } from '@prisma/client';
-import type { PharmacyDispensingService } from '../modules/pharmacy/pharmacy-dispensing.service';
-import { planCounts, type SeedPlan } from './seed-plan';
+import { allocateStock } from '../modules/pharmacy/allocate-stock';
+import type { PharmacyDispatchService } from '../modules/pharmacy/pharmacy-dispatch.service';
+import { prepareEligibleBatches } from '../modules/pharmacy/prepare-eligible-batches';
+import { DEFAULT_WAREHOUSE_ID } from '../modules/warehouses/warehouses.service';
+import { uuidV5 } from './seed-ids';
+import { planCounts, type PlannedDispense, type SeedPlan } from './seed-plan';
 
 /** The seed would not run against this database; its message is for the operator. */
 export class SeedRefusedError extends Error {
@@ -199,15 +203,70 @@ async function countPresent(
 }
 
 /**
+ * What is left of a planned dispatch, or null. A dispatch is stored whole, but a
+ * run made before dispatches delivered one item at a time, under the event id of
+ * the first: stopped halfway, it left the other items pending.
+ */
+async function stillToDeliver(
+  db: PrismaClient,
+  { eventId, items }: PlannedDispense,
+) {
+  if (!(await countPresent(db, 'prescriptionDispensing', [eventId])))
+    return { eventId, items };
+  const allocations = await db.prescriptionDispensingAllocation.findMany({
+    where: { prescriptionItemId: { in: items.map((item) => item.itemId) } },
+    select: { prescriptionItemId: true },
+  });
+  const delivered = new Set(allocations.map((row) => row.prescriptionItemId));
+  const left = items.filter((item) => !delivered.has(item.itemId));
+  const first = left.find((item) => item.quantity > 0);
+  return first ? { eventId: uuidV5(eventId, first.itemId), items: left } : null;
+}
+
+/**
+ * The lots a planned dispatch takes, the first to expire first, from what the
+ * default warehouse holds now: the planned batches land there.
+ */
+async function withLots(
+  db: PrismaClient,
+  medicationIds: ReadonlyMap<string, string>,
+  items: PlannedDispense['items'],
+) {
+  const requested = [];
+  for (const { itemId, quantity, reason } of items) {
+    if (reason) {
+      requested.push({ itemId, lots: [], reason });
+      continue;
+    }
+    const medicationId = medicationIds.get(itemId)!;
+    const batches = await db.batch.findMany({
+      where: { medicationId, warehouseId: DEFAULT_WAREHOUSE_ID },
+      select: {
+        id: true,
+        medicationId: true,
+        expirationDate: true,
+        stock: true,
+      },
+    });
+    const eligible = prepareEligibleBatches(batches, medicationId, new Date());
+    requested.push({
+      itemId,
+      lots: [...allocateStock(eligible, quantity)],
+    });
+  }
+  return requested;
+}
+
+/**
  * Writes the plan: families, patients, appointments, SOAP encounters and their
  * diagnoses, medications and batches, prescriptions, then deliveries through the
- * dispensing service (so stock, FIFO allocations and the outbox stay
+ * dispatch service (so stock, allocations, reasons and the outbox stay
  * consistent). Every row has the id the plan gave it, so running the same plan
- * again writes nothing new and replays each delivery as already made.
+ * again writes nothing new: a delivery already stored is left as it is.
  */
 export async function writeSeed(
   db: PrismaClient,
-  dispensing: PharmacyDispensingService,
+  dispatches: PharmacyDispatchService,
   plan: SeedPlan,
 ) {
   const professionalIds = await resolveProfessionals(db, plan.professionals);
@@ -266,15 +325,23 @@ export async function writeSeed(
       })),
     ),
   );
-  // One at a time, in plan order: each delivery locks its prescription and
-  // the batches of its medication, and a repeated event id is a replay.
-  for (const { prescriptionId, itemId, quantity, eventId } of plan.dispenses)
-    await dispensing.dispenseItem({
-      prescriptionId,
-      itemId,
-      quantity,
-      eventId,
+  const medicationIds = new Map(
+    plan.prescriptions.flatMap((prescription) =>
+      prescription.items.map((item) => [item.id, item.medicationId] as const),
+    ),
+  );
+  // One at a time, in plan order: each dispatch takes from what the earlier
+  // ones left.
+  for (const planned of plan.dispenses) {
+    const due = await stillToDeliver(db, planned);
+    if (!due) continue;
+    await dispatches.dispatch({
+      prescriptionId: planned.prescriptionId,
+      eventId: due.eventId,
+      warehouseId: DEFAULT_WAREHOUSE_ID,
+      items: await withLots(db, medicationIds, due.items),
     });
+  }
 
   const expected: [Table, readonly string[]][] = [
     ['family', plan.families.map((row) => row.id)],

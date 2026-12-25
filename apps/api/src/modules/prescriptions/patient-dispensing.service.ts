@@ -7,14 +7,9 @@ import {
 import { Prisma } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
 import { PrismaService } from '../../prisma/prisma.service';
-import { LockedPharmacyDispensingService } from '../pharmacy/locked-pharmacy-dispensing.service';
-import type { DispenseItemDto } from './dispense-item.dto';
 import type { DispatchDto } from './dispatch.dto';
 import { PharmacyDispatchService } from '../pharmacy/pharmacy-dispatch.service';
-import {
-  findPrescription,
-  PrescriptionsService,
-} from './prescriptions.service';
+import { PrescriptionsService } from './prescriptions.service';
 
 /** The database refusals that the dispensing itself does not name. */
 function refusalOf(error: unknown) {
@@ -43,14 +38,13 @@ function refusalOf(error: unknown) {
 }
 
 /**
- * A delivery asked from a patient's sheet: the prescription must be that
- * simulated patient's. Stock and the rest of the rules live in pharmacy.
+ * A dispatch of a patient's prescription: it must be that simulated patient's.
+ * Stock and the rest of the rules live in pharmacy.
  */
 @Injectable()
 export class PatientDispensingService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly dispensing: LockedPharmacyDispensingService,
     private readonly dispatches: PharmacyDispatchService,
     private readonly prescriptions: PrescriptionsService,
   ) {}
@@ -110,33 +104,5 @@ export class PatientDispensingService {
       throw refusalOf(error);
     }
     return this.prescriptions.get(prescriptionId);
-  }
-
-  async dispense(
-    patientId: string,
-    prescriptionId: string,
-    itemId: string,
-    { quantity, eventId }: DispenseItemDto,
-    dispensedById: string,
-  ) {
-    await this.requireOwned(patientId, prescriptionId);
-    // A UUID means the same in any case, but the pharmacy matches it exactly:
-    // repeat the stored spelling, or write the next one in lower case.
-    const stored = await this.prisma.prescriptionDispensing.findFirst({
-      where: { prescriptionId, id: { equals: eventId, mode: 'insensitive' } },
-      select: { id: true },
-    });
-    try {
-      await this.dispensing.dispenseItem({
-        prescriptionId,
-        itemId,
-        quantity,
-        eventId: stored?.id ?? eventId.toLowerCase(),
-        dispensedById,
-      });
-    } catch (error) {
-      throw refusalOf(error);
-    }
-    return findPrescription(this.prisma, prescriptionId);
   }
 }

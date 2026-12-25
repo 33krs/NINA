@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { plainToInstance } from 'class-transformer';
 import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { AppModule } from '../../app.module';
 import { PrismaService } from '../../prisma/prisma.service';
 import { BrowserRequestPolicy } from '../auth/browser-request-policy';
 import { PHARMACY_REDIS } from '../pharmacy/pharmacy-lock.service';
+import { DispatchDto } from './dispatch.dto';
 
 const { fetch } = globalThis;
 const ORIGIN = 'https://localhost:3001';
@@ -71,8 +73,8 @@ describe('POST a dispatch over HTTP (dependency doubles)', () => {
 
   afterAll(async () => app?.close());
 
-  const post = async (body: object, role = 'STUDENT') => {
-    const response = await fetch(`${url}${PATH}`, {
+  const post = async (body: object, role = 'STUDENT', path = PATH) => {
+    const response = await fetch(`${url}${path}`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -145,6 +147,26 @@ describe('POST a dispatch over HTTP (dependency doubles)', () => {
   ])('answers 400 to %s', async (_label, sent) => {
     expect(await post(sent)).toEqual([400, 'VALIDATION_FAILED']);
     expect(prisma.patient.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('has no way to deliver one item on its own', async () => {
+    const path = `/patients/${ID}/prescriptions/${ID}/items/${ID}/dispensings`;
+
+    expect(await post({ quantity: 1, eventId: ID }, 'STUDENT', path)).toEqual([
+      404,
+      'NOT_FOUND',
+    ]);
+  });
+
+  it('takes an event id in upper case as the same event', () => {
+    const eventId = randomUUID();
+
+    expect(
+      plainToInstance(DispatchDto, {
+        ...BODY,
+        eventId: eventId.toUpperCase(),
+      }).eventId,
+    ).toBe(eventId);
   });
 
   it('refuses a role that is not clinical', async () => {

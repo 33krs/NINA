@@ -1,6 +1,7 @@
 import process from 'node:process';
 import console from 'node:console';
-import { PharmacyDispensingService } from '../modules/pharmacy/pharmacy-dispensing.service';
+import { PharmacyDispatchService } from '../modules/pharmacy/pharmacy-dispatch.service';
+import type { PharmacyLockService } from '../modules/pharmacy/pharmacy-lock.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { buildSeedPlan } from './seed-plan';
 import {
@@ -13,6 +14,11 @@ import {
   SeedRefusedError,
   writeSeed,
 } from './seed-writer';
+
+/** The seed runs alone on its database: it needs no Redis lock. */
+const unlocked = {
+  withPrescriptionLock: <T>(_id: string, work: () => Promise<T>) => work(),
+} as Pick<PharmacyLockService, 'withPrescriptionLock'> as PharmacyLockService;
 
 /**
  * Fills a local database with a synthetic population dataset:
@@ -27,7 +33,7 @@ async function main(): Promise<void> {
     await prisma.$connect();
     const counts = await writeSeed(
       prisma,
-      new PharmacyDispensingService(prisma),
+      new PharmacyDispatchService(prisma, unlocked),
       buildSeedPlan(options),
     );
     console.log(

@@ -1676,11 +1676,14 @@ dispensings=… completedPrescriptions=…`, with the rows of the dataset.
   before diagnoses existed is the same one now: every other row and id is
   unchanged, and a database seeded earlier gets only the new rows when the same
   options are run again.
-- **Pharmacy.** Deliveries go through `PharmacyDispensingService`, one item at a
-  time, so stock, FIFO allocations and the outbox stay consistent; some
-  prescriptions are delivered whole, some in part, some not at all. That service
-  refuses expired batches against today's date, and the seed's batches expire one
-  to three years after the anchor: with an old `--anchor`, pass a recent one.
+- **Pharmacy.** Deliveries go through `PharmacyDispatchService`, one dispatch per
+  prescription from the default warehouse, taking the lots that expire first, so
+  stock, allocations, shortage reasons and the outbox stay consistent; some
+  prescriptions are delivered whole, some only their first item with a reason for
+  the rest, some not at all. A delivery already stored is left as it is, and
+  what a run made before dispatches left pending when interrupted is delivered.
+  Expired batches are refused against today's date, and the seed's batches expire
+  one to three years after the anchor: with an old `--anchor`, pass a recent one.
 
 Live proof: `npm --workspace @nina/api run test:seed:postgres` builds the API
 and runs `scripts/verify-odontogram-postgres.cjs --suite=seed`. In a
@@ -1689,7 +1692,8 @@ command: an unknown account, an inactive account and a remote `DATABASE_URL` are
 refused and write nothing; a run creates exactly the rows of the plan (every
 patient and family simulated, appointments of the named account, every
 encounter with exactly one principal diagnosis and some with a secondary, each
-delivered item allocated whole, the stock reduced by exactly what was delivered, one
+item of a dispatch allocated whole or left with its reason, the stock reduced by
+exactly what was delivered, one
 outbox row per completed prescription); a second run with the same options
 prints the same line and leaves every count and the stock as they were; and a
 run with another `--seed` is refused as overlapping. CI runs this suite in the
@@ -1761,48 +1765,48 @@ matching, concurrent delivery limits, stock decreases or status transitions.
 The internal service below owns those rules.
 The ledger itself adds no endpoint, operator identity or RabbitMQ flow.
 
-### Internal transactional dispensing
+### Internal transactional dispatch
 
-`PharmacyDispensingService.dispenseItem({ prescriptionId, itemId, quantity,
-eventId })` delivers exactly one requested positive portion or rejects it.
-It is exposed over HTTP for one patient's prescription (`docs/prescriptions.md`,
-Dispensing).
-The caller supplies a UUID event ID (matched as an exact, case-sensitive string)
-and the medication is derived from the stored prescription item. Under the
-operating contract that all deliveries are recorded in NINA, an empty `ISSUED`
-ledger is complete zero history. Unknown imported history requires reconciliation;
-there is no implicit import or backfill. New terminal-state deliveries reject.
+`PharmacyDispatchService.dispatch(request)` delivers a whole prescription from
+one warehouse, or rejects it. It is exposed over HTTP for one patient's
+prescription (`docs/prescriptions.md`, Dispatching). The caller supplies a UUID
+event ID, matched as an exact, case-sensitive string (the HTTP layer lowercases
+it), and the medication of each line is derived from the stored prescription
+item. Under the operating contract that all deliveries are recorded in NINA, an
+empty `ISSUED` ledger is complete zero history. Unknown imported history requires
+reconciliation; there is no implicit import or backfill. New terminal-state
+deliveries reject.
 
 A ReadCommitted Prisma transaction locks the prescription, validates complete
-history across all its items, and locks medication batches in deterministic ID
-order. Expiry is evaluated after acquiring batch locks. Conditional stock
-decrements, event/allocations and prescription status commit together: partial
-delivery stays `ISSUED`, and completion of every item becomes `DISPENSED`.
-Prescription and batch row locks, not a Redis lease, own database serialization.
+history across all its items, and locks the articles, their batches and the
+warehouses in deterministic order. Expiry is evaluated after acquiring batch
+locks. Conditional stock decrements, event, allocations, shortage reasons and
+prescription status commit together: partial delivery stays `ISSUED`, and
+completion of every item becomes `DISPENSED`. Prescription and batch row locks,
+not a Redis lease, own database serialization.
 
-An exact successful event replay is allowed before terminal-state rejection and
-returns recorded allocations without writes. Reusing an event ID for a different
-prescription, item or quantity rejects; a concurrent global ID collision escapes
-the transaction without blind retry. No historical balance snapshot is invented.
-Mock tests verify orchestration and failure propagation, not PostgreSQL rollback
-or concurrency. See the isolated database proof below.
+An exact successful repeat is answered before terminal-state rejection, without
+writes. Reusing an event ID for different content rejects; a concurrent global ID
+collision escapes the transaction without blind retry. No historical balance
+snapshot is invented. Mock tests verify orchestration and failure propagation,
+not PostgreSQL rollback or concurrency. See the isolated database proof below.
 
-### Redis admission facade
+### Redis admission
 
-`LockedPharmacyDispensingService` validates the request before Redis, then acquires
-a prescription-scoped lease with a fresh owner UUID per attempt (not the event
+`PharmacyLockService.withPrescriptionLock(prescriptionId, work)` acquires a
+prescription-scoped lease with a fresh owner UUID per attempt (not the event
 UUID). The exact prescription ID is JSON-encoded without normalization. Busy
 leases reject with 409; connection/command errors or unexpected replies reject
-with a sanitized 503 before any transactional call. On acquisition, the facade
-delegates once and preserves the exact transaction result or original error.
+with a sanitized 503 before any transactional call. On acquisition it runs the
+work once and preserves its exact result or original error.
 
 `PharmacyLockService` uses pharmacy-owned `PHARMACY_REDIS`, lazy coalesced connects,
 bounded 1.5-second sockets/commands and `SET NX PX` with a ten-second lease. Its
 explicit-URL factory reads no environment and never connects eagerly. Finally
 release uses owner-checked Lua; an expired predecessor cannot delete a successor's
 lease, and release failure logs only a fixed warning without masking the outcome.
-Shutdown destroys only its opened client. `PrescriptionsModule` registers both
-for the dispensing endpoint, with `REDIS_URL` or the local default.
+Shutdown destroys only its opened client. `PrescriptionsModule` registers it for
+the dispatch endpoint, with `REDIS_URL` or the local default.
 Dependency-double tests are not live Redis evidence. PostgreSQL row locks, stock checks and event uniqueness remain
 the correctness authority if a transaction outlives its Redis lease.
 
@@ -1917,12 +1921,12 @@ datasource binding, exact resource labels/image/loopback mapping and sole networ
 membership before constructing real temporary Prisma clients. Direct and
 transitive service imports bind only to that isolated generated client.
 
-The baseline calls the actual compiled service for three requested portions,
-checks partial/full status across two items and exact stock/history, and rejects
-expired-only stock without mutation. It additionally proves exact replay after
+The baseline calls the actual compiled dispatch service for three deliveries,
+the last of which completes the prescription, checks partial/full status across two items, exact stock/history and
+the shortage reasons, and rejects an expired lot without mutation. It additionally proves exact replay after
 terminal completion and rejects changed quantity/item/prescription keys, comparing
 deterministic full-row snapshots of patients, medications, batches, prescriptions,
-items, events and allocations after every call.
+items, events, allocations and shortages after every call.
 
 A fixture-only allocation trigger first checks that its transaction sees the
 expected stock decrement, then raises `PHARMACY_PROOF_ROLLBACK_STOCK_VISIBLE`.

@@ -4,7 +4,7 @@ import { env } from 'node:process';
 import { URL } from 'node:url';
 import { EncounterStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { PharmacyDispensingService } from '../pharmacy/pharmacy-dispensing.service';
+import { oneItemDispatches } from '../../testing/one-item-dispatch.fixture';
 import type { PrescriptionState } from './prescription-state';
 import { PrescriptionsService } from './prescriptions.service';
 import {
@@ -30,7 +30,7 @@ suite('the prescription queue against a real database', () => {
   const medicationId = randomUUID();
   let prisma: PrismaService;
   let service: PrescriptionsService;
-  let dispensing: PharmacyDispensingService;
+  let dispatches: ReturnType<typeof oneItemDispatches>;
 
   const encounter = (owner: string, status: EncounterStatus) =>
     prisma.encounter.create({
@@ -53,11 +53,10 @@ suite('the prescription queue against a real database', () => {
     { id, items }: Awaited<ReturnType<typeof issue>>,
     n: number,
   ) =>
-    dispensing.dispenseItem({
+    dispatches.deliver({
       prescriptionId: id,
       itemId: items[0].id,
       quantity: n,
-      eventId: randomUUID(),
     });
   const queue = async (query: Parameters<typeof service.queue>[0]) =>
     (await service.queue({ patientId, ...query })).items.map(({ id }) => id);
@@ -67,7 +66,7 @@ suite('the prescription queue against a real database', () => {
     await seedProfessional(prisma, `rq-${run}`);
     await prisma.$connect();
     service = new PrescriptionsService(prisma);
-    dispensing = new PharmacyDispensingService(prisma);
+    dispatches = oneItemDispatches(prisma);
     await prisma.user.create({
       data: {
         id: actorId,
