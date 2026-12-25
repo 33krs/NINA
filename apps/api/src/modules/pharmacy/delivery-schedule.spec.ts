@@ -1,0 +1,74 @@
+import { describe, expect, it } from '@jest/globals';
+import { deliveryUnits, releasedOn, upcomingUnits } from './delivery-schedule';
+
+const posology = {
+  dose: 1,
+  every: 12,
+  everyUnit: 'HOUR' as const,
+  duration: 6,
+  durationUnit: 'MONTH' as const,
+};
+
+describe('deliveryUnits', () => {
+  it.each([
+    ['30 days of the posology', posology, 360, 60],
+    ['rounded up to a whole unit', { ...posology, dose: 0.25 }, 90, 15],
+    [
+      'one dose of an interval over 30 days',
+      { ...posology, every: 2, everyUnit: 'MONTH' as const },
+      3,
+      1,
+    ],
+    ['nothing to split when it fits in one delivery', posology, 60, null],
+    [
+      'nothing to split without a length of time',
+      { dose: 1, duration: 90, durationUnit: 'TIMES' as const },
+      90,
+      null,
+    ],
+    ['nothing to split without a posology', undefined, 500, null],
+  ])('takes %s', (_label, given, total, units) => {
+    expect(deliveryUnits(given, total)).toBe(units);
+  });
+});
+
+const item = { quantity: 150, released: 60, perDelivery: 60 };
+
+describe('releasedOn', () => {
+  it.each([
+    ['before the first dispatch', null, 60],
+    ['before the next date', '2030-01-02', 60],
+    ['on the next date', '2030-01-01', 120],
+    ['one delivery however late', '2029-01-01', 120],
+  ])('releases %s', (_label, nextDay, released) => {
+    expect(releasedOn(item, nextDay, '2030-01-01')).toBe(released);
+  });
+
+  it('never releases more than was prescribed', () => {
+    expect(
+      releasedOn({ ...item, released: 120 }, '2030-01-01', '2030-01-01'),
+    ).toBe(150);
+  });
+
+  it('leaves an item delivered whole as it is', () => {
+    const whole = { quantity: 150, released: null, perDelivery: null };
+
+    expect(releasedOn(whole, '2030-01-01', '2030-01-01')).toBeNull();
+  });
+});
+
+describe('upcomingUnits', () => {
+  it.each([
+    ['a whole delivery', 60, '2030-02-01', 60],
+    ['what is left', 120, '2030-02-01', 30],
+    ['nothing once all is released', 150, '2030-02-01', 0],
+    ['nothing before the first dispatch', 60, null, 0],
+    ['nothing for a date past the validity', 60, '2030-07-02', 0],
+    ['a delivery on the last day', 60, '2030-07-01', 60],
+    ['nothing of an item delivered whole', null, '2030-02-01', 0],
+  ])('expects %s', (_label, released, nextDay, units) => {
+    expect(upcomingUnits({ ...item, released }, nextDay, '2030-07-01')).toBe(
+      units,
+    );
+  });
+});

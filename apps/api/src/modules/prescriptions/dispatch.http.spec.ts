@@ -112,6 +112,15 @@ describe('POST a dispatch over HTTP (dependency doubles)', () => {
     ['a reason that is not one', item({ reason: 'BECAUSE' })],
     ['a null reason', item({ reason: null })],
     ['a null recipient', { ...BODY, recipient: null }],
+    ['a null next date', { ...BODY, nextDispatchDate: null }],
+    [
+      'a next date that is not a day',
+      { ...BODY, nextDispatchDate: '2027-02-30' },
+    ],
+    [
+      'a next date with a time',
+      { ...BODY, nextDispatchDate: '2027-02-01T00:00:00Z' },
+    ],
     [
       'a recipient without a relationship',
       { ...BODY, recipient: { rut: '1-9', name: 'Ana' } },

@@ -13,6 +13,12 @@ export const VALIDITY_DAYS: Record<PrescriptionType, number> = {
   RESPONSIBLE_PARENTHOOD: 180,
 };
 
+/** Whether a type is delivered by periods: a split one. */
+export const isSplit = (type: PrescriptionType) =>
+  type === 'CHRONIC' ||
+  type === 'CONTROLLED' ||
+  type === 'RESPONSIBLE_PARENTHOOD';
+
 /** The furthest day a prescriber may choose. */
 export const MAX_VALIDITY_DAYS = 365;
 

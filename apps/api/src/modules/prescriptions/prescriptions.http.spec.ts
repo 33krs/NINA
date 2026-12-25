@@ -93,11 +93,14 @@ const served = {
   ...stored,
   validUntil: '2999-12-31',
   state: 'TO_DISPATCH',
+  nextDispatchDate: null,
   items: stored.items.map(({ dispensingAllocations, ...item }) => ({
     ...item,
     posology: null,
     deliveredQuantity: dispensingAllocations.length,
     unreservedQuantity: item.quantity - dispensingAllocations.length,
+    deliveryQuantity: null,
+    dueQuantity: item.quantity - dispensingAllocations.length,
   })),
 };
 
