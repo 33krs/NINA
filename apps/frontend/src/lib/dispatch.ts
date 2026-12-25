@@ -11,7 +11,11 @@ import {
   patientIdFromSearch,
 } from './patient-record.ts';
 import { isPassiveRefusal, PASSIVE_REFUSAL_MESSAGE } from './patient-status.ts';
-import type { Prescription, PrescriptionState } from './prescriptions.ts';
+import {
+  isOpenPrescription,
+  type Prescription,
+  type PrescriptionState,
+} from './prescriptions.ts';
 
 export type ShortageReason =
   'OUT_OF_STOCK' | 'PATIENT_REFUSES' | 'PATIENT_HAS_TREATMENT';
@@ -118,6 +122,7 @@ export const PRESCRIPTION_STATES: readonly (readonly [
   ['CANCELLED', 'Anulada'],
   ['REJECTED', 'Rechazada'],
   ['CLOSED', 'Cerrada'],
+  ['EXPIRED', 'Caducada'],
 ];
 
 export const prescriptionStateLabel = (state: string) =>
@@ -391,6 +396,7 @@ const DISPATCH_REFUSALS: Record<string, string> = {
   WAREHOUSE_NOT_DISPENSING: 'Esa bodega ya no despacha.',
   WAREHOUSE_NOT_FOUND: 'No se encontró la bodega.',
   PRESCRIPTION_NOT_ISSUED: 'La receta ya no está emitida: no admite entregas.',
+  PRESCRIPTION_EXPIRED: 'La receta caducó: no admite entregas.',
   DISPENSING_IN_PROGRESS:
     'Hay otra entrega en curso de esta receta. Inténtalo de nuevo.',
   DISPENSING_EVENT_MISMATCH:
@@ -433,13 +439,13 @@ export function closureReason(
 }
 
 export const canClose = (
-  { status }: Pick<Prescription, 'status'>,
+  prescription: Pick<Prescription, 'state'>,
   passive: boolean,
-) => status === 'ISSUED' && !passive;
+) => isOpenPrescription(prescription) && !passive;
 
 /** With deliveries it is closed instead. */
 export const canReject = (
-  prescription: Pick<Prescription, 'status' | 'state'>,
+  prescription: Pick<Prescription, 'state'>,
   passive: boolean,
 ) => canClose(prescription, passive) && prescription.state === 'TO_DISPATCH';
 
@@ -454,6 +460,8 @@ export function closureFailureMessage(
       return 'La receta ya tiene entregas: no se puede rechazar, pero sí cerrar.';
     if (error.code === 'PRESCRIPTION_NOT_ISSUED')
       return 'La receta ya no está emitida.';
+    if (error.code === 'PRESCRIPTION_EXPIRED')
+      return 'La receta caducó: ya no se puede cerrar ni rechazar.';
     if (error.code === 'PRESCRIPTION_NOT_FOUND')
       return 'No se encontró la receta.';
   }

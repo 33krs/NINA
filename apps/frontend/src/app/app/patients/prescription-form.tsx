@@ -2,25 +2,32 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { addDays, chileDay } from '@/lib/agenda';
 import { getApiClient } from '@/lib/api';
 import { ApiError } from '@/lib/api-client';
 import {
   DEPLETED_MEDICATIONS_PATH,
   MAX_PRESCRIPTION_ITEMS,
+  MAX_VALIDITY_DAYS,
   MEDICATIONS_PATH,
+  PRESCRIPTION_TYPE_GROUPS,
+  defaultValidUntil,
   emptyPrescriptionLine,
+  emptyPrescriptionValidity,
   prescriptionInput,
   savePrescriptionFailureMessage,
   type Medication,
   type Prescription,
   type PrescriptionInput,
   type PrescriptionLine,
+  type PrescriptionType,
+  type PrescriptionValidity,
 } from '@/lib/prescriptions';
 import { queryKeys } from '@/lib/query-keys';
 
 /**
- * Prescribes medications from an open encounter: a line per medication with
- * its quantity. Saving empties the form and refreshes the prescriptions.
+ * Prescribes medications from an open encounter: the type and validity, and a
+ * line per medication with its quantity. Saving empties the form and refreshes the prescriptions.
  */
 export function PrescriptionForm({
   patientId,
@@ -30,6 +37,7 @@ export function PrescriptionForm({
   const [lines, setLines] = useState<PrescriptionLine[]>(() => [
     emptyPrescriptionLine(),
   ]);
+  const [validity, setValidity] = useState(emptyPrescriptionValidity);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const medications = useQuery({
@@ -48,6 +56,7 @@ export function PrescriptionForm({
       }),
     onSuccess: () => {
       setLines([emptyPrescriptionLine()]);
+      setValidity(emptyPrescriptionValidity());
       setSaved(true);
     },
   });
@@ -79,13 +88,21 @@ export function PrescriptionForm({
   if (medications.data.length === 0)
     return <p>No hay medicamentos en el catálogo para recetar.</p>;
 
-  const change = (next: PrescriptionLine[]) => {
+  const edited = () => {
     setSaved(false);
     setError(null);
     // The refusal was of what the form no longer says.
     if (save.isError) save.reset();
+  };
+  const change = (next: PrescriptionLine[]) => {
+    edited();
     setLines(next);
   };
+  const changeValidity = (next: PrescriptionValidity) => {
+    edited();
+    setValidity(next);
+  };
+  const today = chileDay(new Date());
   const changeLine = (index: number, part: Partial<PrescriptionLine>) =>
     change(
       lines.map((line, at) => (at === index ? { ...line, ...part } : line)),
@@ -100,12 +117,57 @@ export function PrescriptionForm({
         event.preventDefault();
         setSaved(false);
         save.reset();
-        const result = prescriptionInput(encounterId, lines);
+        const result = prescriptionInput(encounterId, lines, validity);
         setError(result.ok ? null : result.error);
         if (result.ok) save.mutate(result.input);
       }}
     >
       <h3 className="font-medium">Receta</h3>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1">
+          Tipo de receta
+          <select
+            name="prescription-type"
+            value={validity.type}
+            disabled={save.isPending}
+            onChange={(event) =>
+              // Another type, another validity.
+              changeValidity({
+                type: event.target.value as PrescriptionType,
+                validUntil: '',
+              })
+            }
+            className="rounded border px-2 py-1"
+          >
+            {PRESCRIPTION_TYPE_GROUPS.map(({ group, types }) => (
+              <optgroup key={group} label={group}>
+                {types.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1">
+          Vigente hasta
+          <input
+            type="date"
+            name="valid-until"
+            min={today}
+            max={addDays(today, MAX_VALIDITY_DAYS)}
+            value={
+              validity.validUntil || defaultValidUntil(validity.type, today)
+            }
+            disabled={save.isPending}
+            onChange={(event) =>
+              changeValidity({ ...validity, validUntil: event.target.value })
+            }
+            className="rounded border px-2 py-1"
+          />
+        </label>
+      </div>
       {lines.map((line, index) => (
         <div key={index} className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-1">

@@ -24,7 +24,11 @@ import {
   type Patient,
 } from '@/lib/patients';
 import { ARTICLES_PATH, type Article } from '@/lib/pharmacy';
-import type { PrescriptionState } from '@/lib/prescriptions';
+import {
+  isOpenPrescription,
+  prescriptionTypeLine,
+  type PrescriptionState,
+} from '@/lib/prescriptions';
 import { queryKeys } from '@/lib/query-keys';
 import { Pager } from '../patients/pager';
 import { useKeptPage } from '../patients/use-kept-page';
@@ -182,6 +186,7 @@ function QueueTable({
           <tr>
             <th scope="col">N.º</th>
             <th scope="col">Fecha</th>
+            <th scope="col">Tipo</th>
             <th scope="col">Paciente</th>
             <th scope="col">Identificación</th>
             <th scope="col">Artículos</th>
@@ -195,13 +200,14 @@ function QueueTable({
           {prescriptions.map((prescription) => {
             const { patient } = prescription;
             const deliverable =
-              prescription.status === 'ISSUED' && patient.status === 'ACTIVE';
+              isOpenPrescription(prescription) && patient.status === 'ACTIVE';
             return (
               <tr key={prescription.id} className="border-t">
                 <td>{prescription.number}</td>
                 <td className="whitespace-nowrap">
                   {formatDateTime(prescription.date)}
                 </td>
+                <td>{prescriptionTypeLine(prescription) ?? '—'}</td>
                 <td>
                   {patient.lastName}, {patient.firstName}
                   {patient.status === 'PASSIVE' && ' (pasivo)'}

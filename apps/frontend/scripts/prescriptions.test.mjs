@@ -14,6 +14,9 @@ import {
   savePrescriptionFailureMessage,
   hasPendingDelivery,
   pendingQuantity,
+  defaultValidUntil,
+  prescriptionTypeLine,
+  PRESCRIPTION_TYPE_GROUPS,
 } from '../src/lib/prescriptions.ts';
 import { queryKeys } from '../src/lib/query-keys.ts';
 
@@ -45,6 +48,7 @@ test('a complete form becomes the body of the request, with numbers', () => {
       ok: true,
       input: {
         encounterId: 'e1',
+        type: 'MORBIDITY',
         items: [
           { medicationId: 'm1', quantity: 30 },
           { medicationId: 'm2', quantity: 1000 },
@@ -90,11 +94,14 @@ test('an item and a status are said in words', () => {
     prescriptionItemLine({ ...item(30), unreservedQuantity: 0 }),
     'Paracetamol 500 mg: 30 unidades',
   );
-  assert.equal(prescriptionStatusLabel('ISSUED'), 'Emitida');
-  assert.equal(prescriptionStatusLabel('DISPENSED'), 'Dispensada');
-  assert.equal(prescriptionStatusLabel('CANCELLED'), 'Anulada');
-  assert.equal(prescriptionStatusLabel('REJECTED'), 'Rechazada');
-  assert.equal(prescriptionStatusLabel('CLOSED'), 'Cerrada');
+  const label = (status, state = status) =>
+    prescriptionStatusLabel({ status, state });
+  assert.equal(label('ISSUED', 'TO_DISPATCH'), 'Emitida');
+  assert.equal(label('ISSUED', 'EXPIRED'), 'Caducada');
+  assert.equal(label('DISPENSED'), 'Dispensada');
+  assert.equal(label('CANCELLED'), 'Anulada');
+  assert.equal(label('REJECTED'), 'Rechazada');
+  assert.equal(label('CLOSED'), 'Cerrada');
 });
 
 test('a refused or unconfirmed save says what happened', () => {
@@ -126,10 +133,14 @@ test('only an issued prescription of an active patient can be cancelled', () => 
     cancelPrescriptionPath('p 1', 'r1'),
     '/patients/p%201/prescriptions/r1/cancel',
   );
-  assert.equal(canCancelPrescription({ status: 'ISSUED' }, false), true);
-  assert.equal(canCancelPrescription({ status: 'ISSUED' }, true), false);
-  assert.equal(canCancelPrescription({ status: 'DISPENSED' }, false), false);
-  assert.equal(canCancelPrescription({ status: 'CANCELLED' }, false), false);
+  const cancellable = (state, passive = false) =>
+    canCancelPrescription({ state }, passive);
+  assert.equal(cancellable('TO_DISPATCH'), true);
+  assert.equal(cancellable('PARTIAL'), true);
+  assert.equal(cancellable('TO_DISPATCH', true), false);
+  assert.equal(cancellable('DISPENSED'), false);
+  assert.equal(cancellable('CANCELLED'), false);
+  assert.equal(cancellable('EXPIRED'), false);
 });
 
 test('a refused or unconfirmed cancellation says what happened', () => {
@@ -156,12 +167,13 @@ test('a refused or unconfirmed cancellation says what happened', () => {
 });
 
 test('offers to deliver what is pending of an issued prescription', () => {
-  const issued = { status: 'ISSUED' };
+  const issued = { state: 'PARTIAL' };
   const line = { quantity: 10, deliveredQuantity: 4 };
 
   assert.equal(pendingQuantity(issued, line, false), 6);
   assert.equal(pendingQuantity(issued, line, true), 0);
-  assert.equal(pendingQuantity({ status: 'CANCELLED' }, line, false), 0);
+  assert.equal(pendingQuantity({ state: 'CANCELLED' }, line, false), 0);
+  assert.equal(pendingQuantity({ state: 'EXPIRED' }, line, false), 0);
   assert.equal(
     pendingQuantity(issued, { quantity: 10, deliveredQuantity: 10 }, false),
     0,
@@ -182,13 +194,14 @@ test('says on each line what was already delivered', () => {
 test('a prescription is offered to dispatch while a line has units pending', () => {
   const done = { quantity: 2, deliveredQuantity: 2 };
   const open = { quantity: 2, deliveredQuantity: 1 };
-  const offered = (status, items, passive = false) =>
-    hasPendingDelivery({ status, items }, passive);
+  const offered = (state, items, passive = false) =>
+    hasPendingDelivery({ state, items }, passive);
 
-  assert.equal(offered('ISSUED', [done, open]), true);
-  assert.equal(offered('ISSUED', [done]), false);
-  assert.equal(offered('ISSUED', [open], true), false);
+  assert.equal(offered('PARTIAL', [done, open]), true);
+  assert.equal(offered('TO_DISPATCH', [done]), false);
+  assert.equal(offered('PARTIAL', [open], true), false);
   assert.equal(offered('REJECTED', [open]), false);
+  assert.equal(offered('EXPIRED', [open]), false);
 });
 
 test('names the depleted medications of a refused prescription', () => {
@@ -205,5 +218,61 @@ test('names the depleted medications of a refused prescription', () => {
   assert.equal(
     savePrescriptionFailureMessage(error, []),
     'Un medicamento de la receta está agotado: quítalo o reemplázalo.',
+  );
+});
+
+test('the types are the standard and split ones of RAYEN', () => {
+  assert.deepEqual(
+    PRESCRIPTION_TYPE_GROUPS.map(({ group, types }) => [
+      group,
+      types.map(([, label]) => label),
+    ]),
+    [
+      ['Estándar', ['Morbilidad', 'Maternal', 'Odontológica']],
+      ['Parcializada', ['Crónico', 'Controlada', 'Paternidad Responsable']],
+    ],
+  );
+  assert.equal(defaultValidUntil('MORBIDITY', '2027-01-09'), '2027-02-08');
+  assert.equal(defaultValidUntil('CHRONIC', '2027-01-09'), '2027-07-08');
+});
+
+test('a prescription says its type and until when it is valid', () => {
+  assert.equal(
+    prescriptionTypeLine({ type: 'CHRONIC', validUntil: '2027-07-08' }),
+    'Crónico · vigente hasta 08-07-2027',
+  );
+  assert.equal(prescriptionTypeLine({ type: null, validUntil: null }), null);
+});
+
+test('the form sends a chosen validity only within a year from today', () => {
+  const send = (validUntil) =>
+    prescriptionInput(
+      'e1',
+      [line('m1', '1')],
+      { type: 'CONTROLLED', validUntil },
+      '2027-01-09',
+    );
+
+  assert.equal(send('').input.validUntil, undefined);
+  assert.equal(send('').input.type, 'CONTROLLED');
+  assert.equal(send('2027-01-09').input.validUntil, '2027-01-09');
+  assert.equal(send('2028-01-09').input.validUntil, '2028-01-09');
+  for (const outside of ['2027-01-08', '2028-01-10'])
+    assert.equal(
+      send(outside).error,
+      'La vigencia va desde hoy hasta 365 días más.',
+    );
+});
+
+test('says that an expired prescription cannot be cancelled', () => {
+  assert.equal(
+    cancelPrescriptionFailureMessage(
+      new ApiError({
+        statusCode: 409,
+        code: 'PRESCRIPTION_EXPIRED',
+        message: 'x',
+      }),
+    ),
+    'La receta caducó: no se puede anular.',
   );
 });

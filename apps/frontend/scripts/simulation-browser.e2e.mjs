@@ -1245,11 +1245,13 @@ try {
       'Medicamento 1: la cantidad es un número entero de 1 a 1000.',
     );
     await fill('quantity-0', '30');
+    await fill('prescription-type', 'CHRONIC');
     await click('Guardar receta');
     await seen(
       'the prescription saved and listed',
       'Receta guardada.',
       'Emitida',
+      'Crónico · vigente hasta',
       'Paracetamol 500 mg (práctica): 30 unidades (sin stock reservado: 10)',
     );
     // Pharmacy will reject a second prescription: written while the encounter

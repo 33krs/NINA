@@ -1,11 +1,56 @@
+import { addDays, chileDay } from './agenda.ts';
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
-import { patientDetailPath } from './patient-record.ts';
+import { formatDay, patientDetailPath } from './patient-record.ts';
 import { isPassiveRefusal, PASSIVE_REFUSAL_MESSAGE } from './patient-status.ts';
 import type { PageParams } from './query-keys.ts';
 
 /** The limits of the API (docs/prescriptions.md). */
 export const MAX_PRESCRIPTION_ITEMS = 10;
 export const MAX_ITEM_QUANTITY = 1000;
+export const MAX_VALIDITY_DAYS = 365;
+
+export type PrescriptionType =
+  | 'MORBIDITY'
+  | 'MATERNAL'
+  | 'DENTAL'
+  | 'CHRONIC'
+  | 'CONTROLLED'
+  | 'RESPONSIBLE_PARENTHOOD';
+
+/** RAYEN's types: a standard one is delivered at once, a split one over months. */
+export const PRESCRIPTION_TYPE_GROUPS: readonly {
+  group: string;
+  validityDays: number;
+  types: readonly (readonly [PrescriptionType, string])[];
+}[] = [
+  {
+    group: 'Estándar',
+    validityDays: 30,
+    types: [
+      ['MORBIDITY', 'Morbilidad'],
+      ['MATERNAL', 'Maternal'],
+      ['DENTAL', 'Odontológica'],
+    ],
+  },
+  {
+    group: 'Parcializada',
+    validityDays: 180,
+    types: [
+      ['CHRONIC', 'Crónico'],
+      ['CONTROLLED', 'Controlada'],
+      ['RESPONSIBLE_PARENTHOOD', 'Paternidad Responsable'],
+    ],
+  },
+];
+
+const groupOf = (type: PrescriptionType) =>
+  PRESCRIPTION_TYPE_GROUPS.find(({ types }) =>
+    types.some(([key]) => key === type),
+  )!;
+
+/** The last day a prescription written `today` is valid, unless chosen. */
+export const defaultValidUntil = (type: PrescriptionType, today: string) =>
+  addDays(today, groupOf(type).validityDays);
 
 export interface Medication {
   id: string;
@@ -17,15 +62,25 @@ export interface Medication {
 export type PrescriptionStatus =
   'ISSUED' | 'DISPENSED' | 'CANCELLED' | 'REJECTED' | 'CLOSED';
 
-/** The status, with an issued one told apart by its deliveries. */
+/** The status, with an issued one told apart by its deliveries and validity. */
 export type PrescriptionState =
-  'TO_DISPATCH' | 'PARTIAL' | 'DISPENSED' | 'CANCELLED' | 'REJECTED' | 'CLOSED';
+  | 'TO_DISPATCH'
+  | 'PARTIAL'
+  | 'DISPENSED'
+  | 'CANCELLED'
+  | 'REJECTED'
+  | 'CLOSED'
+  | 'EXPIRED';
 
 export interface Prescription {
   id: string;
   /** Correlative, given when it was written. */
   number: number;
   state: PrescriptionState;
+  /** Both null on a prescription written before types. */
+  type: PrescriptionType | null;
+  /** The last day, YYYY-MM-DD, it can be dispensed. */
+  validUntil: string | null;
   /** Why pharmacy closed or rejected it. */
   closureReason: string | null;
   patientId: string;
@@ -50,8 +105,21 @@ export interface PrescriptionLine {
   quantity: string;
 }
 
+/** The type chosen and the day typed, empty for what the type gives. */
+export interface PrescriptionValidity {
+  type: PrescriptionType;
+  validUntil: string;
+}
+
+export const emptyPrescriptionValidity = (): PrescriptionValidity => ({
+  type: 'MORBIDITY',
+  validUntil: '',
+});
+
 export interface PrescriptionInput {
   encounterId: string;
+  type: PrescriptionType;
+  validUntil?: string;
   items: { medicationId: string; quantity: number }[];
 }
 
@@ -66,20 +134,27 @@ export const patientPrescriptionsPath = (id: string, { page }: PageParams) => {
 export const cancelPrescriptionPath = (patientId: string, id: string) =>
   `${patientDetailPath(patientId)}/prescriptions/${encodeURIComponent(id)}/cancel`;
 
-/** What can still be delivered of a line: nothing unless it is issued. */
+/** Whether it still admits deliveries: issued and not expired. */
+export const isOpenPrescription = ({ state }: Pick<Prescription, 'state'>) =>
+  state === 'TO_DISPATCH' || state === 'PARTIAL';
+
+/** What can still be delivered of a line: nothing unless it is open. */
 export const pendingQuantity = (
-  { status }: Pick<Prescription, 'status'>,
+  prescription: Pick<Prescription, 'state'>,
   {
     quantity,
     deliveredQuantity,
   }: { quantity: number; deliveredQuantity: number },
   passive: boolean,
-) => (status === 'ISSUED' && !passive ? quantity - deliveredQuantity : 0);
+) =>
+  isOpenPrescription(prescription) && !passive
+    ? quantity - deliveredQuantity
+    : 0;
 
 /** Whether pharmacy still has something to deliver of it. */
 export const hasPendingDelivery = (
   prescription: {
-    status: PrescriptionStatus;
+    state: PrescriptionState;
     items: readonly { quantity: number; deliveredQuantity: number }[];
   },
   passive: boolean,
@@ -90,9 +165,9 @@ export const hasPendingDelivery = (
 
 /** A passive patient's record is frozen. */
 export const canCancelPrescription = (
-  { status }: Pick<Prescription, 'status'>,
+  prescription: Pick<Prescription, 'state'>,
   passive: boolean,
-) => status === 'ISSUED' && !passive;
+) => isOpenPrescription(prescription) && !passive;
 
 /** What to tell the user when cancelling fails. */
 export function cancelPrescriptionFailureMessage(error: unknown): string {
@@ -100,6 +175,8 @@ export function cancelPrescriptionFailureMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === 'PRESCRIPTION_NOT_ISSUED')
       return 'La receta ya no está emitida: no se puede anular.';
+    if (error.code === 'PRESCRIPTION_EXPIRED')
+      return 'La receta caducó: no se puede anular.';
     if (error.code === 'PRESCRIPTION_NOT_FOUND')
       return 'No se encontró la receta.';
     if (error.code === 'PATIENT_NOT_FOUND')
@@ -123,8 +200,21 @@ const STATUS_LABELS: Record<PrescriptionStatus, string> = {
   CLOSED: 'Cerrada',
 };
 
-export const prescriptionStatusLabel = (status: PrescriptionStatus) =>
-  STATUS_LABELS[status] ?? status;
+export const prescriptionStatusLabel = ({
+  status,
+  state,
+}: Pick<Prescription, 'status' | 'state'>) =>
+  state === 'EXPIRED' ? 'Caducada' : (STATUS_LABELS[status] ?? status);
+
+/** Its type and last day; null for one written before types. */
+export function prescriptionTypeLine({
+  type,
+  validUntil,
+}: Pick<Prescription, 'type' | 'validUntil'>): string | null {
+  if (!type || !validUntil) return null;
+  const [, label] = groupOf(type).types.find(([key]) => key === type)!;
+  return `${label} · vigente hasta ${formatDay(validUntil)}`;
+}
 
 export const prescriptionItemLine = (item: Prescription['items'][number]) => {
   const units = item.quantity === 1 ? 'unidad' : 'unidades';
@@ -144,8 +234,17 @@ export type PrescriptionResult =
 export function prescriptionInput(
   encounterId: string,
   lines: readonly PrescriptionLine[],
+  { type, validUntil }: PrescriptionValidity = emptyPrescriptionValidity(),
+  today = chileDay(new Date()),
 ): PrescriptionResult {
   const fail = (error: string) => ({ ok: false as const, error });
+  if (
+    validUntil &&
+    (validUntil < today || validUntil > addDays(today, MAX_VALIDITY_DAYS))
+  )
+    return fail(
+      `La vigencia va desde hoy hasta ${MAX_VALIDITY_DAYS} días más.`,
+    );
   const items: PrescriptionInput['items'] = [];
   for (const [index, line] of lines.entries()) {
     const position = `Medicamento ${index + 1}`;
@@ -160,7 +259,15 @@ export function prescriptionInput(
       return fail(`${position}: ese medicamento ya está en la receta.`);
     items.push({ medicationId: line.medicationId, quantity });
   }
-  return { ok: true, input: { encounterId, items } };
+  return {
+    ok: true,
+    input: {
+      encounterId,
+      type,
+      ...(validUntil ? { validUntil } : {}),
+      items,
+    },
+  };
 }
 
 /** What to tell the user when prescribing fails. */

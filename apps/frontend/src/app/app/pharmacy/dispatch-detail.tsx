@@ -12,6 +12,7 @@ import {
 } from '@/lib/dispatch';
 import { formatDateTime, patientSheetHref } from '@/lib/patient-record';
 import { PASSIVE_REFUSAL_MESSAGE, canRecordFor } from '@/lib/patient-status';
+import { isOpenPrescription, prescriptionTypeLine } from '@/lib/prescriptions';
 import { queryKeys } from '@/lib/query-keys';
 import { DispatchForm, type ReviewedDispatch } from './dispatch-form';
 import { DispatchHistory, UpcomingAppointments } from './dispatch-history';
@@ -75,6 +76,7 @@ export function DispatchDetail({
   const { patient, items } = prescription;
   const passive = !canRecordFor(patient);
   const open = canClose(prescription, passive);
+  const typeLine = prescriptionTypeLine(prescription);
   const names = Object.fromEntries(
     items.map((item) => [item.id, item.medication.name]),
   );
@@ -93,6 +95,7 @@ export function DispatchDetail({
           Ver ficha
         </a>
       </p>
+      {typeLine && <p>{typeLine}</p>}
       {passive && (
         <p role="alert" className="text-red-700">
           {PASSIVE_REFUSAL_MESSAGE}
@@ -118,7 +121,7 @@ export function DispatchDetail({
               <td>{item.quantity}</td>
               <td>{item.deliveredQuantity}</td>
               <td>
-                {prescription.status === 'ISSUED'
+                {isOpenPrescription(prescription)
                   ? item.quantity - item.deliveredQuantity
                   : '—'}
               </td>

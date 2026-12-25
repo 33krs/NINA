@@ -12,6 +12,7 @@ import {
   hasPendingDelivery,
   prescriptionItemLine,
   prescriptionStatusLabel,
+  prescriptionTypeLine,
   type Prescription,
 } from '@/lib/prescriptions';
 import { queryKeys } from '@/lib/query-keys';
@@ -67,12 +68,13 @@ function PrescriptionEntry({
   });
   const cancellable = canCancelPrescription(prescription, passive);
   const date = formatDateTime(prescription.date);
+  const typeLine = prescriptionTypeLine(prescription);
 
   return (
     <li className="flex flex-col gap-1">
       <p className="flex flex-wrap items-center gap-3">
         <strong>{date}</strong>
-        <span>{prescriptionStatusLabel(prescription.status)}</span>
+        <span>{prescriptionStatusLabel(prescription)}</span>
         {hasPendingDelivery(prescription, passive) && (
           <a
             href={dispatchHref(prescription.id)}
@@ -93,6 +95,7 @@ function PrescriptionEntry({
           </button>
         )}
       </p>
+      {typeLine && <p>{typeLine}</p>}
       <ul>
         {prescription.items.map((item) => (
           <li key={item.id}>{prescriptionItemLine(item)}</li>
