@@ -8,16 +8,19 @@ import {
   IsIn,
   IsInt,
   IsObject,
-  IsOptional,
   IsUUID,
   Max,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { IsCalendarDay } from '../../common/is-calendar-day';
 
 export const MAX_PRESCRIPTION_ITEMS = 10;
 export const MAX_ITEM_QUANTITY = 1000;
+
+/** An absent field is skipped, an explicit null is validated and refused. */
+const given = (_dto: unknown, value: unknown) => value !== undefined;
 
 export class PrescriptionItemDto {
   @IsUUID()
@@ -34,12 +37,12 @@ export class CreatePrescriptionDto {
   encounterId!: string;
 
   /** One that names none is for morbidity. */
-  @IsOptional()
+  @ValidateIf(given)
   @IsIn(Object.values(PrescriptionType))
   type?: PrescriptionType;
 
   /** The last day it can be dispensed; by default what its type gives. */
-  @IsOptional()
+  @ValidateIf(given)
   @IsCalendarDay()
   validUntil?: string;
 

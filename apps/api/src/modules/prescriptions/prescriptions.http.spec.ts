@@ -410,6 +410,8 @@ describe('prescriptions over HTTP', () => {
 
     it.each([
       ['an unknown type', () => ({ type: 'NOPE' })],
+      ['a null type', () => ({ type: null })],
+      ['a null validity', () => ({ validUntil: null })],
       ['a validity already over', () => ({ validUntil: textAhead(-1) })],
       ['a validity over a year', () => ({ validUntil: textAhead(366) })],
       ['an impossible day', () => ({ validUntil: '2999-02-30' })],

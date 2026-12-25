@@ -34,7 +34,7 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work 
 | Cancelling a prescription the patient does not have                                                                                                  | 404 `PRESCRIPTION_NOT_FOUND`  |
 | Cancelling one that is not issued                                                                                                                    | 409 `PRESCRIPTION_NOT_ISSUED` |
 | A medication of the prescription is depleted (see Stock)                                                                                             | 409 `MEDICATION_DEPLETED`     |
-| An unknown type, or a `validUntil` that is not a day from today to 365 days ahead                                                                    | 400 `VALIDATION_FAILED`       |
+| An unknown type, a `validUntil` that is not a day from today to 365 days ahead, or a `null`                                                          | 400 `VALIDATION_FAILED`       |
 | Cancelling an expired prescription                                                                                                                   | 409 `PRESCRIPTION_EXPIRED`    |
 | The patient is passive                                                                                                                               | 409 `PATIENT_PASSIVE`         |
 
