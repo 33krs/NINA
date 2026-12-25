@@ -28,7 +28,7 @@ import type { PrescriptionState } from '@/lib/prescriptions';
 import { queryKeys } from '@/lib/query-keys';
 import { Pager } from '../patients/pager';
 import { useKeptPage } from '../patients/use-kept-page';
-import { DispatchDetail } from './dispatch-detail';
+import { DispatchDetail, type Refusal } from './dispatch-detail';
 import type { ReviewedDispatch } from './dispatch-form';
 import { LoadError } from './load-error';
 
@@ -59,7 +59,12 @@ export function DispatchView() {
   // Sent and not known to be recorded, by prescription.
   const [pending, setPending] = useState<Record<string, ReviewedDispatch>>({});
   // Why the API refused the last send, by prescription.
-  const [refused, setRefused] = useState<Record<string, string>>({});
+  const [refused, setRefused] = useState<Record<string, Refusal>>({});
+  // A refusal shown on the open prescription is read: leaving forgets it.
+  const show = (id?: string) => {
+    if (openId) setRefused((current) => withEntry(current, openId, undefined));
+    setOpenId(id);
+  };
   const path = queuePath(filters, page);
   const queue = useQuery({
     queryKey: queryKeys.pharmacy.dispatch.queue(path),
@@ -84,19 +89,21 @@ export function DispatchView() {
           </p>
           <button
             type="button"
-            onClick={() => setOpenId(id)}
+            onClick={() => show(id)}
             className="rounded border px-3 py-1"
           >
             Revisar
           </button>
         </div>
       ))}
-      {untold.map(([id, message]) => (
+      {untold.map(([id, { number, message }]) => (
         <div key={id} role="alert" className="flex flex-wrap gap-3">
-          <p className="text-red-700">Un despacho no se registró. {message}</p>
+          <p className="text-red-700">
+            Receta N.º {number}: el despacho no se registró. {message}
+          </p>
           <button
             type="button"
-            onClick={() => setOpenId(id)}
+            onClick={() => show(id)}
             className="rounded border px-3 py-1"
           >
             Revisar
@@ -113,10 +120,10 @@ export function DispatchView() {
             setPending((current) => withEntry(current, openId, reviewed))
           }
           refused={refused[openId]}
-          onRefused={(message) =>
-            setRefused((current) => withEntry(current, openId, message))
+          onRefused={(refusal) =>
+            setRefused((current) => withEntry(current, openId, refusal))
           }
-          onClose={() => setOpenId(undefined)}
+          onClose={() => show()}
         />
       ) : (
         <>

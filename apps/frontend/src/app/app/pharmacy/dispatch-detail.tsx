@@ -19,6 +19,12 @@ import { LoadError } from './load-error';
 import { PrescriptionClosure } from './prescription-closure';
 
 /** One prescription: what was prescribed, delivered and still can be done. */
+/** A send the API refused, and the number of its prescription. */
+export interface Refusal {
+  number: number;
+  message: string;
+}
+
 export function DispatchDetail({
   id,
   sent,
@@ -32,8 +38,8 @@ export function DispatchDetail({
   sent: RefObject<Map<string, string>>;
   pending: ReviewedDispatch | undefined;
   onPending: (pending?: ReviewedDispatch) => void;
-  refused: string | undefined;
-  onRefused: (message?: string) => void;
+  refused: Refusal | undefined;
+  onRefused: (refusal?: Refusal) => void;
   onClose: () => void;
 }>) {
   const [done, setDone] = useState('');
@@ -134,14 +140,18 @@ export function DispatchDetail({
           sent={sent}
           pending={pending}
           onPending={onPending}
-          onRefused={onRefused}
+          onRefused={(message) =>
+            onRefused(
+              message ? { number: prescription.number, message } : undefined,
+            )
+          }
           onStart={() => setDone('')}
           onDispatched={() => setDone('Despacho registrado.')}
         />
       )}
       {refused && (
         <p role="alert" className="text-red-700">
-          {refused}
+          {refused.message}
         </p>
       )}
       {open && !pending && (

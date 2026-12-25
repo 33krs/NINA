@@ -1381,6 +1381,8 @@ try {
     // With deliveries it can be closed but no longer rejected.
     if (!(await text('Cerrar receta')) || (await text('Rechazar receta')))
       throw new Error('A delivered prescription offers the wrong endings');
+    const queueRows = () =>
+      evalInPage("document.querySelector('main table tbody')?.innerText ?? ''");
     const typeSecond = async () => {
       await until(
         settled(
@@ -1397,8 +1399,10 @@ try {
     await evalInPage('window.__refuseDispatch = true');
     await click('Confirmar despacho');
     await click('Volver a la cola');
+    const notice = `Receta N.º ${toDispatch.number}: el despacho no se registró.`;
     await seen(
       'the refusal told in the queue',
+      notice,
       'Ese stock está reservado para otras recetas.',
     );
     await click('Revisar');
@@ -1406,6 +1410,17 @@ try {
       'the refusal told on the prescription',
       'Artículos de la receta',
       'Ese stock está reservado para otras recetas.',
+    );
+    // Once read on the prescription, the queue no longer says it.
+    await click('Volver a la cola');
+    await until(
+      settled(async () => (await queueRows()).includes('Pendiente')),
+      'the queue after the refusal',
+    );
+    if (await text(notice))
+      throw new Error('A refusal that was read should leave the queue');
+    await pressElement(
+      `[aria-label="Despachar la receta ${toDispatch.number}"]`,
     );
     // A dispatch still on its way is not offered to be discarded.
     await typeSecond();
@@ -1452,8 +1467,6 @@ try {
     );
 
     // The queue, by state and by patient, and a rejection from it.
-    const queueRows = () =>
-      evalInPage("document.querySelector('main table tbody')?.innerText ?? ''");
     await click('Volver a la cola');
     await until(
       settled(async () => (await queueRows()).includes('Pendiente')),
