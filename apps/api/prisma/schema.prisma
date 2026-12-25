@@ -441,6 +441,10 @@ model Prescription {
   items        PrescriptionItem[]
   status       PrescriptionStatus
   dispensings  PrescriptionDispensing[]
+  /// Null, with validUntil, for one written before types: it never expires (database CHECK).
+  type         PrescriptionType?
+  /// The last day, on the Chile clock, it can be dispensed.
+  validUntil   DateTime?                @db.Date
   /// Null for a prescription written before prescribing from an encounter.
   encounterId  String?
   encounter    Encounter?               @relation(fields: [encounterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -544,6 +548,15 @@ model PrescriptionDispensingAllocation {
   @@unique([dispensingId, prescriptionItemId, batchId], map: "PrescriptionDispensingAllocation_dispensing_item_batch_key")
   @@index([prescriptionItemId])
   @@index([batchId])
+}
+
+enum PrescriptionType {
+  MORBIDITY
+  MATERNAL
+  DENTAL
+  CHRONIC
+  CONTROLLED
+  RESPONSIBLE_PARENTHOOD
 }
 
 enum PrescriptionStatus {

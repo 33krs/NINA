@@ -1,24 +1,32 @@
 import { PrescriptionStatus, Prisma } from '@prisma/client';
 import { dispenses, lockLots } from './lots';
+import { notExpired } from './prescription-validity';
 import { prepareEligibleBatches } from './prepare-eligible-batches';
 
 export interface MedicationStock {
   /** Units in batches that have not expired. */
   readonly eligible: number;
-  /** Units that issued prescriptions hold reserved. May exceed `eligible`. */
+  /** Units that open prescriptions hold reserved. May exceed `eligible`. */
   readonly reserved: number;
 }
 
-/** Units that issued prescriptions hold reserved, by medication. */
+/**
+ * Units that prescriptions hold reserved, by medication: the issued ones that
+ * have not expired at `now`.
+ */
 export async function reservedByMedication(
   tx: Pick<Prisma.TransactionClient, 'prescriptionItem'>,
   medicationIds: readonly string[],
+  now = new Date(),
 ): Promise<Map<string, number>> {
   const held = await tx.prescriptionItem.groupBy({
     by: ['medicationId'],
     where: {
       medicationId: { in: [...medicationIds] },
-      prescription: { status: PrescriptionStatus.ISSUED },
+      prescription: {
+        status: PrescriptionStatus.ISSUED,
+        ...notExpired(now),
+      },
     },
     _sum: { reservedQuantity: true },
   });
@@ -55,7 +63,7 @@ export async function lockMedicationStock(
   );
   // Read after the lock: waiting for it may cross midnight and expire a batch.
   const now = new Date();
-  const held = await reservedByMedication(tx, medicationIds);
+  const held = await reservedByMedication(tx, medicationIds, now);
   const stock = new Map<string, MedicationStock>(
     medicationIds.map((medicationId) => [
       medicationId,

@@ -18,7 +18,7 @@ Errors: `400` for a body that does not validate (`VALIDATION_FAILED`; `null` is 
 
 ### A warehouse that stops dispensing
 
-Deactivating a warehouse or turning it storage-only removes its stock from what can be delivered. The change is refused (`409 WAREHOUSE_STOCK_RESERVED`) when, for a medication it holds, the unexpired stock left in the other dispensing warehouses is smaller than what issued prescriptions hold reserved: the stock was promised to them. Expired or empty stock promises nothing, so it never blocks. Turning a warehouse back on is never refused.
+Deactivating a warehouse or turning it storage-only removes its stock from what can be delivered. The change is refused (`409 WAREHOUSE_STOCK_RESERVED`) when, for a medication it holds, the unexpired stock left in the other dispensing warehouses is smaller than what issued, unexpired prescriptions hold reserved: the stock was promised to them. Expired or empty stock promises nothing, so it never blocks. Turning a warehouse back on is never refused.
 
 The check and the update run in one transaction that locks the batches of the medications stored in the warehouse, by id, then the warehouse row. Reserving and dispensing lock batches by id and share-lock the warehouse row after them, so a delivery in flight finishes before the change, and one that starts later no longer sees the stock.
 
@@ -54,7 +54,7 @@ A level only warns: it never stops a prescription, a delivery or a movement.
 
 Only an **active medication** is prescribed: the prescribing catalog (`GET /medications`), the depleted list and `POST /patients/:id/prescriptions` leave out supplies and deactivated articles, and a prescription that names one is refused with `400` (`items has a medication that cannot be prescribed`).
 
-Deactivating an article, or turning it into a supply, never touches what was already issued: those prescriptions keep their reservation and can still be dispensed and cancelled, and the stock stays in its warehouse.
+Deactivating an article, or turning it into a supply, never touches what was already issued: those prescriptions keep their reservation and can still be dispensed and cancelled while they are valid, and the stock stays in its warehouse.
 
 ## Receptions
 
@@ -147,12 +147,12 @@ Like a reception, a movement or an annulment that waits more than 5 seconds for 
 
 Each entry has the `article` (`id`, `code`, `name`, `kind`, `isActive`, `minimumStock`, `criticalStock`; a level that is not set is `null`), its `batches` and four amounts:
 
-| Field       | Meaning                                                                                                          |
-| ----------- | ---------------------------------------------------------------------------------------------------------------- |
-| `total`     | Every unit in stock, whatever its warehouse or expiry                                                            |
-| `eligible`  | Units that can be delivered: in an active warehouse that is not storage-only, with an expiry that has not passed |
-| `reserved`  | Units that issued prescriptions hold reserved. A reservation belongs to the article, not to a lot or a warehouse |
-| `available` | `eligible` minus `reserved`, never below 0                                                                       |
+| Field       | Meaning                                                                                                                     |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `total`     | Every unit in stock, whatever its warehouse or expiry                                                                       |
+| `eligible`  | Units that can be delivered: in an active warehouse that is not storage-only, with an expiry that has not passed            |
+| `reserved`  | Units that issued, unexpired prescriptions hold reserved. A reservation belongs to the article, not to a lot or a warehouse |
+| `available` | `eligible` minus `reserved`, never below 0                                                                                  |
 
 Each batch has `id`, `warehouse` (`id`, `code`, `name`, `isActive`, `storageOnly`), `lotNumber`, `expirationDate` (`YYYY-MM-DD`), `stock`, `expired` (its day is before today on the Chile clock) and `dispensable` (whether its units count in `eligible`). A batch stored with an expiry that is not a calendar day (only SQL can write one) is shown and is not dispensable.
 

@@ -39,8 +39,8 @@ export async function dispatchOptions(
     },
     orderBy: [{ expirationDate: 'asc' }, { id: 'asc' }],
   });
-  const reserved = await reservedByMedication(tx, medicationIds);
   const now = new Date();
+  const reserved = await reservedByMedication(tx, medicationIds, now);
 
   return {
     warehouses,

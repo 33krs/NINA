@@ -11,6 +11,7 @@ import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import type { AddressInfo } from 'node:net';
 import { AppModule } from '../../app.module';
+import { chileDay } from '../../common/calendar-day';
 import { PrismaService } from '../../prisma/prisma.service';
 import { BrowserRequestPolicy } from '../auth/browser-request-policy';
 
@@ -71,6 +72,8 @@ const stored = {
   closedAt: null,
   closedById: null,
   closureReason: null,
+  type: 'CHRONIC',
+  validUntil: new Date('2999-12-31T00:00:00.000Z') as Date | null,
   items: [
     {
       id: 'i1',
@@ -86,6 +89,7 @@ const stored = {
 /** The stored prescription as the API answers it. */
 const served = {
   ...stored,
+  validUntil: '2999-12-31',
   state: 'TO_DISPATCH',
   items: stored.items.map(({ dispensingAllocations, ...item }) => ({
     ...item,
@@ -104,6 +108,7 @@ describe('prescriptions over HTTP', () => {
     patient: string;
     encounter: string | null;
     prescription?: string;
+    validUntil?: string | null;
   } = {
     patient: 'ACTIVE',
     encounter: 'IN_PROGRESS',
@@ -178,7 +183,9 @@ describe('prescriptions over HTTP', () => {
       if (strings.join('?').includes('FROM "Warehouse"'))
         return [{ id: 'warehouse', isActive: true, storageOnly: false }];
       if (strings.join('?').includes('FROM "Prescription"'))
-        return lock.prescription ? [{ status: lock.prescription }] : [];
+        return lock.prescription
+          ? [{ status: lock.prescription, validUntil: lock.validUntil }]
+          : [];
       if (strings.join('?').includes('FROM "Patient"'))
         return [{ status: lock.patient }];
       return lock.encounter ? [{ status: lock.encounter }] : [];
@@ -235,6 +242,7 @@ describe('prescriptions over HTTP', () => {
     lock.patient = 'ACTIVE';
     lock.encounter = 'IN_PROGRESS';
     lock.prescription = 'ISSUED';
+    lock.validUntil = null;
     delivered = 0;
     shelf = { [PARACETAMOL]: 100, [IBUPROFEN]: 5 };
   });
@@ -272,6 +280,13 @@ describe('prescriptions over HTTP', () => {
   });
   const valid = { encounterId: ENCOUNTER, items: [item()] };
   const writes = () => prisma.prescription.create.mock.calls.length;
+  /** The day `plusDays` after today on a Chile clock, as it is stored. */
+  const dayAhead = (plusDays: number) =>
+    new Date(
+      Date.parse(`${chileDay(new Date())}T00:00:00Z`) + plusDays * 864e5,
+    );
+  const textAhead = (plusDays: number) =>
+    dayAhead(plusDays).toISOString().slice(0, 10);
 
   it.each([
     ['a list inside the list', [[item()]]],
@@ -343,6 +358,8 @@ describe('prescriptions over HTTP', () => {
             encounterId: ENCOUNTER,
             recordedById: ACTOR,
             status: 'ISSUED',
+            type: 'MORBIDITY',
+            validUntil: dayAhead(30),
             items: {
               create: [
                 // The double's shelf has 100 and 5 units.
@@ -361,6 +378,48 @@ describe('prescriptions over HTTP', () => {
           },
         }),
       );
+    });
+
+    it.each([
+      [{ type: 'CONTROLLED' }, 'CONTROLLED', 180],
+      [{ type: 'CHRONIC', validUntil: () => textAhead(90) }, 'CHRONIC', 90],
+      [{ validUntil: () => textAhead(0) }, 'MORBIDITY', 0],
+      [{ validUntil: () => textAhead(365) }, 'MORBIDITY', 365],
+    ])('takes the type and validity of %j', async (chosen, type, days) => {
+      const { validUntil, ...rest } = chosen as {
+        type?: string;
+        validUntil?: () => string;
+      };
+
+      const result = await prescribe({
+        ...valid,
+        ...rest,
+        validUntil: validUntil?.(),
+      });
+
+      expect(result.status).toBe(201);
+      expect(prisma.prescription.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            type,
+            validUntil: dayAhead(days),
+          }),
+        }),
+      );
+    });
+
+    it.each([
+      ['an unknown type', () => ({ type: 'NOPE' })],
+      ['a validity already over', () => ({ validUntil: textAhead(-1) })],
+      ['a validity over a year', () => ({ validUntil: textAhead(366) })],
+      ['an impossible day', () => ({ validUntil: '2999-02-30' })],
+      ['an instant', () => ({ validUntil: `${textAhead(5)}T00:00:00Z` })],
+    ])('refuses %s', async (_label, part) => {
+      const result = await prescribe({ ...valid, ...part() });
+
+      expect(result.status).toBe(400);
+      expect(result.body.error?.code).toBe('VALIDATION_FAILED');
+      expect(writes()).toBe(0);
     });
 
     it('refuses a depleted medication', async () => {
@@ -528,6 +587,16 @@ describe('prescriptions over HTTP', () => {
 
       expect(result.status).toBe(expected);
       expect(result.body.error?.code).toBe(code);
+      expect(prisma.prescription.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses an expired one', async () => {
+      lock.validUntil = '2000-01-01';
+
+      const result = await cancel();
+
+      expect(result.status).toBe(409);
+      expect(result.body.error?.code).toBe('PRESCRIPTION_EXPIRED');
       expect(prisma.prescription.update).not.toHaveBeenCalled();
     });
 
@@ -704,12 +773,19 @@ describe('prescriptions over HTTP', () => {
     it('tells the issued states apart by their deliveries', async () => {
       const delivered = { some: { dispensingAllocations: { some: {} } } };
 
-      await get('/prescriptions?state=TO_DISPATCH&state=PARTIAL&state=CLOSED');
+      await get(
+        '/prescriptions?state=TO_DISPATCH&state=PARTIAL&state=EXPIRED&state=CLOSED',
+      );
 
       expect(whereOf()).toMatchObject({
         OR: [
-          { status: 'ISSUED', NOT: { items: delivered } },
+          {
+            status: 'ISSUED',
+            NOT: { items: delivered },
+            OR: [{ validUntil: null }, { validUntil: { gte: dayAhead(0) } }],
+          },
           { status: 'ISSUED', items: delivered },
+          { status: 'ISSUED', validUntil: { lt: dayAhead(0) } },
           { status: 'CLOSED' },
         ],
       });
@@ -747,6 +823,34 @@ describe('prescriptions over HTTP', () => {
       expect(missing.status).toBe(404);
       expect(missing.body.error?.code).toBe('PRESCRIPTION_NOT_FOUND');
       expect((await get('/prescriptions/nope')).status).toBe(400);
+    });
+
+    it('serves an expired one as such, holding no stock', async () => {
+      prisma.prescription.findFirst.mockResolvedValueOnce({
+        ...stored,
+        validUntil: new Date('2000-01-01T00:00:00.000Z'),
+        items: [{ ...stored.items[0], reservedQuantity: 20 }],
+      });
+
+      const result = await get(`/prescriptions/${ENCOUNTER}`);
+
+      expect(result.body.data).toMatchObject({
+        state: 'EXPIRED',
+        validUntil: '2000-01-01',
+        items: [{ reservedQuantity: 0, unreservedQuantity: 0 }],
+      });
+    });
+
+    it('offers nothing to dispatch of an expired one', async () => {
+      prisma.prescription.findFirst.mockResolvedValueOnce({
+        ...stored,
+        validUntil: new Date('2000-01-01T00:00:00.000Z'),
+      });
+
+      const result = await get(`/prescriptions/${ENCOUNTER}/dispatch-options`);
+
+      expect(result.status).toBe(409);
+      expect(result.body.error?.code).toBe('PRESCRIPTION_EXPIRED');
     });
 
     it('asks for a session', async () => {
