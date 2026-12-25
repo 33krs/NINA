@@ -280,7 +280,7 @@ export class PrescriptionsService {
   }
 
   cancel(patientId: string, prescriptionId: string, actorId: string) {
-    return this.end(patientId, prescriptionId, () => ({
+    return this.end(patientId, prescriptionId, 'cancelled', () => ({
       status: PrescriptionStatus.CANCELLED,
       cancelledAt: new Date(),
       cancelledById: actorId,
@@ -294,7 +294,7 @@ export class PrescriptionsService {
     closureReason: string,
     actorId: string,
   ) {
-    return this.end(patientId, prescriptionId, () => ({
+    return this.end(patientId, prescriptionId, 'closed', () => ({
       status: PrescriptionStatus.CLOSED,
       closedAt: new Date(),
       closedById: actorId,
@@ -309,7 +309,7 @@ export class PrescriptionsService {
     closureReason: string,
     actorId: string,
   ) {
-    return this.end(patientId, prescriptionId, async (tx) => {
+    return this.end(patientId, prescriptionId, 'rejected', async (tx) => {
       const deliveries = await tx.prescriptionDispensingAllocation.count({
         where: { prescriptionItem: { prescriptionId } },
       });
@@ -336,6 +336,8 @@ export class PrescriptionsService {
   private async end(
     patientId: string,
     prescriptionId: string,
+    /** What the refusal says an ended prescription cannot be. */
+    verb: 'cancelled' | 'closed' | 'rejected',
     change: (
       tx: Prisma.TransactionClient,
     ) =>
@@ -363,7 +365,7 @@ export class PrescriptionsService {
           throw new ConflictException(
             apiError(
               ApiErrorCode.PRESCRIPTION_NOT_ISSUED,
-              'Only an issued prescription can be ended',
+              `Only an issued prescription can be ${verb}`,
             ),
           );
         const data = await change(tx);

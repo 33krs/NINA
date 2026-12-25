@@ -32,6 +32,7 @@ type Body = {
   meta?: unknown;
   error?: {
     code: string;
+    message?: string;
     details?: { field: string; message: string }[];
   };
 };
@@ -620,6 +621,20 @@ describe('prescriptions over HTTP', () => {
       expect((await end('close', { reason: LONG })).status).toBe(200);
     });
 
+    it.each([
+      ['cancel', 'cancelled'],
+      ['close', 'closed'],
+      ['reject', 'rejected'],
+    ])('%s says what an ended one cannot be', async (action, verb) => {
+      lock.prescription = 'DISPENSED';
+
+      const result = await end(action, { reason: LONG });
+
+      expect(result.body.error?.message).toBe(
+        `Only an issued prescription can be ${verb}`,
+      );
+    });
+
     it.each(['close', 'reject'])(
       '%s refuses what cannot end',
       async (action) => {
@@ -682,6 +697,20 @@ describe('prescriptions over HTTP', () => {
           gte: new Date('2026-12-01T03:00:00Z'),
           lt: new Date('2026-12-03T03:00:00Z'),
         },
+      });
+    });
+
+    it('tells the issued states apart by their deliveries', async () => {
+      const delivered = { some: { dispensingAllocations: { some: {} } } };
+
+      await get('/prescriptions?state=TO_DISPATCH&state=PARTIAL&state=CLOSED');
+
+      expect(whereOf()).toMatchObject({
+        OR: [
+          { status: 'ISSUED', NOT: { items: delivered } },
+          { status: 'ISSUED', items: delivered },
+          { status: 'CLOSED' },
+        ],
       });
     });
 
