@@ -9,16 +9,13 @@ import { patientPassive } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
 import { allocateStock, type StockAllocation } from './allocate-stock';
 import { calculateDispensingBalance } from './dispensing-balance';
+import {
+  allocationSelection,
+  lockPrescription,
+  readBalances,
+} from './dispensing-history';
 import { prepareEligibleBatches } from './prepare-eligible-batches';
 import { freeStock, lockMedicationStock } from './reserved-stock';
-
-const allocationSelection = {
-  batchId: true,
-  quantity: true,
-  prescriptionItemId: true,
-  batch: { select: { medicationId: true } },
-  dispensing: { select: { prescriptionId: true } },
-} as const;
 
 export interface DispenseItemRequest {
   readonly prescriptionId: string;
@@ -58,25 +55,10 @@ export class PharmacyDispensingService {
 
     return this.prisma.$transaction(
       async (tx) => {
-        // The patient row is read under a share lock in the same statement, so
-        // its status is atomic with the delivery: a passivation waits for it,
-        // or is seen by it (docs/patient-status.md).
-        const locked = await tx.$queryRaw<
-          Array<{ id: string; patientStatus: string }>
-        >`
-          SELECT "pr"."id", "p"."status"::text AS "patientStatus"
-          FROM "Prescription" "pr" JOIN "Patient" "p" ON "p"."id" = "pr"."patientId"
-          WHERE "pr"."id" = ${request.prescriptionId}
-          FOR UPDATE OF "pr" FOR SHARE OF "p"
-        `;
-        if (!locked.length)
-          throw new NotFoundException(
-            apiError(
-              ApiErrorCode.PRESCRIPTION_NOT_FOUND,
-              'Prescription not found',
-            ),
-          );
-        const patientPassiveNow = locked[0].patientStatus === 'PASSIVE';
+        const patientPassiveNow = await lockPrescription(
+          tx,
+          request.prescriptionId,
+        );
         const prescription = await tx.prescription.findUniqueOrThrow({
           where: { id: request.prescriptionId },
           include: { items: true },
@@ -104,44 +86,7 @@ export class PharmacyDispensingService {
             ),
           );
         }
-        // Include incoming foreign events too: FKs alone do not prove ownership.
-        const history = await tx.prescriptionDispensingAllocation.findMany({
-          where: {
-            OR: [
-              { dispensing: { prescriptionId: prescription.id } },
-              { prescriptionItem: { prescriptionId: prescription.id } },
-            ],
-          },
-          select: allocationSelection,
-        });
-        for (const allocation of history) {
-          const owner = items.get(allocation.prescriptionItemId);
-          if (
-            allocation.dispensing.prescriptionId !== prescription.id ||
-            !owner ||
-            owner.medicationId !== allocation.batch.medicationId
-          ) {
-            throw new ConflictException(
-              apiError(
-                ApiErrorCode.DISPENSING_FAILED,
-                'Inconsistent dispensing history',
-              ),
-            );
-          }
-        }
-        const balances = new Map(
-          prescription.items.map((entry) => [
-            entry.id,
-            calculateDispensingBalance(
-              entry.quantity,
-              history
-                .filter(
-                  (allocation) => allocation.prescriptionItemId === entry.id,
-                )
-                .map((allocation) => allocation.quantity),
-            ),
-          ]),
-        );
+        const balances = await readBalances(tx, prescription);
         if (replay) {
           if (
             replay.allocations.some(

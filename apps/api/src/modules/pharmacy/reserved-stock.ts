@@ -41,8 +41,13 @@ export async function reservedByMedication(
 export async function lockMedicationStock(
   tx: Prisma.TransactionClient,
   medicationIds: readonly string[],
+  alsoWarehouses: readonly string[] = [],
 ) {
-  const { lots, warehouses } = await lockLots(tx, medicationIds);
+  const { lots, warehouses } = await lockLots(
+    tx,
+    medicationIds,
+    alsoWarehouses,
+  );
   // The state of a warehouse is read under its lock: a change of it waits for
   // this transaction, or is seen by it.
   const batches = lots.filter((lot) =>
@@ -63,7 +68,7 @@ export async function lockMedicationStock(
       },
     ]),
   );
-  return { batches, stock, now };
+  return { batches, stock, now, warehouses };
 }
 
 /** Units nobody holds reserved. */
