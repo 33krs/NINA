@@ -8,6 +8,80 @@ import type { PageParams } from './query-keys.ts';
 export const MAX_PRESCRIPTION_ITEMS = 10;
 export const MAX_ITEM_QUANTITY = 1000;
 export const MAX_VALIDITY_DAYS = 365;
+export const MAX_POSOLOGY_NUMBER = 1000;
+export const MAX_INSTRUCTIONS = 500;
+
+export type PosologyUnit = 'MINUTE' | 'HOUR' | 'DAY' | 'WEEK' | 'MONTH';
+/** "Por" also takes RAYEN's "Vez": how many applications, with no "cada". */
+export type DurationUnit = PosologyUnit | 'TIMES';
+
+/** How a unit is said, and offered in the list. */
+interface UnitWords {
+  one: string;
+  many: string;
+  option: string;
+}
+
+const unit = (
+  one: string,
+  many: string,
+  option: string,
+  minutes: number,
+): UnitWords & { minutes: number } => ({ one, many, option, minutes });
+
+const UNITS: Record<PosologyUnit, ReturnType<typeof unit>> = {
+  MINUTE: unit('minuto', 'minutos', 'minuto(s)', 1),
+  HOUR: unit('hora', 'horas', 'hora(s)', 60),
+  DAY: unit('día', 'días', 'día(s)', 24 * 60),
+  WEEK: unit('semana', 'semanas', 'semana(s)', 7 * 24 * 60),
+  MONTH: unit('mes', 'meses', 'mes(es)', 30 * 24 * 60),
+};
+const TIMES: UnitWords = { one: 'vez', many: 'veces', option: 'vez/veces' };
+
+export const EVERY_UNITS = (Object.keys(UNITS) as PosologyUnit[]).map(
+  (key) => [key, UNITS[key].option] as const,
+);
+export const DURATION_UNITS: readonly (readonly [DurationUnit, string])[] = [
+  ...EVERY_UNITS,
+  ['TIMES', TIMES.option],
+];
+
+/** As the API takes it: "vez" goes without "cada". */
+export interface PosologyInput {
+  dose: number;
+  every?: number;
+  everyUnit?: PosologyUnit;
+  duration: number;
+  durationUnit: DurationUnit;
+}
+
+/** As the API answers it: "cada" is null with "vez". */
+export interface Posology {
+  dose: number;
+  every: number | null;
+  everyUnit: PosologyUnit | null;
+  duration: number;
+  durationUnit: DurationUnit;
+}
+
+/** The units to hand over, computed as the API does (docs/prescriptions.md). */
+export function posologyTotal({
+  dose,
+  every,
+  everyUnit,
+  duration,
+  durationUnit,
+}: PosologyInput): number {
+  const doses =
+    durationUnit === 'TIMES'
+      ? duration
+      : Math.ceil(
+          (duration * UNITS[durationUnit].minutes) /
+            (every! * UNITS[everyUnit!].minutes),
+        );
+  // In hundredths, so that 0.07 x 100 is 7 and not rounded up to 8.
+  return Math.ceil((Math.round(dose * 100) * doses) / 100);
+}
 
 export type PrescriptionType =
   | 'MORBIDITY'
@@ -91,6 +165,9 @@ export interface Prescription {
     id: string;
     medicationId: string;
     quantity: number;
+    /** Null on one prescribed by quantity alone. */
+    posology: Posology | null;
+    instructions: string | null;
     reservedQuantity: number;
     deliveredQuantity: number;
     /** Still to be delivered and without stock reserved. */
@@ -99,10 +176,20 @@ export interface Prescription {
   }[];
 }
 
-/** One line of the form; the quantity is the text typed. */
+/** One line of the form; the numbers are the text typed. */
 export interface PrescriptionLine {
   medicationId: string;
-  quantity: string;
+  dose: string;
+  every: string;
+  everyUnit: PosologyUnit;
+  duration: string;
+  durationUnit: DurationUnit;
+  /**
+   * The units to hand over with "vez", as typed; null follows the total. Empty
+   * stays empty, so a default never overwrites what is being written.
+   */
+  units: string | null;
+  instructions: string;
 }
 
 /** The type chosen, and the last day as the date field holds it. */
@@ -128,7 +215,13 @@ export interface PrescriptionInput {
   encounterId: string;
   type: PrescriptionType;
   validUntil: string;
-  items: { medicationId: string; quantity: number }[];
+  items: {
+    medicationId: string;
+    posology: PosologyInput;
+    /** Only with "vez", when the units to hand over were typed. */
+    quantity?: number;
+    instructions?: string;
+  }[];
 }
 
 export const MEDICATIONS_PATH = '/medications';
@@ -195,10 +288,57 @@ export function cancelPrescriptionFailureMessage(error: unknown): string {
   return 'No se pudo anular la receta. Inténtalo de nuevo.';
 }
 
+/** "Cada" starts in hours and "por" in days, as in RAYEN. */
 export const emptyPrescriptionLine = (): PrescriptionLine => ({
   medicationId: '',
-  quantity: '',
+  dose: '',
+  every: '',
+  everyUnit: 'HOUR',
+  duration: '',
+  durationUnit: 'DAY',
+  units: null,
+  instructions: '',
 });
+
+/** A whole number within the limits of "cada", "por" and units, or null. */
+function count(text: string): number | null {
+  const value = Number(text.trim());
+  return /^\d+$/.test(text.trim()) && value >= 1 && value <= MAX_POSOLOGY_NUMBER
+    ? value
+    : null;
+}
+
+/** What a line says, or what is wrong with it. */
+function linePosology({
+  dose: typed,
+  every: often,
+  everyUnit,
+  duration: long,
+  durationUnit,
+}: PrescriptionLine): PosologyInput | string {
+  const text = typed.trim();
+  const dose = Number(text.replace(',', '.'));
+  if (
+    !/^\d+([.,]\d{1,2})?$/.test(text) ||
+    dose <= 0 ||
+    dose > MAX_POSOLOGY_NUMBER
+  )
+    return `la dosis es un número de 0,01 a ${MAX_POSOLOGY_NUMBER}, con hasta dos decimales.`;
+  const range = `es un número entero de 1 a ${MAX_POSOLOGY_NUMBER}.`;
+  const every = count(often);
+  if (durationUnit !== 'TIMES' && every === null) return `«Cada» ${range}`;
+  const duration = count(long);
+  if (duration === null) return `«Por» ${range}`;
+  return durationUnit === 'TIMES'
+    ? { dose, duration, durationUnit }
+    : { dose, every: every!, everyUnit, duration, durationUnit };
+}
+
+/** The "total recetado" of a line, once it says enough. */
+export function lineTotal(line: PrescriptionLine): number | null {
+  const posology = linePosology(line);
+  return typeof posology === 'string' ? null : posologyTotal(posology);
+}
 
 const STATUS_LABELS: Record<PrescriptionStatus, string> = {
   ISSUED: 'Emitida',
@@ -222,6 +362,30 @@ export function prescriptionTypeLine({
   if (!type || !validUntil) return null;
   const [, label] = groupOf(type).types.find(([key]) => key === type)!;
   return `${label} · vigente hasta ${formatDay(validUntil)}`;
+}
+
+const plural = (value: number, { one, many }: UnitWords) =>
+  `${value} ${value === 1 ? one : many}`;
+
+/** How it is taken, in words; null when nothing was said. */
+export function posologyLine({
+  posology,
+  instructions,
+}: Pick<Prescription['items'][number], 'posology' | 'instructions'>):
+  string | null {
+  const said: string[] = [];
+  if (posology) {
+    const { dose, every, everyUnit, duration, durationUnit } = posology;
+    const often =
+      every && everyUnit ? ` cada ${plural(every, UNITS[everyUnit])}` : '';
+    const long = plural(
+      duration,
+      durationUnit === 'TIMES' ? TIMES : UNITS[durationUnit],
+    );
+    said.push(`${String(dose).replace('.', ',')}${often} por ${long}`);
+  }
+  if (instructions) said.push(`Indicaciones: ${instructions}`);
+  return said.length ? said.join(' · ') : null;
 }
 
 export const prescriptionItemLine = (item: Prescription['items'][number]) => {
@@ -256,15 +420,29 @@ export function prescriptionInput(
   for (const [index, line] of lines.entries()) {
     const position = `Medicamento ${index + 1}`;
     if (!line.medicationId) return fail(`${position}: elige un medicamento.`);
-    const text = line.quantity.trim();
-    const quantity = Number(text);
-    if (!/^\d+$/.test(text) || quantity < 1 || quantity > MAX_ITEM_QUANTITY)
+    const posology = linePosology(line);
+    if (typeof posology === 'string') return fail(`${position}: ${posology}`);
+    // With "vez" the units to hand over may be typed; a length of time gives
+    // them.
+    const typed = posology.durationUnit === 'TIMES' ? line.units : null;
+    const quantity = typed === null ? null : count(typed);
+    if (typed !== null && quantity === null)
       return fail(
-        `${position}: la cantidad es un número entero de 1 a ${MAX_ITEM_QUANTITY}.`,
+        `${position}: «Unidades a entregar» es un número entero de 1 a ${MAX_ITEM_QUANTITY}.`,
+      );
+    if (quantity === null && posologyTotal(posology) > MAX_ITEM_QUANTITY)
+      return fail(
+        `${position}: el total recetado no puede pasar de ${MAX_ITEM_QUANTITY} unidades.`,
       );
     if (items.some((item) => item.medicationId === line.medicationId))
       return fail(`${position}: ese medicamento ya está en la receta.`);
-    items.push({ medicationId: line.medicationId, quantity });
+    const instructions = line.instructions.trim();
+    items.push({
+      medicationId: line.medicationId,
+      posology,
+      ...(quantity === null ? {} : { quantity }),
+      ...(instructions ? { instructions } : {}),
+    });
   }
   return {
     ok: true,

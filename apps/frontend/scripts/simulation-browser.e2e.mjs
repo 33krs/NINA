@@ -1230,6 +1230,28 @@ try {
       settled(() => hasSelector('[name=medication-0]')),
       'the prescription form under the encounter',
     );
+    const atWidth = async (width, read) => {
+      await dev.call(
+        'Emulation.setDeviceMetricsOverride',
+        { width, height: 900, deviceScaleFactor: 1, mobile: false },
+        id,
+      );
+      const result = await evalInPage(read);
+      await dev.call('Emulation.clearDeviceMetricsOverride', {}, id);
+      return result;
+    };
+    // Each unit list stays beside its number on a narrow screen.
+    const split = await atWidth(
+      375,
+      `['every', 'duration'].filter((field) => {
+        const middle = (name) => {
+          const box = document.querySelector('[name=' + name + ']').getBoundingClientRect();
+          return box.y + box.height / 2;
+        };
+        return Math.abs(middle(field + '-0') - middle(field + 'Unit-0')) > 12;
+      }).join()`,
+    );
+    if (split) throw new Error(`A unit list left its number: ${split}`);
     const catalog = await evalInPage(
       "fetch('/medications', { credentials: 'same-origin' }).then((response) => response.json())",
     );
@@ -1238,13 +1260,39 @@ try {
     )?.id;
     if (!medicationId) throw new Error('The catalog has no medication');
     await fill('medication-0', medicationId);
-    await fill('quantity-0', '0');
+    await fill('dose-0', '0');
     await click('Guardar receta');
     await seen(
-      'the quantity of 0 refused by the form',
-      'Medicamento 1: la cantidad es un número entero de 1 a 1000.',
+      'the dose of 0 refused by the form',
+      'Medicamento 1: la dosis es un número de 0,01 a 1000, con hasta dos decimales.',
     );
-    await fill('quantity-0', '30');
+    // Half a unit every 12 hours for 30 days adds up to 30.
+    await fill('dose-0', '0,5');
+    await fill('every-0', '12');
+    await fill('duration-0', '30');
+    await fill('instructions-0', 'Con las comidas');
+    await seen('the total of the posology', 'Total recetado: 30');
+    // With "vez" the units to hand over start as the total and keep what is
+    // typed, nothing included.
+    const units = () =>
+      evalInPage("document.querySelector('[name=units-0]')?.value ?? null");
+    const unitsAfter = async (name, value, expected) => {
+      await fill(name, value);
+      await delay(100);
+      const found = await units();
+      if (found !== expected)
+        throw new Error(
+          `After ${name}=${value} the units should read ${expected}: ${found}`,
+        );
+    };
+    await unitsAfter('durationUnit-0', 'TIMES', '15');
+    await unitsAfter('units-0', '', '');
+    await unitsAfter('units-0', '2', '2');
+    await unitsAfter('duration-0', '40', '2');
+    await unitsAfter('durationUnit-0', 'DAY', null);
+    await unitsAfter('durationUnit-0', 'TIMES', '20');
+    await unitsAfter('durationUnit-0', 'DAY', null);
+    await fill('duration-0', '30');
     // Typed by keyboard, the last day holds what was typed, leading zeros too.
     const typeKey = async (key, code, windowsVirtualKeyCode, text) => {
       const event = { key, code, windowsVirtualKeyCode };
@@ -1277,6 +1325,7 @@ try {
       'Emitida',
       'Crónico · vigente hasta',
       'Paracetamol 500 mg (práctica): 30 unidades (sin stock reservado: 10)',
+      '0,5 cada 12 horas por 30 días · Indicaciones: Con las comidas',
     );
     // Pharmacy will reject a second prescription: written while the encounter
     // is open, with every unit in stock already held by the first one.
@@ -1285,7 +1334,7 @@ try {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
-        body: JSON.stringify({ encounterId: ${JSON.stringify(linked.encounterId)}, items: [{ medicationId: ${JSON.stringify(medicationId)}, quantity: 1 }] }),
+        body: JSON.stringify({ encounterId: ${JSON.stringify(linked.encounterId)}, items: [{ medicationId: ${JSON.stringify(medicationId)}, posology: { dose: 1, duration: 20, durationUnit: 'TIMES' }, quantity: 1, instructions: 'x'.repeat(120) }] }),
       });
       return response.status;
     })()`);
@@ -1365,6 +1414,10 @@ try {
     await until(
       settled(() => hasSelector('[name=warehouseId]')),
       'the dispatch form of the prescription',
+    );
+    await seen(
+      'how it is taken, at pharmacy',
+      '0,5 cada 12 horas por 30 días · Indicaciones: Con las comidas',
     );
     await until(
       settled(() => hasSelector('[name^=quantity-]')),
@@ -1605,8 +1658,15 @@ try {
       'the deliveries and the rejection on the sheet',
       'Rechazada',
       'Motivo: Receta sintética ilegible',
+      '1 por 20 veces',
       'Paracetamol 500 mg (práctica): 30 unidades (entregadas: 5, sin stock reservado: 10)',
     );
+    const stretched = await atWidth(
+      375,
+      'document.documentElement.scrollWidth',
+    );
+    if (stretched > 375)
+      throw new Error(`Long instructions stretch the sheet to ${stretched}px`);
     await click('Anular receta');
     await click('Confirmar anulación');
     await seen(

@@ -7,15 +7,21 @@ import { getApiClient } from '@/lib/api';
 import { ApiError } from '@/lib/api-client';
 import {
   DEPLETED_MEDICATIONS_PATH,
+  DURATION_UNITS,
+  EVERY_UNITS,
+  MAX_INSTRUCTIONS,
   MAX_PRESCRIPTION_ITEMS,
   MAX_VALIDITY_DAYS,
   MEDICATIONS_PATH,
   PRESCRIPTION_TYPE_GROUPS,
   emptyPrescriptionLine,
+  lineTotal,
   newPrescriptionValidity,
   prescriptionInput,
   savePrescriptionFailureMessage,
+  type DurationUnit,
   type Medication,
+  type PosologyUnit,
   type Prescription,
   type PrescriptionInput,
   type PrescriptionLine,
@@ -26,7 +32,8 @@ import { queryKeys } from '@/lib/query-keys';
 
 /**
  * Prescribes medications from an open encounter: the type and validity, and a
- * line per medication with its quantity. Saving empties the form and refreshes the prescriptions.
+ * line per medication with its posology and the total it adds up to. Saving
+ * empties the form and refreshes the prescriptions.
  */
 export function PrescriptionForm({
   patientId,
@@ -178,7 +185,11 @@ export function PrescriptionForm({
               value={line.medicationId}
               disabled={save.isPending}
               onChange={(event) =>
-                changeLine(index, { medicationId: event.target.value })
+                // Another article, other units.
+                changeLine(index, {
+                  medicationId: event.target.value,
+                  units: null,
+                })
               }
               className="rounded border px-2 py-1"
             >
@@ -190,19 +201,12 @@ export function PrescriptionForm({
               ))}
             </select>
           </label>
-          <label className="flex flex-col gap-1">
-            Cantidad
-            <input
-              name={`quantity-${index}`}
-              inputMode="numeric"
-              value={line.quantity}
-              disabled={save.isPending}
-              onChange={(event) =>
-                changeLine(index, { quantity: event.target.value })
-              }
-              className="w-24 rounded border px-2 py-1"
-            />
-          </label>
+          <PosologyFields
+            line={line}
+            index={index}
+            disabled={save.isPending}
+            onChange={(part) => changeLine(index, part)}
+          />
           {lines.length > 1 && (
             <button
               type="button"
@@ -248,5 +252,126 @@ export function PrescriptionForm({
         </button>
       </div>
     </form>
+  );
+}
+
+/** The dose, "cada", "por" and use instructions of a line, and its units. */
+function PosologyFields({
+  line,
+  index,
+  disabled,
+  onChange,
+}: Readonly<{
+  line: PrescriptionLine;
+  index: number;
+  disabled: boolean;
+  onChange: (part: Partial<PrescriptionLine>) => void;
+}>) {
+  // "Vez" counts applications, so there is nothing to repeat.
+  const times = line.durationUnit === 'TIMES';
+  const total = lineTotal(line);
+  return (
+    <>
+      <label className="flex flex-col gap-1">
+        Dosis
+        <input
+          name={`dose-${index}`}
+          inputMode="decimal"
+          value={line.dose}
+          disabled={disabled}
+          onChange={(event) => onChange({ dose: event.target.value })}
+          className="w-20 rounded border px-2 py-1"
+        />
+      </label>
+      {/* Wraps as one, so a unit stays beside its number. */}
+      <div className="flex items-end gap-1">
+        <label className="flex flex-col gap-1">
+          Cada
+          <input
+            name={`every-${index}`}
+            inputMode="numeric"
+            value={times ? '' : line.every}
+            disabled={disabled || times}
+            onChange={(event) => onChange({ every: event.target.value })}
+            className="w-20 rounded border px-2 py-1 disabled:opacity-60"
+          />
+        </label>
+        <select
+          name={`everyUnit-${index}`}
+          aria-label={`Unidad de «cada» del medicamento ${index + 1}`}
+          value={line.everyUnit}
+          disabled={disabled || times}
+          onChange={(event) =>
+            onChange({ everyUnit: event.target.value as PosologyUnit })
+          }
+          className="rounded border px-2 py-1 disabled:opacity-60"
+        >
+          {EVERY_UNITS.map(([unit, label]) => (
+            <option key={unit} value={unit}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="flex items-end gap-1">
+        <label className="flex flex-col gap-1">
+          Por
+          <input
+            name={`duration-${index}`}
+            inputMode="numeric"
+            value={line.duration}
+            disabled={disabled}
+            onChange={(event) => onChange({ duration: event.target.value })}
+            className="w-20 rounded border px-2 py-1"
+          />
+        </label>
+        <select
+          name={`durationUnit-${index}`}
+          aria-label={`Unidad de «por» del medicamento ${index + 1}`}
+          value={line.durationUnit}
+          disabled={disabled}
+          onChange={(event) =>
+            onChange({
+              durationUnit: event.target.value as DurationUnit,
+              units: null,
+            })
+          }
+          className="rounded border px-2 py-1"
+        >
+          {DURATION_UNITS.map(([unit, label]) => (
+            <option key={unit} value={unit}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <label className="flex flex-col gap-1">
+        Indicaciones de uso
+        <input
+          name={`instructions-${index}`}
+          maxLength={MAX_INSTRUCTIONS}
+          value={line.instructions}
+          disabled={disabled}
+          onChange={(event) => onChange({ instructions: event.target.value })}
+          className="rounded border px-2 py-1"
+        />
+      </label>
+      {times ? (
+        // A cream used 20 times is one tube, so the units can be corrected.
+        <label className="flex flex-col gap-1">
+          Unidades a entregar
+          <input
+            name={`units-${index}`}
+            inputMode="numeric"
+            value={line.units ?? String(total ?? '')}
+            disabled={disabled}
+            onChange={(event) => onChange({ units: event.target.value })}
+            className="w-24 rounded border px-2 py-1"
+          />
+        </label>
+      ) : (
+        <p>Total recetado: {total ?? '—'}</p>
+      )}
+    </>
   );
 }
