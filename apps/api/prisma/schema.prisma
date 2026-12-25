@@ -474,6 +474,14 @@ model PrescriptionItem {
   quantity              Int
   /// Stock held for this item while its prescription is ISSUED.
   reservedQuantity      Int                                @default(0)
+  /// The posology the quantity was computed from; empty on one prescribed by
+  /// quantity alone. "vez" has no interval.
+  dose                  Decimal?                           @db.Decimal(6, 2)
+  every                 Int?
+  everyUnit             PosologyUnit?
+  duration              Int?
+  durationUnit          PosologyUnit?
+  instructions          String?
   dispensingAllocations PrescriptionDispensingAllocation[]
   dispensingShortages   PrescriptionDispensingShortage[]
 }
@@ -557,6 +565,15 @@ enum PrescriptionType {
   CHRONIC
   CONTROLLED
   RESPONSIBLE_PARENTHOOD
+}
+
+enum PosologyUnit {
+  MINUTE
+  HOUR
+  DAY
+  WEEK
+  MONTH
+  TIMES
 }
 
 enum PrescriptionStatus {

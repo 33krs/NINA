@@ -20,11 +20,23 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work 
   "encounterId": "<open encounter of the patient>",
   "type": "CHRONIC",
   "validUntil": "2027-03-31",
-  "items": [{ "medicationId": "<from GET /medications>", "quantity": 30 }]
+  "items": [
+    {
+      "medicationId": "<from GET /medications>",
+      "posology": {
+        "dose": 0.5,
+        "every": 12,
+        "everyUnit": "HOUR",
+        "duration": 30,
+        "durationUnit": "DAY"
+      },
+      "instructions": "Con las comidas"
+    }
+  ]
 }
 ```
 
-`type` and `validUntil` are optional (see Type and validity).
+`type` and `validUntil` are optional (see Type and validity). Each item takes a `posology` (see Posology) or a `quantity`, never both.
 
 | Refusal                                                                                                                                              | Answer                        |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
@@ -35,10 +47,31 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work 
 | Cancelling one that is not issued                                                                                                                    | 409 `PRESCRIPTION_NOT_ISSUED` |
 | A medication of the prescription is depleted (see Stock)                                                                                             | 409 `MEDICATION_DEPLETED`     |
 | An unknown type, a `validUntil` that is not a day from today to 365 days ahead, or a `null`                                                          | 400 `VALIDATION_FAILED`       |
+| An item with both or neither of `quantity` and `posology`, a posology out of its limits or over 1000 units, or blank or too long `instructions`      | 400 `VALIDATION_FAILED`       |
 | Cancelling an expired prescription                                                                                                                   | 409 `PRESCRIPTION_EXPIRED`    |
 | The patient is passive                                                                                                                               | 409 `PATIENT_PASSIVE`         |
 
 The limits of 10 items and 1000 units are assumptions of this simulation.
+
+## Posology
+
+As in RAYEN, what is prescribed is a dose, how often ("cada") and for how long ("por"), and the units to hand over are computed from it.
+
+| Field          | Takes                                                  |
+| -------------- | ------------------------------------------------------ |
+| `dose`         | Units each time, 0.01 to 1000, with up to two decimals |
+| `every`        | A whole number from 1 to 1000                          |
+| `everyUnit`    | `MINUTE`, `HOUR`, `DAY`, `WEEK` or `MONTH`             |
+| `duration`     | A whole number from 1 to 1000                          |
+| `durationUnit` | A unit of the list above, or `TIMES` (RAYEN's "Vez")   |
+
+With `TIMES`, for creams, ovules and the like, `duration` is how many applications and there is no `every` or `everyUnit`.
+
+The item's `quantity` is the dose times the number of doses, rounded up to a whole unit; the number of doses is `duration` divided by `every`, rounded up. A week is 7 days and a month 30. The manual gives no formula, so these rules are assumptions. For example, 1 every 8 hours for 7 days is 21 units.
+
+`instructions` ("Indicaciones de uso") is optional free text of up to 500 characters, also on an item prescribed by `quantity`.
+
+An item is answered with `posology` (null when it was prescribed by quantity) and `instructions` (null when there are none).
 
 ## Type and validity
 

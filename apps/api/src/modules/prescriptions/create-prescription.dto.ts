@@ -1,5 +1,5 @@
-import { PrescriptionType } from '@prisma/client';
-import { Type } from 'class-transformer';
+import { PosologyUnit, PrescriptionType } from '@prisma/client';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -7,29 +7,78 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsNumber,
   IsObject,
+  IsString,
   IsUUID,
   Max,
+  MaxLength,
   Min,
+  MinLength,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { IsCalendarDay } from '../../common/is-calendar-day';
+import { trimmed } from '../../common/trimmed';
+import { TIME_UNITS, type TimeUnit } from './posology';
 
 export const MAX_PRESCRIPTION_ITEMS = 10;
 export const MAX_ITEM_QUANTITY = 1000;
+/** For the dose, and for the numbers of "cada" and "por". */
+export const MAX_POSOLOGY_NUMBER = 1000;
+export const MAX_INSTRUCTIONS = 500;
 
 /** An absent field is skipped, an explicit null is validated and refused. */
 const given = (_dto: unknown, value: unknown) => value !== undefined;
+
+export class PosologyDto {
+  @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false })
+  @Min(0.01)
+  @Max(MAX_POSOLOGY_NUMBER)
+  dose!: number;
+
+  @ValidateIf(given)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_POSOLOGY_NUMBER)
+  every?: number;
+
+  @ValidateIf(given)
+  @IsIn(TIME_UNITS)
+  everyUnit?: TimeUnit;
+
+  @IsInt()
+  @Min(1)
+  @Max(MAX_POSOLOGY_NUMBER)
+  duration!: number;
+
+  @IsIn(Object.values(PosologyUnit))
+  durationUnit!: PosologyUnit;
+}
 
 export class PrescriptionItemDto {
   @IsUUID()
   medicationId!: string;
 
+  /** The units to hand over; left out when a posology gives them. */
+  @ValidateIf(given)
   @IsInt()
   @Min(1)
   @Max(MAX_ITEM_QUANTITY)
-  quantity!: number;
+  quantity?: number;
+
+  @ValidateIf(given)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => PosologyDto)
+  posology?: PosologyDto;
+
+  @ValidateIf(given)
+  @Transform(trimmed)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(MAX_INSTRUCTIONS)
+  instructions?: string;
 }
 
 export class CreatePrescriptionDto {

@@ -10,6 +10,7 @@ import {
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import type { AddressInfo } from 'node:net';
+import { Prisma } from '@prisma/client';
 import { AppModule } from '../../app.module';
 import { chileDay } from '../../common/calendar-day';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -80,6 +81,7 @@ const stored = {
       medicationId: PARACETAMOL,
       quantity: 20,
       reservedQuantity: 0,
+      instructions: null,
       medication: { code: CATALOG[0].code, name: CATALOG[0].name },
       dispensingAllocations: [] as { quantity: number }[],
     },
@@ -93,6 +95,7 @@ const served = {
   state: 'TO_DISPATCH',
   items: stored.items.map(({ dispensingAllocations, ...item }) => ({
     ...item,
+    posology: null,
     deliveredQuantity: dispensingAllocations.length,
     unreservedQuantity: item.quantity - dispensingAllocations.length,
   })),
@@ -406,6 +409,96 @@ describe('prescriptions over HTTP', () => {
           }),
         }),
       );
+    });
+
+    const posology = {
+      dose: 1,
+      every: 8,
+      everyUnit: 'HOUR',
+      duration: 7,
+      durationUnit: 'DAY',
+    };
+
+    it('computes the quantity of a posology and stores what was prescribed', async () => {
+      const result = await prescribe({
+        encounterId: ENCOUNTER,
+        items: [
+          {
+            medicationId: PARACETAMOL,
+            posology,
+            instructions: '  Con las comidas  ',
+          },
+          {
+            medicationId: IBUPROFEN,
+            posology: { dose: 0.5, duration: 3, durationUnit: 'TIMES' },
+          },
+        ],
+      });
+
+      expect(result.status).toBe(201);
+      expect(prisma.prescription.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            items: {
+              create: [
+                {
+                  medicationId: PARACETAMOL,
+                  quantity: 21,
+                  reservedQuantity: 21,
+                  ...posology,
+                  instructions: 'Con las comidas',
+                },
+                {
+                  medicationId: IBUPROFEN,
+                  quantity: 2,
+                  reservedQuantity: 2,
+                  dose: 0.5,
+                  duration: 3,
+                  durationUnit: 'TIMES',
+                },
+              ],
+            },
+          }),
+        }),
+      );
+    });
+
+    const prescribed = (part: object) => ({
+      items: [{ medicationId: PARACETAMOL, ...part }],
+    });
+    const changed = (part: object) =>
+      prescribed({ posology: { ...posology, ...part } });
+
+    it.each<[string, object]>([
+      ['a quantity and a posology', prescribed({ quantity: 21, posology })],
+      ['neither a quantity nor a posology', prescribed({})],
+      ['a null posology', prescribed({ quantity: 1, posology: null })],
+      ['a posology that is a list', prescribed({ posology: [posology] })],
+      ['a dose of nothing', changed({ dose: 0 })],
+      ['a dose of three decimals', changed({ dose: 0.125 })],
+      ['a dose over the limit', changed({ dose: 1001 })],
+      ['a time without "cada"', changed({ every: undefined })],
+      ['an interval without unit', changed({ everyUnit: undefined })],
+      ['"vez" with "cada"', changed({ durationUnit: 'TIMES' })],
+      ['"vez" as the interval', changed({ everyUnit: 'TIMES' })],
+      ['an unknown unit', changed({ durationUnit: 'YEAR' })],
+      ['half a day', changed({ duration: 0.5 })],
+      [
+        'a total over 1000 units',
+        changed({ duration: 12, durationUnit: 'MONTH' }),
+      ],
+      ['null instructions', prescribed({ quantity: 1, instructions: null })],
+      ['blank instructions', prescribed({ quantity: 1, instructions: ' ' })],
+      [
+        'endless instructions',
+        prescribed({ quantity: 1, instructions: 'a'.repeat(501) }),
+      ],
+    ])('refuses %s', async (_label, part) => {
+      const result = await prescribe({ ...valid, ...part });
+
+      expect(result.status).toBe(400);
+      expect(result.body.error?.code).toBe('VALIDATION_FAILED');
+      expect(writes()).toBe(0);
     });
 
     it.each([
@@ -829,6 +922,37 @@ describe('prescriptions over HTTP', () => {
       expect(missing.status).toBe(404);
       expect(missing.body.error?.code).toBe('PRESCRIPTION_NOT_FOUND');
       expect((await get('/prescriptions/nope')).status).toBe(400);
+    });
+
+    it('serves the posology of an item, its dose as a number', async () => {
+      prisma.prescription.findFirst.mockResolvedValueOnce({
+        ...stored,
+        items: [
+          {
+            ...stored.items[0],
+            dose: new Prisma.Decimal('0.50'),
+            every: null,
+            everyUnit: null,
+            duration: 3,
+            durationUnit: 'TIMES',
+            instructions: 'En la noche',
+          },
+        ],
+      } as never);
+
+      const result = await get(`/prescriptions/${ENCOUNTER}`);
+
+      expect((result.body.data as { items: object[] }).items[0]).toEqual({
+        ...served.items[0],
+        posology: {
+          dose: 0.5,
+          every: null,
+          everyUnit: null,
+          duration: 3,
+          durationUnit: 'TIMES',
+        },
+        instructions: 'En la noche',
+      });
     });
 
     it('serves an expired one as such, holding no stock', async () => {

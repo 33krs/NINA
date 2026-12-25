@@ -32,7 +32,12 @@ import {
   prescriptionExpired,
   storedDay,
 } from '../pharmacy/prescription-validity';
-import type { CreatePrescriptionDto } from './create-prescription.dto';
+import {
+  MAX_ITEM_QUANTITY,
+  type CreatePrescriptionDto,
+  type PrescriptionItemDto,
+} from './create-prescription.dto';
+import { hasItsInterval, posologyTotal } from './posology';
 import type { ListPrescriptionsQueryDto } from './list-prescriptions-query.dto';
 import { inState, prescriptionState } from './prescription-state';
 
@@ -56,6 +61,24 @@ function refuse(field: string, message: string): never {
   });
 }
 
+/** An item as it is stored: with the units it asks for. */
+function itemLine({ quantity, posology, ...item }: PrescriptionItemDto) {
+  if ((quantity === undefined) === (posology === undefined))
+    refuse('items', 'each item takes either a quantity or a posology');
+  if (posology && !hasItsInterval(posology))
+    refuse(
+      'items',
+      'a posology takes every and everyUnit, except with TIMES, which takes neither',
+    );
+  const units = posology ? posologyTotal(posology) : quantity!;
+  if (units > MAX_ITEM_QUANTITY)
+    refuse(
+      'items',
+      `a posology adds up to more than ${MAX_ITEM_QUANTITY} units`,
+    );
+  return { ...item, posology, quantity: units };
+}
+
 const PRESCRIPTION_SELECT = {
   id: true,
   number: true,
@@ -77,6 +100,12 @@ const PRESCRIPTION_SELECT = {
       medicationId: true,
       quantity: true,
       reservedQuantity: true,
+      dose: true,
+      every: true,
+      everyUnit: true,
+      duration: true,
+      durationUnit: true,
+      instructions: true,
       medication: { select: { code: true, name: true } },
       dispensingAllocations: { select: { quantity: true } },
     },
@@ -126,13 +155,25 @@ function toPrescription<T extends StoredPrescription>(
     ...prescription,
     validUntil,
     state,
-    items: items.map(({ dispensingAllocations, ...item }) => {
+    items: items.map(({ dispensingAllocations, ...stored }) => {
+      const { dose, every, everyUnit, duration, durationUnit, ...item } =
+        stored;
       const delivered = dispensingAllocations.reduce(
         (total, allocation) => total + allocation.quantity,
         0,
       );
       return {
         ...item,
+        // Null on one prescribed by quantity alone.
+        posology: dose
+          ? {
+              dose: Number(dose),
+              every,
+              everyUnit,
+              duration,
+              durationUnit,
+            }
+          : null,
         reservedQuantity: state === 'EXPIRED' ? 0 : item.reservedQuantity,
         deliveredQuantity: delivered,
         unreservedQuantity: open
@@ -227,6 +268,7 @@ export class PrescriptionsService {
         'validUntil',
         `validUntil must be from today to ${MAX_VALIDITY_DAYS} days ahead`,
       );
+    const lines = items.map(itemLine);
     // Medications are never deleted, and the foreign key would refuse one that
     // was; this answers an unknown id with a clear 400. An article that is a
     // supply or was deactivated is refused too. A deactivation that lands right
@@ -291,15 +333,19 @@ export class PrescriptionsService {
             type,
             validUntil: storedDay(validUntil),
             items: {
-              create: items.map(({ medicationId, quantity }) => ({
-                medicationId,
-                quantity,
-                // A partial shortage never refuses the prescription.
-                reservedQuantity: Math.min(
+              create: lines.map(
+                ({ medicationId, quantity, posology, instructions }) => ({
+                  medicationId,
                   quantity,
-                  freeStock(stock.get(medicationId)!),
-                ),
-              })),
+                  // A partial shortage never refuses the prescription.
+                  reservedQuantity: Math.min(
+                    quantity,
+                    freeStock(stock.get(medicationId)!),
+                  ),
+                  ...posology,
+                  instructions,
+                }),
+              ),
             },
           },
           select: PRESCRIPTION_SELECT,
