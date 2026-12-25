@@ -594,6 +594,8 @@ function copyMigrationStage(
             '20261010140000_add_prescription_dispensing',
             // Alters a table of the migration above.
             '20261228120000_dispensed_by',
+            // Alters that table too, and adds one that refers to it.
+            '20261231100000_prescription_dispatch',
           ]
         : ['20261010130000_add_odontogram_history'];
     if (

@@ -892,7 +892,11 @@ test('pharmacy migration stage omits the ledger and what alters it, then adds th
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nina-stage-test-'));
   const apiRoot = path.resolve(__dirname, '..');
   const ledger = '20261010140000_add_prescription_dispensing';
-  const ledgerChanges = [ledger, '20261228120000_dispensed_by'];
+  const ledgerChanges = [
+    ledger,
+    '20261228120000_dispensed_by',
+    '20261231100000_prescription_dispatch',
+  ];
   try {
     copyMigrationStage(apiRoot, root, false, 'pharmacy-ledger');
     const names = fs
@@ -906,6 +910,20 @@ test('pharmacy migration stage omits the ledger and what alters it, then adds th
         .sort(),
     );
     assert.equal(fs.existsSync(path.join(root, 'prisma', '.env')), false);
+    // Its tables do not exist yet: a migration that names them cannot run here.
+    assert.deepEqual(
+      names.filter(
+        (name) =>
+          name !== 'migration_lock.toml' &&
+          fs
+            .readFileSync(
+              path.join(root, 'prisma', 'migrations', name, 'migration.sql'),
+              'utf8',
+            )
+            .includes('"PrescriptionDispensing'),
+      ),
+      [],
+    );
     copyMigrationStage(apiRoot, root, true, 'pharmacy-ledger');
     assert.ok(
       fs.existsSync(
