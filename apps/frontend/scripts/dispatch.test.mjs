@@ -397,3 +397,44 @@ test('a lot is written with the day it expires, whatever the time it carries', (
     'Lote A-1 · vence 01-01-2099',
   );
 });
+
+test('a closing reason of 19 characters is refused, padded or not', () => {
+  const short = {
+    ok: false,
+    error: 'El motivo de cierre tiene al menos 20 caracteres.',
+  };
+  assert.deepEqual(closureReason('a'.repeat(19), 'close'), short);
+  assert.deepEqual(closureReason(`   ${'a'.repeat(19)}   `, 'close'), short);
+  assert.deepEqual(closureReason(' '.repeat(25), 'close'), short);
+});
+
+test('a quantity is a whole number of units, never a sign or a word', () => {
+  for (const typed of ['-1', 'dos', '1e2', '1,5'])
+    assert.equal(
+      errorOf(ready({ quantities: { b1: typed } })),
+      'Paracetamol: la cantidad es un número entero.',
+      typed,
+    );
+});
+
+test('nothing is suggested or taken of what is reserved for others', () => {
+  const held = {
+    ...options,
+    items: [
+      {
+        ...options.items[0],
+        deliverableByWarehouse: [{ warehouseId: 'w1', quantity: 0 }],
+      },
+    ],
+  };
+  assert.deepEqual(draftFor(held, 'w1').quantities, {});
+  assert.equal(suggestedWarehouse(held), '');
+  assert.equal(
+    dispatchInput(
+      { ...draftFor(held, 'w1'), quantities: { b1: '1' } },
+      held,
+      names,
+    ).error,
+    'Paracetamol: se pueden entregar hasta 0 unidades.',
+  );
+});

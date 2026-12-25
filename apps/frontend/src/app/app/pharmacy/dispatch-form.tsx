@@ -116,8 +116,14 @@ export function DispatchForm({
       const outcome = dispatchOutcome(error);
       if (outcome === 'refused') onPending(undefined);
       if (outcome === 'unchanged') onPending(context?.before);
-      // Told by the view: this form may be gone by now.
-      if (outcome !== 'unconfirmed') onRefused(dispatchFailureMessage(error));
+      // Told by the view: this form may be gone by now. An earlier send of
+      // this dispatch may have recorded it, so only a refusal of its data says
+      // it was not.
+      if (
+        outcome === 'refused' ||
+        (outcome === 'unchanged' && !context?.before)
+      )
+        onRefused(dispatchFailureMessage(error));
     },
     onSettled: () => refreshDispatched(queryClient, prescription.patientId),
   });

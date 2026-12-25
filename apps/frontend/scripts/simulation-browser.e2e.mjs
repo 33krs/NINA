@@ -389,6 +389,14 @@ try {
             const rivalBody = JSON.stringify({ teethStates: rival, expectedVersion: JSON.parse(String(init.body)).expectedVersion });
             return original.call(this, input, { ...init, body: rivalBody }).then(() => original.call(this, input, init));
           }
+          if (window.__busyDispatch && method === 'POST' && url.split('?')[0].endsWith('/dispatches')) {
+            window.__busyDispatch = false;
+            const busy = JSON.stringify({ error: { statusCode: 409, code: 'DISPENSING_IN_PROGRESS', message: 'Busy for the proof' } });
+            return new Promise((resolve) => setTimeout(resolve, 1500)).then(() => {
+              window.__busyAnswered = true;
+              return new Response(busy, { status: 409, headers: { 'content-type': 'application/json' } });
+            });
+          }
           if (window.__refuseDispatch && method === 'POST' && url.split('?')[0].endsWith('/dispatches')) {
             window.__refuseDispatch = false;
             const refusal = JSON.stringify({ error: { statusCode: 409, code: 'STOCK_RESERVED', message: 'Refused for the proof' } });
@@ -1366,6 +1374,26 @@ try {
       'the unconfirmed dispatch explained',
       'No se pudo confirmar si el despacho quedó registrado.',
     );
+    // Sent again while the first send may still be running: what that one did
+    // is not known, so neither the queue nor the prescription may say that the
+    // dispatch was not recorded.
+    await evalInPage('window.__busyDispatch = true');
+    await click('Confirmar despacho');
+    await click('Volver a la cola');
+    await until(
+      settled(() => evalInPage('window.__busyAnswered === true')),
+      'the answer to the dispatch sent again',
+    );
+    await delay(500);
+    if (await text('el despacho no se registró'))
+      throw new Error('An unconfirmed dispatch was told as not recorded');
+    await click('Revisar');
+    await seen(
+      'the dispatch still unconfirmed',
+      'No se pudo confirmar si el despacho quedó registrado.',
+    );
+    if (await text('No se pudo registrar el despacho'))
+      throw new Error('An unconfirmed dispatch was told as failed');
     await click('Confirmar despacho');
     await seen(
       'the dispatch confirmed',
