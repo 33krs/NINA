@@ -7,7 +7,7 @@ import {
   professionalIdOf,
   seedProfessional,
 } from '../../testing/professional.fixture';
-import { PharmacyDispensingService } from '../pharmacy/pharmacy-dispensing.service';
+import { oneItemDispatches } from '../../testing/one-item-dispatch.fixture';
 import { PrescriptionsService } from '../prescriptions/prescriptions.service';
 import { ArticlesService } from './articles.service';
 
@@ -30,7 +30,7 @@ suite('the article catalog against a real database', () => {
   let prisma: PrismaService;
   let articles: ArticlesService;
   let prescriptions: PrescriptionsService;
-  let dispensing: PharmacyDispensingService;
+  let dispatches: ReturnType<typeof oneItemDispatches>;
 
   const refusal = (status: number, code: string) => ({
     status,
@@ -80,7 +80,7 @@ suite('the article catalog against a real database', () => {
     await prisma.$connect();
     articles = new ArticlesService(prisma);
     prescriptions = new PrescriptionsService(prisma);
-    dispensing = new PharmacyDispensingService(prisma);
+    dispatches = oneItemDispatches(prisma);
     await prisma.user.create({
       data: {
         id: actorId,
@@ -463,11 +463,10 @@ suite('the article catalog against a real database', () => {
 
       await articles.update(id, { isActive: false });
 
-      await dispensing.dispenseItem({
+      await dispatches.deliver({
         prescriptionId: toDeliver.id,
         itemId: toDeliver.items[0].id,
         quantity: 4,
-        eventId: randomUUID(),
       });
       await prescriptions.cancel(patientId, toCancel.id, actorId);
       expect(

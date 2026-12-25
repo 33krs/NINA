@@ -4,7 +4,7 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { env } from 'node:process';
 import { URL } from 'node:url';
-import { PharmacyDispensingService } from '../pharmacy/pharmacy-dispensing.service';
+import { oneItemDispatches } from '../../testing/one-item-dispatch.fixture';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PrescriptionsService } from './prescriptions.service';
 import {
@@ -30,7 +30,7 @@ suite('stock reservations against a real database', () => {
   let encounterId: string;
   let prisma: PrismaService;
   let service: PrescriptionsService;
-  let dispensing: PharmacyDispensingService;
+  let dispatches: ReturnType<typeof oneItemDispatches>;
 
   /** A medication of its own for each case, with one batch per entry. */
   const medication = async (
@@ -67,13 +67,7 @@ suite('stock reservations against a real database', () => {
     item: { id: string },
     prescriptionId: string,
     quantity: number,
-  ) =>
-    dispensing.dispenseItem({
-      prescriptionId,
-      itemId: item.id,
-      quantity,
-      eventId: randomUUID(),
-    });
+  ) => dispatches.deliver({ prescriptionId, itemId: item.id, quantity });
   const itemOf = async (prescriptionId: string) => {
     const page = await service.listForPatient(patientId);
     return page.items.find(({ id }) => id === prescriptionId)!.items[0];
@@ -93,7 +87,7 @@ suite('stock reservations against a real database', () => {
     await seedProfessional(prisma, `rs-${run}`);
     await prisma.$connect();
     service = new PrescriptionsService(prisma);
-    dispensing = new PharmacyDispensingService(prisma);
+    dispatches = oneItemDispatches(prisma);
     await prisma.user.create({
       data: {
         id: actorId,
@@ -435,16 +429,15 @@ suite('stock reservations against a real database', () => {
   it('still answers the replay of a delivery made before cancelling', async () => {
     const id = await medication([10]);
     const held = await prescribe(id, 4);
-    const request = {
+    const request = await dispatches.request({
       prescriptionId: held.id,
       itemId: await itemId(held.id),
       quantity: 2,
-      eventId: randomUUID(),
-    };
-    const first = await dispensing.dispenseItem(request);
+    });
+    await dispatches.send(request);
     await cancel(held.id);
 
-    expect(await dispensing.dispenseItem(request)).toEqual(first);
+    await expect(dispatches.send(request)).resolves.toBeUndefined();
     expect(await stockOf(id)).toBe(8);
     expect((await itemOf(held.id)).reservedQuantity).toBe(0);
   });

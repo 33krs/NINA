@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
 import { env } from 'node:process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { URL } from 'node:url';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { ShortageReason } from '../pharmacy/dispatch-plan';
-import { LockedPharmacyDispensingService } from '../pharmacy/locked-pharmacy-dispensing.service';
 import { PharmacyDispatchService } from '../pharmacy/pharmacy-dispatch.service';
-import { PharmacyDispensingService } from '../pharmacy/pharmacy-dispensing.service';
 import type { DispatchDto } from './dispatch.dto';
 import { PatientDispensingService } from './patient-dispensing.service';
 import { PrescriptionsService } from './prescriptions.service';
@@ -189,15 +188,13 @@ suite('dispatching a whole prescription against a real database', () => {
         role: 'STUDENT',
       },
     });
-    const locked = new LockedPharmacyDispensingService(
-      new PharmacyDispensingService(prisma),
-      { acquire: async () => true, release: async () => undefined } as never,
-    );
+    const locks = {
+      withPrescriptionLock: <T>(_id: string, work: () => Promise<T>) => work(),
+    } as never;
     prescriptions = new PrescriptionsService(prisma);
     service = new PatientDispensingService(
       prisma,
-      locked,
-      new PharmacyDispatchService(prisma, locked),
+      new PharmacyDispatchService(prisma, locks),
       prescriptions,
     );
   });
@@ -306,19 +303,36 @@ suite('dispatching a whole prescription against a real database', () => {
     expect(await stocks(target, 0)).toEqual([4]);
   });
 
-  it('counts what was delivered one item at a time, and lists it', async () => {
+  it('counts what was delivered before dispatches, and lists it', async () => {
     const target = await prescribed(
       { quantity: 6, batches: [[10]] },
       { quantity: 3, batches: [[10]] },
     );
+    // Stored as a delivery of one item was: no warehouse and no reasons.
     const single = randomUUID();
-    await service.dispense(
-      target.patientId,
-      target.id,
-      target.items[0].id,
-      { quantity: 4, eventId: single },
-      actorId,
-    );
+    const [{ id: itemId, batches }] = target.items;
+    await prisma.prescriptionDispensing.create({
+      data: {
+        id: single,
+        prescriptionId: target.id,
+        dispensedById: actorId,
+        allocations: {
+          create: {
+            prescriptionItemId: itemId,
+            batchId: batches[0],
+            quantity: 4,
+          },
+        },
+      },
+    });
+    await prisma.batch.update({
+      where: { id: batches[0] },
+      data: { stock: { decrement: 4 } },
+    });
+    await prisma.prescriptionItem.update({
+      where: { id: itemId },
+      data: { reservedQuantity: 2 },
+    });
 
     await expect(
       dispatch(target, [take(target, 0, [[0, 3]]), take(target, 1, [[0, 3]])]),
@@ -575,6 +589,100 @@ suite('dispatching a whole prescription against a real database', () => {
       expect(await stocks(first, 0)).toEqual([0]);
     }
   });
+
+  it('refuses what a simulated patient does not hold, writing nothing', async () => {
+    const target = await prescribed({ quantity: 2, batches: [[1]] });
+    const some = [take(target, 0, [[0, 1]], 'OUT_OF_STOCK')];
+
+    await expect(
+      dispatch(target, [take(target, 0, [[0, 2]])]),
+    ).rejects.toMatchObject(refusal('INSUFFICIENT_STOCK'));
+    await expect(
+      dispatch(target, [...some, { itemId: randomUUID(), lots: [] }]),
+    ).rejects.toMatchObject(refusal('PRESCRIPTION_ITEM_NOT_FOUND'));
+    await expect(
+      dispatch({ ...target, patientId: await patient() }, some),
+    ).rejects.toMatchObject(refusal('PRESCRIPTION_NOT_FOUND'));
+    await expect(
+      dispatch({ ...target, patientId: randomUUID() }, some),
+    ).rejects.toMatchObject(refusal('PATIENT_NOT_FOUND'));
+    await prisma.patient.update({
+      where: { id: target.patientId },
+      data: { isSimulated: false },
+    });
+    await expect(dispatch(target, some)).rejects.toMatchObject(
+      refusal('PATIENT_NOT_FOUND'),
+    );
+
+    expect(await dispensings(target)).toBe(0);
+    expect(await stocks(target, 0)).toEqual([1]);
+  });
+
+  // The lock never refuses here, so only the database serializes.
+  it('never delivers more than is pending when dispatches run together', async () => {
+    const target = await prescribed({ quantity: 10, batches: [[25]] });
+
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, () =>
+        dispatch(target, [take(target, 0, [[0, 4]], 'PATIENT_REFUSES')]),
+      ),
+    );
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(2);
+    for (const result of results)
+      if (result.status === 'rejected')
+        expect(result.reason).toMatchObject(
+          refusal('DISPENSING_EXCEEDS_PENDING'),
+        );
+    expect(await stocks(target, 0)).toEqual([17]);
+  });
+
+  it('refuses one event sent at once to two prescriptions', async () => {
+    const targets = [
+      await prescribed({ quantity: 2, batches: [[10]] }),
+      await prescribed({ quantity: 2, batches: [[10]] }),
+    ];
+    const eventId = randomUUID();
+
+    const results = await Promise.allSettled(
+      targets.map((target) =>
+        dispatch(target, [take(target, 0, [[0, 2]])], { eventId }),
+      ),
+    );
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(results.find((r) => r.status === 'rejected')).toMatchObject({
+      reason: { status: 409, ...refusal('DISPENSING_EVENT_MISMATCH') },
+    });
+  });
+
+  it('answers a coded 503 when the stock stays locked too long', async () => {
+    const target = await prescribed({ quantity: 2, batches: [[10]] });
+    const [{ medicationId }] = target.items;
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let held!: () => void;
+    const holding = new Promise<void>((resolve) => (held = resolve));
+    const holder = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "Batch" WHERE "medicationId" = ${medicationId} FOR UPDATE`;
+        held();
+        await released;
+      },
+      { timeout: 20000 },
+    );
+    await holding;
+    void delay(5600).then(release);
+
+    await expect(
+      dispatch(target, [take(target, 0, [[0, 2]])]),
+    ).rejects.toMatchObject({
+      status: 503,
+      ...refusal('DISPENSING_SERVICE_UNAVAILABLE'),
+    });
+    await holder;
+    expect(await stocks(target, 0)).toEqual([10]);
+  }, 20000);
 
   it('delivers nothing after a close that answered', async () => {
     for (let round = 0; round < 10; round += 1) {

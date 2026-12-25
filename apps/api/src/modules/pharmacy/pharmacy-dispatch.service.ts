@@ -9,8 +9,8 @@ import { patientPassive } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
 import { planDispatch, type RequestedItem } from './dispatch-plan';
 import { lockPrescription, readBalances } from './dispensing-history';
-import { LockedPharmacyDispensingService } from './locked-pharmacy-dispensing.service';
 import { dispenses } from './lots';
+import { PharmacyLockService } from './pharmacy-lock.service';
 import { lockMedicationStock } from './reserved-stock';
 
 export interface DispatchRequest {
@@ -79,7 +79,7 @@ const isRepeat = (stored: Stored, request: DispatchRequest) =>
 export class PharmacyDispatchService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly lock: LockedPharmacyDispensingService,
+    private readonly lock: PharmacyLockService,
   ) {}
 
   dispatch(request: DispatchRequest): Promise<void> {

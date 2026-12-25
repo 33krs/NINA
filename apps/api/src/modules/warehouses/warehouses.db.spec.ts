@@ -8,7 +8,7 @@ import {
   professionalIdOf,
   seedProfessional,
 } from '../../testing/professional.fixture';
-import { PharmacyDispensingService } from '../pharmacy/pharmacy-dispensing.service';
+import { oneItemDispatches } from '../../testing/one-item-dispatch.fixture';
 import { PrescriptionsService } from '../prescriptions/prescriptions.service';
 import { WarehousesService, DEFAULT_WAREHOUSE_ID } from './warehouses.service';
 
@@ -31,7 +31,7 @@ suite('warehouses against a real database', () => {
   let prisma: PrismaService;
   let warehouses: WarehousesService;
   let prescriptions: PrescriptionsService;
-  let dispensing: PharmacyDispensingService;
+  let dispatches: ReturnType<typeof oneItemDispatches>;
 
   const refusal = (status: number, code: string) => ({
     status,
@@ -88,12 +88,13 @@ suite('warehouses against a real database', () => {
   const dispense = (
     target: { prescriptionId: string; item: { id: string } },
     quantity: number,
+    warehouseId?: string,
   ) =>
-    dispensing.dispenseItem({
+    dispatches.deliver({
       prescriptionId: target.prescriptionId,
       itemId: target.item.id,
       quantity,
-      eventId: randomUUID(),
+      warehouseId,
     });
   const stockIn = async (medicationId: string, warehouseId: string) =>
     (
@@ -111,7 +112,7 @@ suite('warehouses against a real database', () => {
     await prisma.$connect();
     warehouses = new WarehousesService(prisma);
     prescriptions = new PrescriptionsService(prisma);
-    dispensing = new PharmacyDispensingService(prisma);
+    dispatches = oneItemDispatches(prisma);
     await prisma.user.create({
       data: {
         id: actorId,
@@ -232,9 +233,9 @@ suite('warehouses against a real database', () => {
       });
       await holding;
 
-      const delivery = expect(dispense(target, 6)).rejects.toMatchObject(
-        refusal(409, 'INSUFFICIENT_STOCK'),
-      );
+      const delivery = expect(
+        dispense(target, 6, closing),
+      ).rejects.toMatchObject(refusal(409, 'WAREHOUSE_NOT_DISPENSING'));
       void delay(300).then(release);
       await delivery;
       await change;
@@ -573,7 +574,7 @@ suite('warehouses against a real database', () => {
         const reserved = await prescribe(id, 6);
 
         const [delivery, change] = await Promise.allSettled([
-          dispense(reserved, 6),
+          dispense(reserved, 6, target),
           warehouses.update(target, { isActive: false }),
         ]);
 

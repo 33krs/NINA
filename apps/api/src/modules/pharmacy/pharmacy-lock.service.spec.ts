@@ -240,4 +240,89 @@ describe('Pharmacy lease adapter (Redis dependency double)', () => {
       redis.isOpen = false;
     },
   );
+
+  describe('withPrescriptionLock', () => {
+    it('holds one lease per prescription around the work, with a new owner each time', async () => {
+      const work = jest.fn(async () => 'done');
+      for (const prescriptionId of ['p', 'p', ' a:b ', '["a:b"]'])
+        await expect(
+          service.withPrescriptionLock(prescriptionId, work),
+        ).resolves.toBe('done');
+
+      const calls = redis.set.mock.calls;
+      expect(calls.map(([key]) => key)).toEqual([
+        'pharmacy:prescription:["p"]',
+        'pharmacy:prescription:["p"]',
+        'pharmacy:prescription:[" a:b "]',
+        `pharmacy:prescription:${JSON.stringify(['["a:b"]'])}`,
+      ]);
+      expect(new Set(calls.map(([, owner]) => owner)).size).toBe(4);
+      expect(calls[0][1]).toMatch(
+        /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i,
+      );
+      expect(redis.eval.mock.calls[0][1]).toEqual({
+        keys: [calls[0][0]],
+        arguments: [calls[0][1]],
+      });
+      expect(redis.set.mock.invocationCallOrder[0]).toBeLessThan(
+        work.mock.invocationCallOrder[0],
+      );
+      expect(work.mock.invocationCallOrder[0]).toBeLessThan(
+        redis.eval.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('refuses a busy prescription without working or releasing', async () => {
+      redis.set.mockResolvedValue(null);
+      const work = jest.fn(async () => 'done');
+
+      await expect(
+        service.withPrescriptionLock('p', work),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'DISPENSING_IN_PROGRESS' },
+      });
+      expect(work).not.toHaveBeenCalled();
+      expect(redis.eval).not.toHaveBeenCalled();
+    });
+
+    it.each([false, true])(
+      'fails closed on an acquisition error or unexpected reply: %s',
+      async (unexpected) => {
+        if (unexpected) redis.set.mockResolvedValue('unexpected private reply');
+        else redis.set.mockRejectedValue(new Error('private details'));
+        const work = jest.fn(async () => 'done');
+
+        await expect(
+          service.withPrescriptionLock('p', work),
+        ).rejects.toMatchObject({
+          status: 503,
+          message: 'Dispensing service unavailable',
+          response: { code: 'DISPENSING_SERVICE_UNAVAILABLE' },
+        });
+        expect(work).not.toHaveBeenCalled();
+        expect(redis.eval).not.toHaveBeenCalled();
+      },
+    );
+
+    it('keeps the error of the work and releases once', async () => {
+      const failure = new Error('original failure');
+
+      await expect(
+        service.withPrescriptionLock('p', async () => {
+          throw failure;
+        }),
+      ).rejects.toBe(failure);
+      expect(redis.eval).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a committed result when the release fails', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+      redis.eval.mockRejectedValue(new Error('private cleanup details'));
+
+      await expect(
+        service.withPrescriptionLock('p', async () => 'done'),
+      ).resolves.toBe('done');
+    });
+  });
 });

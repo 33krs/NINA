@@ -1,7 +1,7 @@
 import process from 'node:process';
 import console from 'node:console';
-import type { LockedPharmacyDispensingService } from '../modules/pharmacy/locked-pharmacy-dispensing.service';
 import { PharmacyDispatchService } from '../modules/pharmacy/pharmacy-dispatch.service';
+import type { PharmacyLockService } from '../modules/pharmacy/pharmacy-lock.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { buildSeedPlan } from './seed-plan';
 import {
@@ -18,10 +18,7 @@ import {
 /** The seed runs alone on its database: it needs no Redis lock. */
 const unlocked = {
   withPrescriptionLock: <T>(_id: string, work: () => Promise<T>) => work(),
-} as Pick<
-  LockedPharmacyDispensingService,
-  'withPrescriptionLock'
-> as LockedPharmacyDispensingService;
+} as Pick<PharmacyLockService, 'withPrescriptionLock'> as PharmacyLockService;
 
 /**
  * Fills a local database with a synthetic population dataset:

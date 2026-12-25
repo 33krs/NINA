@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
 import { calculateDispensingBalance } from './dispensing-balance';
 
-export const allocationSelection = {
+const allocationSelection = {
   batchId: true,
   quantity: true,
   prescriptionItemId: true,

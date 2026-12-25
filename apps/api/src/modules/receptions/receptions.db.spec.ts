@@ -10,7 +10,7 @@ import {
   professionalIdOf,
   seedProfessional,
 } from '../../testing/professional.fixture';
-import { PharmacyDispensingService } from '../pharmacy/pharmacy-dispensing.service';
+import { oneItemDispatches } from '../../testing/one-item-dispatch.fixture';
 import { PrescriptionsService } from '../prescriptions/prescriptions.service';
 import {
   DEFAULT_WAREHOUSE_ID,
@@ -39,7 +39,7 @@ suite('receptions against a real database', () => {
   let receptions: ReceptionsService;
   let warehouses: WarehousesService;
   let prescriptions: PrescriptionsService;
-  let dispensing: PharmacyDispensingService;
+  let dispatches: ReturnType<typeof oneItemDispatches>;
 
   const refusal = (status: number, code: string) => ({
     status,
@@ -168,7 +168,7 @@ suite('receptions against a real database', () => {
     receptions = new ReceptionsService(prisma);
     warehouses = new WarehousesService(prisma);
     prescriptions = new PrescriptionsService(prisma);
-    dispensing = new PharmacyDispensingService(prisma);
+    dispatches = oneItemDispatches(prisma);
     await prisma.user.create({
       data: {
         id: receiverId,
@@ -430,12 +430,7 @@ suite('receptions against a real database', () => {
       );
 
       const { prescriptionId, itemId } = await prescribe(id, 5);
-      await dispensing.dispenseItem({
-        prescriptionId,
-        itemId,
-        quantity: 5,
-        eventId: randomUUID(),
-      });
+      await dispatches.deliver({ prescriptionId, itemId, quantity: 5 });
 
       expect(await stockIn(id)).toBe(3);
     });
@@ -755,22 +750,21 @@ suite('receptions against a real database', () => {
           receiverId,
         );
         const target = await prescribe(id, 6);
+        const delivery = await dispatches.request({ ...target, quantity: 6 });
 
-        const [, delivery] = await Promise.all([
+        await Promise.all([
           receptions.receive(
             input(DEFAULT_WAREHOUSE_ID, [{ ...first, quantity: 5 }]),
             receiverId,
           ),
-          dispensing.dispenseItem({
-            ...target,
-            quantity: 6,
-            eventId: randomUUID(),
-          }),
+          dispatches.send(delivery),
         ]);
 
-        expect(delivery.allocations.reduce((s, a) => s + a.quantity, 0)).toBe(
-          6,
-        );
+        const taken = await prisma.prescriptionDispensingAllocation.aggregate({
+          where: { dispensingId: delivery.eventId },
+          _sum: { quantity: true },
+        });
+        expect(taken._sum.quantity).toBe(6);
         expect(await stockIn(id)).toBe(10 + 5 - 6);
       }
     });

@@ -15,7 +15,7 @@ import { HealthControlsService } from '../modules/health-controls/health-control
 import { SimulatedImmunizationPostgresRepository } from '../modules/immunization/simulated-immunization-postgres';
 import { createSimulatedImmunizationDatabase } from '../modules/immunization/simulated-immunization.module';
 import { OdontogramService } from '../modules/odontogram/odontogram.service';
-import { PharmacyDispensingService } from '../modules/pharmacy/pharmacy-dispensing.service';
+import { oneItemDispatches } from '../testing/one-item-dispatch.fixture';
 import { VitalSignsService } from '../modules/vital-signs/vital-signs.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PatientsService } from './patients.service';
@@ -51,7 +51,7 @@ suite('a passive patient against a real database', () => {
   let encounters: EncountersService;
   let appointments: AppointmentsService;
   let immunizations: SimulatedImmunizationPostgresRepository;
-  let dispensing: PharmacyDispensingService;
+  let dispatches: ReturnType<typeof oneItemDispatches>;
   let prescriptionId: string;
   let prescriptionItemId: string;
   let cancellableId: string;
@@ -135,11 +135,10 @@ suite('a passive patient against a real database', () => {
     [
       'dispensing a prescription item',
       () =>
-        dispensing.dispenseItem({
+        dispatches.deliver({
           prescriptionId,
           itemId: prescriptionItemId,
           quantity: 1,
-          eventId: randomUUID(),
         }),
     ],
     [
@@ -262,7 +261,7 @@ suite('a passive patient against a real database', () => {
     immunizations = new SimulatedImmunizationPostgresRepository(
       createSimulatedImmunizationDatabase(prisma),
     );
-    dispensing = new PharmacyDispensingService(prisma);
+    dispatches = oneItemDispatches(prisma);
     await prisma.user.create({
       data: {
         id: actorId,
@@ -360,21 +359,20 @@ suite('a passive patient against a real database', () => {
       vaccineCode: `PW-${run}-retry`,
       dateAdministered: '2026-01-01',
     };
-    const delivery = {
+    const delivery = await dispatches.request({
       prescriptionId,
       itemId: prescriptionItemId,
       quantity: 1,
-      eventId: randomUUID(),
-    };
+    });
     const registered = await immunizations.insert(record, actorId, key);
-    const delivered = await dispensing.dispenseItem(delivery);
+    await dispatches.send(delivery);
     await patients.passivate(patientId);
     const before = await rowsOfThePatient();
 
     await expect(immunizations.insert(record, actorId, key)).resolves.toEqual(
       registered,
     );
-    await expect(dispensing.dispenseItem(delivery)).resolves.toEqual(delivered);
+    await expect(dispatches.send(delivery)).resolves.toBeUndefined();
     // A new key is a new registration, and that one is refused.
     expect(
       await code(() => immunizations.insert(record, actorId, randomUUID())),
@@ -432,19 +430,19 @@ suite('a passive patient against a real database', () => {
     const { medicationId } = await prisma.prescriptionItem.findUniqueOrThrow({
       where: { id: prescriptionItemId },
     });
+    const delivery = await dispatches.request({
+      prescriptionId,
+      itemId: prescriptionItemId,
+      quantity: 1,
+    });
     // The delivery pauses on the batch lock, after it locked the patient row.
     const batches = await holdRow(
       (tx) =>
         tx.$queryRaw`SELECT "id" FROM "Batch" WHERE "medicationId" = ${medicationId} FOR UPDATE`,
     );
     const order: string[] = [];
-    const delivered = dispensing
-      .dispenseItem({
-        prescriptionId,
-        itemId: prescriptionItemId,
-        quantity: 1,
-        eventId: randomUUID(),
-      })
+    const delivered = dispatches
+      .send(delivery)
       .then(() => order.push('delivery'));
     const passivated = patients
       .passivate(patientId)
