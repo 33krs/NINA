@@ -1680,9 +1680,10 @@ dispensings=… completedPrescriptions=…`, with the rows of the dataset.
   prescription from the default warehouse, taking the lots that expire first, so
   stock, allocations, shortage reasons and the outbox stay consistent; some
   prescriptions are delivered whole, some only their first item with a reason for
-  the rest, some not at all. A delivery already stored is left as it is. Expired
-  batches are refused against today's date, and the seed's batches expire one to
-  three years after the anchor: with an old `--anchor`, pass a recent one.
+  the rest, some not at all. A delivery already stored is left as it is, and
+  what a run made before dispatches left pending when interrupted is delivered.
+  Expired batches are refused against today's date, and the seed's batches expire
+  one to three years after the anchor: with an old `--anchor`, pass a recent one.
 
 Live proof: `npm --workspace @nina/api run test:seed:postgres` builds the API
 and runs `scripts/verify-odontogram-postgres.cjs --suite=seed`. In a

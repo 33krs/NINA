@@ -3,6 +3,7 @@ import { allocateStock } from '../modules/pharmacy/allocate-stock';
 import type { PharmacyDispatchService } from '../modules/pharmacy/pharmacy-dispatch.service';
 import { prepareEligibleBatches } from '../modules/pharmacy/prepare-eligible-batches';
 import { DEFAULT_WAREHOUSE_ID } from '../modules/warehouses/warehouses.service';
+import { uuidV5 } from './seed-ids';
 import { planCounts, type PlannedDispense, type SeedPlan } from './seed-plan';
 
 /** The seed would not run against this database; its message is for the operator. */
@@ -205,6 +206,27 @@ async function countPresent(
  * The lots a planned dispatch takes, the first to expire first, from what the
  * default warehouse holds now: the planned batches land there.
  */
+/**
+ * What is left of a planned dispatch, or null. A dispatch is stored whole, but a
+ * run made before dispatches delivered one item at a time, under the event id of
+ * the first: stopped halfway, it left the other items pending.
+ */
+async function stillToDeliver(
+  db: PrismaClient,
+  { eventId, items }: PlannedDispense,
+) {
+  if (!(await countPresent(db, 'prescriptionDispensing', [eventId])))
+    return { eventId, items };
+  const allocations = await db.prescriptionDispensingAllocation.findMany({
+    where: { prescriptionItemId: { in: items.map((item) => item.itemId) } },
+    select: { prescriptionItemId: true },
+  });
+  const delivered = new Set(allocations.map((row) => row.prescriptionItemId));
+  const left = items.filter((item) => !delivered.has(item.itemId));
+  const first = left.find((item) => item.quantity > 0);
+  return first ? { eventId: uuidV5(eventId, first.itemId), items: left } : null;
+}
+
 async function withLots(
   db: PrismaClient,
   medicationIds: ReadonlyMap<string, string>,
@@ -310,13 +332,14 @@ export async function writeSeed(
   );
   // One at a time, in plan order: each dispatch takes from what the earlier
   // ones left.
-  for (const { prescriptionId, eventId, items } of plan.dispenses) {
-    if (await countPresent(db, 'prescriptionDispensing', [eventId])) continue;
+  for (const planned of plan.dispenses) {
+    const due = await stillToDeliver(db, planned);
+    if (!due) continue;
     await dispatches.dispatch({
-      prescriptionId,
-      eventId,
+      prescriptionId: planned.prescriptionId,
+      eventId: due.eventId,
       warehouseId: DEFAULT_WAREHOUSE_ID,
-      items: await withLots(db, medicationIds, items),
+      items: await withLots(db, medicationIds, due.items),
     });
   }
 

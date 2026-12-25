@@ -50,7 +50,11 @@ interface Call {
 }
 
 /** A stand-in for the Prisma client that records every call it receives. */
-function fakeDatabase(accounts = ACCOUNTS, existing: Existing = {}) {
+function fakeDatabase(
+  accounts = ACCOUNTS,
+  existing: Existing = {},
+  delivered: ReadonlySet<string> = new Set(),
+) {
   const calls: Call[] = [];
   const written = new Map<string, Set<string>>();
   const batches: Row[] = [];
@@ -63,6 +67,15 @@ function fakeDatabase(accounts = ACCOUNTS, existing: Existing = {}) {
         );
       },
     },
+  };
+  // Which of the items asked for already have units delivered.
+  db.prescriptionDispensingAllocation = {
+    findMany: async (args: {
+      where: { prescriptionItemId: Args['where']['id'] };
+    }) =>
+      args.where.prescriptionItemId.in
+        .filter((id) => delivered.has(id))
+        .map((prescriptionItemId) => ({ prescriptionItemId })),
   };
   for (const table of TABLES) {
     written.set(table, new Set());
@@ -262,13 +275,54 @@ describe('writeSeed', () => {
     );
   });
 
-  it('leaves a dispatch that is already stored as it is', async () => {
-    const { db, written } = fakeDatabase();
-    for (const { eventId } of plan.dispenses)
+  /** Runs the seed over a database that already holds every planned event. */
+  async function rerun(seeded: typeof plan, delivered: ReadonlySet<string>) {
+    const { db, written } = fakeDatabase(ACCOUNTS, {}, delivered);
+    for (const { eventId } of seeded.dispenses)
       written.get('prescriptionDispensing')!.add(eventId);
     const { service, requests } = fakeDispatches(written);
-    await writeSeed(db, service, plan);
-    expect(requests).toEqual([]);
+    await writeSeed(db, service, seeded);
+    return requests;
+  }
+  const deliveredBy = (seeded: typeof plan) =>
+    seeded.dispenses
+      .flatMap((dispense) => dispense.items)
+      .filter((item) => item.quantity > 0)
+      .map((item) => item.itemId);
+
+  it('leaves a dispatch that is already stored as it is', async () => {
+    // The default size: it has dispatches that leave items pending.
+    const full = buildSeedPlan({
+      ...SEED_DEFAULTS,
+      professionals: ['ana', 'bruno'],
+    });
+    expect(
+      full.dispenses.some(({ items }) => items.some((item) => item.reason)),
+    ).toBe(true);
+
+    await expect(rerun(full, new Set(deliveredBy(full)))).resolves.toEqual([]);
+  });
+
+  // A run made before dispatches delivered one item at a time, under the event
+  // id of the first: stopped halfway, it left the others pending.
+  it('delivers what an interrupted earlier run left of a stored dispatch', async () => {
+    const half = plan.dispenses.find(
+      ({ items }) => items.filter((item) => item.quantity > 0).length > 1,
+    )!;
+    const rest = half.items.slice(1).map((item) => item.itemId);
+    const delivered = new Set(
+      deliveredBy(plan).filter((itemId) => !rest.includes(itemId)),
+    );
+
+    const [request, ...others] = await rerun(plan, delivered);
+
+    expect(others).toEqual([]);
+    expect(request.prescriptionId).toBe(half.prescriptionId);
+    expect(request.items.map((item) => item.itemId)).toEqual(rest);
+    expect(request.items.every((item) => item.lots.length > 0)).toBe(true);
+    expect(request.eventId).not.toBe(half.eventId);
+    // The same options give the same id, so sending it again changes nothing.
+    expect((await rerun(plan, delivered))[0].eventId).toBe(request.eventId);
   });
 
   it('returns the counts of the plan once every planned row is in the database', async () => {
