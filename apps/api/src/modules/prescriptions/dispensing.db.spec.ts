@@ -118,6 +118,9 @@ suite('dispensing to a patient against a real database', () => {
           release: async () => undefined,
         } as never,
       ),
+      // Dispatching has its own spec.
+      {} as never,
+      {} as never,
     );
   });
 

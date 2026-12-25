@@ -35,7 +35,17 @@ export class LockedPharmacyDispensingService {
       )
     )
       throw new TypeError('Event ID must be a UUID');
-    const key = `pharmacy:prescription:${JSON.stringify([request.prescriptionId])}`;
+    return this.withPrescriptionLock(request.prescriptionId, () =>
+      this.dispensing.dispenseItem(request),
+    );
+  }
+
+  /** One delivery of a prescription at a time, of one item or of all. */
+  async withPrescriptionLock<T>(
+    prescriptionId: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const key = `pharmacy:prescription:${JSON.stringify([prescriptionId])}`;
     const owner = randomUUID();
     let acquired: boolean;
     try {
@@ -56,7 +66,7 @@ export class LockedPharmacyDispensingService {
         ),
       );
     try {
-      return await this.dispensing.dispenseItem(request);
+      return await work();
     } finally {
       // The owner-checked adapter preserves committed success and the original failure.
       await this.locks.release(key, owner);

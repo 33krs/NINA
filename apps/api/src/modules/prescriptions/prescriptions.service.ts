@@ -20,6 +20,8 @@ import {
   prepareEligibleBatches,
 } from '../pharmacy/prepare-eligible-batches';
 import { freeStock, lockMedicationStock } from '../pharmacy/reserved-stock';
+import { dispatchesOf } from '../pharmacy/dispatch-history';
+import { dispatchOptions } from '../pharmacy/dispatch-options';
 import type { CreatePrescriptionDto } from './create-prescription.dto';
 import type { ListPrescriptionsQueryDto } from './list-prescriptions-query.dto';
 import { inState, prescriptionState } from './prescription-state';
@@ -436,16 +438,59 @@ export class PrescriptionsService {
     });
   }
 
-  async get(id: string) {
-    const stored = await this.prisma.prescription.findFirst({
-      where: { id, patient: { isSimulated: true } },
-      select: QUEUED_SELECT,
-    });
-    if (!stored)
-      throw new NotFoundException(
-        apiError(ApiErrorCode.PRESCRIPTION_NOT_FOUND, 'Prescription not found'),
-      );
-    return toPrescription(stored);
+  /** One of the queue, with its deliveries, as of one instant. */
+  get(id: string) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const stored = await tx.prescription.findFirst({
+          where: { id, patient: { isSimulated: true } },
+          select: QUEUED_SELECT,
+        });
+        if (!stored)
+          throw new NotFoundException(
+            apiError(
+              ApiErrorCode.PRESCRIPTION_NOT_FOUND,
+              'Prescription not found',
+            ),
+          );
+        return {
+          ...toPrescription(stored),
+          dispatches: await dispatchesOf(tx, id),
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+
+  /**
+   * What the dispatch of an issued prescription can take, read without locks:
+   * the dispatch itself decides.
+   */
+  async dispatchOptions(id: string) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const stored = await tx.prescription.findFirst({
+          where: { id, patient: { isSimulated: true } },
+          select: PRESCRIPTION_SELECT,
+        });
+        if (!stored)
+          throw new NotFoundException(
+            apiError(
+              ApiErrorCode.PRESCRIPTION_NOT_FOUND,
+              'Prescription not found',
+            ),
+          );
+        if (stored.status !== PrescriptionStatus.ISSUED)
+          throw new ConflictException(
+            apiError(
+              ApiErrorCode.PRESCRIPTION_NOT_ISSUED,
+              'Prescription does not admit new deliveries',
+            ),
+          );
+        return dispatchOptions(tx, toPrescription(stored).items);
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
 
   async listForPatient(patientId: string, page = 1) {

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { env } from 'node:process';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { LockedPharmacyDispensingService } from '../pharmacy/locked-pharmacy-dispensing.service';
+import { PharmacyDispatchService } from '../pharmacy/pharmacy-dispatch.service';
 import { PharmacyDispensingService } from '../pharmacy/pharmacy-dispensing.service';
 import {
   createPharmacyRedis,
@@ -28,6 +29,7 @@ import { PrescriptionsService } from './prescriptions.service';
     PatientDispensingService,
     LockedPharmacyDispensingService,
     PharmacyDispensingService,
+    PharmacyDispatchService,
     PharmacyLockService,
     {
       provide: PHARMACY_REDIS,

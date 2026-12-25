@@ -21,21 +21,22 @@ RAYEN does not delete patients: it makes them passive and reactivates them. NINA
 
 The record of a passive patient is frozen: every write below answers **409 `PATIENT_PASSIVE`** and writes nothing. Reactivate the patient to record again.
 
-| Write                                                     | Note                                                                                                               |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `POST /appointments`                                      | No new appointment.                                                                                                |
-| `POST /encounters`, `PATCH /encounters/:id`               | An appointment that is cancelled or already has an encounter answers its own 409 first.                            |
-| `POST /patients/:id/vital-signs`                          |                                                                                                                    |
-| `POST /patients/:id/health-controls`                      |                                                                                                                    |
-| `POST /patients/:id/immunizations`                        |                                                                                                                    |
-| `POST /simulation/immunizations/register`                 | The raw simulation route answers a bare 409 (`Request could not be completed`), as it does for any other conflict. |
-| `POST /patients/:id/prescriptions`                        |                                                                                                                    |
-| `POST /patients/:id/prescriptions/:prescriptionId/cancel` | Its reserved stock stays reserved.                                                                                 |
-| `POST /patients/:id/prescriptions/:prescriptionId/close`  | Its reserved stock stays reserved.                                                                                 |
-| `POST /patients/:id/prescriptions/:prescriptionId/reject` | Its reserved stock stays reserved.                                                                                 |
-| `PUT /patients/:id/odontogram`                            |                                                                                                                    |
-| `POST /waitlist`                                          | Removing from the waitlist stays allowed.                                                                          |
-| `PATCH /patients/:id`                                     | Edit the data after reactivating.                                                                                  |
+| Write                                                         | Note                                                                                                               |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `POST /appointments`                                          | No new appointment.                                                                                                |
+| `POST /encounters`, `PATCH /encounters/:id`                   | An appointment that is cancelled or already has an encounter answers its own 409 first.                            |
+| `POST /patients/:id/vital-signs`                              |                                                                                                                    |
+| `POST /patients/:id/health-controls`                          |                                                                                                                    |
+| `POST /patients/:id/immunizations`                            |                                                                                                                    |
+| `POST /simulation/immunizations/register`                     | The raw simulation route answers a bare 409 (`Request could not be completed`), as it does for any other conflict. |
+| `POST /patients/:id/prescriptions`                            |                                                                                                                    |
+| `POST /patients/:id/prescriptions/:prescriptionId/cancel`     | Its reserved stock stays reserved.                                                                                 |
+| `POST /patients/:id/prescriptions/:prescriptionId/close`      | Its reserved stock stays reserved.                                                                                 |
+| `POST /patients/:id/prescriptions/:prescriptionId/reject`     | Its reserved stock stays reserved.                                                                                 |
+| `POST /patients/:id/prescriptions/:prescriptionId/dispatches` | A dispatch made before is still answered.                                                                          |
+| `PUT /patients/:id/odontogram`                                |                                                                                                                    |
+| `POST /waitlist`                                              | Removing from the waitlist stays allowed.                                                                          |
+| `PATCH /patients/:id`                                         | Edit the data after reactivating.                                                                                  |
 
 Still allowed on a passive patient: `PATCH /appointments/:id/cancel` (it only frees the slot), `POST /patients/:id/reactivate`, and every read. A passive mother does not stop her newborn from being registered: the newborn is a different patient. So the create form searches the mother among active and passive patients, and marks a passive one "Pasivo".
 

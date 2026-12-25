@@ -1,0 +1,712 @@
+import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
+import { randomUUID } from 'node:crypto';
+import { env } from 'node:process';
+import { URL } from 'node:url';
+import { PrismaService } from '../../prisma/prisma.service';
+import type { ShortageReason } from '../pharmacy/dispatch-plan';
+import { LockedPharmacyDispensingService } from '../pharmacy/locked-pharmacy-dispensing.service';
+import { PharmacyDispatchService } from '../pharmacy/pharmacy-dispatch.service';
+import { PharmacyDispensingService } from '../pharmacy/pharmacy-dispensing.service';
+import type { DispatchDto } from './dispatch.dto';
+import { PatientDispensingService } from './patient-dispensing.service';
+import { PrescriptionsService } from './prescriptions.service';
+
+const url = env.NINA_APPOINTMENTS_TEST_DATABASE_URL;
+const suite =
+  env.NINA_APPOINTMENTS_LIVE_TESTS === '1' &&
+  typeof url === 'string' &&
+  new URL(url).hostname === '127.0.0.1'
+    ? describe
+    : describe.skip;
+
+/** The warehouse every database starts with. It dispenses. */
+const CENTRAL = '00000000-0000-4000-8000-000000000001';
+
+suite('dispatching a whole prescription against a real database', () => {
+  const run = randomUUID().slice(0, 8);
+  const actorId = randomUUID();
+  const warehouses: string[] = [];
+  let prisma: PrismaService;
+  let prescriptions: PrescriptionsService;
+  let service: PatientDispensingService;
+  let n = 0;
+
+  const patient = async () =>
+    (
+      await prisma.patient.create({
+        data: {
+          rut: `dsp-${run}-${(n += 1)}`,
+          firstName: 'Dis',
+          lastName: 'Patch',
+          dateOfBirth: new Date('1990-01-01'),
+          isSimulated: true,
+        },
+      })
+    ).id;
+
+  const warehouse = async (storageOnly = false, isActive = true) => {
+    const { id } = await prisma.warehouse.create({
+      data: {
+        code: `DSP-${run}-${(n += 1)}`,
+        name: `Dispatch ${n}`,
+        storageOnly,
+        isActive,
+      },
+    });
+    warehouses.push(id);
+    return id;
+  };
+
+  interface Line {
+    quantity: number;
+    reserved?: number;
+    /** `[stock, expiry, warehouse]` of each batch. */
+    batches: [number, string?, string?][];
+  }
+
+  /** An issued prescription with a medication of its own per line. */
+  const prescribed = async (...lines: Line[]) => {
+    const patientId = await patient();
+    const items: {
+      medicationId: string;
+      quantity: number;
+      reservedQuantity: number;
+      batches: string[];
+    }[] = [];
+    for (const { quantity, reserved = quantity, batches } of lines) {
+      const code = `dsp-${run}-${(n += 1)}`;
+      const medication = await prisma.medication.create({
+        data: {
+          code,
+          name: code,
+          activePrinciple: 'Synthetic',
+          batches: {
+            create: batches.map(
+              ([stock, expires = '2099-01-01', warehouseId = CENTRAL], i) => ({
+                lotNumber: `${code}-${i}`,
+                expirationDate: new Date(expires),
+                stock,
+                warehouseId,
+              }),
+            ),
+          },
+        },
+        include: { batches: { orderBy: { lotNumber: 'asc' } } },
+      });
+      items.push({
+        medicationId: medication.id,
+        quantity,
+        reservedQuantity: reserved,
+        batches: medication.batches.map((batch) => batch.id),
+      });
+    }
+    const prescription = await prisma.prescription.create({
+      data: {
+        patientId,
+        date: new Date(),
+        status: 'ISSUED',
+        items: {
+          create: items.map(({ medicationId, quantity, reservedQuantity }) => ({
+            medicationId,
+            quantity,
+            reservedQuantity,
+          })),
+        },
+      },
+      include: { items: true },
+    });
+    return {
+      patientId,
+      id: prescription.id,
+      items: items.map((item) => ({
+        ...item,
+        id: prescription.items.find(
+          (stored) => stored.medicationId === item.medicationId,
+        )!.id,
+      })),
+    };
+  };
+  type Target = Awaited<ReturnType<typeof prescribed>>;
+
+  /** Item `index` of the prescription, taking `[batch, units]` of its lots. */
+  const take = (
+    target: Target,
+    index: number,
+    lots: [number, number][],
+    reason?: ShortageReason,
+  ) => ({
+    itemId: target.items[index].id,
+    lots: lots.map(([batch, quantity]) => ({
+      batchId: target.items[index].batches[batch],
+      quantity,
+    })),
+    ...(reason ? { reason } : {}),
+  });
+  const dispatch = (
+    target: Target,
+    items: DispatchDto['items'],
+    over: Partial<DispatchDto> = {},
+  ) =>
+    service.dispatch(
+      target.patientId,
+      target.id,
+      { eventId: randomUUID(), warehouseId: CENTRAL, items, ...over },
+      actorId,
+    );
+  const refusal = (code: string) => ({ response: { code } });
+  const stocks = async (target: Target, index: number) => {
+    const rows = await prisma.batch.findMany({
+      where: { medicationId: target.items[index].medicationId },
+      orderBy: { lotNumber: 'asc' },
+    });
+    return rows.map((row) => row.stock);
+  };
+  const reserved = async (target: Target) => {
+    const rows = await prisma.prescriptionItem.findMany({
+      where: { prescriptionId: target.id },
+    });
+    return target.items.map(
+      (item) => rows.find((row) => row.id === item.id)!.reservedQuantity,
+    );
+  };
+  const dispensings = (target: Target) =>
+    prisma.prescriptionDispensing.count({
+      where: { prescriptionId: target.id },
+    });
+  const events = (target: Target) =>
+    prisma.prescriptionDispensedOutbox.count({
+      where: { prescriptionId: target.id },
+    });
+
+  beforeAll(async () => {
+    prisma = new PrismaService({ datasourceUrl: url });
+    await prisma.$connect();
+    await prisma.user.create({
+      data: {
+        id: actorId,
+        username: `dsp${run}`,
+        passwordHash: 'not-a-real-hash',
+        role: 'STUDENT',
+      },
+    });
+    const locked = new LockedPharmacyDispensingService(
+      new PharmacyDispensingService(prisma),
+      { acquire: async () => true, release: async () => undefined } as never,
+    );
+    prescriptions = new PrescriptionsService(prisma);
+    service = new PatientDispensingService(
+      prisma,
+      locked,
+      new PharmacyDispatchService(prisma, locked),
+      prescriptions,
+    );
+  });
+
+  // Deliveries are append-only, so what this wrote stays in the database.
+  afterAll(async () => {
+    await prisma?.warehouse.updateMany({
+      where: { id: { in: warehouses } },
+      data: { isActive: false },
+    });
+    await prisma?.$disconnect();
+  });
+
+  it('delivers the chosen lots of every item and records who receives it', async () => {
+    const target = await prescribed(
+      {
+        quantity: 6,
+        batches: [
+          [4, '2090-01-01'],
+          [10, '2099-01-01'],
+        ],
+      },
+      { quantity: 3, batches: [[10]] },
+    );
+    const eventId = randomUUID();
+    const recipient = { rut: '1-9', name: 'Ana', relationship: 'Madre' };
+
+    const result = await dispatch(
+      target,
+      [
+        take(target, 0, [
+          [1, 5],
+          [0, 1],
+        ]),
+        take(target, 1, [[0, 3]]),
+      ],
+      {
+        eventId,
+        recipient,
+        homeDelivery: { responsible: 'Luis', at: '2099-01-02T10:00:00-03:00' },
+      },
+    );
+
+    expect(result.state).toBe('DISPENSED');
+    expect(await stocks(target, 0)).toEqual([3, 5]);
+    expect(await stocks(target, 1)).toEqual([7]);
+    expect(await reserved(target)).toEqual([0, 0]);
+    expect(await events(target)).toBe(1);
+    expect(result.dispatches).toEqual([
+      {
+        id: eventId,
+        dispensedAt: expect.any(Date),
+        dispensedBy: { id: actorId, username: `dsp${run}` },
+        warehouse: expect.objectContaining({ id: CENTRAL }),
+        recipient,
+        homeDelivery: {
+          responsible: 'Luis',
+          at: new Date('2099-01-02T13:00:00Z'),
+        },
+        lines: expect.arrayContaining([
+          expect.objectContaining({
+            itemId: target.items[0].id,
+            batchId: target.items[0].batches[1],
+            lotNumber: expect.stringContaining('-1'),
+            expirationDate: new Date('2099-01-01'),
+            quantity: 5,
+          }),
+        ]),
+        shortages: [],
+      },
+    ]);
+    expect(result.dispatches[0].lines).toHaveLength(3);
+  });
+
+  it('leaves the rest pending with its reason, to be delivered later', async () => {
+    const target = await prescribed(
+      { quantity: 6, batches: [[10]] },
+      { quantity: 3, batches: [[10]] },
+    );
+
+    const first = await dispatch(target, [
+      take(target, 0, [[0, 2]], 'PATIENT_HAS_TREATMENT'),
+      take(target, 1, [], 'OUT_OF_STOCK'),
+    ]);
+
+    expect(first.state).toBe('PARTIAL');
+    expect(await reserved(target)).toEqual([4, 3]);
+    expect(await events(target)).toBe(0);
+    expect(first.dispatches[0]).toMatchObject({
+      recipient: null,
+      homeDelivery: null,
+      shortages: expect.arrayContaining([
+        { itemId: target.items[0].id, reason: 'PATIENT_HAS_TREATMENT' },
+        { itemId: target.items[1].id, reason: 'OUT_OF_STOCK' },
+      ]),
+    });
+
+    const second = await dispatch(target, [
+      take(target, 0, [[0, 4]]),
+      take(target, 1, [[0, 3]]),
+    ]);
+
+    expect(second.state).toBe('DISPENSED');
+    expect(second.dispatches).toHaveLength(2);
+    expect(await events(target)).toBe(1);
+    expect(await stocks(target, 0)).toEqual([4]);
+  });
+
+  it('counts what was delivered one item at a time, and lists it', async () => {
+    const target = await prescribed(
+      { quantity: 6, batches: [[10]] },
+      { quantity: 3, batches: [[10]] },
+    );
+    const single = randomUUID();
+    await service.dispense(
+      target.patientId,
+      target.id,
+      target.items[0].id,
+      { quantity: 4, eventId: single },
+      actorId,
+    );
+
+    await expect(
+      dispatch(target, [take(target, 0, [[0, 3]]), take(target, 1, [[0, 3]])]),
+    ).rejects.toMatchObject(refusal('DISPENSING_EXCEEDS_PENDING'));
+    const result = await dispatch(target, [
+      take(target, 0, [[0, 2]]),
+      take(target, 1, [[0, 3]]),
+    ]);
+
+    expect(result.state).toBe('DISPENSED');
+    expect(result.dispatches).toEqual([
+      expect.objectContaining({
+        id: single,
+        warehouse: null,
+        recipient: null,
+        homeDelivery: null,
+        shortages: [],
+        lines: [expect.objectContaining({ quantity: 4 })],
+      }),
+      expect.objectContaining({
+        warehouse: expect.objectContaining({ id: CENTRAL }),
+      }),
+    ]);
+    expect(await stocks(target, 0)).toEqual([4]);
+    expect(await reserved(target)).toEqual([0, 0]);
+    expect(await events(target)).toBe(1);
+  });
+
+  it('answers the same dispatch sent again without delivering twice', async () => {
+    const target = await prescribed(
+      { quantity: 4, batches: [[10]] },
+      { quantity: 2, batches: [[10]] },
+    );
+    const eventId = randomUUID();
+    const items = [
+      take(target, 0, [[0, 2]], 'PATIENT_REFUSES'),
+      take(target, 1, [[0, 2]]),
+    ];
+
+    await Promise.all([
+      dispatch(target, items, { eventId }),
+      dispatch(target, [...items].reverse(), { eventId }),
+    ]);
+    await dispatch(target, items, { eventId });
+
+    expect(await dispensings(target)).toBe(1);
+    expect(await stocks(target, 0)).toEqual([8]);
+    const warehouseId = await warehouse();
+    for (const other of [
+      () => dispatch(target, [items[0]], { eventId }),
+      () =>
+        dispatch(
+          target,
+          [take(target, 0, [[0, 2]], 'OUT_OF_STOCK'), items[1]],
+          { eventId },
+        ),
+      () =>
+        dispatch(target, items, {
+          eventId,
+          recipient: { rut: '1-9', name: 'Ana', relationship: 'Madre' },
+        }),
+      () => dispatch(target, items, { eventId, warehouseId }),
+    ])
+      await expect(other()).rejects.toMatchObject(
+        refusal('DISPENSING_EVENT_MISMATCH'),
+      );
+    const elsewhere = await prescribed({ quantity: 1, batches: [[5]] });
+    await expect(
+      dispatch(elsewhere, [take(elsewhere, 0, [[0, 1]])], { eventId }),
+    ).rejects.toMatchObject(refusal('DISPENSING_EVENT_MISMATCH'));
+    expect(await stocks(elsewhere, 0)).toEqual([5]);
+  });
+
+  it('tells a repeat from the same lots for someone else or at another time', async () => {
+    const target = await prescribed({ quantity: 2, batches: [[5]] });
+    const items = [take(target, 0, [[0, 1]], 'OUT_OF_STOCK')];
+    const recipient = { rut: '1-9', name: 'Ana', relationship: 'Madre' };
+    const homeDelivery = {
+      responsible: 'Luis',
+      at: '2099-01-02T10:00:00-03:00',
+    };
+    const sent = { eventId: randomUUID(), recipient, homeDelivery };
+    await dispatch(target, items, sent);
+
+    // The same instant written with another offset is the same delivery.
+    await dispatch(target, items, {
+      ...sent,
+      homeDelivery: { ...homeDelivery, at: '2099-01-02T13:00:00Z' },
+    });
+    for (const over of [
+      { recipient: { ...recipient, rut: '2-7' } },
+      { recipient: { ...recipient, name: 'Eva' } },
+      { recipient: { ...recipient, relationship: 'Tía' } },
+      { homeDelivery: { ...homeDelivery, responsible: 'Paz' } },
+      { homeDelivery: { ...homeDelivery, at: '2099-01-02T11:00:00-03:00' } },
+    ])
+      await expect(
+        dispatch(target, items, { ...sent, ...over }),
+      ).rejects.toMatchObject(refusal('DISPENSING_EVENT_MISMATCH'));
+    expect(await dispensings(target)).toBe(1);
+  });
+
+  it('writes nothing unless every item can be delivered', async () => {
+    const storage = await warehouse(true);
+    const closed = await warehouse(false, false);
+    const annex = await warehouse();
+    const target = await prescribed(
+      { quantity: 2, batches: [[10]] },
+      {
+        quantity: 2,
+        batches: [
+          [10, '2099-01-01', annex],
+          [10, '2020-01-01'],
+          [1],
+          [10, '2099-01-01', storage],
+        ],
+      },
+    );
+    const good = take(target, 0, [[0, 2]]);
+    const cases: [number, string, string?][] = [
+      [0, 'LOT_NOT_AVAILABLE'],
+      [1, 'LOT_NOT_AVAILABLE'],
+      [2, 'INSUFFICIENT_STOCK'],
+      [3, 'LOT_NOT_AVAILABLE'],
+      [3, 'WAREHOUSE_NOT_DISPENSING', storage],
+      [2, 'WAREHOUSE_NOT_DISPENSING', closed],
+      [2, 'WAREHOUSE_NOT_FOUND', randomUUID()],
+    ];
+
+    for (const [batch, code, warehouseId = CENTRAL] of cases)
+      await expect(
+        dispatch(target, [good, take(target, 1, [[batch, 2]])], {
+          warehouseId,
+        }),
+      ).rejects.toMatchObject(refusal(code));
+
+    expect(await dispensings(target)).toBe(0);
+    expect(await stocks(target, 0)).toEqual([10]);
+    expect(await reserved(target)).toEqual([2, 2]);
+  });
+
+  it('does not take what is reserved for another prescription', async () => {
+    const holder = await prescribed({ quantity: 8, batches: [[10]] });
+    const [{ medicationId, batches }] = holder.items;
+    const patientId = await patient();
+    const late = await prisma.prescription.create({
+      data: {
+        patientId,
+        date: new Date(),
+        status: 'ISSUED',
+        items: { create: { medicationId, quantity: 5 } },
+      },
+      include: { items: true },
+    });
+    const ask = (quantity: number) =>
+      service.dispatch(
+        patientId,
+        late.id,
+        {
+          eventId: randomUUID(),
+          warehouseId: CENTRAL,
+          items: [
+            {
+              itemId: late.items[0].id,
+              lots: [{ batchId: batches[0], quantity }],
+              ...(quantity < 5 ? { reason: 'OUT_OF_STOCK' } : {}),
+            },
+          ],
+        },
+        actorId,
+      );
+
+    await expect(ask(3)).rejects.toMatchObject(refusal('STOCK_RESERVED'));
+    expect((await ask(2)).state).toBe('PARTIAL');
+    expect(await stocks(holder, 0)).toEqual([8]);
+  });
+
+  it('refuses a passive patient and an ended prescription, but answers a repeat', async () => {
+    const target = await prescribed({ quantity: 4, batches: [[10]] });
+    const eventId = randomUUID();
+    const part = [take(target, 0, [[0, 1]], 'OUT_OF_STOCK')];
+    await dispatch(target, part, { eventId });
+    await prisma.patient.update({
+      where: { id: target.patientId },
+      data: { status: 'PASSIVE', statusChangedAt: new Date() },
+    });
+
+    await dispatch(target, part, { eventId });
+    await expect(dispatch(target, part)).rejects.toMatchObject(
+      refusal('PATIENT_PASSIVE'),
+    );
+
+    await prisma.patient.update({
+      where: { id: target.patientId },
+      data: { status: 'ACTIVE' },
+    });
+    await prescriptions.close(
+      target.patientId,
+      target.id,
+      'La persona se trasladó',
+      actorId,
+    );
+    await expect(dispatch(target, part)).rejects.toMatchObject(
+      refusal('PRESCRIPTION_NOT_ISSUED'),
+    );
+    expect(await stocks(target, 0)).toEqual([9]);
+  });
+
+  it('gives the last units to only one of two dispatches at once', async () => {
+    for (let round = 0; round < 10; round += 1) {
+      const first = await prescribed({
+        quantity: 3,
+        reserved: 0,
+        batches: [[3]],
+      });
+      const [{ medicationId, batches }] = first.items;
+      const patientId = await patient();
+      const second = await prisma.prescription.create({
+        data: {
+          patientId,
+          date: new Date(),
+          status: 'ISSUED',
+          items: { create: { medicationId, quantity: 3 } },
+        },
+        include: { items: true },
+      });
+
+      const results = await Promise.allSettled([
+        dispatch(first, [take(first, 0, [[0, 3]])]),
+        service.dispatch(
+          patientId,
+          second.id,
+          {
+            eventId: randomUUID(),
+            warehouseId: CENTRAL,
+            items: [
+              {
+                itemId: second.items[0].id,
+                lots: [{ batchId: batches[0], quantity: 3 }],
+              },
+            ],
+          },
+          actorId,
+        ),
+      ]);
+
+      expect(results.map((result) => result.status).sort()).toEqual([
+        'fulfilled',
+        'rejected',
+      ]);
+      expect(
+        results.find((result) => result.status === 'rejected'),
+      ).toMatchObject({ reason: { status: 409 } });
+      expect(await stocks(first, 0)).toEqual([0]);
+    }
+  });
+
+  it('delivers nothing after a close that answered', async () => {
+    for (let round = 0; round < 10; round += 1) {
+      const target = await prescribed({ quantity: 2, batches: [[5]] });
+      const close = () =>
+        prescriptions.close(
+          target.patientId,
+          target.id,
+          'La persona se trasladó',
+          actorId,
+        );
+      const send = () => dispatch(target, [take(target, 0, [[0, 2]])]);
+      const [closed, sent] = await Promise.allSettled(
+        round % 2 ? [close(), send()] : [send(), close()].reverse(),
+      );
+
+      expect([closed.status, sent.status].sort()).toEqual([
+        'fulfilled',
+        'rejected',
+      ]);
+      expect(
+        [closed, sent].find((result) => result.status === 'rejected'),
+      ).toMatchObject({ reason: refusal('PRESCRIPTION_NOT_ISSUED') });
+      expect(await reserved(target)).toEqual([0]);
+    }
+  });
+
+  it('offers the lots of the warehouses that dispense, first to expire first', async () => {
+    const storage = await warehouse(true);
+    const annex = await warehouse();
+    const target = await prescribed({
+      quantity: 6,
+      reserved: 2,
+      batches: [
+        [4, '2099-01-01'],
+        [3, '2090-01-01', annex],
+        [9, '2020-01-01'],
+        [0],
+        [9, '2099-01-01', storage],
+      ],
+    });
+    const [{ id, medicationId, batches }] = target.items;
+
+    const options = await prescriptions.dispatchOptions(target.id);
+
+    const offered = options.warehouses.map((row) => row.id);
+    expect(offered).toEqual(expect.arrayContaining([CENTRAL, annex]));
+    expect(offered).not.toContain(storage);
+    expect(options.items).toEqual([
+      {
+        itemId: id,
+        pendingQuantity: 6,
+        // A dispatch takes from one warehouse: neither covers the 6 alone.
+        deliverableByWarehouse: expect.any(Array),
+        lots: [
+          expect.objectContaining({
+            batchId: batches[1],
+            warehouseId: annex,
+            stock: 3,
+          }),
+          expect.objectContaining({
+            batchId: batches[0],
+            warehouseId: CENTRAL,
+            stock: 4,
+          }),
+        ],
+      },
+    ]);
+
+    const byWarehouse = options.items[0].deliverableByWarehouse;
+    expect(byWarehouse).toHaveLength(2);
+    expect(byWarehouse).toEqual(
+      expect.arrayContaining([
+        { warehouseId: annex, quantity: 3 },
+        { warehouseId: CENTRAL, quantity: 4 },
+      ]),
+    );
+
+    await prisma.prescription.create({
+      data: {
+        patientId: await patient(),
+        date: new Date(),
+        status: 'ISSUED',
+        items: {
+          create: { medicationId, quantity: 4, reservedQuantity: 4 },
+        },
+      },
+    });
+    // 5 unexpired where it dispenses, 4 of them held by the other one.
+    await prisma.batch.update({
+      where: { id: batches[0] },
+      data: { stock: 2 },
+    });
+    expect(
+      (await prescriptions.dispatchOptions(target.id)).items[0]
+        .deliverableByWarehouse,
+    ).toEqual(
+      expect.arrayContaining([
+        { warehouseId: annex, quantity: 2 },
+        { warehouseId: CENTRAL, quantity: 2 },
+      ]),
+    );
+  });
+
+  it('never offers more than is pending', async () => {
+    const target = await prescribed({ quantity: 2, batches: [[10]] });
+
+    const [item] = (await prescriptions.dispatchOptions(target.id)).items;
+
+    expect(item.deliverableByWarehouse).toEqual([
+      { warehouseId: CENTRAL, quantity: 2 },
+    ]);
+  });
+
+  it('holds in the database that receivers are whole and reasons stay', async () => {
+    const target = await prescribed({ quantity: 2, batches: [[5]] });
+    for (const data of [
+      { recipientName: 'Ana' },
+      { homeDeliveryBy: 'Luis' },
+      { recipientRut: ' ', recipientName: 'A', recipientRelationship: 'B' },
+    ])
+      await expect(
+        prisma.prescriptionDispensing.create({
+          data: { id: randomUUID(), prescriptionId: target.id, ...data },
+        }),
+      ).rejects.toThrow(/PrescriptionDispensing_(recipient|home_delivery)/);
+    await dispatch(target, [take(target, 0, [[0, 1]], 'OUT_OF_STOCK')]);
+
+    await expect(
+      prisma.prescriptionDispensingShortage.deleteMany({
+        where: { prescriptionItemId: target.items[0].id },
+      }),
+    ).rejects.toThrow(/append-only/);
+  });
+});

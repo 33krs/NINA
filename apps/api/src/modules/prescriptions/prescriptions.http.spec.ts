@@ -160,6 +160,7 @@ describe('prescriptions over HTTP', () => {
       ),
     },
     prescriptionDispensingAllocation: { count: jest.fn(async () => delivered) },
+    prescriptionDispensing: { findMany: jest.fn(async () => []) },
     prescriptionItem: {
       groupBy: jest.fn(async () => []),
       findMany: jest.fn(async () => [{ medicationId: PARACETAMOL }]),
@@ -732,9 +733,10 @@ describe('prescriptions over HTTP', () => {
     });
 
     it('opens one, and only of a simulated patient', async () => {
-      expect((await get(`/prescriptions/${ENCOUNTER}`)).body.data).toEqual(
-        served,
-      );
+      expect((await get(`/prescriptions/${ENCOUNTER}`)).body.data).toEqual({
+        ...served,
+        dispatches: [],
+      });
       expect(prisma.prescription.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: ENCOUNTER, patient: { isSimulated: true } },

@@ -14,6 +14,7 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work 
 | `POST /patients/:patientId/prescriptions`                                           | Creates an `ISSUED` prescription, records who wrote it and reserves stock.                                                                                                                                                     |
 | `POST /patients/:patientId/prescriptions/:prescriptionId/cancel`                    | Cancels an `ISSUED` prescription and frees its reservation. Body `{}`.                                                                                                                                                         |
 | `POST /patients/:patientId/prescriptions/:prescriptionId/items/:itemId/dispensings` | Delivers units of one item (see Dispensing) and answers the updated prescription.                                                                                                                                              |
+| `POST /patients/:patientId/prescriptions/:prescriptionId/dispatches`                | Delivers the whole prescription at once (see Dispatching) and answers it with its deliveries.                                                                                                                                  |
 
 ```json
 {
@@ -47,13 +48,62 @@ Every prescription has a `number`: correlative, given when it is written, and by
 | `REJECTED`    | Rechazada     | Ended by pharmacy with nothing delivered  |
 | `CLOSED`      | Cerrada       | Ended by pharmacy, whatever was delivered |
 
-`GET /prescriptions` lists those of every simulated patient, newest first, 20 a page, each with its `patient`. `GET /prescriptions/:id` opens one, or answers 404 `PRESCRIPTION_NOT_FOUND`. The list takes these filters, all optional and combined:
+`GET /prescriptions` lists those of every simulated patient, newest first, 20 a page, each with its `patient`. `GET /prescriptions/:id` opens one with its `dispatches`, or answers 404 `PRESCRIPTION_NOT_FOUND`. The list takes these filters, all optional and combined:
 
 - `patientId`, `number` and `medicationId` (an article of the prescription).
 - `state`, repeated for more than one: `?state=TO_DISPATCH&state=PARTIAL`.
 - `from` and `to`: days on the Chile clock, both included, with a year from 1000 to 2999.
 
 An unknown parameter or a malformed value answers 400.
+
+## Dispatching
+
+Pharmacy delivers a prescription whole, from one warehouse, choosing the lots:
+
+```json
+{
+  "eventId": "<UUID chosen by the client>",
+  "warehouseId": "<a warehouse that dispenses>",
+  "items": [
+    { "itemId": "<item>", "lots": [{ "batchId": "<batch>", "quantity": 10 }] },
+    { "itemId": "<item>", "lots": [], "reason": "OUT_OF_STOCK" }
+  ],
+  "recipient": { "rut": "11.111.111-1", "name": "...", "relationship": "..." },
+  "homeDelivery": { "responsible": "...", "at": "2026-12-26T10:00:00-03:00" }
+}
+```
+
+`recipient` (a third party) and `homeDelivery` are optional; each is whole or absent. It is all or nothing:
+
+- Every item with something pending is delivered up to that, combining any lots of the warehouse, or says why it is delivered short: `OUT_OF_STOCK` ("Sin Stock"), `PATIENT_REFUSES` ("Paciente rechaza fármacos") or `PATIENT_HAS_TREATMENT` ("Paciente aún posee tratamiento"). The rest stays pending and reserved.
+- At least one unit must be delivered. With nothing to deliver the prescription is rejected or closed instead. The manual does not say: it is an assumption.
+- Expired and empty lots are not offered, and what is reserved for other prescriptions is not taken.
+
+`GET /prescriptions/:id/dispatch-options` answers what an issued prescription can take: the `warehouses` that dispense and, per item, its `pendingQuantity`, how much of it each warehouse can deliver today (`deliverableByWarehouse`; a dispatch takes from one, so the amounts are not added up) and its `lots` in those warehouses, the first to expire first. The dispatch checks everything again.
+
+Each of the `dispatches` of `GET /prescriptions/:id`, oldest first, has `dispensedAt`, `dispensedBy`, `warehouse`, `recipient`, `homeDelivery`, its `lines` (item, batch, lot number, expiry, quantity) and its `shortages` (item, reason). A delivery of one item from the sheet is listed too, without warehouse, receiver or reasons. The future appointments of the patient are those of `GET /patients/:patientId/appointments`.
+
+Sending the same `eventId` with the same content answers again without delivering twice.
+
+| Refusal                                                                    | Answer                               |
+| -------------------------------------------------------------------------- | ------------------------------------ |
+| A malformed body, nothing delivered at all, or a repeated item or lot      | 400 `VALIDATION_FAILED`              |
+| The patient has no such prescription                                       | 404 `PRESCRIPTION_NOT_FOUND`         |
+| The prescription has no such item                                          | 404 `PRESCRIPTION_ITEM_NOT_FOUND`    |
+| The warehouse does not exist                                               | 404 `WAREHOUSE_NOT_FOUND`            |
+| The warehouse is inactive or only for storage                              | 409 `WAREHOUSE_NOT_DISPENSING`       |
+| A lot the warehouse does not offer for that item                           | 409 `LOT_NOT_AVAILABLE`              |
+| More than is pending                                                       | 409 `DISPENSING_EXCEEDS_PENDING`     |
+| An item short of what is pending without a reason                          | 409 `DISPENSING_REASON_REQUIRED`     |
+| A reason for an item delivered whole                                       | 409 `DISPENSING_REASON_NOT_EXPECTED` |
+| More than a lot holds                                                      | 409 `INSUFFICIENT_STOCK`             |
+| The units are reserved for other prescriptions                             | 409 `STOCK_RESERVED`                 |
+| The prescription is not issued                                             | 409 `PRESCRIPTION_NOT_ISSUED`        |
+| `eventId` was used for a different delivery                                | 409 `DISPENSING_EVENT_MISMATCH`      |
+| Another delivery of the prescription is in progress                        | 409 `DISPENSING_IN_PROGRESS`         |
+| The stored history is inconsistent, or stock changed under the dispatch    | 409 `DISPENSING_FAILED`              |
+| The patient is passive (a repeated dispatch made before is still answered) | 409 `PATIENT_PASSIVE`                |
+| The lock service is down, or the stock stayed locked too long              | 503 `DISPENSING_SERVICE_UNAVAILABLE` |
 
 ## Closing and rejecting
 
@@ -125,4 +175,4 @@ A clinician cancels an `ISSUED` prescription whether or not its encounter is sti
 
 ## Not modeled yet
 
-Dose, frequency and duration; a reason for cancelling; the screen of the pharmacy queue; expiring a reservation. A prescription that is never dispensed or ended keeps its stock reserved, and so does the one of a passive patient, who cannot receive deliveries.
+Dose, frequency and duration; a reason for cancelling; the screens of the pharmacy queue and of dispatching; expiring a reservation. A prescription that is never dispensed or ended keeps its stock reserved, and so does the one of a passive patient, who cannot receive deliveries.
