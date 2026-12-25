@@ -190,4 +190,88 @@ describe('planning the dispatch of a prescription', () => {
       ),
     ).toThrow(refusal('STOCK_RESERVED'));
   });
+
+  describe('of an item delivered by periods', () => {
+    // 20 pending, of which 6 are due now and 6 more come with the next one.
+    const periodic = [{ ...item('i1', 'a', 20, 6), due: 6, upcoming: 6 }];
+    const held = (a: number) => shelf({ a });
+    const short = (units: number): RequestedItem => ({
+      ...take('i1', ['soon', units]),
+      reason: 'OUT_OF_STOCK',
+    });
+
+    it('delivers what is due, holding the delivery after', () => {
+      const plan = planDispatch(periodic, [take('i1', ['late', 6])], held(6));
+
+      expect(plan).toMatchObject({
+        shortages: [],
+        reservations: [{ itemId: 'i1', reservedQuantity: 6 }],
+        complete: false,
+      });
+    });
+
+    it.each<[string, RequestedItem, string]>([
+      [
+        'more than is due',
+        take('i1', ['late', 7]),
+        'DISPENSING_EXCEEDS_PENDING',
+      ],
+      [
+        'less than is due without a reason',
+        take('i1', ['late', 5]),
+        'DISPENSING_REASON_REQUIRED',
+      ],
+      [
+        'a reason for all that is due',
+        { ...take('i1', ['late', 6]), reason: 'OUT_OF_STOCK' },
+        'DISPENSING_REASON_NOT_EXPECTED',
+      ],
+    ])('refuses %s', (_label, asked, code) => {
+      expect(() => planDispatch(periodic, [asked], held(6))).toThrow(
+        refusal(code),
+      );
+    });
+
+    it('says the limit is what is due, and what is pending otherwise', () => {
+      const said = (items: DispatchItem[], asked: RequestedItem) => () =>
+        planDispatch(items, [asked], held(6));
+      const whole = [item('i1', 'a', 6)];
+
+      expect(said(periodic, take('i1', ['late', 7]))).toThrow(
+        'Requested quantity exceeds what is due',
+      );
+      expect(said(periodic, take('i1', ['late', 5]))).toThrow(
+        'An item delivered below what is due needs a reason',
+      );
+      expect(said(whole, take('i1', ['late', 7]))).toThrow(
+        'Requested quantity exceeds pending quantity',
+      );
+      expect(said(whole, take('i1', ['late', 5]))).toThrow(
+        'An item delivered below what is pending needs a reason',
+      );
+    });
+
+    it.each([
+      ['what is short and the delivery after', 6, 8],
+      ['only as much of them as is free', 20, 6],
+      ['what it already held when nothing is free', 30, 2],
+    ])('holds %s', (_label, reserved, holds) => {
+      const plan = planDispatch(periodic, [short(4)], held(reserved));
+
+      expect(plan.reservations).toEqual([
+        { itemId: 'i1', reservedQuantity: holds },
+      ]);
+    });
+
+    it('is complete only when nothing is left of the whole item', () => {
+      const last = [{ ...item('i1', 'a', 2, 2), due: 2, upcoming: 0 }];
+
+      expect(
+        planDispatch(last, [take('i1', ['soon', 2])], held(2)),
+      ).toMatchObject({
+        reservations: [{ itemId: 'i1', reservedQuantity: 0 }],
+        complete: true,
+      });
+    });
+  });
 });

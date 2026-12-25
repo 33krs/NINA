@@ -1,17 +1,31 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, PrescriptionStatus } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
+import { chileDay } from '../../common/calendar-day';
 import { patientPassive } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  isPartlyReleased,
+  nextDateAfter,
+  releasedOn,
+  scheduleOf,
+  upcomingUnits,
+} from './delivery-schedule';
 import { planDispatch, type RequestedItem } from './dispatch-plan';
 import { lockPrescription, readBalances } from './dispensing-history';
 import { dispenses } from './lots';
 import { PharmacyLockService } from './pharmacy-lock.service';
-import { dayOf, isExpired, prescriptionExpired } from './prescription-validity';
+import {
+  dayOf,
+  isExpired,
+  prescriptionExpired,
+  storedDay,
+} from './prescription-validity';
 import { lockMedicationStock } from './reserved-stock';
 
 export interface DispatchRequest {
@@ -21,9 +35,15 @@ export interface DispatchRequest {
   readonly items: readonly RequestedItem[];
   readonly recipient?: { rut: string; name: string; relationship: string };
   readonly homeDelivery?: { responsible: string; at: Date };
+  /** A day (YYYY-MM-DD) pharmacy chose for the next delivery. */
+  readonly nextDispatchDate?: string;
   /** The account that delivers; the seed has none. */
   readonly dispensedById?: string;
 }
+
+type Prescribed = Prisma.PrescriptionGetPayload<{
+  include: { items: true };
+}>;
 
 type Stored = Prisma.PrescriptionDispensingGetPayload<{
   include: { allocations: true; shortages: true };
@@ -60,6 +80,7 @@ const isRepeat = (stored: Stored, request: DispatchRequest) =>
     stored.recipientRelationship,
     stored.homeDeliveryBy,
     stored.homeDeliveryAt?.getTime() ?? null,
+    dayOf(stored.nextDispatchDate),
   ) ===
     content(
       request.items.flatMap((item) =>
@@ -74,7 +95,59 @@ const isRepeat = (stored: Stored, request: DispatchRequest) =>
       request.recipient?.relationship ?? null,
       request.homeDelivery?.responsible ?? null,
       request.homeDelivery?.at.getTime() ?? null,
+      request.nextDispatchDate ?? null,
     );
+
+/**
+ * Each item with what is due today: of one delivered by periods, what was
+ * released and not delivered, counting a delivery whose date came.
+ */
+function scheduledItems(
+  { items, nextDispatchDate }: Prescribed,
+  balances: Awaited<ReturnType<typeof readBalances>>,
+  today: string,
+) {
+  const nextDay = dayOf(nextDispatchDate);
+  return items.map((item) => {
+    const { delivered, pending } = balances.get(item.id)!;
+    const schedule = scheduleOf(item);
+    const released = releasedOn(schedule, nextDay, today);
+    return {
+      item,
+      schedule: { ...schedule, released },
+      pending,
+      due: released === null ? pending : released - delivered,
+    };
+  });
+}
+
+/**
+ * The next date once this dispatch is recorded, null when no delivery is left
+ * to come: the one pharmacy chose, else the calculated one.
+ */
+function nextDateOf(
+  prescription: Prescribed,
+  toCome: boolean,
+  chosen: string | undefined,
+  today: string,
+) {
+  const validUntil = dayOf(prescription.validUntil);
+  if (chosen !== undefined) {
+    const allowed =
+      toCome && chosen > today && (validUntil === null || chosen <= validUntil);
+    if (!allowed) {
+      const message =
+        'nextDispatchDate is a day after today, within the validity of a prescription with a delivery to come';
+      throw new BadRequestException({
+        message: [message],
+        details: [{ field: 'nextDispatchDate', message }],
+      });
+    }
+    return chosen;
+  }
+  if (!toCome) return null;
+  return nextDateAfter(dayOf(prescription.nextDispatchDate), today);
+}
 
 @Injectable()
 export class PharmacyDispatchService {
@@ -143,12 +216,35 @@ export class PharmacyDispatchService {
               'The warehouse does not dispense',
             ),
           );
+        const today = chileDay(now);
+        const scheduled = scheduledItems(prescription, balances, today);
+        const periodic = scheduled.some(
+          ({ schedule }) => schedule.released !== null,
+        );
+        if (periodic && scheduled.every(({ due }) => due === 0))
+          throw new ConflictException(
+            apiError(
+              ApiErrorCode.DISPENSING_NOT_DUE,
+              'Nothing is due before the next date',
+            ),
+          );
+        const nextDate = nextDateOf(
+          prescription,
+          scheduled.some(({ schedule }) => isPartlyReleased(schedule)),
+          request.nextDispatchDate,
+          today,
+        );
+        const validUntil = dayOf(prescription.validUntil);
         const plan = planDispatch(
-          prescription.items.map((item) => ({
+          scheduled.map(({ item, schedule, pending, due }) => ({
             id: item.id,
             medicationId: item.medicationId,
-            pending: balances.get(item.id)!.pending,
+            pending,
+            due,
             reservedQuantity: item.reservedQuantity,
+            ...(schedule.released === null
+              ? {}
+              : { upcoming: upcomingUnits(schedule, nextDate, validUntil) }),
           })),
           request.items,
           { warehouseId: request.warehouseId, batches, stock, now },
@@ -158,6 +254,17 @@ export class PharmacyDispatchService {
           await tx.prescriptionItem.update({
             where: { id: itemId },
             data: { reservedQuantity },
+          });
+        for (const { item, schedule } of scheduled)
+          if (schedule.released !== (item.releasedQuantity ?? null))
+            await tx.prescriptionItem.update({
+              where: { id: item.id },
+              data: { releasedQuantity: schedule.released },
+            });
+        if (nextDate !== null)
+          await tx.prescription.update({
+            where: { id: prescription.id },
+            data: { nextDispatchDate: storedDay(nextDate) },
           });
         for (const { batchId, quantity } of plan.lines) {
           const updated = await tx.batch.updateMany({
@@ -182,6 +289,9 @@ export class PharmacyDispatchService {
             recipientRelationship: recipient?.relationship,
             homeDeliveryBy: homeDelivery?.responsible,
             homeDeliveryAt: homeDelivery?.at,
+            nextDispatchDate: request.nextDispatchDate
+              ? storedDay(request.nextDispatchDate)
+              : undefined,
             allocations: {
               create: plan.lines.map(({ itemId, batchId, quantity }) => ({
                 prescriptionItemId: itemId,

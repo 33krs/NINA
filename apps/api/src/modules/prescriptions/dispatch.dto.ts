@@ -29,6 +29,7 @@ import {
   MAX_ITEM_QUANTITY,
   MAX_PRESCRIPTION_ITEMS,
 } from './create-prescription.dto';
+import { IsCalendarDay } from '../../common/is-calendar-day';
 
 const MAX_LOTS_PER_ITEM = 50;
 
@@ -160,4 +161,11 @@ export class DispatchDto {
   @ValidateNested()
   @Type(() => HomeDeliveryDto)
   homeDelivery?: HomeDeliveryDto;
+
+  /** From when the next delivery can be made, instead of the calculated day. */
+  @ValidateIf(
+    ({ nextDispatchDate }: DispatchDto) => nextDispatchDate !== undefined,
+  )
+  @IsCalendarDay()
+  nextDispatchDate?: string;
 }

@@ -8,11 +8,13 @@ interface OptionItem {
   readonly quantity: number;
   readonly deliveredQuantity: number;
   readonly reservedQuantity: number;
+  /** What can be delivered today. */
+  readonly dueQuantity: number;
 }
 
 /**
  * The warehouses that dispense and, per item, the lots they offer, the first to
- * expire first, and how much of what is pending each can deliver today.
+ * expire first, and how much of what is due each can deliver today.
  */
 export async function dispatchOptions(
   tx: Prisma.TransactionClient,
@@ -59,13 +61,17 @@ export async function dispatchOptions(
       return {
         itemId: item.id,
         pendingQuantity: pending,
+        dueQuantity: item.dueQuantity,
         // A dispatch takes from one warehouse, so each has its own limit.
         deliverableByWarehouse: warehouses.flatMap(({ id }) => {
           const held = lots.filter((lot) => lot.warehouseId === id);
           if (held.length === 0) return [];
           const stock = held.reduce((total, lot) => total + lot.stock, 0);
           return [
-            { warehouseId: id, quantity: Math.min(pending, stock, usable) },
+            {
+              warehouseId: id,
+              quantity: Math.min(item.dueQuantity, stock, usable),
+            },
           ];
         }),
         lots: lots.map((lot) => ({

@@ -596,6 +596,8 @@ function copyMigrationStage(
             '20261228120000_dispensed_by',
             // Alters that table too, and adds one that refers to it.
             '20261231100000_prescription_dispatch',
+            // And this one adds a column to it.
+            '20261231130100_periodic_dispatch',
           ]
         : ['20261010130000_add_odontogram_history'];
     if (
@@ -1071,7 +1073,8 @@ async function main() {
           AND (SELECT count(*) FROM "Patient" WHERE "firstName" = 'Rosa' AND "lastName" = 'Quispe' AND "isSimulated" = true AND "identificationType" = 'FOREIGN_NO_RUN' AND "rut" IS NULL AND "motherId" IS NULL AND "foreignDocumentNumber" = 'AB123456' AND "foreignDocumentCountry" = 'PE' AND "sex" = 'FEMALE' AND "healthInsurance" = 'NONE' AND "fonasaTier" IS NULL AND "gestationalWeeksAtBirth" IS NULL AND "gestationalDaysAtBirth" IS NULL AND "birthWeightGrams" IS NULL) = 1
           AND (SELECT count(*) FROM "Patient" b JOIN "Patient" m ON m.id = b."motherId" WHERE b."firstName" = 'Bebé' AND b."lastName" = 'Lovelace' AND b."isSimulated" = true AND b."identificationType" = 'NEWBORN_NO_RUN' AND b."rut" IS NULL AND b."foreignDocumentNumber" IS NULL AND b."sex" = 'INDETERMINATE' AND b."healthInsurance" = 'ISAPRE' AND b."fonasaTier" IS NULL AND b."gestationalWeeksAtBirth" = 30 AND b."gestationalDaysAtBirth" = 2 AND b."birthWeightGrams" = 1400 AND m."firstName" = 'Ada' AND m."lastName" = 'Lovelace' AND m."isSimulated" = true) = 1
           AND (SELECT count(*) FROM "Prescription") = 2
-          AND (SELECT count(*) FROM "Prescription" p JOIN "Encounter" e ON e.id = p."encounterId" JOIN "PrescriptionItem" i ON i."prescriptionId" = p.id JOIN "Medication" m ON m.id = i."medicationId" WHERE p."patientId" = '${fixtures.patient.id}' AND p."recordedById" = '${fixtures.user.id}' AND p."status" = 'CANCELLED' AND p."cancelledById" = '${fixtures.user.id}' AND e."appointmentId" = '${fixtures.openAppointments[1].id}' AND m."code" = 'E2E-PARACETAMOL' AND i."quantity" = 30 AND i."reservedQuantity" = 0) = 1
+          AND (SELECT count(*) FROM "Prescription" p JOIN "Encounter" e ON e.id = p."encounterId" JOIN "PrescriptionItem" i ON i."prescriptionId" = p.id JOIN "Medication" m ON m.id = i."medicationId" WHERE p."patientId" = '${fixtures.patient.id}' AND p."recordedById" = '${fixtures.user.id}' AND p."status" = 'CANCELLED' AND p."cancelledById" = '${fixtures.user.id}' AND e."appointmentId" = '${fixtures.openAppointments[1].id}' AND m."code" = 'E2E-PARACETAMOL' AND i."quantity" = 60 AND i."releasedQuantity" = 30 AND i."reservedQuantity" = 0 AND p."nextDispatchDate" IS NOT NULL) = 1
+          AND (SELECT count(*) FROM "PrescriptionDispensing" d JOIN "Prescription" p ON p.id = d."prescriptionId" WHERE d."nextDispatchDate" = p."nextDispatchDate") = 1
           AND (SELECT count(*) FROM "Prescription" p JOIN "PrescriptionItem" i ON i."prescriptionId" = p.id WHERE p."patientId" = '${fixtures.patient.id}' AND p."status" = 'REJECTED' AND p."closedById" = '${fixtures.user.id}' AND p."closureReason" = 'Receta sintética ilegible' AND i."quantity" = 1 AND i."reservedQuantity" = 0) = 1
           AND (SELECT count(*) FROM "PrescriptionDispensing") = 2
           AND (SELECT count(*) FROM "PrescriptionDispensing" d JOIN "PrescriptionDispensingAllocation" a ON a."dispensingId" = d.id JOIN "PrescriptionDispensingShortage" s ON s."dispensingId" = d.id WHERE d."dispensedById" = '${fixtures.user.id}' AND d."warehouseId" IS NOT NULL AND d."recipientName" = 'Persona Sintética' AND d."homeDeliveryBy" = 'Encargado Sintético' AND d."homeDeliveryAt" = '2026-12-26T13:00:00.000Z' AND a."quantity" = 3 AND s."reason" = 'OUT_OF_STOCK') = 1

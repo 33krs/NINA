@@ -735,6 +735,7 @@ suite('dispatching a whole prescription against a real database', () => {
       {
         itemId: id,
         pendingQuantity: 6,
+        dueQuantity: 6,
         // A dispatch takes from one warehouse: neither covers the 6 alone.
         deliverableByWarehouse: expect.any(Array),
         lots: [

@@ -18,6 +18,13 @@ export interface DispatchItem {
   readonly medicationId: string;
   readonly pending: number;
   readonly reservedQuantity: number;
+  /** What can be delivered now; all that is pending unless said. */
+  readonly due?: number;
+  /**
+   * The units of the delivery still to come, on an item delivered by periods:
+   * it holds them, with what is left short, as far as free stock goes.
+   */
+  readonly upcoming?: number;
 }
 
 export interface RequestedItem {
@@ -49,6 +56,29 @@ const conflict = (code: keyof typeof ApiErrorCode, message: string) =>
 const sum = (values: readonly number[]) =>
   values.reduce((total, value) => total + value, 0);
 
+/** What an item holds after it delivers, or null when that does not change. */
+function reservationAfter(
+  {
+    item,
+    quantity,
+    due,
+  }: { item: DispatchItem; quantity: number; due: number },
+  shelf: Shelf,
+): number | null {
+  const held = item.reservedQuantity;
+  if (item.upcoming === undefined)
+    return quantity > 0 && held > 0 ? Math.max(0, held - quantity) : null;
+  // What it held stays; the rest of what it wants comes from free stock only.
+  const wanted = due - quantity + item.upcoming;
+  const kept = Math.min(wanted, Math.max(0, held - quantity));
+  const { eligible, reserved } = shelf.stock.get(item.medicationId)!;
+  const free = freeStock({
+    eligible: eligible - quantity,
+    reserved: reserved - held + kept,
+  });
+  return kept + Math.min(wanted - kept, free);
+}
+
 /**
  * What a dispatch of the whole prescription writes, or why it is refused. It is
  * all or nothing: every item with something pending is delivered up to that, or
@@ -73,22 +103,27 @@ export function planDispatch(
     const entry = asked.get(item.id);
     const lots = entry?.lots ?? [];
     const quantity = sum(lots.map((lot) => lot.quantity));
-    if (quantity > item.pending)
+    const due = item.due ?? item.pending;
+    // By periods less than what is pending can be due, and is then the limit.
+    const byPeriods = due < item.pending;
+    if (quantity > due)
       throw conflict(
         'DISPENSING_EXCEEDS_PENDING',
-        'Requested quantity exceeds pending quantity',
+        byPeriods
+          ? 'Requested quantity exceeds what is due'
+          : 'Requested quantity exceeds pending quantity',
       );
-    if (quantity < item.pending && !entry?.reason)
+    if (quantity < due && !entry?.reason)
       throw conflict(
         'DISPENSING_REASON_REQUIRED',
-        'An item delivered below what is pending needs a reason',
+        `An item delivered below what is ${byPeriods ? 'due' : 'pending'} needs a reason`,
       );
-    if (quantity === item.pending && entry?.reason)
+    if (quantity === due && entry?.reason)
       throw conflict(
         'DISPENSING_REASON_NOT_EXPECTED',
         'An item delivered whole takes no reason',
       );
-    return { item, lots, quantity, reason: entry?.reason };
+    return { item, lots, quantity, due, reason: entry?.reason };
   });
 
   // What the chosen warehouse offers: neither expired nor empty.
@@ -138,12 +173,12 @@ export function planDispatch(
     shortages: delivered.flatMap(({ item, reason }) =>
       reason ? [{ itemId: item.id, reason }] : [],
     ),
-    reservations: delivered
-      .filter(({ item, quantity }) => quantity > 0 && item.reservedQuantity > 0)
-      .map(({ item, quantity }) => ({
-        itemId: item.id,
-        reservedQuantity: Math.max(0, item.reservedQuantity - quantity),
-      })),
+    reservations: delivered.flatMap((entry) => {
+      const reservedQuantity = reservationAfter(entry, shelf);
+      return reservedQuantity === null
+        ? []
+        : [{ itemId: entry.item.id, reservedQuantity }];
+    }),
     complete: delivered.every(
       ({ item, quantity }) => quantity === item.pending,
     ),

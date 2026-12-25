@@ -67,6 +67,8 @@ export interface OptionLot {
 export interface OptionItem {
   itemId: string;
   pendingQuantity: number;
+  /** What can be delivered today: less than what is pending by periods. */
+  dueQuantity: number;
   deliverableByWarehouse: { warehouseId: string; quantity: number }[];
   lots: OptionLot[];
 }
@@ -75,6 +77,13 @@ export interface OptionItem {
 export interface DispatchOptions {
   warehouses: { id: string; code: string; name: string }[];
   items: OptionItem[];
+  /** Null when nothing is delivered by periods. */
+  nextDispatch: {
+    /** What a dispatch made now would set; null past the validity. */
+    date: string | null;
+    from: string;
+    to: string | null;
+  } | null;
 }
 
 export interface Receiver {
@@ -99,6 +108,8 @@ export interface DispatchDraft {
   atHome: boolean;
   /** `at` as a datetime field writes it, on the Chile clock. */
   home: HomeDelivery;
+  /** The next date as the field holds it; null follows the calculated one. */
+  nextDispatchDate: string | null;
 }
 
 export interface DispatchInput {
@@ -110,6 +121,7 @@ export interface DispatchInput {
   }[];
   recipient?: Receiver;
   homeDelivery?: HomeDelivery;
+  nextDispatchDate?: string;
 }
 
 export const PRESCRIPTION_STATES: readonly (readonly [
@@ -222,6 +234,35 @@ export function queueIdentification({
   return `RUT ${rut}`;
 }
 
+/**
+ * Why nothing of an open prescription can be dispensed today, which happens to
+ * one delivered by periods; null when something can.
+ */
+export function nothingDue({
+  items,
+  nextDispatchDate,
+}: {
+  items: readonly { dueQuantity: number }[];
+  nextDispatchDate: string | null;
+}): string | null {
+  if (items.some((item) => item.dueQuantity > 0)) return null;
+  return nextDispatchDate
+    ? `Nada que entregar hasta el ${formatDay(nextDispatchDate)}.`
+    : 'No quedan entregas dentro de la vigencia.';
+}
+
+/** Why a next date outside the days pharmacy may choose is refused. */
+export const nextDateRefusal = ({
+  from,
+  to,
+}: {
+  from: string;
+  to: string | null;
+}) =>
+  to === null
+    ? `El próximo despacho es desde el ${formatDay(from)}.`
+    : `El próximo despacho va del ${formatDay(from)} al ${formatDay(to)}.`;
+
 export const lotsIn = (item: OptionItem, warehouseId: string) =>
   item.lots.filter((lot) => lot.warehouseId === warehouseId);
 
@@ -237,6 +278,7 @@ export const emptyDispatchDraft = (): DispatchDraft => ({
   recipient: { rut: '', name: '', relationship: '' },
   atHome: false,
   home: { responsible: '', at: '' },
+  nextDispatchDate: null,
 });
 
 /** A warehouse, with the lots that expire first filled up to what it can give. */
@@ -304,7 +346,7 @@ export function dispatchInput(
 
   const items: DispatchInput['items'] = [];
   for (const item of options.items) {
-    if (item.pendingQuantity <= 0) continue;
+    if (item.dueQuantity <= 0) continue;
     const name = names[item.itemId] ?? 'Artículo';
     const lots: { batchId: string; quantity: number }[] = [];
     for (const lot of lotsIn(item, warehouseId)) {
@@ -324,7 +366,7 @@ export function dispatchInput(
       return fail(
         `${name}: se pueden entregar hasta ${unitsText(deliverable)}.`,
       );
-    const short = total < item.pendingQuantity;
+    const short = total < item.dueQuantity;
     const reason = draft.reasons[item.itemId];
     if (short && !reason)
       return fail(`${name}: elige el motivo de la entrega incompleta.`);
@@ -336,7 +378,10 @@ export function dispatchInput(
   }
   if (items.every((item) => item.lots.length === 0))
     return fail(
-      'Entrega al menos una unidad. Si no hay nada que entregar, rechaza o cierra la receta.',
+      options.nextDispatch
+        ? // Closing it would also end the deliveries to come.
+          'Entrega al menos una unidad. Si hoy no hay nada que entregar, vuelve más adelante: cerrar la receta termina las entregas que faltan.'
+        : 'Entrega al menos una unidad. Si no hay nada que entregar, rechaza o cierra la receta.',
     );
 
   const input: DispatchInput = { warehouseId, items };
@@ -368,6 +413,18 @@ export function dispatchInput(
       ).toISOString(),
     };
   }
+  // Only what was written: the calculated date is the API's to set. Empty is
+  // how the field starts when no date can be calculated.
+  const { nextDispatch } = options;
+  const date = draft.nextDispatchDate;
+  const written =
+    date !== null && !(date === '' && nextDispatch?.date === null);
+  if (written && nextDispatch) {
+    const { from, to } = nextDispatch;
+    if (!searchableDay(date) || date < from || (to !== null && date > to))
+      return fail(nextDateRefusal(nextDispatch));
+    input.nextDispatchDate = date;
+  }
   return { ok: true, input };
 }
 
@@ -389,7 +446,9 @@ const DISPATCH_REFUSALS: Record<string, string> = {
   INSUFFICIENT_STOCK:
     'Un lote tiene menos unidades que las pedidas. Revisa las cantidades.',
   STOCK_RESERVED: 'Ese stock está reservado para otras recetas.',
-  DISPENSING_EXCEEDS_PENDING: 'La cantidad supera lo pendiente de entregar.',
+  DISPENSING_EXCEEDS_PENDING: 'La cantidad supera lo que corresponde entregar.',
+  DISPENSING_NOT_DUE:
+    'Aún no corresponde entregar: espera la fecha del próximo despacho.',
   DISPENSING_REASON_REQUIRED: 'Falta el motivo de una entrega incompleta.',
   DISPENSING_REASON_NOT_EXPECTED:
     'Hay un motivo en un artículo que se entrega completo.',

@@ -10,6 +10,8 @@ import {
   cancelPrescriptionFailureMessage,
   cancelPrescriptionPath,
   hasPendingDelivery,
+  deliveryLine,
+  nextDispatchLine,
   posologyLine,
   prescriptionItemLine,
   prescriptionStatusLabel,
@@ -97,12 +99,18 @@ function PrescriptionEntry({
         )}
       </p>
       {typeLine && <p>{typeLine}</p>}
+      {nextDispatchLine(prescription) && (
+        <p>{nextDispatchLine(prescription)}</p>
+      )}
       <ul>
         {prescription.items.map((item) => (
           <li key={item.id}>
             {prescriptionItemLine(item)}
             {posologyLine(item) && (
               <p className="[overflow-wrap:anywhere]">{posologyLine(item)}</p>
+            )}
+            {deliveryLine(item.deliveryQuantity) && (
+              <p>{deliveryLine(item.deliveryQuantity)}</p>
             )}
           </li>
         ))}

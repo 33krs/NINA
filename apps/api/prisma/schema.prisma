@@ -445,6 +445,9 @@ model Prescription {
   type         PrescriptionType?
   /// The last day, on the Chile clock, it can be dispensed.
   validUntil   DateTime?                @db.Date
+  /// From this day the next delivery of a split one can be made; null until its
+  /// first dispatch.
+  nextDispatchDate DateTime?            @db.Date
   /// Null for a prescription written before prescribing from an encounter.
   encounterId  String?
   encounter    Encounter?               @relation(fields: [encounterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -474,6 +477,8 @@ model PrescriptionItem {
   quantity              Int
   /// Stock held for this item while its prescription is ISSUED.
   reservedQuantity      Int                                @default(0)
+  /// Units whose delivery has come due; null on an item delivered whole.
+  releasedQuantity      Int?
   /// The posology the quantity was computed from; empty on one prescribed by
   /// quantity alone. "vez" has no interval.
   dose                  Decimal?                           @db.Decimal(6, 2)
@@ -506,6 +511,8 @@ model PrescriptionDispensing {
   /// A home delivery: both or neither (database CHECK).
   homeDeliveryBy        String?
   homeDeliveryAt        DateTime?
+  /// The next date pharmacy chose with this dispatch, if it chose one.
+  nextDispatchDate      DateTime?  @db.Date
 
   @@index([prescriptionId, dispensedAt])
 }

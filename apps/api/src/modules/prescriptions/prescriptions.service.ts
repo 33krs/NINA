@@ -12,10 +12,18 @@ import {
   Prisma,
 } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
-import { chileDay, chileDayStart } from '../../common/calendar-day';
+import { addDays, chileDay, chileDayStart } from '../../common/calendar-day';
 import { paginated } from '../../common/paginated';
 import { lockActivePatient } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  deliveryUnits,
+  isPartlyReleased,
+  nextDateAfter,
+  releasedOn,
+  scheduleOf,
+  upcomingUnits,
+} from '../pharmacy/delivery-schedule';
 import {
   hasCalendarDate,
   prepareEligibleBatches,
@@ -26,6 +34,7 @@ import { dispatchOptions } from '../pharmacy/dispatch-options';
 import {
   dayOf,
   defaultValidUntil,
+  isSplit,
   isExpired,
   latestValidUntil,
   MAX_VALIDITY_DAYS,
@@ -95,6 +104,7 @@ const PRESCRIPTION_SELECT = {
   status: true,
   type: true,
   validUntil: true,
+  nextDispatchDate: true,
   cancelledAt: true,
   cancelledById: true,
   closedAt: true,
@@ -106,6 +116,7 @@ const PRESCRIPTION_SELECT = {
       medicationId: true,
       quantity: true,
       reservedQuantity: true,
+      releasedQuantity: true,
       dose: true,
       every: true,
       everyUnit: true,
@@ -142,8 +153,8 @@ type StoredPrescription = Prisma.PrescriptionGetPayload<{
 }>;
 
 /**
- * With its state at `now`, and each item with what is still to be delivered and
- * has no stock reserved. An expired one holds nothing.
+ * With its state at `now`, and each item with what can be delivered that day
+ * and what it lacks reserved. An expired one holds nothing.
  */
 function toPrescription<T extends StoredPrescription>(
   { items, ...prescription }: T,
@@ -157,36 +168,92 @@ function toPrescription<T extends StoredPrescription>(
     now,
   );
   const open = state === 'TO_DISPATCH' || state === 'PARTIAL';
+  const today = chileDay(now);
+  const nextDay = dayOf(prescription.nextDispatchDate);
+  let toCome = false;
+  const answered = items.map(({ dispensingAllocations, ...stored }) => {
+    const {
+      dose,
+      every,
+      everyUnit,
+      duration,
+      durationUnit,
+      releasedQuantity,
+      ...item
+    } = stored;
+    const delivered = dispensingAllocations.reduce(
+      (total, allocation) => total + allocation.quantity,
+      0,
+    );
+    const schedule = scheduleOf({ ...stored, releasedQuantity });
+    const { released } = schedule;
+    // What it should hold: what is owed and the delivery still to come.
+    const wanted =
+      (released ?? item.quantity) -
+      delivered +
+      upcomingUnits(schedule, nextDay, validUntil);
+    toCome ||= isPartlyReleased(schedule);
+    return {
+      ...item,
+      // Null on one prescribed by quantity alone.
+      posology: dose
+        ? {
+            dose: Number(dose),
+            every,
+            everyUnit,
+            duration,
+            durationUnit,
+          }
+        : null,
+      reservedQuantity: state === 'EXPIRED' ? 0 : item.reservedQuantity,
+      deliveredQuantity: delivered,
+      unreservedQuantity: open
+        ? Math.max(0, wanted - item.reservedQuantity)
+        : 0,
+      // Null on one delivered whole.
+      deliveryQuantity: schedule.perDelivery,
+      dueQuantity: open
+        ? (releasedOn(schedule, nextDay, today) ?? item.quantity) - delivered
+        : 0,
+    };
+  });
   return {
     ...prescription,
     validUntil,
+    // Only while a delivery is still to come.
+    nextDispatchDate:
+      open &&
+      toCome &&
+      nextDay !== null &&
+      (validUntil === null || nextDay <= validUntil)
+        ? nextDay
+        : null,
     state,
-    items: items.map(({ dispensingAllocations, ...stored }) => {
-      const { dose, every, everyUnit, duration, durationUnit, ...item } =
-        stored;
-      const delivered = dispensingAllocations.reduce(
-        (total, allocation) => total + allocation.quantity,
-        0,
-      );
-      return {
-        ...item,
-        // Null on one prescribed by quantity alone.
-        posology: dose
-          ? {
-              dose: Number(dose),
-              every,
-              everyUnit,
-              duration,
-              durationUnit,
-            }
-          : null,
-        reservedQuantity: state === 'EXPIRED' ? 0 : item.reservedQuantity,
-        deliveredQuantity: delivered,
-        unreservedQuantity: open
-          ? Math.max(0, item.quantity - delivered - item.reservedQuantity)
-          : 0,
-      };
-    }),
+    items: answered,
+  };
+}
+
+/**
+ * The next date a dispatch made now would set, and the days pharmacy may choose
+ * instead; null when that dispatch leaves no delivery to come.
+ */
+function nextDispatchChoice(stored: StoredPrescription, now: Date) {
+  const today = chileDay(now);
+  const validUntil = dayOf(stored.validUntil);
+  const from = addDays(storedDay(today), 1);
+  const current = dayOf(stored.nextDispatchDate);
+  const toCome = stored.items.some((item) => {
+    const schedule = scheduleOf(item);
+    const released = releasedOn(schedule, current, today);
+    return isPartlyReleased({ ...schedule, released });
+  });
+  if (!toCome || (validUntil !== null && from > validUntil)) return null;
+  const date = nextDateAfter(current, today);
+  return {
+    // Null when the calculated day is past the validity.
+    date: validUntil === null || date <= validUntil ? date : null,
+    from,
+    to: validUntil,
   };
 }
 
@@ -340,17 +407,25 @@ export class PrescriptionsService {
             validUntil: storedDay(validUntil),
             items: {
               create: lines.map(
-                ({ medicationId, quantity, posology, instructions }) => ({
-                  medicationId,
-                  quantity,
-                  // A partial shortage never refuses the prescription.
-                  reservedQuantity: Math.min(
+                ({ medicationId, quantity, posology, instructions }) => {
+                  // A split one releases, and holds, one delivery at a time.
+                  const releasedQuantity = isSplit(type)
+                    ? deliveryUnits(posology, quantity)
+                    : null;
+                  return {
+                    medicationId,
                     quantity,
-                    freeStock(stock.get(medicationId)!),
-                  ),
-                  ...posology,
-                  instructions,
-                }),
+                    // A partial shortage never refuses the prescription.
+                    reservedQuantity: Math.min(
+                      releasedQuantity ?? quantity,
+                      freeStock(stock.get(medicationId)!),
+                    ),
+                    // Left empty on an item delivered whole.
+                    ...(releasedQuantity === null ? {} : { releasedQuantity }),
+                    ...posology,
+                    instructions,
+                  };
+                },
               ),
             },
           },
@@ -579,7 +654,10 @@ export class PrescriptionsService {
         const now = new Date();
         if (isExpired(dayOf(stored.validUntil), now))
           throw prescriptionExpired();
-        return dispatchOptions(tx, toPrescription(stored, now).items);
+        return {
+          ...(await dispatchOptions(tx, toPrescription(stored, now).items)),
+          nextDispatch: nextDispatchChoice(stored, now),
+        };
       },
       { isolationLevel: 'RepeatableRead' },
     );

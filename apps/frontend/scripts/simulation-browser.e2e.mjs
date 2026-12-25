@@ -360,7 +360,8 @@ try {
   // odontogram below). A POST to a prescription's dispatches waits with
   // `__holdDispatch` set, and with `__refuseDispatch` set (once) is refused
   // after a moment without reaching the API. A GET of a patient's appointments
-  // is answered from `__appointmentPages` while it is set.
+  // is answered from `__appointmentPages` while it is set. While the session
+  // keeps `__noNextDate`, dispatch options come with no calculated next date.
   await dev.call(
     'Page.addScriptToEvaluateOnNewDocument',
     {
@@ -394,6 +395,12 @@ try {
             const asked = Number(new URL(url, window.location.origin).searchParams.get('page') || 1);
             return Promise.resolve(new Response(JSON.stringify(window.__appointmentPages[asked - 1]), { status: 200, headers: { 'content-type': 'application/json' } }));
           }
+          if (sessionStorage.getItem('__noNextDate') && method === 'GET' && url.split('?')[0].endsWith('/dispatch-options'))
+            return original.call(this, input, init).then(async (response) => {
+              const body = await response.json();
+              body.data.nextDispatch.date = null;
+              return new Response(JSON.stringify(body), { status: response.status, headers: { 'content-type': 'application/json' } });
+            });
           if (window.__busyDispatch && method === 'POST' && url.split('?')[0].endsWith('/dispatches')) {
             window.__busyDispatch = false;
             const busy = JSON.stringify({ error: { statusCode: 409, code: 'DISPENSING_IN_PROGRESS', message: 'Busy for the proof' } });
@@ -1292,7 +1299,8 @@ try {
     await unitsAfter('durationUnit-0', 'DAY', null);
     await unitsAfter('durationUnit-0', 'TIMES', '20');
     await unitsAfter('durationUnit-0', 'DAY', null);
-    await fill('duration-0', '30');
+    // For 60 days, so a chronic one is delivered in two periods of 30 units.
+    await fill('duration-0', '60');
     // Typed by keyboard, the last day holds what was typed, leading zeros too.
     const typeKey = async (key, code, windowsVirtualKeyCode, text) => {
       const event = { key, code, windowsVirtualKeyCode };
@@ -1318,14 +1326,20 @@ try {
     if (lastDay !== '2027-09-09')
       throw new Error(`The typed last day should be kept: ${lastDay}`);
     await fill('prescription-type', 'CHRONIC');
+    await seen(
+      'what each delivery of a split prescription takes',
+      'Total recetado: 60',
+      'Se entregan 30 unidades cada 30 días',
+    );
     await click('Guardar receta');
     await seen(
       'the prescription saved and listed',
       'Receta guardada.',
       'Emitida',
       'Crónico · vigente hasta',
-      'Paracetamol 500 mg (práctica): 30 unidades (sin stock reservado: 10)',
-      '0,5 cada 12 horas por 30 días · Indicaciones: Con las comidas',
+      'Paracetamol 500 mg (práctica): 60 unidades (sin stock reservado: 10)',
+      '0,5 cada 12 horas por 60 días · Indicaciones: Con las comidas',
+      'Se entregan 30 unidades cada 30 días',
     );
     // Pharmacy will reject a second prescription: written while the encounter
     // is open, with every unit in stock already held by the first one.
@@ -1345,7 +1359,7 @@ try {
     );
     const prescribed = (quantity) =>
       written.data.find((item) => item.items[0].quantity === quantity);
-    const toDispatch = prescribed(30);
+    const toDispatch = prescribed(60);
     const toReject = prescribed(1);
     // The encounter is completed elsewhere (another tab) while the form is open.
     const completedElsewhere = await evalInPage(`(async () => {
@@ -1410,14 +1424,48 @@ try {
         "document.querySelector('main article h3')?.textContent ?? ''",
       );
     const delivered = '[aria-label="Despachos anteriores"] > ul > li';
+    await evalInPage("sessionStorage.setItem('__noNextDate', '1')");
     await pressElement(`a[href$="prescription=${toDispatch.id}"]`);
     await until(
       settled(() => hasSelector('[name=warehouseId]')),
       'the dispatch form of the prescription',
     );
+    // With no date to calculate the field starts empty, and one left half
+    // written is refused, not dropped.
+    await until(
+      settled(() => hasSelector('[name^=quantity-]')),
+      'the form with no calculated date',
+    );
+    const offeredDate = await attribute('[name=next-dispatch]', 'value');
+    if (offeredDate !== '')
+      throw new Error(`The next date should start empty: ${offeredDate}`);
+    await fill(await attribute('[name^=reason-]', 'name'), 'OUT_OF_STOCK');
+    await fill(await attribute('[name^=quantity-]', 'name'), '3');
+    await evalInPage("document.querySelector('[name=next-dispatch]').focus()");
+    for (const digit of '0501') {
+      await typeKey(digit, `Digit${digit}`, digit.charCodeAt(0), digit);
+      await delay(100);
+    }
+    await click('Revisar despacho');
+    await seen(
+      'the half written next date refused',
+      'El próximo despacho va del',
+    );
+    if (await hasSelector('[aria-label="Confirmar despacho"]'))
+      throw new Error('A half written next date was dropped');
+    await evalInPage(
+      "sessionStorage.removeItem('__noNextDate'); window.location.reload()",
+    );
+    await until(
+      settled(async () =>
+        Boolean(await attribute('[name=next-dispatch]', 'value')),
+      ),
+      'the form with the calculated date again',
+    );
     await seen(
       'how it is taken, at pharmacy',
-      '0,5 cada 12 horas por 30 días · Indicaciones: Con las comidas',
+      '0,5 cada 12 horas por 60 días · Indicaciones: Con las comidas',
+      'Se entregan 30 unidades cada 30 días',
     );
     await until(
       settled(() => hasSelector('[name^=quantity-]')),
@@ -1435,6 +1483,14 @@ try {
     );
     await fill(lotField, '3');
     await fill(await reasonField(), 'OUT_OF_STOCK');
+    // The calculated next date is offered, and pharmacy writes another one.
+    if (!(await attribute('[name=next-dispatch]', 'value')))
+      throw new Error('No next date was offered');
+    const nextDate = new Date(Date.now() + 45 * 864e5)
+      .toISOString()
+      .slice(0, 10);
+    const nextLine = `Próximo despacho: ${nextDate.split('-').reverse().join('-')}`;
+    await fill('next-dispatch', nextDate);
     await pressElement('[name=thirdParty]');
     await fill('recipientRut', '11.111.111-1');
     await fill('recipientName', 'Persona Sintética');
@@ -1445,6 +1501,7 @@ try {
     await click('Revisar despacho');
     await seen(
       'the dispatch reviewed before it is sent',
+      nextLine,
       'Paracetamol 500 mg (práctica): 3 unidades · Lote E2E-LOT · vence 01-01-2099',
       'Paracetamol 500 mg (práctica): entrega incompleta · Sin Stock',
       'Retira: Persona Sintética',
@@ -1486,6 +1543,7 @@ try {
     await seen(
       'the dispatch confirmed',
       'Despacho registrado.',
+      nextLine,
       'Retiró: Persona Sintética',
       'Entrega a domicilio: Encargado Sintético · 26-12-2026 10:00',
       'Sin citas futuras.',
@@ -1576,8 +1634,10 @@ try {
       ),
       'the prescription read again',
     );
+    // What was left short is delivered before that date, which stays.
     await seen(
       'both deliveries with their reasons',
+      nextLine,
       'Paracetamol 500 mg (práctica): 2 unidades · Lote E2E-LOT · vence 01-01-2099',
       'Paciente aún posee tratamiento',
     );
@@ -1659,7 +1719,9 @@ try {
       'Rechazada',
       'Motivo: Receta sintética ilegible',
       '1 por 20 veces',
-      'Paracetamol 500 mg (práctica): 30 unidades (entregadas: 5, sin stock reservado: 10)',
+      nextLine,
+      // 25 owed and the 30 to come, of which 15 are held.
+      'Paracetamol 500 mg (práctica): 60 unidades (entregadas: 5, sin stock reservado: 40)',
     );
     const stretched = await atWidth(
       375,
@@ -1672,7 +1734,7 @@ try {
     await seen(
       'the prescription cancelled',
       'Anulada',
-      'Paracetamol 500 mg (práctica): 30 unidades',
+      'Paracetamol 500 mg (práctica): 60 unidades',
     );
 
     // The health controls of this patient (born in 2000, so offered the adult
@@ -2962,6 +3024,15 @@ try {
         text('No se pudo confirmar si el movimiento quedó registrado.'),
       ),
       'the unconfirmed movement',
+    );
+    // The lists are still being read again: until then it says "Registrando…".
+    await until(
+      settled(() =>
+        evalInPage(
+          "[...document.querySelectorAll('button')].some((button) => button.textContent.trim() === 'Confirmar movimiento' && !button.disabled)",
+        ),
+      ),
+      'the movement ready to be confirmed again',
     );
     await click('Confirmar movimiento');
     await until(
