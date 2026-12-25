@@ -17,9 +17,11 @@ import { paginated } from '../../common/paginated';
 import { lockActivePatient } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
-  dateAfter,
   deliveryUnits,
+  isPartlyReleased,
+  nextDateAfter,
   releasedOn,
+  scheduleOf,
   upcomingUnits,
 } from '../pharmacy/delivery-schedule';
 import {
@@ -183,19 +185,14 @@ function toPrescription<T extends StoredPrescription>(
       (total, allocation) => total + allocation.quantity,
       0,
     );
-    const released = releasedQuantity ?? null;
-    const schedule = {
-      quantity: item.quantity,
-      released,
-      perDelivery:
-        released === null ? null : deliveryUnits(stored, item.quantity),
-    };
+    const schedule = scheduleOf({ ...stored, releasedQuantity });
+    const { released } = schedule;
     // What it should hold: what is owed and the delivery still to come.
     const wanted =
       (released ?? item.quantity) -
       delivered +
       upcomingUnits(schedule, nextDay, validUntil);
-    toCome ||= released !== null && released < item.quantity;
+    toCome ||= isPartlyReleased(schedule);
     return {
       ...item,
       // Null on one prescribed by quantity alone.
@@ -238,19 +235,20 @@ function toPrescription<T extends StoredPrescription>(
 
 /**
  * The next date a dispatch made now would set, and the days pharmacy may choose
- * instead; null when nothing is delivered by periods.
+ * instead; null when that dispatch leaves no delivery to come.
  */
 function nextDispatchChoice(stored: StoredPrescription, now: Date) {
   const today = chileDay(now);
   const validUntil = dayOf(stored.validUntil);
   const from = addDays(storedDay(today), 1);
-  if (
-    !stored.items.some((item) => (item.releasedQuantity ?? null) !== null) ||
-    (validUntil !== null && from > validUntil)
-  )
-    return null;
   const current = dayOf(stored.nextDispatchDate);
-  const date = current !== null && current > today ? current : dateAfter(today);
+  const toCome = stored.items.some((item) => {
+    const schedule = scheduleOf(item);
+    const released = releasedOn(schedule, current, today);
+    return isPartlyReleased({ ...schedule, released });
+  });
+  if (!toCome || (validUntil !== null && from > validUntil)) return null;
+  const date = nextDateAfter(current, today);
   return {
     // Null when the calculated day is past the validity.
     date: validUntil === null || date <= validUntil ? date : null,

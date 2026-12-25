@@ -43,6 +43,25 @@ export interface ScheduledItem {
   readonly perDelivery: number | null;
 }
 
+/** The schedule of an item, from what is stored of it. */
+export function scheduleOf(
+  item: WrittenPosology & {
+    readonly quantity: number;
+    readonly releasedQuantity?: number | null;
+  },
+): ScheduledItem {
+  const released = item.releasedQuantity ?? null;
+  return {
+    quantity: item.quantity,
+    released,
+    perDelivery: released === null ? null : deliveryUnits(item, item.quantity),
+  };
+}
+
+/** Whether units are left to release: only then does a next date matter. */
+export const isPartlyReleased = ({ quantity, released }: ScheduledItem) =>
+  released !== null && released < quantity;
+
 /**
  * The units released by `today`: a delivery whose date came adds one, however
  * late it is, so a missed one does not accumulate. Days are YYYY-MM-DD.
@@ -68,6 +87,11 @@ export const upcomingUnits = (
     ? 0
     : Math.min(perDelivery!, quantity - released);
 
-/** The next date a delivery starting on `today` gives. */
-export const dateAfter = (today: string) =>
-  addDays(storedDay(today), DELIVERY_DAYS);
+/**
+ * The next date a dispatch made `today` leaves: the one still to come, else a
+ * delivery period from today.
+ */
+export const nextDateAfter = (current: string | null, today: string) =>
+  current !== null && current > today
+    ? current
+    : addDays(storedDay(today), DELIVERY_DAYS);

@@ -1,5 +1,12 @@
 import { describe, expect, it } from '@jest/globals';
-import { deliveryUnits, releasedOn, upcomingUnits } from './delivery-schedule';
+import {
+  deliveryUnits,
+  isPartlyReleased,
+  nextDateAfter,
+  releasedOn,
+  scheduleOf,
+  upcomingUnits,
+} from './delivery-schedule';
 
 const posology = {
   dose: 1,
@@ -70,5 +77,39 @@ describe('upcomingUnits', () => {
     expect(upcomingUnits({ ...item, released }, nextDay, '2030-07-01')).toBe(
       units,
     );
+  });
+});
+
+describe('scheduleOf', () => {
+  it('reads an item delivered by periods as stored', () => {
+    expect(
+      scheduleOf({ ...posology, quantity: 360, releasedQuantity: 60 }),
+    ).toEqual({ quantity: 360, released: 60, perDelivery: 60 });
+  });
+
+  it.each([null, undefined])('takes one released %s as whole', (released) => {
+    expect(
+      scheduleOf({ ...posology, quantity: 360, releasedQuantity: released }),
+    ).toEqual({ quantity: 360, released: null, perDelivery: null });
+  });
+});
+
+describe('isPartlyReleased', () => {
+  it.each([
+    ['one with deliveries left', 60, true],
+    ['one released in full', 150, false],
+    ['one delivered whole', null, false],
+  ])('tells %s', (_label, released, expected) => {
+    expect(isPartlyReleased({ ...item, released })).toBe(expected);
+  });
+});
+
+describe('nextDateAfter', () => {
+  it.each([
+    ['keeps a date still to come', '2030-01-02', '2030-01-02'],
+    ['counts 30 days once it came', '2030-01-01', '2030-01-31'],
+    ['counts 30 days without one', null, '2030-01-31'],
+  ])('%s', (_label, current, expected) => {
+    expect(nextDateAfter(current, '2030-01-01')).toBe(expected);
   });
 });

@@ -10,9 +10,10 @@ import { chileDay } from '../../common/calendar-day';
 import { patientPassive } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
-  dateAfter,
-  deliveryUnits,
+  isPartlyReleased,
+  nextDateAfter,
   releasedOn,
+  scheduleOf,
   upcomingUnits,
 } from './delivery-schedule';
 import { planDispatch, type RequestedItem } from './dispatch-plan';
@@ -109,12 +110,7 @@ function scheduledItems(
   const nextDay = dayOf(nextDispatchDate);
   return items.map((item) => {
     const { delivered, pending } = balances.get(item.id)!;
-    const stored = item.releasedQuantity ?? null;
-    const schedule = {
-      quantity: item.quantity,
-      released: stored,
-      perDelivery: stored === null ? null : deliveryUnits(item, item.quantity),
-    };
+    const schedule = scheduleOf(item);
     const released = releasedOn(schedule, nextDay, today);
     return {
       item,
@@ -126,25 +122,22 @@ function scheduledItems(
 }
 
 /**
- * The next date of a prescription delivered by periods once this dispatch is
- * recorded: the one pharmacy chose, else the one still to come, else the one
- * after the delivery that starts today.
+ * The next date once this dispatch is recorded, null when no delivery is left
+ * to come: the one pharmacy chose, else the calculated one.
  */
 function nextDateOf(
   prescription: Prescribed,
-  periodic: boolean,
+  toCome: boolean,
   chosen: string | undefined,
   today: string,
 ) {
   const validUntil = dayOf(prescription.validUntil);
   if (chosen !== undefined) {
     const allowed =
-      periodic &&
-      chosen > today &&
-      (validUntil === null || chosen <= validUntil);
+      toCome && chosen > today && (validUntil === null || chosen <= validUntil);
     if (!allowed) {
       const message =
-        'nextDispatchDate is a day after today, within the validity of a prescription delivered by periods';
+        'nextDispatchDate is a day after today, within the validity of a prescription with a delivery to come';
       throw new BadRequestException({
         message: [message],
         details: [{ field: 'nextDispatchDate', message }],
@@ -152,9 +145,8 @@ function nextDateOf(
     }
     return chosen;
   }
-  if (!periodic) return null;
-  const current = dayOf(prescription.nextDispatchDate);
-  return current !== null && current > today ? current : dateAfter(today);
+  if (!toCome) return null;
+  return nextDateAfter(dayOf(prescription.nextDispatchDate), today);
 }
 
 @Injectable()
@@ -238,7 +230,7 @@ export class PharmacyDispatchService {
           );
         const nextDate = nextDateOf(
           prescription,
-          periodic,
+          scheduled.some(({ schedule }) => isPartlyReleased(schedule)),
           request.nextDispatchDate,
           today,
         );

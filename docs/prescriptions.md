@@ -97,7 +97,7 @@ A split ("Parcializada") prescription (`CHRONIC`, `CONTROLLED`, `RESPONSIBLE_PAR
 - It reserves only the current delivery, so chronic patients do not hold months of stock. The next one is reserved, with what is free, when this one is dispatched, so it is not guaranteed.
 - The first delivery is due at once. A dispatch that starts a delivery sets `nextDispatchDate` 30 days later. From that date the next dispatch may deliver one more, however late it comes: a missed month does not accumulate.
 - What a dispatch leaves short stays owed. Before the next date only that can be delivered; with nothing owed the dispatch is refused.
-- Pharmacy may choose another `nextDispatchDate` with any dispatch, from tomorrow to `validUntil`.
+- Pharmacy may choose another `nextDispatchDate`, from tomorrow to `validUntil`, with any dispatch that leaves a delivery to come. The last delivery sets none, and takes none.
 - A visit with nothing to hand over records no dispatch, so it starts no delivery.
 
 The manual gives no rules for early or missed deliveries: these are assumptions. The limit of 1000 units stays on the whole item.
@@ -150,7 +150,7 @@ Pharmacy delivers a prescription whole, from one warehouse, choosing the lots. I
 - At least one unit must be delivered. With nothing to deliver the prescription is rejected or closed instead. The manual does not say: it is an assumption.
 - Expired and empty lots are not offered, and what is reserved for other prescriptions is not taken.
 
-`GET /prescriptions/:id/dispatch-options` answers what an issued, unexpired prescription can take: the `warehouses` that dispense and, per item, its `pendingQuantity`, its `dueQuantity`, how much of that each warehouse can deliver today (`deliverableByWarehouse`; a dispatch takes from one, so the amounts are not added up) and its `lots` in those warehouses, the first to expire first. On a prescription delivered by periods, `nextDispatch` holds the `date` a dispatch made now would set (`null` past the validity) and the days pharmacy may choose, `from` and `to`; otherwise it is `null`. The dispatch checks everything again.
+`GET /prescriptions/:id/dispatch-options` answers what an issued, unexpired prescription can take: the `warehouses` that dispense and, per item, its `pendingQuantity`, its `dueQuantity`, how much of that each warehouse can deliver today (`deliverableByWarehouse`; a dispatch takes from one, so the amounts are not added up) and its `lots` in those warehouses, the first to expire first. On a prescription delivered by periods, while a dispatch made now would leave a delivery to come, `nextDispatch` holds the `date` a dispatch made now would set (`null` past the validity) and the days pharmacy may choose, `from` and `to`; otherwise it is `null`. The dispatch checks everything again.
 
 Each of the `dispatches` of `GET /prescriptions/:id`, oldest first, has `dispensedAt`, `dispensedBy`, `warehouse`, `recipient`, `homeDelivery`, its `lines` (item, batch, lot number, expiry, quantity) and its `shortages` (item, reason). A delivery of one item made before dispatches is listed too, without warehouse, receiver or reasons. The future appointments of the patient are those of `GET /patients/:patientId/appointments`.
 
@@ -158,28 +158,28 @@ When every item is complete the prescription becomes `DISPENSED` and the `Prescr
 
 The client chooses `eventId`: sending the same dispatch again, in any letter case, answers without delivering twice. A lock in Redis keeps one delivery of a prescription at a time.
 
-| Refusal                                                                                                | Answer                               |
-| ------------------------------------------------------------------------------------------------------ | ------------------------------------ |
-| A malformed body, nothing delivered at all, or a repeated item or lot                                  | 400 `VALIDATION_FAILED`              |
-| The patient has no such prescription                                                                   | 404 `PRESCRIPTION_NOT_FOUND`         |
-| The prescription has no such item                                                                      | 404 `PRESCRIPTION_ITEM_NOT_FOUND`    |
-| The warehouse does not exist                                                                           | 404 `WAREHOUSE_NOT_FOUND`            |
-| The warehouse is inactive or only for storage                                                          | 409 `WAREHOUSE_NOT_DISPENSING`       |
-| A lot the warehouse does not offer for that item                                                       | 409 `LOT_NOT_AVAILABLE`              |
-| More than is due                                                                                       | 409 `DISPENSING_EXCEEDS_PENDING`     |
-| An item short of what is due without a reason                                                          | 409 `DISPENSING_REASON_REQUIRED`     |
-| A reason for an item delivered in full                                                                 | 409 `DISPENSING_REASON_NOT_EXPECTED` |
-| Nothing is due before the next date                                                                    | 409 `DISPENSING_NOT_DUE`             |
-| A `nextDispatchDate` that is not from tomorrow to `validUntil`, or of a prescription delivered at once | 400 `VALIDATION_FAILED`              |
-| More than a lot holds                                                                                  | 409 `INSUFFICIENT_STOCK`             |
-| The units are reserved for other prescriptions                                                         | 409 `STOCK_RESERVED`                 |
-| The prescription is not issued                                                                         | 409 `PRESCRIPTION_NOT_ISSUED`        |
-| The prescription expired (a repeated dispatch made before is still answered)                           | 409 `PRESCRIPTION_EXPIRED`           |
-| `eventId` was used for a different delivery                                                            | 409 `DISPENSING_EVENT_MISMATCH`      |
-| Another delivery of the prescription is in progress                                                    | 409 `DISPENSING_IN_PROGRESS`         |
-| The stored history is inconsistent, or stock changed under the dispatch                                | 409 `DISPENSING_FAILED`              |
-| The patient is passive (a repeated dispatch made before is still answered)                             | 409 `PATIENT_PASSIVE`                |
-| The lock service is down, or the stock stayed locked too long                                          | 503 `DISPENSING_SERVICE_UNAVAILABLE` |
+| Refusal                                                                                                                            | Answer                               |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| A malformed body, nothing delivered at all, or a repeated item or lot                                                              | 400 `VALIDATION_FAILED`              |
+| The patient has no such prescription                                                                                               | 404 `PRESCRIPTION_NOT_FOUND`         |
+| The prescription has no such item                                                                                                  | 404 `PRESCRIPTION_ITEM_NOT_FOUND`    |
+| The warehouse does not exist                                                                                                       | 404 `WAREHOUSE_NOT_FOUND`            |
+| The warehouse is inactive or only for storage                                                                                      | 409 `WAREHOUSE_NOT_DISPENSING`       |
+| A lot the warehouse does not offer for that item                                                                                   | 409 `LOT_NOT_AVAILABLE`              |
+| More than is due                                                                                                                   | 409 `DISPENSING_EXCEEDS_PENDING`     |
+| An item short of what is due without a reason                                                                                      | 409 `DISPENSING_REASON_REQUIRED`     |
+| A reason for an item delivered in full                                                                                             | 409 `DISPENSING_REASON_NOT_EXPECTED` |
+| Nothing is due before the next date                                                                                                | 409 `DISPENSING_NOT_DUE`             |
+| A `nextDispatchDate` that is not from tomorrow to `validUntil`, or of a prescription delivered at once or with no delivery to come | 400 `VALIDATION_FAILED`              |
+| More than a lot holds                                                                                                              | 409 `INSUFFICIENT_STOCK`             |
+| The units are reserved for other prescriptions                                                                                     | 409 `STOCK_RESERVED`                 |
+| The prescription is not issued                                                                                                     | 409 `PRESCRIPTION_NOT_ISSUED`        |
+| The prescription expired (a repeated dispatch made before is still answered)                                                       | 409 `PRESCRIPTION_EXPIRED`           |
+| `eventId` was used for a different delivery                                                                                        | 409 `DISPENSING_EVENT_MISMATCH`      |
+| Another delivery of the prescription is in progress                                                                                | 409 `DISPENSING_IN_PROGRESS`         |
+| The stored history is inconsistent, or stock changed under the dispatch                                                            | 409 `DISPENSING_FAILED`              |
+| The patient is passive (a repeated dispatch made before is still answered)                                                         | 409 `PATIENT_PASSIVE`                |
+| The lock service is down, or the stock stayed locked too long                                                                      | 503 `DISPENSING_SERVICE_UNAVAILABLE` |
 
 ## Closing and rejecting
 

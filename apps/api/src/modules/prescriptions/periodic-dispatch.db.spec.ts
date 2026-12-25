@@ -317,6 +317,34 @@ suite('periodic delivery against a real database', () => {
     expect(item).toMatchObject({ reservedQuantity: 0, dueQuantity: 0 });
   });
 
+  it('offers and takes no next date from the last delivery on', async () => {
+    const target = await prescribed({
+      amount: { ...posology, duration: 45, durationUnit: 'DAY' },
+    });
+    const offered = async () =>
+      (await prescriptions.dispatchOptions(target.id)).nextDispatch;
+    const chosen = { nextDispatchDate: daysAhead(10) };
+
+    await dispatch(target, 60);
+    expect(await offered()).not.toBeNull();
+    await moveNextDate(target, 0);
+
+    // The delivery due now is the last one.
+    expect(await offered()).toBeNull();
+    await expect(dispatch(target, 30, chosen)).rejects.toMatchObject({
+      status: 400,
+    });
+
+    // What it leaves short is owed, with no date of its own.
+    await dispatch(target, 20, { reason: 'OUT_OF_STOCK' });
+    expect(await offered()).toBeNull();
+    await expect(dispatch(target, 10, chosen)).rejects.toMatchObject({
+      status: 400,
+    });
+    await dispatch(target, 10);
+    expect((await read(target)).state).toBe('DISPENSED');
+  });
+
   it('reserves the following delivery only from free stock', async () => {
     const target = await prescribed({ stock: 100 });
 
