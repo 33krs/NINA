@@ -11,6 +11,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
+import { chileDayStart } from '../../common/calendar-day';
 import { paginated } from '../../common/paginated';
 import { lockActivePatient } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -20,6 +21,8 @@ import {
 } from '../pharmacy/prepare-eligible-batches';
 import { freeStock, lockMedicationStock } from '../pharmacy/reserved-stock';
 import type { CreatePrescriptionDto } from './create-prescription.dto';
+import type { ListPrescriptionsQueryDto } from './list-prescriptions-query.dto';
+import { inState, prescriptionState } from './prescription-state';
 
 export const PRESCRIPTIONS_PAGE_SIZE = 20;
 
@@ -43,6 +46,7 @@ function refuseItems(message: string): never {
 
 const PRESCRIPTION_SELECT = {
   id: true,
+  number: true,
   patientId: true,
   encounterId: true,
   recordedById: true,
@@ -50,6 +54,9 @@ const PRESCRIPTION_SELECT = {
   status: true,
   cancelledAt: true,
   cancelledById: true,
+  closedAt: true,
+  closedById: true,
+  closureReason: true,
   items: {
     select: {
       id: true,
@@ -63,14 +70,42 @@ const PRESCRIPTION_SELECT = {
   },
 } satisfies Prisma.PrescriptionSelect;
 
+/** One of the queue, with who it is for. */
+const QUEUED_SELECT = {
+  ...PRESCRIPTION_SELECT,
+  patient: {
+    select: {
+      id: true,
+      identificationType: true,
+      rut: true,
+      firstName: true,
+      lastName: true,
+      dateOfBirth: true,
+      status: true,
+      healthInsurance: true,
+      fonasaTier: true,
+    },
+  },
+} satisfies Prisma.PrescriptionSelect;
+
 type StoredPrescription = Prisma.PrescriptionGetPayload<{
   select: typeof PRESCRIPTION_SELECT;
 }>;
 
-/** Each item with what is still to be delivered and has no stock reserved. */
-function toPrescription({ items, ...prescription }: StoredPrescription) {
+/**
+ * With its state, and each item with what is still to be delivered and has no
+ * stock reserved.
+ */
+function toPrescription<T extends StoredPrescription>({
+  items,
+  ...prescription
+}: T) {
   return {
     ...prescription,
+    state: prescriptionState(
+      prescription.status,
+      items.some((item) => item.dispensingAllocations.length > 0),
+    ),
     items: items.map(({ dispensingAllocations, ...item }) => {
       const delivered = dispensingAllocations.reduce(
         (total, allocation) => total + allocation.quantity,
@@ -244,8 +279,71 @@ export class PrescriptionsService {
     return toPrescription(stored);
   }
 
-  /** Cancels an issued prescription and frees what its items hold reserved. */
-  async cancel(patientId: string, prescriptionId: string, actorId: string) {
+  cancel(patientId: string, prescriptionId: string, actorId: string) {
+    return this.end(patientId, prescriptionId, 'cancelled', () => ({
+      status: PrescriptionStatus.CANCELLED,
+      cancelledAt: new Date(),
+      cancelledById: actorId,
+    }));
+  }
+
+  /** Pharmacy will deliver no more of it, whatever was delivered. */
+  close(
+    patientId: string,
+    prescriptionId: string,
+    closureReason: string,
+    actorId: string,
+  ) {
+    return this.end(patientId, prescriptionId, 'closed', () => ({
+      status: PrescriptionStatus.CLOSED,
+      closedAt: new Date(),
+      closedById: actorId,
+      closureReason,
+    }));
+  }
+
+  /** Pharmacy delivers none of it: refused once something was delivered. */
+  reject(
+    patientId: string,
+    prescriptionId: string,
+    closureReason: string,
+    actorId: string,
+  ) {
+    return this.end(patientId, prescriptionId, 'rejected', async (tx) => {
+      const deliveries = await tx.prescriptionDispensingAllocation.count({
+        where: { prescriptionItem: { prescriptionId } },
+      });
+      if (deliveries > 0)
+        throw new ConflictException(
+          apiError(
+            ApiErrorCode.PRESCRIPTION_HAS_DELIVERIES,
+            'A prescription with deliveries can only be closed',
+          ),
+        );
+      return {
+        status: PrescriptionStatus.REJECTED,
+        closedAt: new Date(),
+        closedById: actorId,
+        closureReason,
+      };
+    });
+  }
+
+  /**
+   * Ends an issued prescription and frees what its items hold reserved.
+   * `change` runs with the prescription locked, and may refuse.
+   */
+  private async end(
+    patientId: string,
+    prescriptionId: string,
+    /** What the refusal says an ended prescription cannot be. */
+    verb: 'cancelled' | 'closed' | 'rejected',
+    change: (
+      tx: Prisma.TransactionClient,
+    ) =>
+      | Prisma.PrescriptionUncheckedUpdateInput
+      | Promise<Prisma.PrescriptionUncheckedUpdateInput>,
+  ) {
     await this.requireSimulatedPatient(patientId);
     const stored = await this.prisma.$transaction(
       async (tx) => {
@@ -267,9 +365,10 @@ export class PrescriptionsService {
           throw new ConflictException(
             apiError(
               ApiErrorCode.PRESCRIPTION_NOT_ISSUED,
-              'Only an issued prescription can be cancelled',
+              `Only an issued prescription can be ${verb}`,
             ),
           );
+        const data = await change(tx);
         const items = await tx.prescriptionItem.findMany({
           where: { prescriptionId },
           select: { medicationId: true },
@@ -286,16 +385,66 @@ export class PrescriptionsService {
         });
         return tx.prescription.update({
           where: { id: prescriptionId },
-          data: {
-            status: PrescriptionStatus.CANCELLED,
-            cancelledAt: new Date(),
-            cancelledById: actorId,
-          },
+          data,
           select: PRESCRIPTION_SELECT,
         });
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
+    return toPrescription(stored);
+  }
+
+  /** The queue of pharmacy: every simulated patient's, newest first. */
+  async queue({
+    page = 1,
+    patientId,
+    number,
+    medicationId,
+    state,
+    from,
+    to,
+  }: ListPrescriptionsQueryDto) {
+    const where: Prisma.PrescriptionWhereInput = {
+      patient: { isSimulated: true },
+      patientId,
+      number,
+      date: {
+        ...(from ? { gte: chileDayStart(from) } : {}),
+        ...(to ? { lt: chileDayStart(to, 1) } : {}),
+      },
+      // Apart from the states, which also look at the items.
+      AND: medicationId ? [{ items: { some: { medicationId } } }] : [],
+      ...(state?.length ? { OR: state.map(inState) } : {}),
+    };
+    const [items, total] = await this.prisma.$transaction(
+      [
+        this.prisma.prescription.findMany({
+          where,
+          select: QUEUED_SELECT,
+          orderBy: [{ date: 'desc' }, { number: 'desc' }],
+          skip: (page - 1) * PRESCRIPTIONS_PAGE_SIZE,
+          take: PRESCRIPTIONS_PAGE_SIZE,
+        }),
+        this.prisma.prescription.count({ where }),
+      ],
+      { isolationLevel: 'RepeatableRead' },
+    );
+    return paginated(items.map(toPrescription), {
+      total,
+      page,
+      pageSize: PRESCRIPTIONS_PAGE_SIZE,
+    });
+  }
+
+  async get(id: string) {
+    const stored = await this.prisma.prescription.findFirst({
+      where: { id, patient: { isSimulated: true } },
+      select: QUEUED_SELECT,
+    });
+    if (!stored)
+      throw new NotFoundException(
+        apiError(ApiErrorCode.PRESCRIPTION_NOT_FOUND, 'Prescription not found'),
+      );
     return toPrescription(stored);
   }
 

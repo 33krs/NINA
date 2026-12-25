@@ -31,6 +31,8 @@ The record of a passive patient is frozen: every write below answers **409 `PATI
 | `POST /simulation/immunizations/register`                 | The raw simulation route answers a bare 409 (`Request could not be completed`), as it does for any other conflict. |
 | `POST /patients/:id/prescriptions`                        |                                                                                                                    |
 | `POST /patients/:id/prescriptions/:prescriptionId/cancel` | Its reserved stock stays reserved.                                                                                 |
+| `POST /patients/:id/prescriptions/:prescriptionId/close`  | Its reserved stock stays reserved.                                                                                 |
+| `POST /patients/:id/prescriptions/:prescriptionId/reject` | Its reserved stock stays reserved.                                                                                 |
 | `PUT /patients/:id/odontogram`                            |                                                                                                                    |
 | `POST /waitlist`                                          | Removing from the waitlist stays allowed.                                                                          |
 | `PATCH /patients/:id`                                     | Edit the data after reactivating.                                                                                  |
