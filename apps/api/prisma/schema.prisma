@@ -398,17 +398,18 @@ model Medication {
 /// A place where stock is kept. Only an active warehouse that is not
 /// `storageOnly` dispenses; the migration creates the default one.
 model Warehouse {
-  id           String           @id @default(uuid())
-  code         String           @unique
+  id           String                   @id @default(uuid())
+  code         String                   @unique
   name         String
   /// Keeps stock but does not dispense it.
-  storageOnly  Boolean          @default(false)
-  isActive     Boolean          @default(true)
-  createdAt    DateTime         @default(now())
+  storageOnly  Boolean                  @default(false)
+  isActive     Boolean                  @default(true)
+  createdAt    DateTime                 @default(now())
   batches      Batch[]
   receptions   StockReception[]
-  movementsOut StockMovement[]  @relation("MovementOrigin")
-  movementsIn  StockMovement[]  @relation("MovementDestination")
+  movementsOut StockMovement[]          @relation("MovementOrigin")
+  movementsIn  StockMovement[]          @relation("MovementDestination")
+  dispatches   PrescriptionDispensing[]
 }
 
 model Batch {
@@ -470,6 +471,7 @@ model PrescriptionItem {
   /// Stock held for this item while its prescription is ISSUED.
   reservedQuantity      Int                                @default(0)
   dispensingAllocations PrescriptionDispensingAllocation[]
+  dispensingShortages   PrescriptionDispensingShortage[]
 }
 
 model PrescriptionDispensing {
@@ -480,8 +482,38 @@ model PrescriptionDispensing {
   dispensedById  String?                            @db.Uuid
   dispensedBy    User?                              @relation("PrescriptionDispenser", fields: [dispensedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   allocations    PrescriptionDispensingAllocation[]
+  shortages      PrescriptionDispensingShortage[]
+
+  /// Set by a dispatch of the whole prescription, not by a delivery of one item.
+  warehouseId           String?
+  warehouse             Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// A third party who received it: all three or none (database CHECK).
+  recipientRut          String?
+  recipientName         String?
+  recipientRelationship String?
+  /// A home delivery: both or neither (database CHECK).
+  homeDeliveryBy        String?
+  homeDeliveryAt        DateTime?
 
   @@index([prescriptionId, dispensedAt])
+}
+
+enum DispensingShortageReason {
+  OUT_OF_STOCK
+  PATIENT_REFUSES
+  PATIENT_HAS_TREATMENT
+}
+
+/// Why an item was delivered below what was pending. Append-only.
+model PrescriptionDispensingShortage {
+  dispensingId       String
+  dispensing         PrescriptionDispensing   @relation(fields: [dispensingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  prescriptionItemId String
+  prescriptionItem   PrescriptionItem         @relation(fields: [prescriptionItemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reason             DispensingShortageReason
+
+  @@id([dispensingId, prescriptionItemId])
+  @@index([prescriptionItemId])
 }
 
 model PrescriptionDispensedOutbox {

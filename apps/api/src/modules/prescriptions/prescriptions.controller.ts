@@ -17,6 +17,7 @@ import {
 } from './close-prescription.dto';
 import { CreatePrescriptionDto } from './create-prescription.dto';
 import { DispenseItemDto } from './dispense-item.dto';
+import { DispatchDto } from './dispatch.dto';
 import { ListPrescriptionsQueryDto } from './list-prescriptions-query.dto';
 import { PatientDispensingService } from './patient-dispensing.service';
 import { PrescriptionsService } from './prescriptions.service';
@@ -51,6 +52,11 @@ export class PrescriptionsController {
   @Get(':id')
   get(@Param('id', ParseUUIDPipe) id: string) {
     return this.prescriptions.get(id);
+  }
+
+  @Get(':id/dispatch-options')
+  dispatchOptions(@Param('id', ParseUUIDPipe) id: string) {
+    return this.prescriptions.dispatchOptions(id);
   }
 }
 
@@ -91,6 +97,21 @@ export class PatientPrescriptionsController {
       patientId,
       prescriptionId,
       itemId,
+      dto,
+      session.account.id,
+    );
+  }
+
+  @Post(':prescriptionId/dispatches')
+  dispatch(
+    @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Param('prescriptionId', ParseUUIDPipe) prescriptionId: string,
+    @Body() dto: DispatchDto,
+    @CurrentAccount() session: VerifiedAccessSession,
+  ) {
+    return this.dispensing.dispatch(
+      patientId,
+      prescriptionId,
       dto,
       session.account.id,
     );

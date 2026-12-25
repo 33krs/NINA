@@ -9,7 +9,12 @@ import { ApiErrorCode, apiError } from '../../common/api-error';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LockedPharmacyDispensingService } from '../pharmacy/locked-pharmacy-dispensing.service';
 import type { DispenseItemDto } from './dispense-item.dto';
-import { findPrescription } from './prescriptions.service';
+import type { DispatchDto } from './dispatch.dto';
+import { PharmacyDispatchService } from '../pharmacy/pharmacy-dispatch.service';
+import {
+  findPrescription,
+  PrescriptionsService,
+} from './prescriptions.service';
 
 /** The database refusals that the dispensing itself does not name. */
 function refusalOf(error: unknown) {
@@ -46,15 +51,12 @@ export class PatientDispensingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly dispensing: LockedPharmacyDispensingService,
+    private readonly dispatches: PharmacyDispatchService,
+    private readonly prescriptions: PrescriptionsService,
   ) {}
 
-  async dispense(
-    patientId: string,
-    prescriptionId: string,
-    itemId: string,
-    { quantity, eventId }: DispenseItemDto,
-    dispensedById: string,
-  ) {
+  /** The prescription must be that simulated patient's. */
+  private async requireOwned(patientId: string, prescriptionId: string) {
     const patient = await this.prisma.patient.findUnique({
       where: { id: patientId, isSimulated: true },
       select: { id: true },
@@ -71,6 +73,53 @@ export class PatientDispensingService {
       throw new NotFoundException(
         apiError(ApiErrorCode.PRESCRIPTION_NOT_FOUND, 'Prescription not found'),
       );
+  }
+
+  /** Delivers the whole prescription at once, and answers what it became. */
+  async dispatch(
+    patientId: string,
+    prescriptionId: string,
+    { recipient, homeDelivery, ...body }: DispatchDto,
+    dispensedById: string,
+  ) {
+    await this.requireOwned(patientId, prescriptionId);
+    try {
+      await this.dispatches.dispatch({
+        ...body,
+        prescriptionId,
+        dispensedById,
+        ...(recipient
+          ? {
+              recipient: {
+                rut: recipient.rut,
+                name: recipient.name,
+                relationship: recipient.relationship,
+              },
+            }
+          : {}),
+        ...(homeDelivery
+          ? {
+              homeDelivery: {
+                responsible: homeDelivery.responsible,
+                at: new Date(homeDelivery.at),
+              },
+            }
+          : {}),
+      });
+    } catch (error) {
+      throw refusalOf(error);
+    }
+    return this.prescriptions.get(prescriptionId);
+  }
+
+  async dispense(
+    patientId: string,
+    prescriptionId: string,
+    itemId: string,
+    { quantity, eventId }: DispenseItemDto,
+    dispensedById: string,
+  ) {
+    await this.requireOwned(patientId, prescriptionId);
     // A UUID means the same in any case, but the pharmacy matches it exactly:
     // repeat the stored spelling, or write the next one in lower case.
     const stored = await this.prisma.prescriptionDispensing.findFirst({
