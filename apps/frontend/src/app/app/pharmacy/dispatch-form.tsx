@@ -40,6 +40,8 @@ import { refreshDispatched } from './refresh-dispatched';
 /** What is confirmed, as it read when it was reviewed. */
 export interface ReviewedDispatch {
   input: DispatchInput;
+  /** Of the prescription, to name it where the form is not on screen. */
+  number: number;
   warehouse: string;
   lines: string[];
 }
@@ -142,7 +144,7 @@ export function DispatchForm({
         aria-label="Confirmar despacho"
         className="flex flex-col gap-2 rounded border p-3"
       >
-        <h4 className="font-medium">Revisa antes de confirmar</h4>
+        <h4 className="font-semibold">Revisa antes de confirmar</h4>
         <p>Bodega: {shown.warehouse}</p>
         <ul>
           {shown.lines.map((line) => (
@@ -237,6 +239,7 @@ export function DispatchForm({
     onRefused();
     setReviewed({
       input,
+      number: prescription.number,
       warehouse:
         offered.warehouses.find(({ id }) => id === input.warehouseId)?.name ??
         '',
@@ -251,7 +254,7 @@ export function DispatchForm({
       onSubmit={review}
       className="flex flex-col gap-3 rounded border p-3"
     >
-      <h4 className="font-medium">Despacho</h4>
+      <h4 className="font-semibold">Despacho</h4>
       <label className="flex flex-col gap-1">
         Bodega
         <select
@@ -335,8 +338,8 @@ function ItemFields({
 }>) {
   const lots = lotsIn(item, draft.warehouseId);
   return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="font-medium">
+    <fieldset className="flex min-w-0 flex-col gap-2 rounded border p-3">
+      <legend className="px-1 font-semibold">
         {name} · pendiente: {unitsText(item.pendingQuantity)}
       </legend>
       <p>

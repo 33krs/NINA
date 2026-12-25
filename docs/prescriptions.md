@@ -121,7 +121,7 @@ The sheet lists the prescriptions ("Recetas"), newest first. Editing an open enc
 "Farmacia" has the "Despacho" view (`/app/pharmacy?view=dispatch`, and `&prescription=<id>` to open one):
 
 - **Queue**: the prescriptions of every simulated patient with their state, 20 a page. Filters: patient (searched by name or RUT), "N.º de receta", "Artículo", "Estado", "Desde" and "Hasta".
-- **A prescription**: its items, the previous dispatches with their lots, receivers and shortage reasons, and the patient's appointments still to come.
+- **A prescription**: its items, the previous dispatches with their lots, receivers and shortage reasons, and the patient's next appointments, the nearest 20.
 - **Dispatch**: a warehouse (chosen already when only one can deliver), the lots with the ones that expire first filled in, a "Motivo" for each item delivered short, and optionally "Retira un tercero" and "Entrega a domicilio". "Revisar despacho" shows what will be sent before "Confirmar despacho". A dispatch whose answer was lost stays on screen: confirming again repeats the same event, or "Descartar este envío" drops it. It survives going back to the queue, not changing view or reloading, so check the previous dispatches before sending it anew.
 - **Ending**: "Cerrar receta", and "Rechazar receta" while nothing was delivered, each with its reason and a confirmation.
 

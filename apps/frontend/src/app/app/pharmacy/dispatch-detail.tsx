@@ -82,7 +82,7 @@ export function DispatchDetail({
   return (
     <article className="flex flex-col gap-3">
       {back}
-      <h3 className="font-medium">
+      <h3 className="font-semibold">
         Receta N.º {prescription.number} · {formatDateTime(prescription.date)} ·{' '}
         {prescriptionStateLabel(prescription.state)}
       </h3>

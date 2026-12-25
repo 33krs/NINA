@@ -359,7 +359,8 @@ try {
   // saves that chart from the same version, as another user would (the
   // odontogram below). A POST to a prescription's dispatches waits with
   // `__holdDispatch` set, and with `__refuseDispatch` set (once) is refused
-  // after a moment without reaching the API.
+  // after a moment without reaching the API. A GET of a patient's appointments
+  // is answered from `__appointmentPages` while it is set.
   await dev.call(
     'Page.addScriptToEvaluateOnNewDocument',
     {
@@ -388,6 +389,10 @@ try {
             window.__rivalOdontogram = null;
             const rivalBody = JSON.stringify({ teethStates: rival, expectedVersion: JSON.parse(String(init.body)).expectedVersion });
             return original.call(this, input, { ...init, body: rivalBody }).then(() => original.call(this, input, init));
+          }
+          if (window.__appointmentPages && method === 'GET' && url.split('?')[0].endsWith('/appointments') && url.includes('/patients/')) {
+            const asked = Number(new URL(url, window.location.origin).searchParams.get('page') || 1);
+            return Promise.resolve(new Response(JSON.stringify(window.__appointmentPages[asked - 1]), { status: 200, headers: { 'content-type': 'application/json' } }));
           }
           if (window.__busyDispatch && method === 'POST' && url.split('?')[0].endsWith('/dispatches')) {
             window.__busyDispatch = false;
@@ -1387,6 +1392,10 @@ try {
     await delay(500);
     if (await text('el despacho no se registró'))
       throw new Error('An unconfirmed dispatch was told as not recorded');
+    await seen(
+      'the unconfirmed dispatch told with its number',
+      `Receta N.º ${toDispatch.number}: hay un despacho enviado sin confirmar si quedó registrado.`,
+    );
     await click('Revisar');
     await seen(
       'the dispatch still unconfirmed',
@@ -1511,6 +1520,33 @@ try {
       );
     await until(settled(chooseFound), 'the patient found');
     await seen('the queue of one patient', 'Paciente: Patient, Synthetic');
+    // Neither the table nor a long article name may stretch a narrow screen.
+    await until(
+      settled(() => hasSelector('main table tbody button')),
+      'the rows of the patient',
+    );
+    await dev.call(
+      'Emulation.setDeviceMetricsOverride',
+      { width: 390, height: 844, deviceScaleFactor: 1, mobile: false },
+      id,
+    );
+    await evalInPage(
+      "document.querySelector('[name=filterArticle]').add(new Option('Amoxicilina 500 mg / Ácido clavulánico 125 mg comprimidos recubiertos (práctica)', 'proof'))",
+    );
+    const width = await evalInPage('document.documentElement.scrollWidth');
+    if (width > 390)
+      throw new Error(`The queue stretches a narrow page to ${width}px`);
+    await dev.call('Emulation.clearDeviceMetricsOverride', {}, id);
+    // With more appointments than one page holds, the nearest still shows.
+    await evalInPage(`(() => {
+      const appointment = (id, startTime) => ({ id, startTime, status: 'CONFIRMED' });
+      const march = Array.from({ length: 20 }, (_, index) =>
+        appointment('march-' + index, '2027-03-' + String(20 - index).padStart(2, '0') + 'T14:00:00.000Z'));
+      window.__appointmentPages = [
+        { data: march, meta: { total: 22, page: 1, pageSize: 20 } },
+        { data: [appointment('next', '2027-01-05T14:00:00.000Z'), appointment('past', '2026-01-05T14:00:00.000Z')], meta: { total: 22, page: 2, pageSize: 20 } },
+      ];
+    })()`);
     await until(
       settled(() =>
         hasSelector(`[aria-label="Despachar la receta ${toReject.number}"]`),
@@ -1519,6 +1555,12 @@ try {
     );
     await pressElement(`[aria-label="Despachar la receta ${toReject.number}"]`);
     await seen('the prescription to reject open', 'Rechazar receta');
+    await seen(
+      'the nearest appointment of many',
+      '05-01-2027',
+      'Hay más citas futuras en la ficha del paciente.',
+    );
+    await evalInPage('window.__appointmentPages = null');
     await click('Rechazar receta');
     await click('Confirmar rechazo');
     await seen('the reason asked for', 'Escribe el motivo del rechazo.');

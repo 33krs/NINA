@@ -76,16 +76,17 @@ export function DispatchView() {
     setFilters(next);
     setPage(1);
   };
-  const unresolved = Object.keys(pending).filter((id) => id !== openId);
+  const unresolved = Object.entries(pending).filter(([id]) => id !== openId);
   const untold = Object.entries(refused).filter(([id]) => id !== openId);
 
   return (
     <section className="flex flex-col gap-3">
       <h2 className="font-semibold">Despacho de medicamentos</h2>
-      {unresolved.map((id) => (
+      {unresolved.map(([id, { number }]) => (
         <div key={id} role="alert" className="flex flex-wrap gap-3">
           <p className="text-red-700">
-            Hay un despacho enviado sin confirmar si quedó registrado.
+            Receta N.º {number}: hay un despacho enviado sin confirmar si quedó
+            registrado.
           </p>
           <button
             type="button"
@@ -172,9 +173,10 @@ function QueueTable({
   prescriptions: readonly QueuedPrescription[];
   onOpen: (id: string) => void;
 }>) {
+  // Positioned, so the hidden text of a column does not escape the scroll.
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
+    <div className="relative overflow-x-auto">
+      <table className="w-full text-left text-sm [&_td]:py-1 [&_td]:pr-3 [&_th]:pr-3">
         <caption className="sr-only">Recetas de la farmacia</caption>
         <thead>
           <tr>
@@ -197,7 +199,9 @@ function QueueTable({
             return (
               <tr key={prescription.id} className="border-t">
                 <td>{prescription.number}</td>
-                <td>{formatDateTime(prescription.date)}</td>
+                <td className="whitespace-nowrap">
+                  {formatDateTime(prescription.date)}
+                </td>
                 <td>
                   {patient.lastName}, {patient.firstName}
                   {patient.status === 'PASSIVE' && ' (pasivo)'}
@@ -208,7 +212,9 @@ function QueueTable({
                     .map((item) => item.medication.name)
                     .join(', ')}
                 </td>
-                <td>{prescriptionStateLabel(prescription.state)}</td>
+                <td className="whitespace-nowrap">
+                  {prescriptionStateLabel(prescription.state)}
+                </td>
                 <td>
                   <button
                     type="button"
@@ -249,8 +255,8 @@ function Filters({
   const ignored = ignoredQueueFilters(filters);
 
   return (
-    <fieldset className="flex flex-wrap items-end gap-3">
-      <legend className="font-medium">Filtros</legend>
+    <fieldset className="flex min-w-0 flex-wrap items-end gap-3">
+      <legend className="font-semibold">Filtros</legend>
       {filters.patientId ? (
         <p className="flex items-center gap-2">
           Paciente: {patientName}
@@ -275,13 +281,13 @@ function Filters({
           className={`${field} w-32`}
         />
       </label>
-      <label className="flex flex-col gap-1">
+      <label className="flex max-w-full min-w-0 flex-col gap-1">
         Artículo
         <select
           name="filterArticle"
           value={filters.medicationId}
           onChange={(event) => set({ medicationId: event.target.value })}
-          className={field}
+          className={`${field} max-w-full`}
         >
           <option value="">Todos</option>
           {(articles.data ?? [])

@@ -1,5 +1,9 @@
 import { instantAt } from './agenda.ts';
-import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
+import {
+  ApiError,
+  SubmissionUnconfirmedError,
+  type Page,
+} from './api-client.ts';
 import { searchableDay, submissionOutcome } from './movements.ts';
 import {
   formatDay,
@@ -471,3 +475,31 @@ export const upcomingAppointments = <
         status !== 'CANCELLED' && Date.parse(startTime) > now.getTime(),
     )
     .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime));
+
+const SHOWN_APPOINTMENTS = 20;
+
+/**
+ * The nearest appointments still to come, and whether there are more. The API
+ * lists the latest first, so pages are read until one reaches the past.
+ */
+export async function readUpcoming<
+  T extends { startTime: string; status: string },
+>(readPage: (page: number) => Promise<Page<T>>, now: Date) {
+  const read: T[] = [];
+  for (let page = 1; ; page += 1) {
+    const { items, meta } = await readPage(page);
+    read.push(...items);
+    const oldest = items.at(-1);
+    if (
+      !oldest ||
+      Date.parse(oldest.startTime) <= now.getTime() ||
+      page * meta.pageSize >= meta.total
+    )
+      break;
+  }
+  const upcoming = upcomingAppointments(read, now);
+  return {
+    appointments: upcoming.slice(0, SHOWN_APPOINTMENTS),
+    more: upcoming.length > SHOWN_APPOINTMENTS,
+  };
+}

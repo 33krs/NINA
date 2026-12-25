@@ -154,5 +154,8 @@ export const queryKeys = {
     ofPatient: patientAppointments,
     forPatient: (patientId: string, params: PageParams) =>
       [...patientAppointments(patientId), params] as const,
+    /** The nearest ones still to come, read across pages. */
+    upcoming: (patientId: string) =>
+      [...patientAppointments(patientId), 'upcoming'] as const,
   },
 } as const;

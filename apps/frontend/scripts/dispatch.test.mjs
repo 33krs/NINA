@@ -22,6 +22,7 @@ import {
   prescriptionStateLabel,
   queueIdentification,
   queuePath,
+  readUpcoming,
   suggestedWarehouse,
   upcomingAppointments,
 } from '../src/lib/dispatch.ts';
@@ -437,4 +438,57 @@ test('nothing is suggested or taken of what is reserved for others', () => {
     ).error,
     'Paracetamol: se pueden entregar hasta 0 unidades.',
   );
+});
+
+const appointment = (id, startTime, status = 'CONFIRMED') => ({
+  id,
+  startTime,
+  status,
+});
+/** Serves the appointments latest first, as the API does, noting what is asked. */
+const pagesOf = (items, pageSize, asked) => async (page) => {
+  asked.push(page);
+  return {
+    items: items.slice((page - 1) * pageSize, page * pageSize),
+    meta: { total: items.length, page, pageSize },
+  };
+};
+const today = new Date('2026-12-25T12:00:00Z');
+
+test('the nearest appointments are read across pages until the past', async () => {
+  const items = [
+    appointment('far', '2027-05-01T12:00:00Z'),
+    appointment('later', '2027-04-01T12:00:00Z'),
+    appointment('next', '2027-01-02T12:00:00Z'),
+    appointment('past', '2026-01-01T12:00:00Z'),
+    appointment('older', '2025-01-01T12:00:00Z'),
+  ];
+  const asked = [];
+
+  const read = await readUpcoming(pagesOf(items, 2, asked), today);
+
+  assert.deepEqual(
+    read.appointments.map(({ id }) => id),
+    ['next', 'later', 'far'],
+  );
+  assert.equal(read.more, false);
+  assert.deepEqual(asked, [1, 2]);
+});
+
+test('only the nearest twenty appointments are shown, saying there are more', async () => {
+  const items = Array.from({ length: 41 }, (_, index) =>
+    appointment(
+      `day-${41 - index}`,
+      new Date(Date.UTC(2027, 0, 41 - index, 12)).toISOString(),
+    ),
+  );
+  const asked = [];
+
+  const read = await readUpcoming(pagesOf(items, 20, asked), today);
+
+  assert.equal(read.appointments.length, 20);
+  assert.equal(read.appointments[0].id, 'day-1');
+  assert.equal(read.appointments.at(-1).id, 'day-20');
+  assert.equal(read.more, true);
+  assert.deepEqual(asked, [1, 2, 3]);
 });

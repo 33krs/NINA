@@ -5,8 +5,8 @@ import { getApiClient } from '@/lib/api';
 import {
   SHORTAGE_REASONS,
   lotText,
+  readUpcoming,
   unitsText,
-  upcomingAppointments,
   type Dispatch,
 } from '@/lib/dispatch';
 import {
@@ -28,7 +28,7 @@ export function DispatchHistory({
 }>) {
   return (
     <section aria-label="Despachos anteriores" className="flex flex-col gap-2">
-      <h4 className="font-medium">Despachos anteriores</h4>
+      <h4 className="font-semibold">Despachos anteriores</h4>
       {dispatches.length === 0 && <p>Sin despachos anteriores.</p>}
       <ul className="flex flex-col gap-2">
         {dispatches.map((dispatch) => (
@@ -76,26 +76,21 @@ export function UpcomingAppointments({
   patientId,
 }: Readonly<{ patientId: string }>) {
   const appointments = useQuery({
-    queryKey: queryKeys.appointments.forPatient(patientId, {}),
+    queryKey: queryKeys.appointments.upcoming(patientId),
     queryFn: () =>
-      getApiClient().getPage<Appointment>(
-        patientAppointmentsPath(patientId, {}),
+      readUpcoming(
+        (page) =>
+          getApiClient().getPage<Appointment>(
+            patientAppointmentsPath(patientId, { page }),
+          ),
+        new Date(),
       ),
   });
-  const page = appointments.data;
-  const now = new Date(appointments.dataUpdatedAt);
-  const upcoming = page ? upcomingAppointments(page.items, now) : [];
-  // They come latest first: a page that ends in the future leaves some out.
-  const last = page?.items.at(-1);
-  const more =
-    !!page &&
-    !!last &&
-    page.items.length < page.meta.total &&
-    Date.parse(last.startTime) > now.getTime();
+  const read = appointments.data;
 
   return (
     <section aria-label="Citas futuras" className="flex flex-col gap-2">
-      <h4 className="font-medium">Citas futuras</h4>
+      <h4 className="font-semibold">Citas futuras</h4>
       {appointments.isError && (
         <LoadError
           message="No se pudieron cargar las citas."
@@ -103,16 +98,16 @@ export function UpcomingAppointments({
         />
       )}
       {appointments.isPending && <p>Cargando…</p>}
-      {page && upcoming.length === 0 && !more && <p>Sin citas futuras.</p>}
+      {read?.appointments.length === 0 && <p>Sin citas futuras.</p>}
       <ul>
-        {upcoming.map((appointment) => (
+        {read?.appointments.map((appointment) => (
           <li key={appointment.id}>
             {formatDateTime(appointment.startTime)} ·{' '}
             {appointmentStatusLabel(appointment.status)}
           </li>
         ))}
       </ul>
-      {more && <p>Hay más citas futuras en la ficha del paciente.</p>}
+      {read?.more && <p>Hay más citas futuras en la ficha del paciente.</p>}
     </section>
   );
 }
