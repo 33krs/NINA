@@ -43,7 +43,7 @@ export async function breaksReservations(
     (medicationId) => has(medicationId) < had(medicationId),
   );
   if (!losing.length) return false;
-  const reserved = await reservedByMedication(tx, losing);
+  const reserved = await reservedByMedication(tx, losing, now);
   return losing.some(
     (medicationId) => (reserved.get(medicationId) ?? 0) > has(medicationId),
   );

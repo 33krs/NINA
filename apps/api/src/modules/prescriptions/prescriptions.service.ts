@@ -8,10 +8,11 @@ import {
   EncounterStatus,
   MedicationKind,
   PrescriptionStatus,
+  PrescriptionType,
   Prisma,
 } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
-import { chileDayStart } from '../../common/calendar-day';
+import { chileDay, chileDayStart } from '../../common/calendar-day';
 import { paginated } from '../../common/paginated';
 import { lockActivePatient } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -22,6 +23,15 @@ import {
 import { freeStock, lockMedicationStock } from '../pharmacy/reserved-stock';
 import { dispatchesOf } from '../pharmacy/dispatch-history';
 import { dispatchOptions } from '../pharmacy/dispatch-options';
+import {
+  dayOf,
+  defaultValidUntil,
+  isExpired,
+  latestValidUntil,
+  MAX_VALIDITY_DAYS,
+  prescriptionExpired,
+  storedDay,
+} from '../pharmacy/prescription-validity';
 import type { CreatePrescriptionDto } from './create-prescription.dto';
 import type { ListPrescriptionsQueryDto } from './list-prescriptions-query.dto';
 import { inState, prescriptionState } from './prescription-state';
@@ -39,10 +49,10 @@ const withPrinciple = <T extends { activePrinciple: string | null }>(
   medication: T,
 ) => ({ ...medication, activePrinciple: medication.activePrinciple! });
 
-function refuseItems(message: string): never {
+function refuse(field: string, message: string): never {
   throw new BadRequestException({
     message: [message],
-    details: [{ field: 'items', message }],
+    details: [{ field, message }],
   });
 }
 
@@ -54,6 +64,8 @@ const PRESCRIPTION_SELECT = {
   recordedById: true,
   date: true,
   status: true,
+  type: true,
+  validUntil: true,
   cancelledAt: true,
   cancelledById: true,
   closedAt: true,
@@ -95,19 +107,25 @@ type StoredPrescription = Prisma.PrescriptionGetPayload<{
 }>;
 
 /**
- * With its state, and each item with what is still to be delivered and has no
- * stock reserved.
+ * With its state at `now`, and each item with what is still to be delivered and
+ * has no stock reserved. An expired one holds nothing.
  */
-function toPrescription<T extends StoredPrescription>({
-  items,
-  ...prescription
-}: T) {
+function toPrescription<T extends StoredPrescription>(
+  { items, ...prescription }: T,
+  now: Date,
+) {
+  const validUntil = dayOf(prescription.validUntil);
+  const state = prescriptionState(
+    prescription.status,
+    items.some((item) => item.dispensingAllocations.length > 0),
+    validUntil,
+    now,
+  );
+  const open = state === 'TO_DISPATCH' || state === 'PARTIAL';
   return {
     ...prescription,
-    state: prescriptionState(
-      prescription.status,
-      items.some((item) => item.dispensingAllocations.length > 0),
-    ),
+    validUntil,
+    state,
     items: items.map(({ dispensingAllocations, ...item }) => {
       const delivered = dispensingAllocations.reduce(
         (total, allocation) => total + allocation.quantity,
@@ -115,11 +133,11 @@ function toPrescription<T extends StoredPrescription>({
       );
       return {
         ...item,
+        reservedQuantity: state === 'EXPIRED' ? 0 : item.reservedQuantity,
         deliveredQuantity: delivered,
-        unreservedQuantity:
-          prescription.status === PrescriptionStatus.ISSUED
-            ? Math.max(0, item.quantity - delivered - item.reservedQuantity)
-            : 0,
+        unreservedQuantity: open
+          ? Math.max(0, item.quantity - delivered - item.reservedQuantity)
+          : 0,
       };
     }),
   };
@@ -135,6 +153,7 @@ export async function findPrescription(
       where: { id },
       select: PRESCRIPTION_SELECT,
     }),
+    new Date(),
   );
 }
 
@@ -196,10 +215,18 @@ export class PrescriptionsService {
 
   async prescribe(
     patientId: string,
-    { encounterId, items }: CreatePrescriptionDto,
+    { encounterId, items, ...chosen }: CreatePrescriptionDto,
     recordedById: string,
   ) {
     await this.requireSimulatedPatient(patientId);
+    const now = new Date();
+    const type = chosen.type ?? PrescriptionType.MORBIDITY;
+    const validUntil = chosen.validUntil ?? defaultValidUntil(type, now);
+    if (validUntil < chileDay(now) || validUntil > latestValidUntil(now))
+      refuse(
+        'validUntil',
+        `validUntil must be from today to ${MAX_VALIDITY_DAYS} days ahead`,
+      );
     // Medications are never deleted, and the foreign key would refuse one that
     // was; this answers an unknown id with a clear 400. An article that is a
     // supply or was deactivated is refused too. A deactivation that lands right
@@ -209,13 +236,13 @@ export class PrescriptionsService {
       select: { id: true, kind: true, isActive: true },
     });
     if (known.length !== items.length)
-      refuseItems('items has a medication that does not exist');
+      refuse('items', 'items has a medication that does not exist');
     if (
       known.some(
         ({ kind, isActive }) => !isActive || kind !== PRESCRIBABLE.kind,
       )
     )
-      refuseItems('items has a medication that cannot be prescribed');
+      refuse('items', 'items has a medication that cannot be prescribed');
 
     const stored = await this.prisma.$transaction(
       async (tx) => {
@@ -261,6 +288,8 @@ export class PrescriptionsService {
             encounterId,
             recordedById,
             status: PrescriptionStatus.ISSUED,
+            type,
+            validUntil: storedDay(validUntil),
             items: {
               create: items.map(({ medicationId, quantity }) => ({
                 medicationId,
@@ -278,7 +307,7 @@ export class PrescriptionsService {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
-    return toPrescription(stored);
+    return toPrescription(stored, new Date());
   }
 
   cancel(patientId: string, prescriptionId: string, actorId: string) {
@@ -332,8 +361,8 @@ export class PrescriptionsService {
   }
 
   /**
-   * Ends an issued prescription and frees what its items hold reserved.
-   * `change` runs with the prescription locked, and may refuse.
+   * Ends an issued prescription that has not expired and frees what its items
+   * hold reserved. `change` runs with the prescription locked, and may refuse.
    */
   private async end(
     patientId: string,
@@ -352,8 +381,12 @@ export class PrescriptionsService {
         await lockActivePatient(tx, patientId);
         // The same row lock as dispensing: one of the two goes first, and the
         // other reads what it left.
-        const [locked] = await tx.$queryRaw<{ status: PrescriptionStatus }[]>`
-          SELECT "status"::text AS "status" FROM "Prescription"
+        const [locked] = await tx.$queryRaw<
+          { status: PrescriptionStatus; validUntil: string | null }[]
+        >`
+          SELECT "status"::text AS "status",
+                 to_char("validUntil", 'YYYY-MM-DD') AS "validUntil"
+          FROM "Prescription"
           WHERE "id" = ${prescriptionId} AND "patientId" = ${patientId}
           FOR UPDATE`;
         if (!locked)
@@ -370,6 +403,9 @@ export class PrescriptionsService {
               `Only an issued prescription can be ${verb}`,
             ),
           );
+        // "Caducada" is final.
+        if (isExpired(locked.validUntil, new Date()))
+          throw prescriptionExpired();
         const data = await change(tx);
         const items = await tx.prescriptionItem.findMany({
           where: { prescriptionId },
@@ -393,7 +429,7 @@ export class PrescriptionsService {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
-    return toPrescription(stored);
+    return toPrescription(stored, new Date());
   }
 
   /** The queue of pharmacy: every simulated patient's, newest first. */
@@ -406,6 +442,8 @@ export class PrescriptionsService {
     from,
     to,
   }: ListPrescriptionsQueryDto) {
+    // One instant for the filter and for the states it answers.
+    const now = new Date();
     const where: Prisma.PrescriptionWhereInput = {
       patient: { isSimulated: true },
       patientId,
@@ -416,7 +454,7 @@ export class PrescriptionsService {
       },
       // Apart from the states, which also look at the items.
       AND: medicationId ? [{ items: { some: { medicationId } } }] : [],
-      ...(state?.length ? { OR: state.map(inState) } : {}),
+      ...(state?.length ? { OR: state.map((one) => inState(one, now)) } : {}),
     };
     const [items, total] = await this.prisma.$transaction(
       [
@@ -431,11 +469,10 @@ export class PrescriptionsService {
       ],
       { isolationLevel: 'RepeatableRead' },
     );
-    return paginated(items.map(toPrescription), {
-      total,
-      page,
-      pageSize: PRESCRIPTIONS_PAGE_SIZE,
-    });
+    return paginated(
+      items.map((item) => toPrescription(item, now)),
+      { total, page, pageSize: PRESCRIPTIONS_PAGE_SIZE },
+    );
   }
 
   /** One of the queue, with its deliveries, as of one instant. */
@@ -454,7 +491,7 @@ export class PrescriptionsService {
             ),
           );
         return {
-          ...toPrescription(stored),
+          ...toPrescription(stored, new Date()),
           dispatches: await dispatchesOf(tx, id),
         };
       },
@@ -487,7 +524,10 @@ export class PrescriptionsService {
               'Prescription does not admit new deliveries',
             ),
           );
-        return dispatchOptions(tx, toPrescription(stored).items);
+        const now = new Date();
+        if (isExpired(dayOf(stored.validUntil), now))
+          throw prescriptionExpired();
+        return dispatchOptions(tx, toPrescription(stored, now).items);
       },
       { isolationLevel: 'RepeatableRead' },
     );
@@ -509,11 +549,11 @@ export class PrescriptionsService {
       ],
       { isolationLevel: 'RepeatableRead' },
     );
-    return paginated(items.map(toPrescription), {
-      total,
-      page,
-      pageSize: PRESCRIPTIONS_PAGE_SIZE,
-    });
+    const now = new Date();
+    return paginated(
+      items.map((item) => toPrescription(item, now)),
+      { total, page, pageSize: PRESCRIPTIONS_PAGE_SIZE },
+    );
   }
 
   private async requireSimulatedPatient(patientId: string) {

@@ -95,18 +95,20 @@ export class StockService {
    * delivery in between is never seen by half.
    */
   async list() {
+    // Reservations and lots are judged at the same instant.
+    const now = new Date();
     const { articles, reserved } = await this.prisma.$transaction(
       async (tx) => {
         const articles = await tx.medication.findMany({ select: ARTICLE });
         const reserved = await reservedByMedication(
           tx,
           articles.map((article) => article.id),
+          now,
         );
         return { articles, reserved };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
-    const now = new Date();
     return articles
       .map((article) => toEntry(article, reserved.get(article.id) ?? 0, now))
       .filter(

@@ -83,6 +83,7 @@ test('the states and shortage reasons are named as in RAYEN', () => {
     ['CANCELLED', 'Anulada'],
     ['REJECTED', 'Rechazada'],
     ['CLOSED', 'Cerrada'],
+    ['EXPIRED', 'Caducada'],
   ]);
   assert.equal(prescriptionStateLabel('PARTIAL'), 'Pendiente');
   assert.equal(prescriptionStateLabel('OTHER'), 'OTHER');
@@ -351,6 +352,17 @@ test('an issued prescription closes; only one without deliveries is rejected', (
   assert.equal(canClose(issued, true), false);
   assert.equal(canReject(issued, true), false);
   assert.equal(canClose({ status: 'CLOSED', state: 'CLOSED' }, false), false);
+  const expired = { status: 'ISSUED', state: 'EXPIRED' };
+  assert.equal(canClose(expired, false), false);
+  assert.equal(canReject(expired, false), false);
+  assert.equal(
+    dispatchFailureMessage(refusal(409, 'PRESCRIPTION_EXPIRED')),
+    'La receta caducó: no admite entregas.',
+  );
+  assert.equal(
+    closureFailureMessage(refusal(409, 'PRESCRIPTION_EXPIRED'), 'close'),
+    'La receta caducó: ya no se puede cerrar ni rechazar.',
+  );
   assert.equal(
     closurePath('p', 'r', 'reject'),
     '/patients/p/prescriptions/r/reject',

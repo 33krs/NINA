@@ -11,6 +11,7 @@ import { planDispatch, type RequestedItem } from './dispatch-plan';
 import { lockPrescription, readBalances } from './dispensing-history';
 import { dispenses } from './lots';
 import { PharmacyLockService } from './pharmacy-lock.service';
+import { dayOf, isExpired, prescriptionExpired } from './prescription-validity';
 import { lockMedicationStock } from './reserved-stock';
 
 export interface DispatchRequest {
@@ -125,6 +126,10 @@ export class PharmacyDispatchService {
           prescription.items.map((item) => item.medicationId),
           [request.warehouseId],
         );
+        // With the instant the reservations were read at: an expired one is
+        // not among them.
+        if (isExpired(dayOf(prescription.validUntil), now))
+          throw prescriptionExpired();
         // Read under its lock: a change of it waits, or is seen here.
         const warehouse = warehouses.get(request.warehouseId);
         if (!warehouse)

@@ -53,6 +53,7 @@ const stored = {
 describe('PharmacyDispatchService (transaction dependency double)', () => {
   let patientStatus: string;
   let status: PrescriptionStatus;
+  let validUntil: Date | null;
   /** Runs when the batches are locked, as a wait for their lock would. */
   let onBatchLock: () => void;
   const tx = {
@@ -70,6 +71,7 @@ describe('PharmacyDispatchService (transaction dependency double)', () => {
       findUniqueOrThrow: jest.fn(async () => ({
         id: request.prescriptionId,
         status,
+        validUntil,
         items: [item],
       })),
       update: jest.fn(async () => ({})),
@@ -117,6 +119,7 @@ describe('PharmacyDispatchService (transaction dependency double)', () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-10-11T12:00:00Z'));
     patientStatus = 'ACTIVE';
     status = PrescriptionStatus.ISSUED;
+    validUntil = null;
     onBatchLock = () => undefined;
   });
   afterEach(() => jest.useRealTimers());
@@ -225,6 +228,41 @@ describe('PharmacyDispatchService (transaction dependency double)', () => {
     await expect(service.dispatch(request)).rejects.toMatchObject({
       response: { code: 'LOT_NOT_AVAILABLE' },
     });
+    nothingWritten();
+  });
+
+  // The clock of these tests is 2026-10-11 in Santiago.
+  it('refuses an expired prescription', async () => {
+    validUntil = new Date('2026-10-10T00:00:00.000Z');
+
+    await expect(service.dispatch(request)).rejects.toMatchObject({
+      response: { code: 'PRESCRIPTION_EXPIRED' },
+    });
+    nothingWritten();
+  });
+
+  it('delivers on the last day of its validity', async () => {
+    validUntil = new Date('2026-10-11T00:00:00.000Z');
+
+    await expect(service.dispatch(request)).resolves.toBeUndefined();
+    expect(tx.prescriptionDispensing.create).toHaveBeenCalled();
+  });
+
+  it('refuses one that expires while waiting for the batch locks', async () => {
+    validUntil = new Date('2026-10-11T00:00:00.000Z');
+    onBatchLock = () => jest.setSystemTime(new Date('2026-10-12T12:00:00Z'));
+
+    await expect(service.dispatch(request)).rejects.toMatchObject({
+      response: { code: 'PRESCRIPTION_EXPIRED' },
+    });
+    nothingWritten();
+  });
+
+  it('answers a repeat on an expired prescription without writes', async () => {
+    validUntil = new Date('2026-10-10T00:00:00.000Z');
+    tx.prescriptionDispensing.findUnique.mockResolvedValueOnce(stored);
+
+    await expect(service.dispatch(request)).resolves.toBeUndefined();
     nothingWritten();
   });
 });

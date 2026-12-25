@@ -124,6 +124,47 @@ suite('stock reservations against a real database', () => {
     await prisma?.$disconnect();
   });
 
+  it('frees what an expired prescription held, and delivers none of it', async () => {
+    const id = await medication([10]);
+    const first = await prescribe(id, 10);
+    const item = { id: await itemId(first.id) };
+    await prisma.prescription.update({
+      where: { id: first.id },
+      data: { validUntil: new Date('2000-01-01') },
+    });
+
+    expect(await prescribe(id, 10)).toMatchObject({ reservedQuantity: 10 });
+    await expect(dispense(item, first.id, 1)).rejects.toMatchObject({
+      response: { code: 'PRESCRIPTION_EXPIRED' },
+    });
+    await expect(
+      service.cancel(patientId, first.id, actorId),
+    ).rejects.toMatchObject({ response: { code: 'PRESCRIPTION_EXPIRED' } });
+    expect(await itemOf(first.id)).toMatchObject({
+      reservedQuantity: 0,
+      unreservedQuantity: 0,
+    });
+    const queued = async (state: 'EXPIRED' | 'TO_DISPATCH') =>
+      (await service.queue({ medicationId: id, state: [state] })).items.map(
+        (prescription) => prescription.id,
+      );
+    expect(await queued('EXPIRED')).toEqual([first.id]);
+    expect(await queued('TO_DISPATCH')).not.toContain(first.id);
+    expect(await stockOf(id)).toBe(10);
+  });
+
+  it('keeps a type and a validity together', async () => {
+    const id = await medication([1]);
+    const created = await prescribe(id, 1);
+
+    await expect(
+      prisma.prescription.update({
+        where: { id: created.id },
+        data: { validUntil: null },
+      }),
+    ).rejects.toThrow('Prescription_validity_check');
+  });
+
   it('reserves what is free and reports the rest, without moving stock', async () => {
     const id = await medication([60], [40]);
 
