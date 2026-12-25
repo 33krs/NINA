@@ -17,6 +17,7 @@ import {
   defaultValidUntil,
   prescriptionTypeLine,
   PRESCRIPTION_TYPE_GROUPS,
+  newPrescriptionValidity,
 } from '../src/lib/prescriptions.ts';
 import { queryKeys } from '../src/lib/query-keys.ts';
 
@@ -43,12 +44,18 @@ test('the prescriptions of a patient are read a page at a time and cached under 
 
 test('a complete form becomes the body of the request, with numbers', () => {
   assert.deepEqual(
-    prescriptionInput('e1', [line('m1', ' 30 '), line('m2', '1000')]),
+    prescriptionInput(
+      'e1',
+      [line('m1', ' 30 '), line('m2', '1000')],
+      undefined,
+      '2027-01-09',
+    ),
     {
       ok: true,
       input: {
         encounterId: 'e1',
         type: 'MORBIDITY',
+        validUntil: '2027-02-08',
         items: [
           { medicationId: 'm1', quantity: 30 },
           { medicationId: 'm2', quantity: 1000 },
@@ -244,7 +251,7 @@ test('a prescription says its type and until when it is valid', () => {
   assert.equal(prescriptionTypeLine({ type: null, validUntil: null }), null);
 });
 
-test('the form sends a chosen validity only within a year from today', () => {
+test('the form sends the last day it shows, within a year from today', () => {
   const send = (validUntil) =>
     prescriptionInput(
       'e1',
@@ -253,8 +260,8 @@ test('the form sends a chosen validity only within a year from today', () => {
       '2027-01-09',
     );
 
-  assert.equal(send('').input.validUntil, undefined);
-  assert.equal(send('').input.type, 'CONTROLLED');
+  assert.equal(send('2027-07-08').input.type, 'CONTROLLED');
+  assert.equal(send('2027-07-08').input.validUntil, '2027-07-08');
   assert.equal(send('2027-01-09').input.validUntil, '2027-01-09');
   assert.equal(send('2028-01-09').input.validUntil, '2028-01-09');
   for (const outside of ['2027-01-08', '2028-01-10'])
@@ -262,6 +269,28 @@ test('the form sends a chosen validity only within a year from today', () => {
       send(outside).error,
       'La vigencia va desde hoy hasta 365 días más.',
     );
+});
+
+test('a half typed last day is asked for, never replaced', () => {
+  const result = prescriptionInput(
+    'e1',
+    [line('m1', '1')],
+    { type: 'CHRONIC', validUntil: '' },
+    '2027-01-09',
+  );
+
+  assert.equal(result.error, 'Escribe completa la fecha de «Vigente hasta».');
+});
+
+test('a new form offers the last day its type gives', () => {
+  assert.deepEqual(newPrescriptionValidity('2027-01-09'), {
+    type: 'MORBIDITY',
+    validUntil: '2027-02-08',
+  });
+  assert.deepEqual(newPrescriptionValidity('2027-01-09', 'CHRONIC'), {
+    type: 'CHRONIC',
+    validUntil: '2027-07-08',
+  });
 });
 
 test('says that an expired prescription cannot be cancelled', () => {

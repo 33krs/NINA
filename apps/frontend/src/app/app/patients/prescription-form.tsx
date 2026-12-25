@@ -11,9 +11,8 @@ import {
   MAX_VALIDITY_DAYS,
   MEDICATIONS_PATH,
   PRESCRIPTION_TYPE_GROUPS,
-  defaultValidUntil,
   emptyPrescriptionLine,
-  emptyPrescriptionValidity,
+  newPrescriptionValidity,
   prescriptionInput,
   savePrescriptionFailureMessage,
   type Medication,
@@ -37,7 +36,9 @@ export function PrescriptionForm({
   const [lines, setLines] = useState<PrescriptionLine[]>(() => [
     emptyPrescriptionLine(),
   ]);
-  const [validity, setValidity] = useState(emptyPrescriptionValidity);
+  const [validity, setValidity] = useState(() =>
+    newPrescriptionValidity(chileDay(new Date())),
+  );
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const medications = useQuery({
@@ -56,7 +57,7 @@ export function PrescriptionForm({
       }),
     onSuccess: () => {
       setLines([emptyPrescriptionLine()]);
-      setValidity(emptyPrescriptionValidity());
+      setValidity(newPrescriptionValidity(chileDay(new Date())));
       setSaved(true);
     },
   });
@@ -132,10 +133,12 @@ export function PrescriptionForm({
             disabled={save.isPending}
             onChange={(event) =>
               // Another type, another validity.
-              changeValidity({
-                type: event.target.value as PrescriptionType,
-                validUntil: '',
-              })
+              changeValidity(
+                newPrescriptionValidity(
+                  today,
+                  event.target.value as PrescriptionType,
+                ),
+              )
             }
             className="rounded border px-2 py-1"
           >
@@ -157,9 +160,7 @@ export function PrescriptionForm({
             name="valid-until"
             min={today}
             max={addDays(today, MAX_VALIDITY_DAYS)}
-            value={
-              validity.validUntil || defaultValidUntil(validity.type, today)
-            }
+            value={validity.validUntil}
             disabled={save.isPending}
             onChange={(event) =>
               changeValidity({ ...validity, validUntil: event.target.value })

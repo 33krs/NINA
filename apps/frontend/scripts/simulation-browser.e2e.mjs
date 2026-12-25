@@ -1245,6 +1245,30 @@ try {
       'Medicamento 1: la cantidad es un número entero de 1 a 1000.',
     );
     await fill('quantity-0', '30');
+    // Typed by keyboard, the last day holds what was typed, leading zeros too.
+    const typeKey = async (key, code, windowsVirtualKeyCode, text) => {
+      const event = { key, code, windowsVirtualKeyCode };
+      await dev.call(
+        'Input.dispatchKeyEvent',
+        { ...event, type: text ? 'keyDown' : 'rawKeyDown', text },
+        id,
+      );
+      await dev.call('Input.dispatchKeyEvent', { ...event, type: 'keyUp' }, id);
+    };
+    await evalInPage(
+      "document.querySelector('[name=prescription-type]').focus()",
+    );
+    await typeKey('Tab', 'Tab', 9);
+    // 9 September reads the same written day first or month first.
+    for (const digit of '09092027') {
+      await typeKey(digit, `Digit${digit}`, digit.charCodeAt(0), digit);
+      await delay(100);
+    }
+    const lastDay = await evalInPage(
+      "document.querySelector('[name=valid-until]').value",
+    );
+    if (lastDay !== '2027-09-09')
+      throw new Error(`The typed last day should be kept: ${lastDay}`);
     await fill('prescription-type', 'CHRONIC');
     await click('Guardar receta');
     await seen(

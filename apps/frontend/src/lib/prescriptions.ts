@@ -105,21 +105,29 @@ export interface PrescriptionLine {
   quantity: string;
 }
 
-/** The type chosen and the day typed, empty for what the type gives. */
+/** The type chosen, and the last day as the date field holds it. */
 export interface PrescriptionValidity {
   type: PrescriptionType;
+  /**
+   * Empty while the field is half typed. Putting a default back then would
+   * overwrite what is being written.
+   */
   validUntil: string;
 }
 
-export const emptyPrescriptionValidity = (): PrescriptionValidity => ({
-  type: 'MORBIDITY',
-  validUntil: '',
+/** What the form offers for a type: its last day counted from `today`. */
+export const newPrescriptionValidity = (
+  today: string,
+  type: PrescriptionType = 'MORBIDITY',
+): PrescriptionValidity => ({
+  type,
+  validUntil: defaultValidUntil(type, today),
 });
 
 export interface PrescriptionInput {
   encounterId: string;
   type: PrescriptionType;
-  validUntil?: string;
+  validUntil: string;
   items: { medicationId: string; quantity: number }[];
 }
 
@@ -234,14 +242,13 @@ export type PrescriptionResult =
 export function prescriptionInput(
   encounterId: string,
   lines: readonly PrescriptionLine[],
-  { type, validUntil }: PrescriptionValidity = emptyPrescriptionValidity(),
+  validity?: PrescriptionValidity,
   today = chileDay(new Date()),
 ): PrescriptionResult {
   const fail = (error: string) => ({ ok: false as const, error });
-  if (
-    validUntil &&
-    (validUntil < today || validUntil > addDays(today, MAX_VALIDITY_DAYS))
-  )
+  const { type, validUntil } = validity ?? newPrescriptionValidity(today);
+  if (!validUntil) return fail('Escribe completa la fecha de «Vigente hasta».');
+  if (validUntil < today || validUntil > addDays(today, MAX_VALIDITY_DAYS))
     return fail(
       `La vigencia va desde hoy hasta ${MAX_VALIDITY_DAYS} días más.`,
     );
@@ -261,12 +268,7 @@ export function prescriptionInput(
   }
   return {
     ok: true,
-    input: {
-      encounterId,
-      type,
-      ...(validUntil ? { validUntil } : {}),
-      items,
-    },
+    input: { encounterId, type, validUntil, items },
   };
 }
 
