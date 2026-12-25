@@ -360,7 +360,8 @@ try {
   // odontogram below). A POST to a prescription's dispatches waits with
   // `__holdDispatch` set, and with `__refuseDispatch` set (once) is refused
   // after a moment without reaching the API. A GET of a patient's appointments
-  // is answered from `__appointmentPages` while it is set.
+  // is answered from `__appointmentPages` while it is set. While the session
+  // keeps `__noNextDate`, dispatch options come with no calculated next date.
   await dev.call(
     'Page.addScriptToEvaluateOnNewDocument',
     {
@@ -394,6 +395,12 @@ try {
             const asked = Number(new URL(url, window.location.origin).searchParams.get('page') || 1);
             return Promise.resolve(new Response(JSON.stringify(window.__appointmentPages[asked - 1]), { status: 200, headers: { 'content-type': 'application/json' } }));
           }
+          if (sessionStorage.getItem('__noNextDate') && method === 'GET' && url.split('?')[0].endsWith('/dispatch-options'))
+            return original.call(this, input, init).then(async (response) => {
+              const body = await response.json();
+              body.data.nextDispatch.date = null;
+              return new Response(JSON.stringify(body), { status: response.status, headers: { 'content-type': 'application/json' } });
+            });
           if (window.__busyDispatch && method === 'POST' && url.split('?')[0].endsWith('/dispatches')) {
             window.__busyDispatch = false;
             const busy = JSON.stringify({ error: { statusCode: 409, code: 'DISPENSING_IN_PROGRESS', message: 'Busy for the proof' } });
@@ -1417,10 +1424,43 @@ try {
         "document.querySelector('main article h3')?.textContent ?? ''",
       );
     const delivered = '[aria-label="Despachos anteriores"] > ul > li';
+    await evalInPage("sessionStorage.setItem('__noNextDate', '1')");
     await pressElement(`a[href$="prescription=${toDispatch.id}"]`);
     await until(
       settled(() => hasSelector('[name=warehouseId]')),
       'the dispatch form of the prescription',
+    );
+    // With no date to calculate the field starts empty, and one left half
+    // written is refused, not dropped.
+    await until(
+      settled(() => hasSelector('[name^=quantity-]')),
+      'the form with no calculated date',
+    );
+    const offeredDate = await attribute('[name=next-dispatch]', 'value');
+    if (offeredDate !== '')
+      throw new Error(`The next date should start empty: ${offeredDate}`);
+    await fill(await attribute('[name^=reason-]', 'name'), 'OUT_OF_STOCK');
+    await fill(await attribute('[name^=quantity-]', 'name'), '3');
+    await evalInPage("document.querySelector('[name=next-dispatch]').focus()");
+    for (const digit of '0501') {
+      await typeKey(digit, `Digit${digit}`, digit.charCodeAt(0), digit);
+      await delay(100);
+    }
+    await click('Revisar despacho');
+    await seen(
+      'the half written next date refused',
+      'El próximo despacho va del',
+    );
+    if (await hasSelector('[aria-label="Confirmar despacho"]'))
+      throw new Error('A half written next date was dropped');
+    await evalInPage(
+      "sessionStorage.removeItem('__noNextDate'); window.location.reload()",
+    );
+    await until(
+      settled(async () =>
+        Boolean(await attribute('[name=next-dispatch]', 'value')),
+      ),
+      'the form with the calculated date again',
     );
     await seen(
       'how it is taken, at pharmacy',

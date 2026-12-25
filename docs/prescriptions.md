@@ -13,7 +13,7 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work 
 | `GET /patients/:patientId/prescriptions?page=`                       | The prescriptions of the patient, newest first, 20 a page, each with its items.                                                                                                                                                |
 | `POST /patients/:patientId/prescriptions`                            | Creates an `ISSUED` prescription, records who wrote it and reserves stock.                                                                                                                                                     |
 | `POST /patients/:patientId/prescriptions/:prescriptionId/cancel`     | Cancels an `ISSUED` prescription and frees its reservation. Body `{}`.                                                                                                                                                         |
-| `POST /patients/:patientId/prescriptions/:prescriptionId/dispatches` | Delivers the whole prescription at once (see Dispatching) and answers it with its deliveries.                                                                                                                                  |
+| `POST /patients/:patientId/prescriptions/:prescriptionId/dispatches` | Delivers what is due of the prescription (see Dispatching) and answers it with its deliveries.                                                                                                                                 |
 
 ```json
 {
@@ -128,7 +128,7 @@ An unknown parameter or a malformed value answers 400.
 
 ## Dispatching
 
-Pharmacy delivers a prescription whole, from one warehouse, choosing the lots. It is the only way units leave for a prescription:
+Pharmacy delivers all that is due of a prescription (all that is pending, unless it is delivered by periods), from one warehouse, choosing the lots. It is the only way units leave for a prescription:
 
 ```json
 {

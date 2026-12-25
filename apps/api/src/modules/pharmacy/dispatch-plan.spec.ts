@@ -232,6 +232,25 @@ describe('planning the dispatch of a prescription', () => {
       );
     });
 
+    it('says the limit is what is due, and what is pending otherwise', () => {
+      const said = (items: DispatchItem[], asked: RequestedItem) => () =>
+        planDispatch(items, [asked], held(6));
+      const whole = [item('i1', 'a', 6)];
+
+      expect(said(periodic, take('i1', ['late', 7]))).toThrow(
+        'Requested quantity exceeds what is due',
+      );
+      expect(said(periodic, take('i1', ['late', 5]))).toThrow(
+        'An item delivered below what is due needs a reason',
+      );
+      expect(said(whole, take('i1', ['late', 7]))).toThrow(
+        'Requested quantity exceeds pending quantity',
+      );
+      expect(said(whole, take('i1', ['late', 5]))).toThrow(
+        'An item delivered below what is pending needs a reason',
+      );
+    });
+
     it.each([
       ['what is short and the delivery after', 6, 8],
       ['only as much of them as is free', 20, 6],

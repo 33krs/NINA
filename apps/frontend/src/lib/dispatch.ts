@@ -251,6 +251,18 @@ export function nothingDue({
     : 'No quedan entregas dentro de la vigencia.';
 }
 
+/** Why a next date outside the days pharmacy may choose is refused. */
+export const nextDateRefusal = ({
+  from,
+  to,
+}: {
+  from: string;
+  to: string | null;
+}) =>
+  to === null
+    ? `El próximo despacho es desde el ${formatDay(from)}.`
+    : `El próximo despacho va del ${formatDay(from)} al ${formatDay(to)}.`;
+
 export const lotsIn = (item: OptionItem, warehouseId: string) =>
   item.lots.filter((lot) => lot.warehouseId === warehouseId);
 
@@ -366,7 +378,10 @@ export function dispatchInput(
   }
   if (items.every((item) => item.lots.length === 0))
     return fail(
-      'Entrega al menos una unidad. Si no hay nada que entregar, rechaza o cierra la receta.',
+      options.nextDispatch
+        ? // Closing it would also end the deliveries to come.
+          'Entrega al menos una unidad. Si hoy no hay nada que entregar, vuelve más adelante: cerrar la receta termina las entregas que faltan.'
+        : 'Entrega al menos una unidad. Si no hay nada que entregar, rechaza o cierra la receta.',
     );
 
   const input: DispatchInput = { warehouseId, items };
@@ -398,16 +413,16 @@ export function dispatchInput(
       ).toISOString(),
     };
   }
-  // Only what was written: the calculated date is the API's to set.
-  if (draft.nextDispatchDate !== null && options.nextDispatch) {
-    const { from, to } = options.nextDispatch;
-    const date = draft.nextDispatchDate;
+  // Only what was written: the calculated date is the API's to set. Empty is
+  // how the field starts when no date can be calculated.
+  const { nextDispatch } = options;
+  const date = draft.nextDispatchDate;
+  const written =
+    date !== null && !(date === '' && nextDispatch?.date === null);
+  if (written && nextDispatch) {
+    const { from, to } = nextDispatch;
     if (!searchableDay(date) || date < from || (to !== null && date > to))
-      return fail(
-        to === null
-          ? `El próximo despacho es desde el ${formatDay(from)}.`
-          : `El próximo despacho va del ${formatDay(from)} al ${formatDay(to)}.`,
-      );
+      return fail(nextDateRefusal(nextDispatch));
     input.nextDispatchDate = date;
   }
   return { ok: true, input };

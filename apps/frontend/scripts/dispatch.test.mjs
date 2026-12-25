@@ -18,6 +18,7 @@ import {
   emptyQueueFilters,
   ignoredQueueFilters,
   lotText,
+  nextDateRefusal,
   nothingDue,
   prescriptionIdFromSearch,
   prescriptionStateLabel,
@@ -544,8 +545,15 @@ test('only what is due is asked for of an item delivered by periods', () => {
       periodic(0),
       names,
     ).error,
-    'Entrega al menos una unidad. Si no hay nada que entregar, rechaza o cierra la receta.',
+    'Entrega al menos una unidad. Si hoy no hay nada que entregar, vuelve más adelante: cerrar la receta termina las entregas que faltan.',
   );
+});
+
+test('a field left empty is accepted when no date could be calculated', () => {
+  const offered = periodic(6, { date: null });
+  const sent = dispatchInput(ready({ nextDispatchDate: '' }), offered, names);
+
+  assert.equal('nextDispatchDate' in sent.input, false);
 });
 
 test('the next date is sent only when pharmacy writes one in its range', () => {
@@ -564,6 +572,10 @@ test('the next date is sent only when pharmacy writes one in its range', () => {
   assert.equal(
     sent('2026-12-25', periodic(6, { to: null })).error,
     'El próximo despacho es desde el 26-12-2026.',
+  );
+  assert.equal(
+    nextDateRefusal({ from: '2026-12-26', to: '2027-06-23' }),
+    'El próximo despacho va del 26-12-2026 al 23-06-2027.',
   );
   // Nothing delivered by periods: there is no date to write.
   assert.equal('nextDispatchDate' in sent('2027-02-01', options).input, false);

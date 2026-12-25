@@ -1,3 +1,4 @@
+/* global HTMLFormElement, HTMLInputElement */
 'use client';
 
 import {
@@ -20,6 +21,7 @@ import {
   draftFor,
   lotText,
   lotsIn,
+  nextDateRefusal,
   suggestedWarehouse,
   typedUnits,
   unitsText,
@@ -233,8 +235,18 @@ export function DispatchForm({
     setInvalid('');
     setDraft({ ...draft, ...part });
   };
-  const review = (event: FormEvent) => {
+  const review = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // A date left half written reads empty and fires no change event.
+    const dateField = event.currentTarget.elements.namedItem('next-dispatch');
+    if (
+      offered.nextDispatch &&
+      dateField instanceof HTMLInputElement &&
+      dateField.validity.badInput
+    ) {
+      setInvalid(nextDateRefusal(offered.nextDispatch));
+      return;
+    }
     const result = dispatchInput(draft, offered, names);
     setInvalid(result.ok ? '' : result.error);
     if (!result.ok) return;

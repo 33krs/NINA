@@ -104,15 +104,19 @@ export function planDispatch(
     const lots = entry?.lots ?? [];
     const quantity = sum(lots.map((lot) => lot.quantity));
     const due = item.due ?? item.pending;
+    // By periods less than what is pending can be due, and is then the limit.
+    const byPeriods = due < item.pending;
     if (quantity > due)
       throw conflict(
         'DISPENSING_EXCEEDS_PENDING',
-        'Requested quantity exceeds pending quantity',
+        byPeriods
+          ? 'Requested quantity exceeds what is due'
+          : 'Requested quantity exceeds pending quantity',
       );
     if (quantity < due && !entry?.reason)
       throw conflict(
         'DISPENSING_REASON_REQUIRED',
-        'An item delivered below what is due needs a reason',
+        `An item delivered below what is ${byPeriods ? 'due' : 'pending'} needs a reason`,
       );
     if (quantity === due && entry?.reason)
       throw conflict(

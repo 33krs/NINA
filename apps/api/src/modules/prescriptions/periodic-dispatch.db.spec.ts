@@ -345,6 +345,30 @@ suite('periodic delivery against a real database', () => {
     expect((await read(target)).state).toBe('DISPENSED');
   });
 
+  it('releases a due delivery once when two dispatches race for it', async () => {
+    const target = await prescribed();
+    await dispatch(target, 60);
+    await moveNextDate(target, 0);
+
+    const results = await Promise.allSettled([
+      dispatch(target, 60),
+      dispatch(target, 60),
+    ]);
+
+    expect(results.map((result) => result.status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+    expect(
+      results.find((result) => result.status === 'rejected'),
+    ).toMatchObject({ reason: refusal('DISPENSING_NOT_DUE') });
+    expect(await stored(target)).toMatchObject({
+      releasedQuantity: 120,
+      reservedQuantity: 60,
+    });
+    expect((await read(target)).item.deliveredQuantity).toBe(120);
+  });
+
   it('reserves the following delivery only from free stock', async () => {
     const target = await prescribed({ stock: 100 });
 
