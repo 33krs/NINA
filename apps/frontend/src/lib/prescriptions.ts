@@ -14,7 +14,8 @@ export interface Medication {
   activePrinciple: string;
 }
 
-export type PrescriptionStatus = 'ISSUED' | 'DISPENSED' | 'CANCELLED';
+export type PrescriptionStatus =
+  'ISSUED' | 'DISPENSED' | 'CANCELLED' | 'REJECTED' | 'CLOSED';
 
 export interface Prescription {
   id: string;
@@ -157,6 +158,8 @@ const STATUS_LABELS: Record<PrescriptionStatus, string> = {
   ISSUED: 'Emitida',
   DISPENSED: 'Dispensada',
   CANCELLED: 'Anulada',
+  REJECTED: 'Rechazada',
+  CLOSED: 'Cerrada',
 };
 
 export const prescriptionStatusLabel = (status: PrescriptionStatus) =>

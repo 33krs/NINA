@@ -34,6 +34,36 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work 
 
 The limits of 10 items and 1000 units are assumptions of this simulation.
 
+## The pharmacy queue
+
+Every prescription has a `number`: correlative, given when it is written, and by date to those that already existed. It also has a `state`, which separates the issued ones by what was delivered:
+
+| `state`       | In RAYEN      | Means                                     |
+| ------------- | ------------- | ----------------------------------------- |
+| `TO_DISPATCH` | Por despachar | Issued, nothing delivered                 |
+| `PARTIAL`     | Pendiente     | Issued, with deliveries                   |
+| `DISPENSED`   | Despachada    | Everything was delivered                  |
+| `CANCELLED`   | Anulada       | Cancelled by a clinician                  |
+| `REJECTED`    | Rechazada     | Ended by pharmacy with nothing delivered  |
+| `CLOSED`      | Cerrada       | Ended by pharmacy, whatever was delivered |
+
+`GET /prescriptions` lists those of every simulated patient, newest first, 20 a page, each with its `patient`. `GET /prescriptions/:id` opens one, or answers 404 `PRESCRIPTION_NOT_FOUND`. The list takes these filters, all optional and combined:
+
+- `patientId`, `number` and `medicationId` (an article of the prescription).
+- `state`, repeated for more than one: `?state=TO_DISPATCH&state=PARTIAL`.
+- `from` and `to`: days on the Chile clock, both included, with a year from 1000 to 2999.
+
+An unknown parameter or a malformed value answers 400.
+
+## Closing and rejecting
+
+`POST /patients/:patientId/prescriptions/:prescriptionId/close` and `.../reject` end an issued prescription. Both take `{ "reason": "..." }`, free its reservation, answer the prescription and cannot be undone. `closedAt`, `closedById` and `closureReason` record who, when and why.
+
+- **Closing** works whatever was delivered. The reason has 20 to 500 characters, not counting the spaces around it; RAYEN asks for 20 letters.
+- **Rejecting** is for one with nothing delivered, with a reason of 1 to 500 characters. With deliveries it answers 409 `PRESCRIPTION_HAS_DELIVERIES`. The manual does not say this: it is an assumption.
+
+The other refusals are those of cancelling.
+
 ## In the app
 
 The sheet lists the prescriptions ("Recetas"), newest first. Editing an open encounter of a patient who is not passive shows the "Receta" form: a medication and a quantity per line, "Agregar medicamento", "Quitar" and "Guardar receta". An item with a shortage reads "(sin stock reservado: 10)". An issued prescription of a patient who is not passive has "Anular receta", which asks to confirm ("Confirmar anulación"), and each line with units pending has "Entregar": the pending quantity, editable, and "Confirmar entrega". A line with deliveries reads "(entregadas: 5)".
@@ -95,4 +125,4 @@ A clinician cancels an `ISSUED` prescription whether or not its encounter is sti
 
 ## Not modeled yet
 
-Dose, frequency and duration; a reason for cancelling; a queue of pending prescriptions in "Farmacia"; expiring a reservation. A prescription that is never dispensed or cancelled keeps its stock reserved, and so does the one of a passive patient, who cannot receive deliveries.
+Dose, frequency and duration; a reason for cancelling; the screen of the pharmacy queue; expiring a reservation. A prescription that is never dispensed or ended keeps its stock reserved, and so does the one of a passive patient, who cannot receive deliveries.

@@ -96,6 +96,8 @@ test('an item and a status are said in words', () => {
   assert.equal(prescriptionStatusLabel('ISSUED'), 'Emitida');
   assert.equal(prescriptionStatusLabel('DISPENSED'), 'Dispensada');
   assert.equal(prescriptionStatusLabel('CANCELLED'), 'Anulada');
+  assert.equal(prescriptionStatusLabel('REJECTED'), 'Rechazada');
+  assert.equal(prescriptionStatusLabel('CLOSED'), 'Cerrada');
 });
 
 test('a refused or unconfirmed save says what happened', () => {

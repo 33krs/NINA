@@ -33,6 +33,7 @@ model User {
   stockMovements         StockMovement[]
   stockAnnulments        StockMovementAnnulment[]
   cancelledPrescriptions Prescription[]           @relation("PrescriptionCanceller")
+  closedPrescriptions    Prescription[]           @relation("PrescriptionCloser")
   dispensings            PrescriptionDispensing[] @relation("PrescriptionDispenser")
   waitlistEntries        WaitlistEntry[]          @relation("WaitlistCreatedBy")
   waitingFor             WaitlistEntry[]          @relation("WaitlistProfessional")
@@ -431,6 +432,8 @@ model Batch {
 
 model Prescription {
   id           String                   @id @default(uuid())
+  /// Correlative: increasing, and a prescription that rolled back leaves a gap.
+  number       Int                      @unique @default(autoincrement())
   patientId    String
   patient      Patient                  @relation(fields: [patientId], references: [id])
   date         DateTime                 @default(now())
@@ -447,6 +450,12 @@ model Prescription {
   cancelledAt   DateTime?
   cancelledById String?   @db.Uuid
   cancelledBy   User?     @relation("PrescriptionCanceller", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  /// All three set exactly when status is REJECTED or CLOSED (database CHECK).
+  closedAt      DateTime?
+  closedById    String?   @db.Uuid
+  closedBy      User?     @relation("PrescriptionCloser", fields: [closedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  closureReason String?
 
   @@index([patientId, date])
 }
@@ -509,6 +518,10 @@ enum PrescriptionStatus {
   ISSUED
   DISPENSED
   CANCELLED
+  /// Ended by pharmacy with nothing delivered.
+  REJECTED
+  /// Ended by pharmacy whatever was delivered; the rest never will be.
+  CLOSED
 }
 
 // ==========================================

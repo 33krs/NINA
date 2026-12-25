@@ -12,12 +12,17 @@ import { PatientDispensingService } from './patient-dispensing.service';
 import {
   MedicationsController,
   PatientPrescriptionsController,
+  PrescriptionsController,
 } from './prescriptions.controller';
 import { PrescriptionsService } from './prescriptions.service';
 
 @Module({
   imports: [PrismaModule],
-  controllers: [MedicationsController, PatientPrescriptionsController],
+  controllers: [
+    MedicationsController,
+    PatientPrescriptionsController,
+    PrescriptionsController,
+  ],
   providers: [
     PrescriptionsService,
     PatientDispensingService,

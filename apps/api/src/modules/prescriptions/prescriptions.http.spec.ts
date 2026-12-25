@@ -59,6 +59,7 @@ const NOT_PRESCRIBABLE = [
 
 const stored = {
   id: 'r1',
+  number: 7,
   patientId: PATIENT,
   encounterId: ENCOUNTER,
   recordedById: ACTOR,
@@ -66,6 +67,9 @@ const stored = {
   status: 'ISSUED',
   cancelledAt: null,
   cancelledById: null,
+  closedAt: null,
+  closedById: null,
+  closureReason: null,
   items: [
     {
       id: 'i1',
@@ -81,6 +85,7 @@ const stored = {
 /** The stored prescription as the API answers it. */
 const served = {
   ...stored,
+  state: 'TO_DISPATCH',
   items: stored.items.map(({ dispensingAllocations, ...item }) => ({
     ...item,
     deliveredQuantity: dispensingAllocations.length,
@@ -149,7 +154,11 @@ describe('prescriptions over HTTP', () => {
       ]),
       count: jest.fn<(query: unknown) => Promise<number>>(async () => 1),
       update: jest.fn<(query: unknown) => Promise<unknown>>(async () => stored),
+      findFirst: jest.fn<(query: unknown) => Promise<unknown>>(
+        async () => stored,
+      ),
     },
+    prescriptionDispensingAllocation: { count: jest.fn(async () => delivered) },
     prescriptionItem: {
       groupBy: jest.fn(async () => []),
       findMany: jest.fn(async () => [{ medicationId: PARACETAMOL }]),
@@ -179,6 +188,7 @@ describe('prescriptions over HTTP', () => {
     ),
   };
   let shelf: Record<string, number> = {};
+  let delivered = 0;
   let app: INestApplication;
   let url: string;
 
@@ -223,6 +233,7 @@ describe('prescriptions over HTTP', () => {
     lock.patient = 'ACTIVE';
     lock.encounter = 'IN_PROGRESS';
     lock.prescription = 'ISSUED';
+    delivered = 0;
     shelf = { [PARACETAMOL]: 100, [IBUPROFEN]: 5 };
   });
 
@@ -529,6 +540,187 @@ describe('prescriptions over HTTP', () => {
       expect((await cancel({ id: 'nope' })).status).toBe(400);
       expect((await cancel({ role: null })).status).toBe(401);
       expect(prisma.prescription.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('closing and rejecting', () => {
+    const RECIPE = '55555555-5555-4555-8555-555555555555';
+    const LONG = 'La persona se trasladó';
+    const end = async (
+      action: string,
+      body: unknown,
+      { role = 'STUDENT', patient = PATIENT, id = RECIPE } = {} as {
+        role?: string | null;
+        patient?: string;
+        id?: string;
+      },
+    ) => {
+      const response = await fetch(
+        `${url}/patients/${patient}/prescriptions/${id}/${action}`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+          headers: {
+            'content-type': 'application/json',
+            origin: ORIGIN,
+            'x-nina-csrf-protection': '1',
+            ...(role ? { cookie: `__Host-nina-access=${token(role)}` } : {}),
+          },
+        },
+      );
+      return { status: response.status, body: (await response.json()) as Body };
+    };
+
+    it.each([
+      ['close', 'CLOSED', LONG],
+      ['reject', 'REJECTED', 'Falta la dosis'],
+    ])('%s ends it as %s with its reason', async (action, status, reason) => {
+      const result = await end(action, { reason: `  ${reason} ` });
+
+      expect(result.status).toBe(200);
+      expect(result.body.data).toEqual(served);
+      expect(prisma.prescriptionItem.updateMany).toHaveBeenCalledWith({
+        where: { prescriptionId: RECIPE },
+        data: { reservedQuantity: 0 },
+      });
+      expect(prisma.prescription.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: {
+            status,
+            closedAt: expect.any(Date),
+            closedById: ACTOR,
+            closureReason: reason,
+          },
+        }),
+      );
+    });
+
+    it.each([
+      ['close', {}],
+      ['close', { reason: 'x'.repeat(19) }],
+      ['close', { reason: `${'x'.repeat(19)}   ` }],
+      ['close', { reason: 'x'.repeat(501) }],
+      ['reject', {}],
+      ['reject', { reason: '   ' }],
+      ['reject', { reason: 5 }],
+      ['reject', { reason: 'x'.repeat(501) }],
+      ['reject', { reason: 'x', extra: 1 }],
+    ])('%s refuses the body %j', async (action, body) => {
+      expect((await end(action, body)).status).toBe(400);
+      expect(prisma.prescription.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects nothing that was delivered in part, but closes it', async () => {
+      delivered = 1;
+
+      const refused = await end('reject', { reason: 'Falta la dosis' });
+      expect(refused.status).toBe(409);
+      expect(refused.body.error?.code).toBe('PRESCRIPTION_HAS_DELIVERIES');
+      expect(prisma.prescription.update).not.toHaveBeenCalled();
+      expect((await end('close', { reason: LONG })).status).toBe(200);
+    });
+
+    it.each(['close', 'reject'])(
+      '%s refuses what cannot end',
+      async (action) => {
+        const body = { reason: LONG };
+        for (const status of ['DISPENSED', 'CANCELLED', 'CLOSED', 'REJECTED']) {
+          lock.prescription = status;
+          expect((await end(action, body)).body.error?.code).toBe(
+            'PRESCRIPTION_NOT_ISSUED',
+          );
+        }
+        lock.prescription = undefined;
+        expect((await end(action, body)).status).toBe(404);
+        expect((await end(action, body, { patient: MISSING })).status).toBe(
+          404,
+        );
+        expect((await end(action, body, { id: 'nope' })).status).toBe(400);
+        expect((await end(action, body, { role: null })).status).toBe(401);
+        lock.patient = 'PASSIVE';
+        expect((await end(action, body)).body.error?.code).toBe(
+          'PATIENT_PASSIVE',
+        );
+        expect(prisma.prescription.update).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe('GET /prescriptions', () => {
+    const whereOf = () =>
+      (prisma.prescription.findMany.mock.calls[0][0] as { where: unknown })
+        .where;
+
+    it('lists only simulated patients, newest first', async () => {
+      const result = await get('/prescriptions?page=2');
+
+      expect(result.status).toBe(200);
+      expect(result.body).toEqual({
+        data: [served],
+        meta: { total: 1, page: 2, pageSize: 20 },
+      });
+      expect(prisma.prescription.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orderBy: [{ date: 'desc' }, { number: 'desc' }],
+          skip: 20,
+          take: 20,
+        }),
+      );
+      expect(whereOf()).toMatchObject({ patient: { isSimulated: true } });
+    });
+
+    it('filters by patient, number, article and Chile days', async () => {
+      await get(
+        `/prescriptions?patientId=${PATIENT}&number=7&medicationId=${PARACETAMOL}&from=2026-12-01&to=2026-12-02`,
+      );
+
+      expect(whereOf()).toMatchObject({
+        patientId: PATIENT,
+        number: 7,
+        AND: [{ items: { some: { medicationId: PARACETAMOL } } }],
+        date: {
+          gte: new Date('2026-12-01T03:00:00Z'),
+          lt: new Date('2026-12-03T03:00:00Z'),
+        },
+      });
+    });
+
+    it.each([
+      'state=NOPE',
+      'state=ISSUED',
+      'state=CLOSED&state=CLOSED',
+      'number=0',
+      'number=1e2',
+      'number=2147483648',
+      'patientId=x',
+      'medicationId=x',
+      'from=2026-02-30',
+      'to=0020-01-01',
+      'other=1',
+    ])('refuses %s', async (query) => {
+      expect((await get(`/prescriptions?${query}`)).status).toBe(400);
+      expect(prisma.prescription.findMany).not.toHaveBeenCalled();
+    });
+
+    it('opens one, and only of a simulated patient', async () => {
+      expect((await get(`/prescriptions/${ENCOUNTER}`)).body.data).toEqual(
+        served,
+      );
+      expect(prisma.prescription.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: ENCOUNTER, patient: { isSimulated: true } },
+        }),
+      );
+      prisma.prescription.findFirst.mockResolvedValueOnce(null);
+      const missing = await get(`/prescriptions/${MISSING}`);
+      expect(missing.status).toBe(404);
+      expect(missing.body.error?.code).toBe('PRESCRIPTION_NOT_FOUND');
+      expect((await get('/prescriptions/nope')).status).toBe(400);
+    });
+
+    it('asks for a session', async () => {
+      expect((await get('/prescriptions', null)).status).toBe(401);
+      expect((await get(`/prescriptions/${ENCOUNTER}`, null)).status).toBe(401);
     });
   });
 
