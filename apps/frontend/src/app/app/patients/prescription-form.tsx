@@ -14,7 +14,10 @@ import {
   MAX_VALIDITY_DAYS,
   MEDICATIONS_PATH,
   PRESCRIPTION_TYPE_GROUPS,
+  deliveryLine,
   emptyPrescriptionLine,
+  isSplitType,
+  lineDelivery,
   lineTotal,
   newPrescriptionValidity,
   prescriptionInput,
@@ -204,6 +207,7 @@ export function PrescriptionForm({
           <PosologyFields
             line={line}
             index={index}
+            split={isSplitType(validity.type)}
             disabled={save.isPending}
             onChange={(part) => changeLine(index, part)}
           />
@@ -259,17 +263,21 @@ export function PrescriptionForm({
 function PosologyFields({
   line,
   index,
+  split,
   disabled,
   onChange,
 }: Readonly<{
   line: PrescriptionLine;
   index: number;
+  /** Delivered by periods, by its type. */
+  split: boolean;
   disabled: boolean;
   onChange: (part: Partial<PrescriptionLine>) => void;
 }>) {
   // "Vez" counts applications, so there is nothing to repeat.
   const times = line.durationUnit === 'TIMES';
   const total = lineTotal(line);
+  const delivery = split ? deliveryLine(lineDelivery(line)) : null;
   return (
     <>
       <label className="flex flex-col gap-1">
@@ -372,6 +380,7 @@ function PosologyFields({
       ) : (
         <p>Total recetado: {total ?? '—'}</p>
       )}
+      {delivery && <p>{delivery}</p>}
     </>
   );
 }

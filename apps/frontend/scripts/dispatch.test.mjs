@@ -18,6 +18,7 @@ import {
   emptyQueueFilters,
   ignoredQueueFilters,
   lotText,
+  nothingDue,
   prescriptionIdFromSearch,
   prescriptionStateLabel,
   queueIdentification,
@@ -44,6 +45,7 @@ const options = {
     {
       itemId: 'i1',
       pendingQuantity: 6,
+      dueQuantity: 6,
       deliverableByWarehouse: [
         { warehouseId: 'w1', quantity: 6 },
         { warehouseId: 'w2', quantity: 2 },
@@ -53,16 +55,19 @@ const options = {
     {
       itemId: 'i2',
       pendingQuantity: 3,
+      dueQuantity: 3,
       deliverableByWarehouse: [],
       lots: [],
     },
     {
       itemId: 'i3',
       pendingQuantity: 0,
+      dueQuantity: 0,
       deliverableByWarehouse: [{ warehouseId: 'w1', quantity: 0 }],
       lots: [lot('b4', 'w1', 9)],
     },
   ],
+  nextDispatch: null,
 };
 const names = { i1: 'Paracetamol', i2: 'Ibuprofeno', i3: 'Otro' };
 /** The suggestion of the first warehouse, with the shortage of i2 explained. */
@@ -503,4 +508,86 @@ test('only the nearest twenty appointments are shown, saying there are more', as
   assert.equal(read.appointments.at(-1).id, 'day-20');
   assert.equal(read.more, true);
   assert.deepEqual(asked, [1, 2, 3]);
+});
+
+/** The first item as delivered by periods: 6 of its 60 pending are due. */
+const periodic = (due = 6, choice = {}) => ({
+  ...options,
+  items: [
+    { ...options.items[0], pendingQuantity: 60, dueQuantity: due },
+    options.items[1],
+  ],
+  nextDispatch: {
+    date: '2027-01-24',
+    from: '2026-12-26',
+    to: '2027-06-23',
+    ...choice,
+  },
+});
+
+test('only what is due is asked for of an item delivered by periods', () => {
+  const offered = periodic();
+  const whole = dispatchInput(ready(), offered, names);
+
+  assert.equal('reason' in whole.input.items[0], false);
+  assert.equal(
+    dispatchInput(ready({ quantities: { b1: '4' } }), offered, names).error,
+    'Paracetamol: elige el motivo de la entrega incompleta.',
+  );
+  // With nothing due it is left out, whatever is pending.
+  assert.deepEqual(
+    dispatchInput(
+      ready({
+        quantities: {},
+        reasons: { i2: 'OUT_OF_STOCK' },
+      }),
+      periodic(0),
+      names,
+    ).error,
+    'Entrega al menos una unidad. Si no hay nada que entregar, rechaza o cierra la receta.',
+  );
+});
+
+test('the next date is sent only when pharmacy writes one in its range', () => {
+  const sent = (date, offered = periodic()) =>
+    dispatchInput(ready({ nextDispatchDate: date }), offered, names);
+
+  assert.equal(emptyDispatchDraft().nextDispatchDate, null);
+  assert.equal('nextDispatchDate' in sent(null).input, false);
+  assert.equal(sent('2027-02-01').input.nextDispatchDate, '2027-02-01');
+  for (const date of ['', '2026-12-25', '2027-06-24', '0002-02-01'])
+    assert.equal(
+      sent(date).error,
+      'El próximo despacho va del 26-12-2026 al 23-06-2027.',
+      date,
+    );
+  assert.equal(
+    sent('2026-12-25', periodic(6, { to: null })).error,
+    'El próximo despacho es desde el 26-12-2026.',
+  );
+  // Nothing delivered by periods: there is no date to write.
+  assert.equal('nextDispatchDate' in sent('2027-02-01', options).input, false);
+});
+
+test('a dispatch refused for coming early says so', () => {
+  assert.equal(
+    dispatchFailureMessage(refusal(409, 'DISPENSING_NOT_DUE')),
+    'Aún no corresponde entregar: espera la fecha del próximo despacho.',
+  );
+  assert.equal(
+    dispatchFailureMessage(refusal(409, 'DISPENSING_EXCEEDS_PENDING')),
+    'La cantidad supera lo que corresponde entregar.',
+  );
+});
+
+test('with nothing due the prescription says until when', () => {
+  const state = (due, nextDispatchDate = '2027-01-24') =>
+    nothingDue({
+      items: [{ dueQuantity: 0 }, { dueQuantity: due }],
+      nextDispatchDate,
+    });
+
+  assert.equal(state(1), null);
+  assert.equal(state(0), 'Nada que entregar hasta el 24-01-2027.');
+  assert.equal(state(0, null), 'No quedan entregas dentro de la vigencia.');
 });

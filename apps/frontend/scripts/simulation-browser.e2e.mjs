@@ -1292,7 +1292,8 @@ try {
     await unitsAfter('durationUnit-0', 'DAY', null);
     await unitsAfter('durationUnit-0', 'TIMES', '20');
     await unitsAfter('durationUnit-0', 'DAY', null);
-    await fill('duration-0', '30');
+    // For 60 days, so a chronic one is delivered in two periods of 30 units.
+    await fill('duration-0', '60');
     // Typed by keyboard, the last day holds what was typed, leading zeros too.
     const typeKey = async (key, code, windowsVirtualKeyCode, text) => {
       const event = { key, code, windowsVirtualKeyCode };
@@ -1318,14 +1319,20 @@ try {
     if (lastDay !== '2027-09-09')
       throw new Error(`The typed last day should be kept: ${lastDay}`);
     await fill('prescription-type', 'CHRONIC');
+    await seen(
+      'what each delivery of a split prescription takes',
+      'Total recetado: 60',
+      'Se entregan 30 unidades cada 30 días',
+    );
     await click('Guardar receta');
     await seen(
       'the prescription saved and listed',
       'Receta guardada.',
       'Emitida',
       'Crónico · vigente hasta',
-      'Paracetamol 500 mg (práctica): 30 unidades (sin stock reservado: 10)',
-      '0,5 cada 12 horas por 30 días · Indicaciones: Con las comidas',
+      'Paracetamol 500 mg (práctica): 60 unidades (sin stock reservado: 10)',
+      '0,5 cada 12 horas por 60 días · Indicaciones: Con las comidas',
+      'Se entregan 30 unidades cada 30 días',
     );
     // Pharmacy will reject a second prescription: written while the encounter
     // is open, with every unit in stock already held by the first one.
@@ -1345,7 +1352,7 @@ try {
     );
     const prescribed = (quantity) =>
       written.data.find((item) => item.items[0].quantity === quantity);
-    const toDispatch = prescribed(30);
+    const toDispatch = prescribed(60);
     const toReject = prescribed(1);
     // The encounter is completed elsewhere (another tab) while the form is open.
     const completedElsewhere = await evalInPage(`(async () => {
@@ -1417,7 +1424,8 @@ try {
     );
     await seen(
       'how it is taken, at pharmacy',
-      '0,5 cada 12 horas por 30 días · Indicaciones: Con las comidas',
+      '0,5 cada 12 horas por 60 días · Indicaciones: Con las comidas',
+      'Se entregan 30 unidades cada 30 días',
     );
     await until(
       settled(() => hasSelector('[name^=quantity-]')),
@@ -1435,6 +1443,14 @@ try {
     );
     await fill(lotField, '3');
     await fill(await reasonField(), 'OUT_OF_STOCK');
+    // The calculated next date is offered, and pharmacy writes another one.
+    if (!(await attribute('[name=next-dispatch]', 'value')))
+      throw new Error('No next date was offered');
+    const nextDate = new Date(Date.now() + 45 * 864e5)
+      .toISOString()
+      .slice(0, 10);
+    const nextLine = `Próximo despacho: ${nextDate.split('-').reverse().join('-')}`;
+    await fill('next-dispatch', nextDate);
     await pressElement('[name=thirdParty]');
     await fill('recipientRut', '11.111.111-1');
     await fill('recipientName', 'Persona Sintética');
@@ -1445,6 +1461,7 @@ try {
     await click('Revisar despacho');
     await seen(
       'the dispatch reviewed before it is sent',
+      nextLine,
       'Paracetamol 500 mg (práctica): 3 unidades · Lote E2E-LOT · vence 01-01-2099',
       'Paracetamol 500 mg (práctica): entrega incompleta · Sin Stock',
       'Retira: Persona Sintética',
@@ -1486,6 +1503,7 @@ try {
     await seen(
       'the dispatch confirmed',
       'Despacho registrado.',
+      nextLine,
       'Retiró: Persona Sintética',
       'Entrega a domicilio: Encargado Sintético · 26-12-2026 10:00',
       'Sin citas futuras.',
@@ -1576,8 +1594,10 @@ try {
       ),
       'the prescription read again',
     );
+    // What was left short is delivered before that date, which stays.
     await seen(
       'both deliveries with their reasons',
+      nextLine,
       'Paracetamol 500 mg (práctica): 2 unidades · Lote E2E-LOT · vence 01-01-2099',
       'Paciente aún posee tratamiento',
     );
@@ -1659,7 +1679,9 @@ try {
       'Rechazada',
       'Motivo: Receta sintética ilegible',
       '1 por 20 veces',
-      'Paracetamol 500 mg (práctica): 30 unidades (entregadas: 5, sin stock reservado: 10)',
+      nextLine,
+      // 25 owed and the 30 to come, of which 15 are held.
+      'Paracetamol 500 mg (práctica): 60 unidades (entregadas: 5, sin stock reservado: 40)',
     );
     const stretched = await atWidth(
       375,
@@ -1672,7 +1694,7 @@ try {
     await seen(
       'the prescription cancelled',
       'Anulada',
-      'Paracetamol 500 mg (práctica): 30 unidades',
+      'Paracetamol 500 mg (práctica): 60 unidades',
     );
 
     // The health controls of this patient (born in 2000, so offered the adult

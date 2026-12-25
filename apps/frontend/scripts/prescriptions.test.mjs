@@ -21,6 +21,10 @@ import {
   posologyLine,
   posologyTotal,
   lineTotal,
+  deliveryUnits,
+  deliveryLine,
+  isSplitType,
+  nextDispatchLine,
 } from '../src/lib/prescriptions.ts';
 import { queryKeys } from '../src/lib/query-keys.ts';
 
@@ -466,4 +470,39 @@ test('a cleared or wrong number of units is asked for, never replaced', () => {
       'Medicamento 1: «Unidades a entregar» es un número entero de 1 a 1000.',
       units,
     );
+});
+
+test('a split prescription says what each delivery takes, as the API does', () => {
+  const twice = {
+    dose: 1,
+    every: 12,
+    everyUnit: 'HOUR',
+    duration: 6,
+    durationUnit: 'MONTH',
+  };
+
+  assert.deepEqual(['MORBIDITY', 'MATERNAL', 'DENTAL'].map(isSplitType), [
+    false,
+    false,
+    false,
+  ]);
+  assert.deepEqual(
+    ['CHRONIC', 'CONTROLLED', 'RESPONSIBLE_PARENTHOOD'].map(isSplitType),
+    [true, true, true],
+  );
+  assert.equal(deliveryUnits(twice, 360), 60);
+  assert.equal(deliveryUnits({ ...twice, dose: 0.25 }, 90), 15);
+  assert.equal(deliveryUnits(twice, 60), null);
+  assert.equal(
+    deliveryUnits({ dose: 1, duration: 90, durationUnit: 'TIMES' }, 90),
+    null,
+  );
+  assert.equal(deliveryLine(60), 'Se entregan 60 unidades cada 30 días');
+  assert.equal(deliveryLine(1), 'Se entrega 1 unidad cada 30 días');
+  assert.equal(deliveryLine(null), null);
+  assert.equal(
+    nextDispatchLine({ nextDispatchDate: '2027-01-24' }),
+    'Próximo despacho: 24-01-2027',
+  );
+  assert.equal(nextDispatchLine({ nextDispatchDate: null }), null);
 });

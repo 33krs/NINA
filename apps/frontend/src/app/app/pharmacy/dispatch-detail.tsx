@@ -5,6 +5,7 @@ import { useState, type RefObject } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
   canClose,
+  nothingDue,
   prescriptionPath,
   prescriptionStateLabel,
   queueIdentification,
@@ -13,7 +14,9 @@ import {
 import { formatDateTime, patientSheetHref } from '@/lib/patient-record';
 import { PASSIVE_REFUSAL_MESSAGE, canRecordFor } from '@/lib/patient-status';
 import {
+  deliveryLine,
   isOpenPrescription,
+  nextDispatchLine,
   posologyLine,
   prescriptionTypeLine,
 } from '@/lib/prescriptions';
@@ -81,6 +84,8 @@ export function DispatchDetail({
   const passive = !canRecordFor(patient);
   const open = canClose(prescription, passive);
   const typeLine = prescriptionTypeLine(prescription);
+  const nextLine = nextDispatchLine(prescription);
+  const waiting = nothingDue(prescription);
   const names = Object.fromEntries(
     items.map((item) => [item.id, item.medication.name]),
   );
@@ -100,6 +105,7 @@ export function DispatchDetail({
         </a>
       </p>
       {typeLine && <p>{typeLine}</p>}
+      {nextLine && <p>{nextLine}</p>}
       {passive && (
         <p role="alert" className="text-red-700">
           {PASSIVE_REFUSAL_MESSAGE}
@@ -128,6 +134,9 @@ export function DispatchDetail({
                     {posologyLine(item)}
                   </p>
                 )}
+                {deliveryLine(item.deliveryQuantity) && (
+                  <p>{deliveryLine(item.deliveryQuantity)}</p>
+                )}
               </td>
               <td>{item.quantity}</td>
               <td>{item.deliveredQuantity}</td>
@@ -147,7 +156,8 @@ export function DispatchDetail({
           onRetry={() => void detail.refetch()}
         />
       )}
-      {(open || pending) && (
+      {open && !pending && waiting && <p>{waiting}</p>}
+      {((open && !waiting) || pending) && (
         <DispatchForm
           prescription={prescription}
           names={names}

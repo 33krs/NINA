@@ -30,7 +30,7 @@ import {
   type PrescriptionDetail,
   type ShortageReason,
 } from '@/lib/dispatch';
-import { formatDateTime } from '@/lib/patient-record';
+import { formatDateTime, formatDay } from '@/lib/patient-record';
 import { forgetSubmissionEvent, submissionEventId } from '@/lib/pharmacy';
 import type { Prescription } from '@/lib/prescriptions';
 import { queryKeys } from '@/lib/query-keys';
@@ -44,6 +44,8 @@ export interface ReviewedDispatch {
   number: number;
   warehouse: string;
   lines: string[];
+  /** The next date it sets, if it delivers by periods. */
+  nextDate: string | null;
 }
 
 const field = 'rounded border px-2 py-1';
@@ -163,6 +165,7 @@ export function DispatchForm({
             {formatDateTime(homeDelivery.at)}
           </p>
         )}
+        {shown.nextDate && <p>Próximo despacho: {formatDay(shown.nextDate)}</p>}
         <p>Un despacho no se puede deshacer.</p>
         {unconfirmed && (
           <p role="alert" className="text-red-700">
@@ -225,7 +228,7 @@ export function DispatchForm({
   const offered = options.data;
   // Until something is typed, what is shown is the suggestion for what there is.
   const draft = edited ?? draftFor(offered, suggestedWarehouse(offered));
-  const pendingItems = offered.items.filter((item) => item.pendingQuantity > 0);
+  const dueItems = offered.items.filter((item) => item.dueQuantity > 0);
   const change = (part: Partial<DispatchDraft>) => {
     setInvalid('');
     setDraft({ ...draft, ...part });
@@ -244,6 +247,7 @@ export function DispatchForm({
         offered.warehouses.find(({ id }) => id === input.warehouseId)?.name ??
         '',
       lines: reviewedLines(input, offered, names),
+      nextDate: input.nextDispatchDate ?? offered.nextDispatch?.date ?? null,
     });
   };
 
@@ -277,7 +281,7 @@ export function DispatchForm({
         </select>
       </label>
       {draft.warehouseId &&
-        pendingItems.map((item) => (
+        dueItems.map((item) => (
           <ItemFields
             key={item.itemId}
             item={item}
@@ -286,6 +290,22 @@ export function DispatchForm({
             onChange={change}
           />
         ))}
+      {offered.nextDispatch && (
+        <label className="flex flex-col gap-1">
+          Próximo despacho
+          <input
+            type="date"
+            name="next-dispatch"
+            min={offered.nextDispatch.from}
+            max={offered.nextDispatch.to ?? undefined}
+            value={draft.nextDispatchDate ?? offered.nextDispatch.date ?? ''}
+            onChange={(event) =>
+              change({ nextDispatchDate: event.target.value })
+            }
+            className={`${field} self-start`}
+          />
+        </label>
+      )}
       <ReceiverFields draft={draft} onChange={change} />
       {invalid && (
         <p role="alert" className="text-red-700">
@@ -340,7 +360,10 @@ function ItemFields({
   return (
     <fieldset className="flex min-w-0 flex-col gap-2 rounded border p-3">
       <legend className="px-1 font-semibold">
-        {name} · pendiente: {unitsText(item.pendingQuantity)}
+        {name} ·{' '}
+        {item.dueQuantity < item.pendingQuantity &&
+          `por entregar: ${unitsText(item.dueQuantity)} · `}
+        pendiente: {unitsText(item.pendingQuantity)}
       </legend>
       <p>
         Esta bodega puede entregar hasta{' '}
@@ -366,7 +389,7 @@ function ItemFields({
           />
         </label>
       ))}
-      {typedUnits(draft, item) < item.pendingQuantity && (
+      {typedUnits(draft, item) < item.dueQuantity && (
         <label className="flex flex-col gap-1">
           Motivo de la entrega incompleta de {name}
           <select

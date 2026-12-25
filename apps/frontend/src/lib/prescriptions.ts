@@ -122,6 +122,42 @@ const groupOf = (type: PrescriptionType) =>
     types.some(([key]) => key === type),
   )!;
 
+/** A split ("Parcializada") type is delivered by periods, the others at once. */
+export const isSplitType = (type: PrescriptionType) =>
+  groupOf(type).group === 'Parcializada';
+
+/** What one delivery of a split prescription covers. */
+export const DELIVERY_DAYS = 30;
+
+/**
+ * The units one delivery takes, computed as the API does; null when the item is
+ * delivered whole: it has no length of time, or it fits in one delivery.
+ */
+export function deliveryUnits(
+  posology: PosologyInput,
+  total: number,
+): number | null {
+  if (posology.durationUnit === 'TIMES') return null;
+  const units = posologyTotal({
+    ...posology,
+    duration: DELIVERY_DAYS,
+    durationUnit: 'DAY',
+  });
+  return units < total ? units : null;
+}
+
+export const deliveryLine = (units: number | null): string | null =>
+  units === null
+    ? null
+    : `${units === 1 ? 'Se entrega 1 unidad' : `Se entregan ${units} unidades`} cada ${DELIVERY_DAYS} días`;
+
+export const nextDispatchLine = ({
+  nextDispatchDate,
+}: {
+  nextDispatchDate: string | null;
+}): string | null =>
+  nextDispatchDate ? `Próximo despacho: ${formatDay(nextDispatchDate)}` : null;
+
 /** The last day a prescription written `today` is valid, unless chosen. */
 export const defaultValidUntil = (type: PrescriptionType, today: string) =>
   addDays(today, groupOf(type).validityDays);
@@ -155,6 +191,8 @@ export interface Prescription {
   type: PrescriptionType | null;
   /** The last day, YYYY-MM-DD, it can be dispensed. */
   validUntil: string | null;
+  /** When a delivery is still to come, the day it can be made. */
+  nextDispatchDate: string | null;
   /** Why pharmacy closed or rejected it. */
   closureReason: string | null;
   patientId: string;
@@ -172,6 +210,10 @@ export interface Prescription {
     deliveredQuantity: number;
     /** Still to be delivered and without stock reserved. */
     unreservedQuantity: number;
+    /** What a delivery takes; null on one delivered whole. */
+    deliveryQuantity: number | null;
+    /** What can be delivered today. */
+    dueQuantity: number;
     medication: { code: string; name: string };
   }[];
 }
@@ -338,6 +380,14 @@ function linePosology({
 export function lineTotal(line: PrescriptionLine): number | null {
   const posology = linePosology(line);
   return typeof posology === 'string' ? null : posologyTotal(posology);
+}
+
+/** What each delivery of a line takes, once it says enough. */
+export function lineDelivery(line: PrescriptionLine): number | null {
+  const posology = linePosology(line);
+  return typeof posology === 'string'
+    ? null
+    : deliveryUnits(posology, posologyTotal(posology));
 }
 
 const STATUS_LABELS: Record<PrescriptionStatus, string> = {
