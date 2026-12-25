@@ -1921,8 +1921,8 @@ datasource binding, exact resource labels/image/loopback mapping and sole networ
 membership before constructing real temporary Prisma clients. Direct and
 transitive service imports bind only to that isolated generated client.
 
-The baseline calls the actual compiled dispatch service for three partial
-deliveries, checks partial/full status across two items, exact stock/history and
+The baseline calls the actual compiled dispatch service for three deliveries,
+the last of which completes the prescription, checks partial/full status across two items, exact stock/history and
 the shortage reasons, and rejects an expired lot without mutation. It additionally proves exact replay after
 terminal completion and rejects changed quantity/item/prescription keys, comparing
 deterministic full-row snapshots of patients, medications, batches, prescriptions,
