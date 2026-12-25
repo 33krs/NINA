@@ -17,7 +17,7 @@ export interface MedicationStock {
 export async function reservedByMedication(
   tx: Pick<Prisma.TransactionClient, 'prescriptionItem'>,
   medicationIds: readonly string[],
-  now = new Date(),
+  now: Date,
 ): Promise<Map<string, number>> {
   const held = await tx.prescriptionItem.groupBy({
     by: ['medicationId'],

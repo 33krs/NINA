@@ -183,4 +183,4 @@ A clinician cancels an `ISSUED`, unexpired prescription whether or not its encou
 
 ## Not modeled yet
 
-Dose, frequency and duration; a reason for cancelling; a validity that can be extended. A prescription without a type that is never dispensed or ended keeps its stock reserved. The one of a passive patient, who cannot receive deliveries, keeps it until it expires.
+Dose, frequency and duration; a reason for cancelling; a validity that can be extended. A prescription without a type that is never dispensed or ended keeps its stock reserved. So does a typed one of a passive patient, who cannot receive deliveries, until it expires.

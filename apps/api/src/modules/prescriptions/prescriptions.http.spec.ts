@@ -784,7 +784,11 @@ describe('prescriptions over HTTP', () => {
             NOT: { items: delivered },
             OR: [{ validUntil: null }, { validUntil: { gte: dayAhead(0) } }],
           },
-          { status: 'ISSUED', items: delivered },
+          {
+            status: 'ISSUED',
+            items: delivered,
+            OR: [{ validUntil: null }, { validUntil: { gte: dayAhead(0) } }],
+          },
           { status: 'ISSUED', validUntil: { lt: dayAhead(0) } },
           { status: 'CLOSED' },
         ],
