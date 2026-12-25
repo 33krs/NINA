@@ -15,22 +15,35 @@ export type PosologyUnit = 'MINUTE' | 'HOUR' | 'DAY' | 'WEEK' | 'MONTH';
 /** "Por" also takes RAYEN's "Vez": how many applications, with no "cada". */
 export type DurationUnit = PosologyUnit | 'TIMES';
 
-/** Singular, plural, the option of the list and the length in minutes. */
-const UNITS: Record<PosologyUnit, [string, string, string, number]> = {
-  MINUTE: ['minuto', 'minutos', 'minuto(s)', 1],
-  HOUR: ['hora', 'horas', 'hora(s)', 60],
-  DAY: ['día', 'días', 'día(s)', 24 * 60],
-  WEEK: ['semana', 'semanas', 'semana(s)', 7 * 24 * 60],
-  MONTH: ['mes', 'meses', 'mes(es)', 30 * 24 * 60],
+/** How a unit is said, and offered in the list. */
+interface UnitWords {
+  one: string;
+  many: string;
+  option: string;
+}
+
+const unit = (
+  one: string,
+  many: string,
+  option: string,
+  minutes: number,
+): UnitWords & { minutes: number } => ({ one, many, option, minutes });
+
+const UNITS: Record<PosologyUnit, ReturnType<typeof unit>> = {
+  MINUTE: unit('minuto', 'minutos', 'minuto(s)', 1),
+  HOUR: unit('hora', 'horas', 'hora(s)', 60),
+  DAY: unit('día', 'días', 'día(s)', 24 * 60),
+  WEEK: unit('semana', 'semanas', 'semana(s)', 7 * 24 * 60),
+  MONTH: unit('mes', 'meses', 'mes(es)', 30 * 24 * 60),
 };
-const TIMES = ['vez', 'veces', 'vez/veces'] as const;
+const TIMES: UnitWords = { one: 'vez', many: 'veces', option: 'vez/veces' };
 
 export const EVERY_UNITS = (Object.keys(UNITS) as PosologyUnit[]).map(
-  (unit) => [unit, UNITS[unit][2]] as const,
+  (key) => [key, UNITS[key].option] as const,
 );
 export const DURATION_UNITS: readonly (readonly [DurationUnit, string])[] = [
   ...EVERY_UNITS,
-  ['TIMES', TIMES[2]],
+  ['TIMES', TIMES.option],
 ];
 
 /** As the API takes it: "vez" goes without "cada". */
@@ -63,7 +76,8 @@ export function posologyTotal({
     durationUnit === 'TIMES'
       ? duration
       : Math.ceil(
-          (duration * UNITS[durationUnit][3]) / (every! * UNITS[everyUnit!][3]),
+          (duration * UNITS[durationUnit].minutes) /
+            (every! * UNITS[everyUnit!].minutes),
         );
   // In hundredths, so that 0.07 x 100 is 7 and not rounded up to 8.
   return Math.ceil((Math.round(dose * 100) * doses) / 100);
@@ -342,7 +356,7 @@ export function prescriptionTypeLine({
   return `${label} · vigente hasta ${formatDay(validUntil)}`;
 }
 
-const plural = (value: number, one: string, many: string) =>
+const plural = (value: number, { one, many }: UnitWords) =>
   `${value} ${value === 1 ? one : many}`;
 
 /** How it is taken, in words; null when nothing was said. */
@@ -354,14 +368,13 @@ export function posologyLine({
   const said: string[] = [];
   if (posology) {
     const { dose, every, everyUnit, duration, durationUnit } = posology;
-    const [one, many] = durationUnit === 'TIMES' ? TIMES : UNITS[durationUnit];
     const often =
-      every && everyUnit
-        ? ` cada ${plural(every, UNITS[everyUnit][0], UNITS[everyUnit][1])}`
-        : '';
-    said.push(
-      `${String(dose).replace('.', ',')}${often} por ${plural(duration, one, many)}`,
+      every && everyUnit ? ` cada ${plural(every, UNITS[everyUnit])}` : '';
+    const long = plural(
+      duration,
+      durationUnit === 'TIMES' ? TIMES : UNITS[durationUnit],
     );
+    said.push(`${String(dose).replace('.', ',')}${often} por ${long}`);
   }
   if (instructions) said.push(`Indicaciones: ${instructions}`);
   return said.length ? said.join(' · ') : null;

@@ -1372,6 +1372,10 @@ try {
       settled(() => hasSelector('[name=warehouseId]')),
       'the dispatch form of the prescription',
     );
+    await seen(
+      'how it is taken, at pharmacy',
+      '0,5 cada 12 horas por 30 días · Indicaciones: Con las comidas',
+    );
     await until(
       settled(() => hasSelector('[name^=quantity-]')),
       'the lots offered',

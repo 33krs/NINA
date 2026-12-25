@@ -14,6 +14,7 @@ suite('posology in the database', () => {
   const actorId = randomUUID();
   let prisma: PrismaService;
   let service: PrescriptionsService;
+  let prescriptionId: string;
   let itemId: string;
 
   beforeAll(async () => {
@@ -28,12 +29,6 @@ suite('posology in the database', () => {
       },
     });
     service = new PrescriptionsService(prisma);
-  });
-  afterAll(async () => {
-    await prisma.$disconnect();
-  });
-
-  it('keeps the posology and its computed quantity', async () => {
     const patient = await prisma.patient.create({
       data: {
         rut: `pos-${run}`,
@@ -89,8 +84,15 @@ suite('posology in the database', () => {
       },
       actorId,
     );
+    prescriptionId = written.id;
     itemId = written.items[0].id;
-    const read = await service.get(written.id);
+  });
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  it('keeps the posology and its computed quantity', async () => {
+    const read = await service.get(prescriptionId);
 
     expect(read.items[0]).toMatchObject({
       quantity: 6,
