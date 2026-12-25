@@ -185,7 +185,11 @@ export function PrescriptionForm({
               value={line.medicationId}
               disabled={save.isPending}
               onChange={(event) =>
-                changeLine(index, { medicationId: event.target.value })
+                // Another article, other units.
+                changeLine(index, {
+                  medicationId: event.target.value,
+                  units: null,
+                })
               }
               className="rounded border px-2 py-1"
             >
@@ -251,7 +255,7 @@ export function PrescriptionForm({
   );
 }
 
-/** The dose, "cada", "por" and use instructions of a line, and its total. */
+/** The dose, "cada", "por" and use instructions of a line, and its units. */
 function PosologyFields({
   line,
   index,
@@ -327,7 +331,10 @@ function PosologyFields({
           value={line.durationUnit}
           disabled={disabled}
           onChange={(event) =>
-            onChange({ durationUnit: event.target.value as DurationUnit })
+            onChange({
+              durationUnit: event.target.value as DurationUnit,
+              units: null,
+            })
           }
           className="rounded border px-2 py-1"
         >
@@ -349,7 +356,22 @@ function PosologyFields({
           className="rounded border px-2 py-1"
         />
       </label>
-      <p>Total recetado: {total ?? '—'}</p>
+      {times ? (
+        // A cream used 20 times is one tube, so the units can be corrected.
+        <label className="flex flex-col gap-1">
+          Unidades a entregar
+          <input
+            name={`units-${index}`}
+            inputMode="numeric"
+            value={line.units ?? String(total ?? '')}
+            disabled={disabled}
+            onChange={(event) => onChange({ units: event.target.value })}
+            className="w-24 rounded border px-2 py-1"
+          />
+        </label>
+      ) : (
+        <p>Total recetado: {total ?? '—'}</p>
+      )}
     </>
   );
 }

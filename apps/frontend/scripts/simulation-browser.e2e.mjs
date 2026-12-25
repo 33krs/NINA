@@ -1272,6 +1272,27 @@ try {
     await fill('duration-0', '30');
     await fill('instructions-0', 'Con las comidas');
     await seen('the total of the posology', 'Total recetado: 30');
+    // With "vez" the units to hand over start as the total and keep what is
+    // typed, nothing included.
+    const units = () =>
+      evalInPage("document.querySelector('[name=units-0]')?.value ?? null");
+    const unitsAfter = async (name, value, expected) => {
+      await fill(name, value);
+      await delay(100);
+      const found = await units();
+      if (found !== expected)
+        throw new Error(
+          `After ${name}=${value} the units should read ${expected}: ${found}`,
+        );
+    };
+    await unitsAfter('durationUnit-0', 'TIMES', '15');
+    await unitsAfter('units-0', '', '');
+    await unitsAfter('units-0', '2', '2');
+    await unitsAfter('duration-0', '40', '2');
+    await unitsAfter('durationUnit-0', 'DAY', null);
+    await unitsAfter('durationUnit-0', 'TIMES', '20');
+    await unitsAfter('durationUnit-0', 'DAY', null);
+    await fill('duration-0', '30');
     // Typed by keyboard, the last day holds what was typed, leading zeros too.
     const typeKey = async (key, code, windowsVirtualKeyCode, text) => {
       const event = { key, code, windowsVirtualKeyCode };
@@ -1313,7 +1334,7 @@ try {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
-        body: JSON.stringify({ encounterId: ${JSON.stringify(linked.encounterId)}, items: [{ medicationId: ${JSON.stringify(medicationId)}, quantity: 1, instructions: 'x'.repeat(120) }] }),
+        body: JSON.stringify({ encounterId: ${JSON.stringify(linked.encounterId)}, items: [{ medicationId: ${JSON.stringify(medicationId)}, posology: { dose: 1, duration: 20, durationUnit: 'TIMES' }, quantity: 1, instructions: 'x'.repeat(120) }] }),
       });
       return response.status;
     })()`);
@@ -1637,6 +1658,7 @@ try {
       'the deliveries and the rejection on the sheet',
       'Rechazada',
       'Motivo: Receta sintética ilegible',
+      '1 por 20 veces',
       'Paracetamol 500 mg (práctica): 30 unidades (entregadas: 5, sin stock reservado: 10)',
     );
     const stretched = await atWidth(

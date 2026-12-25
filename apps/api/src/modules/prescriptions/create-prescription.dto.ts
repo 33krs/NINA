@@ -71,7 +71,10 @@ export class PrescriptionItemDto {
   @IsUUID()
   medicationId!: string;
 
-  /** The units to hand over; left out when a posology gives them. */
+  /**
+   * The units to hand over. Left out when a posology gives them; with "vez" it
+   * may go along, to say them.
+   */
   @ValidateIf(given)
   @IsInt()
   @Min(1)

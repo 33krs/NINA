@@ -463,6 +463,40 @@ describe('prescriptions over HTTP', () => {
       );
     });
 
+    it.each([
+      ['fewer units than "vez" adds up to', { dose: 1, duration: 20 }, 1],
+      [
+        'units for a "vez" that adds up to too many',
+        { dose: 100, duration: 20 },
+        2,
+      ],
+    ])('takes %s', async (_label, amount, quantity) => {
+      const vez = { ...amount, durationUnit: 'TIMES' };
+
+      const result = await prescribe({
+        encounterId: ENCOUNTER,
+        items: [{ medicationId: PARACETAMOL, posology: vez, quantity }],
+      });
+
+      expect(result.status).toBe(201);
+      expect(prisma.prescription.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            items: {
+              create: [
+                {
+                  medicationId: PARACETAMOL,
+                  quantity,
+                  reservedQuantity: quantity,
+                  ...vez,
+                },
+              ],
+            },
+          }),
+        }),
+      );
+    });
+
     const prescribed = (part: object) => ({
       items: [{ medicationId: PARACETAMOL, ...part }],
     });
@@ -474,6 +508,13 @@ describe('prescriptions over HTTP', () => {
       ['neither a quantity nor a posology', prescribed({})],
       ['a null posology', prescribed({ quantity: 1, posology: null })],
       ['a posology that is a list', prescribed({ posology: [posology] })],
+      [
+        'units over 1000 with "vez"',
+        prescribed({
+          posology: { dose: 1, duration: 3, durationUnit: 'TIMES' },
+          quantity: 1001,
+        }),
+      ],
       ['a dose of nothing', changed({ dose: 0 })],
       ['a dose of three decimals', changed({ dose: 0.125 })],
       ['a dose over the limit', changed({ dose: 1001 })],

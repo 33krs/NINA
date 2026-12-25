@@ -63,14 +63,20 @@ function refuse(field: string, message: string): never {
 
 /** An item as it is stored: with the units it asks for. */
 function itemLine({ quantity, posology, ...item }: PrescriptionItemDto) {
-  if ((quantity === undefined) === (posology === undefined))
-    refuse('items', 'each item takes either a quantity or a posology');
   if (posology && !hasItsInterval(posology))
     refuse(
       'items',
       'a posology takes every and everyUnit, except with TIMES, which takes neither',
     );
-  const units = posology ? posologyTotal(posology) : quantity!;
+  // With "vez" the units to hand over may be said; a length of time gives them.
+  if (quantity !== undefined && posology && posology.durationUnit !== 'TIMES')
+    refuse(
+      'items',
+      'an item takes a quantity or a posology, and both only with TIMES',
+    );
+  const units = quantity ?? (posology && posologyTotal(posology));
+  if (units === undefined)
+    refuse('items', 'each item takes a quantity or a posology');
   if (units > MAX_ITEM_QUANTITY)
     refuse(
       'items',

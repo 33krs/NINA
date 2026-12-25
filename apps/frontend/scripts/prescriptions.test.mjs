@@ -443,3 +443,27 @@ test('the total does not drift with decimals that float badly', () => {
   assert.equal(vez(1.01, 990), 1000);
   assert.equal(vez(1.02, 981), 1001);
 });
+
+const vez = (dose, duration, units = null) =>
+  line('m1', dose, { durationUnit: 'TIMES', duration, units });
+
+test('with "vez" the units to hand over are the total unless typed', () => {
+  const items = (given) => prescriptionInput('e1', [given]).input.items[0];
+
+  assert.equal(emptyPrescriptionLine().units, null);
+  assert.equal('quantity' in items(vez('1', '20')), false);
+  assert.equal(items(vez('1', '20', ' 1 ')).quantity, 1);
+  // What adds up to too many is fine once fewer units are typed.
+  assert.equal(items(vez('100', '20', '2')).quantity, 2);
+  // Units typed for "vez" are not sent once a time is chosen again.
+  assert.equal('quantity' in items(line('m1', '1', { units: '7' })), false);
+});
+
+test('a cleared or wrong number of units is asked for, never replaced', () => {
+  for (const units of ['', '0', '1001', '1,5'])
+    assert.equal(
+      prescriptionInput('e1', [vez('1', '20', units)]).error,
+      'Medicamento 1: «Unidades a entregar» es un número entero de 1 a 1000.',
+      units,
+    );
+});

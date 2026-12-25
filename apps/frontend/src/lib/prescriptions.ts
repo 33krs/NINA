@@ -184,6 +184,11 @@ export interface PrescriptionLine {
   everyUnit: PosologyUnit;
   duration: string;
   durationUnit: DurationUnit;
+  /**
+   * The units to hand over with "vez", as typed; null follows the total. Empty
+   * stays empty, so a default never overwrites what is being written.
+   */
+  units: string | null;
   instructions: string;
 }
 
@@ -213,6 +218,8 @@ export interface PrescriptionInput {
   items: {
     medicationId: string;
     posology: PosologyInput;
+    /** Only with "vez", when the units to hand over were typed. */
+    quantity?: number;
     instructions?: string;
   }[];
 }
@@ -289,10 +296,11 @@ export const emptyPrescriptionLine = (): PrescriptionLine => ({
   everyUnit: 'HOUR',
   duration: '',
   durationUnit: 'DAY',
+  units: null,
   instructions: '',
 });
 
-/** A whole number within the limits of "cada" and "por", or null. */
+/** A whole number within the limits of "cada", "por" and units, or null. */
 function count(text: string): number | null {
   const value = Number(text.trim());
   return /^\d+$/.test(text.trim()) && value >= 1 && value <= MAX_POSOLOGY_NUMBER
@@ -414,7 +422,15 @@ export function prescriptionInput(
     if (!line.medicationId) return fail(`${position}: elige un medicamento.`);
     const posology = linePosology(line);
     if (typeof posology === 'string') return fail(`${position}: ${posology}`);
-    if (posologyTotal(posology) > MAX_ITEM_QUANTITY)
+    // With "vez" the units to hand over may be typed; a length of time gives
+    // them.
+    const typed = posology.durationUnit === 'TIMES' ? line.units : null;
+    const quantity = typed === null ? null : count(typed);
+    if (typed !== null && quantity === null)
+      return fail(
+        `${position}: «Unidades a entregar» es un número entero de 1 a ${MAX_ITEM_QUANTITY}.`,
+      );
+    if (quantity === null && posologyTotal(posology) > MAX_ITEM_QUANTITY)
       return fail(
         `${position}: el total recetado no puede pasar de ${MAX_ITEM_QUANTITY} unidades.`,
       );
@@ -424,6 +440,7 @@ export function prescriptionInput(
     items.push({
       medicationId: line.medicationId,
       posology,
+      ...(quantity === null ? {} : { quantity }),
       ...(instructions ? { instructions } : {}),
     });
   }
