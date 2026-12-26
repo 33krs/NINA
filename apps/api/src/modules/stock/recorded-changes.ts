@@ -3,15 +3,17 @@ import type { StockChange } from './article-history';
 
 /**
  * Every record that changed the units of a lot: of one article or, when none is
- * said, of all of them.
+ * said, of all of them; from the start or, when said, from `since` on.
  */
 export async function recordedChanges(
   tx: Prisma.TransactionClient,
   medicationId?: string,
+  since?: Date,
 ): Promise<StockChange[]> {
   const where = medicationId ? { batch: { medicationId } } : {};
+  const from = since && { gte: since };
   const received = await tx.stockReceptionLine.findMany({
-    where,
+    where: { ...where, ...(from && { reception: { createdAt: from } }) },
     select: {
       id: true,
       batchId: true,
@@ -20,7 +22,7 @@ export async function recordedChanges(
     },
   });
   const dispatched = await tx.prescriptionDispensingAllocation.findMany({
-    where,
+    where: { ...where, ...(from && { dispensing: { dispensedAt: from } }) },
     select: {
       id: true,
       batchId: true,
@@ -35,7 +37,15 @@ export async function recordedChanges(
   });
   // A transfer stays within the article, so its destination needs no query.
   const moved = await tx.stockMovementLine.findMany({
-    where,
+    // A movement made earlier still counts when it was annulled since.
+    where: {
+      ...where,
+      ...(from && {
+        movement: {
+          OR: [{ createdAt: from }, { annulment: { createdAt: from } }],
+        },
+      }),
+    },
     select: {
       id: true,
       batchId: true,
@@ -53,7 +63,7 @@ export async function recordedChanges(
     },
   });
 
-  return [
+  const changes: StockChange[] = [
     ...received.map(({ id, batchId, quantity, reception }) => ({
       id,
       kind: 'RECEPTION' as const,
@@ -112,4 +122,6 @@ export async function recordedChanges(
       return changes;
     }),
   ];
+  // Such a movement also answers what it moved before.
+  return since ? changes.filter((change) => change.at >= since) : changes;
 }

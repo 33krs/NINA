@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { env } from 'node:process';
 import { URL } from 'node:url';
 import { PrismaService } from '../../prisma/prisma.service';
+import { recordedChanges } from '../stock/recorded-changes';
 import { ReportsService } from './reports.service';
 
 // Opt-in like receptions.db.spec.ts: a private loopback database that already
@@ -257,6 +258,24 @@ suite('stock and dispatch reports against a real database', () => {
       });
     });
 
+    it('reads no further back than the instant it is asked from', async () => {
+      const changes = await recordedChanges(
+        prisma,
+        held,
+        new Date('2037-04-01T03:00:00Z'),
+      );
+
+      // The annulment of a movement of March is of April.
+      expect(
+        changes
+          .map(({ at, quantity }) => [at.toISOString().slice(0, 10), quantity])
+          .sort(),
+      ).toEqual([
+        ['2037-04-02', 2],
+        ['2037-04-10', -1],
+      ]);
+    });
+
     it('refuses more than a year', async () => {
       await expect(
         reports.balance({ from: '2037-01-01', to: '2038-01-02' }),
@@ -321,11 +340,22 @@ suite('stock and dispatch reports against a real database', () => {
   });
 
   describe('dispatched by hour', () => {
-    // Hours add up everything of those days and a dispatch is never deleted, so
-    // each run has a year of its own.
-    const year = 2100 + (Number.parseInt(run, 16) % 800);
+    let year = 2100;
 
     beforeAll(async () => {
+      // Hours add up everything of those days and a dispatch is never deleted,
+      // so each run takes the first July that has none.
+      while (
+        await prisma.prescriptionDispensing.count({
+          where: {
+            dispensedAt: {
+              gte: new Date(`${year}-07-01T00:00:00Z`),
+              lt: new Date(`${year}-08-02T00:00:00Z`),
+            },
+          },
+        })
+      )
+        year += 1;
       const hourly = await article('Hourly');
       const batch = await lot(hourly, 'T1', pharmacy, 100);
       const one = await prescription([hourly]);

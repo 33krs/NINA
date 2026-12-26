@@ -15,6 +15,12 @@ import { stockBalance } from './stock-balance';
 /** A report is read whole, so its period is bounded: a leap year. */
 const MOST_DAYS = 366;
 
+/**
+ * The balance reads what changed since its period began, up to today, which can
+ * take longer than the few seconds a transaction is given.
+ */
+const BALANCE_TIMEOUT_MS = 30_000;
+
 const ARTICLE = {
   select: { id: true, code: true, name: true, kind: true },
 } satisfies Prisma.MedicationDefaultArgs;
@@ -168,10 +174,13 @@ export class ReportsService {
           where: { warehouseId },
           select: { id: true, medicationId: true, stock: true },
         }),
-        changes: await recordedChanges(tx),
+        changes: await recordedChanges(tx, undefined, gte),
       }),
-      // The lots and what changed them, as of one instant.
-      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      {
+        // The lots and what changed them, as of one instant.
+        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+        timeout: BALANCE_TIMEOUT_MS,
+      },
     );
     const articleOf = new Map<string, string>();
     const held = new Map<string, number>();
