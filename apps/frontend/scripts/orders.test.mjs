@@ -449,7 +449,7 @@ test('the supply of an order: its paths, its roles and its refusals', () => {
     );
   assert.equal(
     failure('ORDER_INACTIVE_CONTENT'),
-    'La bodega o un artículo del pedido está inactivo. Reactívalo, o rechaza o anula el pedido.',
+    'La bodega o un artículo del pedido está inactivo. Reactívalo o anula el pedido.',
   );
   assert.equal(
     failure('RECEPTION_STOCK_LIMIT'),

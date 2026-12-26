@@ -3862,7 +3862,8 @@ try {
       settled(
         async () =>
           (await text('Quedará como Despacho parcial')) &&
-          (await text('E2E-PEDIDO')),
+          (await text('E2E-PEDIDO')) &&
+          (await text('31-12-2035')),
       ),
       'the dispatch to review',
     );
@@ -3886,6 +3887,11 @@ try {
     );
     if (!(await fits('Recepcionar pedido')))
       throw new Error('The reception spills out of its box on a narrow screen');
+    const lotTables = await evalInPage(
+      "[...document.querySelectorAll('table')].filter((table) => table.textContent.includes('E2E-PEDIDO')).length",
+    );
+    if (lotTables !== 1)
+      throw new Error(`The received lots are listed ${lotTables} times`);
     await fill('documentNumber', 'GUIA-E2E-1');
     await click('Confirmar recepción');
     await until(
@@ -4014,6 +4020,96 @@ try {
       ),
       'the rejected order',
     );
+    // Someone else answers while a form is open: the refusal of the late answer
+    // is told and what was typed stays, although the order left that state.
+    await click('Cerrar');
+    await click('Nuevo pedido');
+    await until(
+      settled(() => chooseOption('warehouseId', 'Bodega de farmacia')),
+      'the form of a fourth order',
+    );
+    await until(
+      settled(() => chooseOption('medicationId-0', levelled)),
+      'the article of the fourth order',
+    );
+    await fill('quantity-0', '1');
+    await click('Guardar pedido');
+    await until(
+      settled(() => text('Pedido N.º 4 guardado.')),
+      'the fourth order saved',
+    );
+    await sendOrder(4);
+    const changeElsewhere = async (change, body) => {
+      const done = await evalInPage(`(async () => {
+        const read = async (path) => (await (await fetch(path, { credentials: 'same-origin' })).json()).data;
+        const { id, version } = (await read('/orders')).find((order) => order.number === 4);
+        const body = ${JSON.stringify(body)};
+        if (body.lines) {
+          const [{ medication }] = (await read('/orders/' + id)).lines;
+          body.lines = body.lines.map((line) => ({ ...line, medicationId: medication.id }));
+        }
+        const response = await fetch('/orders/' + id + '/${change}', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+          body: JSON.stringify({ version, ...body }),
+        });
+        return response.ok;
+      })()`);
+      if (!done) throw new Error(`The rival ${change} was not recorded`);
+    };
+    const fieldValue = (name) =>
+      evalInPage(`document.querySelector('[name=${name}]')?.value ?? ''`);
+    const refusedAloud = async (name, value, state, label) =>
+      until(
+        settled(
+          async () =>
+            (await text('El estado del pedido ya no permite este cambio.')) &&
+            (await text(`Pedido N.º 4 · ${state}`)) &&
+            (await fieldValue(name)) === value,
+        ),
+        label,
+      );
+    await click('Rechazar solicitud');
+    await fill('rejectionReason', 'Motivo que llega tarde');
+    await changeElsewhere('dispatch', {
+      lines: [
+        {
+          lotNumber: 'E2E-RIVAL',
+          expirationDate: '2035-12-31',
+          quantity: 1,
+          unitPrice: 150,
+        },
+      ],
+    });
+    await click('Confirmar rechazo');
+    await refusedAloud(
+      'rejectionReason',
+      'Motivo que llega tarde',
+      'Despacho completado',
+      'the late rejection refused aloud',
+    );
+    await click('No rechazar');
+    await click('Recepcionar pedido');
+    await until(
+      settled(() => hasSelector('[name=documentNumber]')),
+      'the reception of the fourth order',
+    );
+    await fill('documentNumber', 'GUIA-TARDE');
+    await fill('reason', 'PURCHASE');
+    await changeElsewhere('reception', {
+      documentType: 'DISPATCH_GUIDE',
+      documentNumber: 'GUIA-RIVAL',
+      reason: 'PURCHASE',
+    });
+    await click('Confirmar recepción');
+    await refusedAloud(
+      'documentNumber',
+      'GUIA-TARDE',
+      'Recepción completada',
+      'the late reception refused aloud',
+    );
+    await click('No recepcionar');
     await click('Cerrar sesión');
     await until(
       settled(() => hasSelector('[name=username]')),

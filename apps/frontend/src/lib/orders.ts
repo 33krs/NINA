@@ -430,7 +430,7 @@ export function orderFailureMessage(error: unknown): string {
     if (error.code === 'ORDER_NOT_EDITABLE')
       return 'El estado del pedido ya no permite este cambio.';
     if (error.code === 'ORDER_INACTIVE_CONTENT')
-      return 'La bodega o un artículo del pedido está inactivo. Reactívalo, o rechaza o anula el pedido.';
+      return 'La bodega o un artículo del pedido está inactivo. Reactívalo o anula el pedido.';
     if (error.code === 'RECEPTION_STOCK_LIMIT')
       return 'Un lote superaría el máximo de unidades que admite. No se recibió nada.';
     if (error.code === 'ORDER_EVENT_MISMATCH')

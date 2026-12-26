@@ -51,6 +51,9 @@ export function OrderDetail({
     queryFn: () => getApiClient().get<Order>(orderPath(id)),
   });
   const data = order.data;
+  // What is being asked of the order; its form lasts until it is done or
+  // closed, so a refusal is told even if the order has moved on meanwhile.
+  const [asked, setAsked] = useState<Asked>();
 
   return (
     <section
@@ -90,7 +93,7 @@ export function OrderDetail({
             </p>
           )}
           <Lines order={data} />
-          <Supply order={data} />
+          <Supply order={data} hideLots={asked === 'receive'} />
           {data.status === 'ANNULLED' && data.annulledAt && (
             <p role="status" className="font-semibold text-red-700">
               Anulado el {formatDateTime(data.annulledAt)} por{' '}
@@ -100,9 +103,12 @@ export function OrderDetail({
               {data.annulmentNote && ` · ${data.annulmentNote}`}
             </p>
           )}
-          {OPEN.includes(data.status) && (
-            <Actions order={data} onEdit={onEdit} />
-          )}
+          <Actions
+            order={data}
+            asked={asked}
+            onAsk={setAsked}
+            onEdit={onEdit}
+          />
         </>
       )}
       <button
@@ -151,7 +157,10 @@ function Lines({ order }: Readonly<{ order: Order }>) {
 }
 
 /** What the central warehouse answered, and what was received of it. */
-function Supply({ order }: Readonly<{ order: Order }>) {
+function Supply({
+  order,
+  hideLots,
+}: Readonly<{ order: Order; hideLots: boolean }>) {
   return (
     <>
       {order.dispatchedAt && (
@@ -160,17 +169,20 @@ function Supply({ order }: Readonly<{ order: Order }>) {
             Despachado el {formatDateTime(order.dispatchedAt)} por{' '}
             {order.dispatchedBy?.username}
           </p>
-          <ReceptionLinesTable
-            caption="Lotes despachados"
-            lines={order.dispatchLines.map((line) => ({
-              key: line.id,
-              article: line.medication.name,
-              lotNumber: line.lotNumber,
-              expiration: calendarDate(line.expirationDate),
-              quantity: line.quantity,
-              unitPrice: line.unitPrice,
-            }))}
-          />
+          {/* The reception form lists them itself. */}
+          {!hideLots && (
+            <ReceptionLinesTable
+              caption="Lotes despachados"
+              lines={order.dispatchLines.map((line) => ({
+                key: line.id,
+                article: line.medication.name,
+                lotNumber: line.lotNumber,
+                expiration: calendarDate(line.expirationDate),
+                quantity: line.quantity,
+                unitPrice: line.unitPrice,
+              }))}
+            />
+          )}
         </>
       )}
       {order.rejectedAt && (
@@ -199,28 +211,31 @@ type Asked = 'send' | 'annul' | 'dispatch' | 'reject' | 'receive';
 
 function Actions({
   order,
+  asked,
+  onAsk,
   onEdit,
-}: Readonly<{ order: Order; onEdit: (order: Order) => void }>) {
+}: Readonly<{
+  order: Order;
+  asked: Asked | undefined;
+  onAsk: (asked: Asked | undefined) => void;
+  onEdit: (order: Order) => void;
+}>) {
   const role = useAuthStore((state) => state.account?.role);
-  const [asked, setAsked] = useState<Asked>();
-  const cancel = () => setAsked(undefined);
+  const close = () => onAsk(undefined);
   const button = 'rounded border px-3 py-1';
   const primary = 'rounded bg-blue-700 px-3 py-1 text-white';
   const waiting = order.status === 'AWAITING_DISPATCH';
   const dispatched =
     order.status === 'DISPATCHED' || order.status === 'PARTIALLY_DISPATCHED';
 
-  // Once the order left the state, what was asked has nothing left to ask.
-  if (asked === 'send' && order.status === 'NEW')
-    return <Submission order={order} onCancel={cancel} />;
-  if (asked === 'annul' && (order.status === 'NEW' || waiting))
-    return <Annulment order={order} onCancel={cancel} />;
-  if (asked === 'dispatch' && waiting)
-    return <DispatchOrder order={order} onCancel={cancel} />;
-  if (asked === 'reject' && waiting)
-    return <RejectOrder order={order} onCancel={cancel} />;
-  if (asked === 'receive' && dispatched)
-    return <ReceiveOrder order={order} onCancel={cancel} />;
+  if (asked === 'send') return <Submission order={order} onClose={close} />;
+  if (asked === 'annul') return <Annulment order={order} onClose={close} />;
+  if (asked === 'dispatch')
+    return <DispatchOrder order={order} onClose={close} />;
+  if (asked === 'reject') return <RejectOrder order={order} onClose={close} />;
+  if (asked === 'receive')
+    return <ReceiveOrder order={order} onClose={close} />;
+  if (!OPEN.includes(order.status)) return null;
   return (
     <div className="flex flex-wrap gap-2">
       {order.status === 'NEW' && (
@@ -234,7 +249,7 @@ function Actions({
           </button>
           <button
             type="button"
-            onClick={() => setAsked('send')}
+            onClick={() => onAsk('send')}
             className={primary}
           >
             Enviar solicitud
@@ -245,14 +260,14 @@ function Actions({
         <>
           <button
             type="button"
-            onClick={() => setAsked('dispatch')}
+            onClick={() => onAsk('dispatch')}
             className={primary}
           >
             Despachar pedido
           </button>
           <button
             type="button"
-            onClick={() => setAsked('reject')}
+            onClick={() => onAsk('reject')}
             className={button}
           >
             Rechazar solicitud
@@ -262,18 +277,14 @@ function Actions({
       {dispatched && (
         <button
           type="button"
-          onClick={() => setAsked('receive')}
+          onClick={() => onAsk('receive')}
           className={primary}
         >
           Recepcionar pedido
         </button>
       )}
       {(order.status === 'NEW' || waiting) && (
-        <button
-          type="button"
-          onClick={() => setAsked('annul')}
-          className={button}
-        >
+        <button type="button" onClick={() => onAsk('annul')} className={button}>
           Anular pedido
         </button>
       )}
@@ -283,8 +294,8 @@ function Actions({
 
 function Submission({
   order,
-  onCancel,
-}: Readonly<{ order: Order; onCancel: () => void }>) {
+  onClose,
+}: Readonly<{ order: Order; onClose: () => void }>) {
   const [version] = useState(order.version);
   const submit = useOrderChange((body: { version: number }) =>
     getApiClient().post<Order>(orderSubmissionPath(order.id), body),
@@ -305,7 +316,7 @@ function Submission({
         <button
           type="button"
           disabled={submit.isPending}
-          onClick={() => submit.mutate({ version })}
+          onClick={() => submit.mutate({ version }, { onSuccess: onClose })}
           className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
         >
           {submit.isPending ? 'Enviando…' : 'Confirmar envío'}
@@ -313,7 +324,7 @@ function Submission({
         <button
           type="button"
           disabled={submit.isPending}
-          onClick={onCancel}
+          onClick={onClose}
           className="rounded border px-3 py-2 disabled:opacity-60"
         >
           No enviar
@@ -325,8 +336,8 @@ function Submission({
 
 function Annulment({
   order,
-  onCancel,
-}: Readonly<{ order: Order; onCancel: () => void }>) {
+  onClose,
+}: Readonly<{ order: Order; onClose: () => void }>) {
   const [version] = useState(order.version);
   const [reason, setReason] = useState<OrderAnnulmentReason | ''>('');
   const [note, setNote] = useState('');
@@ -344,7 +355,10 @@ function Annulment({
     setInvalid(reason ? '' : 'Elige el motivo de la anulación.');
     const text = note.trim();
     if (reason)
-      annul.mutate({ version, reason, ...(text ? { note: text } : {}) });
+      annul.mutate(
+        { version, reason, ...(text ? { note: text } : {}) },
+        { onSuccess: onClose },
+      );
   };
 
   return (
@@ -401,7 +415,7 @@ function Annulment({
         <button
           type="button"
           disabled={annul.isPending}
-          onClick={onCancel}
+          onClick={onClose}
           className="rounded border px-3 py-2 disabled:opacity-60"
         >
           No anular

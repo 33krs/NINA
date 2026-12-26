@@ -28,8 +28,8 @@ import { useOrderChange } from './use-order-change';
  */
 export function ReceiveOrder({
   order,
-  onCancel,
-}: Readonly<{ order: Order; onCancel: () => void }>) {
+  onClose,
+}: Readonly<{ order: Order; onClose: () => void }>) {
   const [version] = useState(order.version);
   const [draft, setDraft] = useState<ReceiptDraft>({
     documentType: 'DISPATCH_GUIDE',
@@ -55,7 +55,8 @@ export function ReceiveOrder({
     event.preventDefault();
     const result = receiptInput(draft);
     setInvalid(result.ok ? '' : result.error);
-    if (result.ok) receive.mutate({ version, ...result.input });
+    if (result.ok)
+      receive.mutate({ version, ...result.input }, { onSuccess: onClose });
   };
 
   return (
@@ -70,6 +71,7 @@ export function ReceiveOrder({
         entran al stock y la recepción no se puede deshacer.
       </p>
       <ReceptionLinesTable
+        caption="Artículos a recibir"
         lines={order.dispatchLines.map((line) => ({
           key: line.id,
           article: line.medication.name,
@@ -131,7 +133,7 @@ export function ReceiveOrder({
         <button
           type="button"
           disabled={receive.isPending}
-          onClick={onCancel}
+          onClick={onClose}
           className="rounded border px-3 py-2 disabled:opacity-60"
         >
           No recepcionar

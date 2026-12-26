@@ -13,7 +13,11 @@ import {
   rejectionInput,
   type Order,
 } from '@/lib/orders';
-import type { ReceptionInput, ReceptionLineDraft } from '@/lib/pharmacy';
+import {
+  calendarDate,
+  type ReceptionInput,
+  type ReceptionLineDraft,
+} from '@/lib/pharmacy';
 import { ReceptionLinesTable } from './reception-lines-table';
 import { useOrderChange } from './use-order-change';
 
@@ -26,8 +30,8 @@ type Lots = ReceptionInput['lines'];
 /** What the central warehouse sends for a waiting order, lot by lot. */
 export function DispatchOrder({
   order,
-  onCancel,
-}: Readonly<{ order: Order; onCancel: () => void }>) {
+  onClose,
+}: Readonly<{ order: Order; onClose: () => void }>) {
   const [version] = useState(order.version);
   const [rows, setRows] = useState(() => dispatchDraft(order.lines));
   const [reviewed, setReviewed] = useState<Lots>();
@@ -70,7 +74,7 @@ export function DispatchOrder({
             key: String(index),
             article: articleName(line.medicationId),
             lotNumber: line.lotNumber,
-            expiration: line.expirationDate,
+            expiration: calendarDate(line.expirationDate),
             quantity: line.quantity,
             unitPrice: line.unitPrice,
           }))}
@@ -84,7 +88,12 @@ export function DispatchOrder({
           <button
             type="button"
             disabled={dispatch.isPending}
-            onClick={() => dispatch.mutate({ version, lines: reviewed })}
+            onClick={() =>
+              dispatch.mutate(
+                { version, lines: reviewed },
+                { onSuccess: onClose },
+              )
+            }
             className={primary}
           >
             {dispatch.isPending ? 'Despachando…' : 'Confirmar despacho'}
@@ -210,7 +219,7 @@ export function DispatchOrder({
         <button type="submit" className={primary}>
           Revisar despacho
         </button>
-        <button type="button" onClick={onCancel} className={secondary}>
+        <button type="button" onClick={onClose} className={secondary}>
           No despachar
         </button>
       </div>
@@ -221,8 +230,8 @@ export function DispatchOrder({
 /** The central warehouse refuses a waiting order, saying why. */
 export function RejectOrder({
   order,
-  onCancel,
-}: Readonly<{ order: Order; onCancel: () => void }>) {
+  onClose,
+}: Readonly<{ order: Order; onClose: () => void }>) {
   const [version] = useState(order.version);
   const [text, setText] = useState('');
   const [invalid, setInvalid] = useState('');
@@ -233,7 +242,8 @@ export function RejectOrder({
     event.preventDefault();
     const result = rejectionInput(text);
     setInvalid(result.ok ? '' : result.error);
-    if (result.ok) reject.mutate({ version, reason: result.reason });
+    if (result.ok)
+      reject.mutate({ version, reason: result.reason }, { onSuccess: onClose });
   };
 
   return (
@@ -271,7 +281,7 @@ export function RejectOrder({
         <button
           type="button"
           disabled={reject.isPending}
-          onClick={onCancel}
+          onClick={onClose}
           className={secondary}
         >
           No rechazar

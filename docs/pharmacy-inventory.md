@@ -187,17 +187,17 @@ The balances are worked out back from the stock of today, so they agree with `GE
 
 Pharmacy asks the central warehouse (RAYEN's "Bodega Central") for articles. The central warehouse, played by an `INSTRUCTOR` or `ADMIN` and holding no stock of its own, dispatches or rejects it. Stock goes up only when pharmacy receives what was dispatched.
 
-| Method and path               | Roles                 | Does                                                                                           |
-| ----------------------------- | --------------------- | ---------------------------------------------------------------------------------------------- |
-| `POST /orders`                | every clinical role   | Creates a new order (201)                                                                      |
-| `GET /orders`                 | every clinical role   | The orders newest first, 20 per page, filtered by `status`, `reason`, `from`, `to`             |
-| `GET /orders/:id`             | every clinical role   | One order with its lines, its warehouse and who created, sent and annulled it                  |
-| `PUT /orders/:id`             | every clinical role   | Replaces the content of a new order                                                            |
-| `POST /orders/:id/submission` | every clinical role   | Sends a new order: it then waits for its dispatch (201)                                        |
-| `POST /orders/:id/annulment`  | every clinical role   | Annuls a new or waiting order: `{version, reason, note?}` (201). The annulment is not reverted |
-| `POST /orders/:id/dispatch`   | `ADMIN`, `INSTRUCTOR` | Records what is sent for a waiting order: `{version, lines}` (201)                             |
-| `POST /orders/:id/rejection`  | `ADMIN`, `INSTRUCTOR` | Refuses a waiting order: `{version, reason}`, a reason of 1 to 500 characters (201)            |
-| `POST /orders/:id/reception`  | every clinical role   | Receives a dispatched order: `{version, documentType, documentNumber?, reason}` (201)          |
+| Method and path               | Roles                 | Does                                                                                                                                                      |
+| ----------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /orders`                | every clinical role   | Creates a new order (201)                                                                                                                                 |
+| `GET /orders`                 | every clinical role   | The orders newest first, 20 per page, filtered by `status`, `reason`, `from`, `to`                                                                        |
+| `GET /orders/:id`             | every clinical role   | One order with its lines, its warehouse and who created, sent and annulled it; also its dispatched lots, who dispatched or rejected it, and its reception |
+| `PUT /orders/:id`             | every clinical role   | Replaces the content of a new order                                                                                                                       |
+| `POST /orders/:id/submission` | every clinical role   | Sends a new order: it then waits for its dispatch (201)                                                                                                   |
+| `POST /orders/:id/annulment`  | every clinical role   | Annuls a new or waiting order: `{version, reason, note?}` (201). The annulment is not reverted                                                            |
+| `POST /orders/:id/dispatch`   | `ADMIN`, `INSTRUCTOR` | Records what is sent for a waiting order: `{version, lines}` (201)                                                                                        |
+| `POST /orders/:id/rejection`  | `ADMIN`, `INSTRUCTOR` | Refuses a waiting order: `{version, reason}`, a reason of 1 to 500 characters (201)                                                                       |
+| `POST /orders/:id/reception`  | every clinical role   | Receives a dispatched order: `{version, documentType, documentNumber?, reason}` (201)                                                                     |
 
 The content of an order is `{reason, warehouseId, articleKind, priority, note?, lines}`, and each line `{medicationId, quantity}`: 1 to 200 articles, each once, with 1 to 1,000,000 units. The warehouse must be active, and every article an active one of `articleKind`. `POST` also takes an `eventId` (a uuid).
 
