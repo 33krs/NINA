@@ -102,6 +102,11 @@ describe('account:create', () => {
   it.each([
     ['two different passwords', `${PASSWORD}\r${PASSWORD}!\r`, 'differ'],
     ['Ctrl+C', '\u0003', 'No password given'],
+    [
+      'the up arrow instead of typing again',
+      `${PASSWORD}\r\u001b[A\r`,
+      'No password given',
+    ],
   ])('writes nothing on %s at the terminal', async (_label, typed, said) => {
     const result = await run(ADMIN, { typed, isTTY: true });
 

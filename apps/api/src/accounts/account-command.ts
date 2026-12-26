@@ -61,6 +61,8 @@ async function readPassword({ input, error }: AccountIo): Promise<string> {
     input,
     output: new Writable({ write: (_chunk, _encoding, done) => done() }),
     terminal,
+    // The up arrow must not bring the first password back at "Again:".
+    historySize: 0,
   });
   // Ctrl+C closes, which ends the reading below.
   lines.on('SIGINT', () => lines.close());
