@@ -53,18 +53,21 @@ export class InstitutionalCalendarService {
     if (to < from || to > last)
       refuse('to', `to must be a day from ${from} to ${last}`);
     const [first, end] = [storedDay(from), storedDay(to)];
+    const today = chileDay(new Date());
     const [blocks, deliveries] = await Promise.all([
       this.prisma.calendarBlock.findMany({
         where: { removedAt: null, day: { gte: first, lte: end } },
         select: BLOCK,
         orderBy: { day: 'asc' },
       }),
-      // Prescriptions with a delivery left to release on that day.
+      // Prescriptions with a delivery left to release on that day: today or
+      // later, since an overdue one is not coming on its past day.
       this.prisma.$queryRaw<{ day: Date; count: number }[]>`
         SELECT p."nextDispatchDate" AS "day", count(*)::int AS "count"
         FROM "Prescription" p
         JOIN "Patient" patient ON patient."id" = p."patientId"
         WHERE p."nextDispatchDate" BETWEEN ${from}::date AND ${to}::date
+          AND p."nextDispatchDate" >= ${today}::date
           AND p."status" = 'ISSUED'
           AND patient."isSimulated"
           AND (p."validUntil" IS NULL OR p."nextDispatchDate" <= p."validUntil")

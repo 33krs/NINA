@@ -22,7 +22,7 @@ Only today and later days can be blocked or unblocked. Unblocking keeps the row,
 | `POST /institutional-calendar/blocks`             | `ADMIN`, `INSTRUCTOR` | Blocks a day: `{ day, type, reason }`      |
 | `POST /institutional-calendar/blocks/:id/removal` | `ADMIN`, `INSTRUCTOR` | Unblocks it                                |
 
-The read answers `{ blocks, deliveries }`; `deliveries` counts, per day, the issued prescriptions whose next delivery falls on it.
+The read answers `{ blocks, deliveries }`; `deliveries` counts, per day from today on, the issued prescriptions whose next delivery falls on it; an overdue one is not counted on its past day.
 
 | Refusal                                       | Answer                         |
 | --------------------------------------------- | ------------------------------ |

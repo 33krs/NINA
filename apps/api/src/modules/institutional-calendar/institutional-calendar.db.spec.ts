@@ -117,12 +117,16 @@ suite('institutional calendar against a real database', () => {
     );
   });
 
-  it('counts the deliveries still to come on each day', async () => {
-    const day = ahead(40);
-    const range = { from: day, to: day };
-    const count = async () =>
-      (await calendar.read(range)).deliveries[0]?.count ?? 0;
-    const before = await count();
+  /** A prescription whose next delivery is due on `day`. */
+  async function dueOn(
+    day: string,
+    {
+      releasedQuantity = 30,
+      validUntil = ahead(800),
+      status = 'ISSUED' as 'ISSUED' | 'CLOSED',
+      isSimulated = true,
+    } = {},
+  ) {
     const medication = await prisma.medication.create({
       data: {
         code: `cal-${randomUUID().slice(0, 8)}`,
@@ -130,57 +134,66 @@ suite('institutional calendar against a real database', () => {
         activePrinciple: 'Synthetic',
       },
     });
-    const prescribed = async (
-      releasedQuantity: number,
-      validUntil: string,
-      status: 'ISSUED' | 'CLOSED' = 'ISSUED',
-      isSimulated = true,
-    ) => {
-      const patient = await prisma.patient.create({
-        data: {
-          rut: `CAL-${randomUUID()}`,
-          firstName: 'Synthetic',
-          lastName: 'Patient',
-          dateOfBirth: new Date('1990-01-01'),
-          isSimulated,
-        },
-      });
-      await prisma.prescription.create({
-        data: {
-          patientId: patient.id,
-          status,
-          type: 'CHRONIC',
-          validUntil: storedDay(validUntil),
-          nextDispatchDate: storedDay(day),
-          ...(status === 'CLOSED'
-            ? {
-                closedAt: new Date(),
-                closedById: actorId,
-                closureReason: 'Test',
-              }
-            : {}),
-          items: {
-            create: {
-              medicationId: medication.id,
-              quantity: 90,
-              dose: 1,
-              every: 1,
-              everyUnit: 'DAY',
-              duration: 90,
-              durationUnit: 'DAY',
-              releasedQuantity,
-            },
+    const patient = await prisma.patient.create({
+      data: {
+        rut: `CAL-${randomUUID()}`,
+        firstName: 'Synthetic',
+        lastName: 'Patient',
+        dateOfBirth: new Date('1990-01-01'),
+        isSimulated,
+      },
+    });
+    await prisma.prescription.create({
+      data: {
+        patientId: patient.id,
+        status,
+        type: 'CHRONIC',
+        validUntil: storedDay(validUntil),
+        nextDispatchDate: storedDay(day),
+        ...(status === 'CLOSED'
+          ? {
+              closedAt: new Date(),
+              closedById: actorId,
+              closureReason: 'Test',
+            }
+          : {}),
+        items: {
+          create: {
+            medicationId: medication.id,
+            quantity: 90,
+            dose: 1,
+            every: 1,
+            everyUnit: 'DAY',
+            duration: 90,
+            durationUnit: 'DAY',
+            releasedQuantity,
           },
         },
-      });
-    };
-    await prescribed(30, ahead(100));
-    expect(await count()).toBe(before + 1);
-    await prescribed(90, ahead(100));
-    await prescribed(30, ahead(39));
-    await prescribed(30, ahead(100), 'CLOSED');
-    await prescribed(30, ahead(100), 'ISSUED', false);
-    expect(await count()).toBe(before + 1);
+      },
+    });
+  }
+
+  const deliveriesOn = async (day: string) =>
+    (await calendar.read({ from: day, to: day })).deliveries[0]?.count ?? 0;
+
+  it('counts the deliveries still to come on each day', async () => {
+    // A day no other suite writes on: they share this database.
+    const day = ahead(700);
+    const before = await deliveriesOn(day);
+    await dueOn(day);
+    expect(await deliveriesOn(day)).toBe(before + 1);
+    await dueOn(day, { releasedQuantity: 90 });
+    await dueOn(day, { validUntil: ahead(699) });
+    await dueOn(day, { status: 'CLOSED' });
+    await dueOn(day, { isSimulated: false });
+    expect(await deliveriesOn(day)).toBe(before + 1);
+  });
+
+  it('counts a delivery due today but not an overdue one', async () => {
+    await dueOn(ahead(-1));
+    expect(await deliveriesOn(ahead(-1))).toBe(0);
+    await dueOn(ahead(0));
+    expect(await deliveriesOn(ahead(0))).toBeGreaterThanOrEqual(1);
   });
 
   it('refuses a range that ends before it starts or is too long', async () => {
