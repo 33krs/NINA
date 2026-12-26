@@ -3,6 +3,7 @@
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { PHARMACY_VIEWS, pharmacyViewFromSearch } from '@/lib/pharmacy';
+import { CalendarView } from './calendar-view';
 import { CatalogView } from './catalog-view';
 import { DispatchView } from './dispatch-view';
 import { HistoryView } from './history-view';
@@ -47,6 +48,7 @@ function Route() {
       {view === 'movements' && <MovementsView />}
       {view === 'history' && <HistoryView />}
       {view === 'reports' && <ReportsView />}
+      {view === 'calendar' && <CalendarView />}
       {view === 'catalog' && <CatalogView />}
     </section>
   );

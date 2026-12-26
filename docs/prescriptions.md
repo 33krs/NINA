@@ -120,6 +120,7 @@ A split ("Parcializada") prescription (`CHRONIC`, `CONTROLLED`, `RESPONSIBLE_PAR
 - What a dispatch leaves short stays owed. Before the next date only that can be delivered; with nothing owed the dispatch is refused.
 - Pharmacy may choose another `nextDispatchDate`, from tomorrow to `validUntil`, with any dispatch that leaves a delivery to come. The last delivery sets none, and takes none.
 - A visit with nothing to hand over records no dispatch, so it starts no delivery.
+- A calculated date on a day the institutional calendar closes to pharmacy moves to the previous open day (`docs/institutional-calendar.md`).
 
 The manual gives no rules for early or missed deliveries: these are assumptions. The limit of 1000 units stays on the whole item.
 

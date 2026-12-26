@@ -110,6 +110,36 @@ describe('nextDateAfter', () => {
     ['counts 30 days once it came', '2030-01-01', '2030-01-31'],
     ['counts 30 days without one', null, '2030-01-31'],
   ])('%s', (_label, current, expected) => {
-    expect(nextDateAfter(current, '2030-01-01')).toBe(expected);
+    expect(nextDateAfter(current, '2030-01-01', new Set())).toBe(expected);
+  });
+
+  it.each([
+    ['the day before a closed one', ['2030-01-31'], '2030-01-30'],
+    [
+      'the day before several closed ones',
+      ['2030-01-29', '2030-01-30', '2030-01-31'],
+      '2030-01-28',
+    ],
+    ['the calculated day when another is closed', ['2030-01-30'], '2030-01-31'],
+  ])('sets %s', (_label, closed, expected) => {
+    expect(nextDateAfter(null, '2030-01-01', new Set(closed))).toBe(expected);
+  });
+
+  it('keeps the calculated day when every day until it is closed', () => {
+    const closed = new Set(
+      Array.from(
+        { length: 30 },
+        (_, day) => `2030-01-${String(day + 2).padStart(2, '0')}`,
+      ),
+    );
+    expect(nextDateAfter(null, '2030-01-01', closed)).toBe('2030-01-31');
+    closed.delete('2030-01-02');
+    expect(nextDateAfter(null, '2030-01-01', closed)).toBe('2030-01-02');
+  });
+
+  it('does not move a date still to come, which pharmacy may have chosen', () => {
+    expect(
+      nextDateAfter('2030-01-10', '2030-01-01', new Set(['2030-01-10'])),
+    ).toBe('2030-01-10');
   });
 });

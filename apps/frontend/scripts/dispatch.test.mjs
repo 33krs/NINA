@@ -522,6 +522,7 @@ const periodic = (due = 6, choice = {}) => ({
     date: '2027-01-24',
     from: '2026-12-26',
     to: '2027-06-23',
+    closed: [],
     ...choice,
   },
 });

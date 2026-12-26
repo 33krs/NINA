@@ -1,5 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
-import { PrescriptionType } from '@prisma/client';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+} from '@jest/globals';
+import { CalendarBlockType, PrescriptionType } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { env } from 'node:process';
 import { URL } from 'node:url';
@@ -167,6 +174,10 @@ suite('periodic delivery against a real database', () => {
       })
     ).id;
   });
+  // The calendar is shared by every suite that uses this database.
+  afterEach(() =>
+    prisma.calendarBlock.deleteMany({ where: { blockedById: actorId } }),
+  );
   afterAll(async () => {
     await prisma?.$disconnect();
   });
@@ -285,6 +296,56 @@ suite('periodic delivery against a real database', () => {
     const { nextDispatchDate, item } = await read(target);
     expect(nextDispatchDate).toBe(daysAhead(40));
     expect(item.deliveredQuantity).toBe(60);
+  });
+
+  const block = (days: number, type: CalendarBlockType, removed = false) =>
+    prisma.calendarBlock.create({
+      data: {
+        day: storedDay(daysAhead(days)),
+        type,
+        reason: 'Feriado',
+        blockedById: actorId,
+        ...(removed ? { removedById: actorId, removedAt: new Date() } : {}),
+      },
+    });
+
+  it('offers and sets the day before those the pharmacy is closed', async () => {
+    await block(30, 'PHARMACY');
+    await block(29, 'GENERAL');
+    const target = await prescribed();
+
+    const { nextDispatch } = await prescriptions.dispatchOptions(target.id);
+    expect(nextDispatch).toMatchObject({
+      date: daysAhead(28),
+      closed: [
+        { day: daysAhead(29), reason: 'Feriado' },
+        { day: daysAhead(30), reason: 'Feriado' },
+      ],
+    });
+    await dispatch(target, 60);
+
+    expect((await read(target)).nextDispatchDate).toBe(daysAhead(28));
+  });
+
+  it('is not moved by an agenda block nor by one removed', async () => {
+    await block(30, 'AGENDA');
+    await block(30, 'GENERAL', true);
+    const target = await prescribed();
+
+    const { nextDispatch } = await prescriptions.dispatchOptions(target.id);
+    expect(nextDispatch).toMatchObject({ date: daysAhead(30), closed: [] });
+    await dispatch(target, 60);
+
+    expect((await read(target)).nextDispatchDate).toBe(daysAhead(30));
+  });
+
+  it('keeps a closed day that pharmacy chooses', async () => {
+    await block(40, 'GENERAL');
+    const target = await prescribed();
+
+    await dispatch(target, 60, { nextDispatchDate: daysAhead(40) });
+
+    expect((await read(target)).nextDispatchDate).toBe(daysAhead(40));
   });
 
   it.each([

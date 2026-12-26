@@ -94,6 +94,8 @@ export interface DispatchOptions {
     date: string | null;
     from: string;
     to: string | null;
+    /** The days of those pharmacy does not deliver. */
+    closed: { day: string; reason: string }[];
   } | null;
 }
 

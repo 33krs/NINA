@@ -32,6 +32,7 @@ import {
   type PrescriptionDetail,
   type ShortageReason,
 } from '@/lib/dispatch';
+import { closedNotice } from '@/lib/institutional-calendar';
 import { formatDateTime, formatDay } from '@/lib/patient-record';
 import { forgetSubmissionEvent, submissionEventId } from '@/lib/pharmacy';
 import type { Prescription } from '@/lib/prescriptions';
@@ -48,6 +49,8 @@ export interface ReviewedDispatch {
   lines: string[];
   /** The next date it sets, if it delivers by periods. */
   nextDate: string | null;
+  /** Why that date may be a bad one, if it may. */
+  closed: string;
 }
 
 const field = 'rounded border px-2 py-1';
@@ -168,6 +171,7 @@ export function DispatchForm({
           </p>
         )}
         {shown.nextDate && <p>Próximo despacho: {formatDay(shown.nextDate)}</p>}
+        {shown.closed && <p className="font-semibold">{shown.closed}</p>}
         <p>Un despacho no se puede deshacer.</p>
         {unconfirmed && (
           <p role="alert" className="text-red-700">
@@ -231,6 +235,10 @@ export function DispatchForm({
   // Until something is typed, what is shown is the suggestion for what there is.
   const draft = edited ?? draftFor(offered, suggestedWarehouse(offered));
   const dueItems = offered.items.filter((item) => item.dueQuantity > 0);
+  const closed = closedNotice(
+    offered.nextDispatch?.closed ?? [],
+    draft.nextDispatchDate ?? offered.nextDispatch?.date ?? null,
+  );
   const change = (part: Partial<DispatchDraft>) => {
     setInvalid('');
     setDraft({ ...draft, ...part });
@@ -251,6 +259,8 @@ export function DispatchForm({
     setInvalid(result.ok ? '' : result.error);
     if (!result.ok) return;
     const { input } = result;
+    const nextDate =
+      input.nextDispatchDate ?? offered.nextDispatch?.date ?? null;
     onRefused();
     setReviewed({
       input,
@@ -259,7 +269,8 @@ export function DispatchForm({
         offered.warehouses.find(({ id }) => id === input.warehouseId)?.name ??
         '',
       lines: reviewedLines(input, offered, names),
-      nextDate: input.nextDispatchDate ?? offered.nextDispatch?.date ?? null,
+      nextDate,
+      closed: closedNotice(offered.nextDispatch?.closed ?? [], nextDate),
     });
   };
 
@@ -318,6 +329,7 @@ export function DispatchForm({
           />
         </label>
       )}
+      {closed && <p role="status">{closed}</p>}
       <ReceiverFields draft={draft} onChange={change} />
       {invalid && (
         <p role="alert" className="text-red-700">
