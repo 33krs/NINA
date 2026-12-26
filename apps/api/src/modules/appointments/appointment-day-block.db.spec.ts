@@ -158,8 +158,32 @@ suite('the agenda on the days of the institutional calendar', () => {
     await reserve('2041-03-21T01:00:00.000Z');
     const cancelled = await reserve(`${day}T14:00:00.000Z`);
     await appointments.cancel(cancelled.id);
-    expect((await calendar.read({ from: day, to: day })).appointments).toEqual([
-      { day, count: 2 },
-    ]);
+    // A real patient cannot reserve here; their row behaves as absent.
+    const real = await prisma.patient.create({
+      data: {
+        rut: `day-real-${randomUUID()}`,
+        firstName: 'Real',
+        lastName: 'Patient',
+        dateOfBirth: new Date('1990-01-01T00:00:00Z'),
+        isSimulated: false,
+      },
+    });
+    await prisma.appointment.create({
+      data: {
+        patientId: real.id,
+        professionalId,
+        startTime: new Date(`${day}T15:00:00.000Z`),
+        endTime: new Date(`${day}T15:30:00.000Z`),
+        status: 'CONFIRMED',
+      },
+    });
+    try {
+      expect(
+        (await calendar.read({ from: day, to: day })).appointments,
+      ).toEqual([{ day, count: 2 }]);
+    } finally {
+      await prisma.appointment.deleteMany({ where: { patientId: real.id } });
+      await prisma.patient.delete({ where: { id: real.id } });
+    }
   });
 });
