@@ -19,7 +19,7 @@ jobs:
     name: API checks and isolated PostgreSQL 15
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    # Throwaway servers for the *.db.spec.ts files; they live only as long as the job.
+    # Throwaway servers for the database specs; they live only as long as the job.
     services:
       postgres:
         image: postgres:15-alpine
@@ -72,7 +72,7 @@ jobs:
           NINA_APPOINTMENTS_TEST_DATABASE_URL: postgresql://nina:nina@127.0.0.1:5432/nina_db_specs?schema=public
         run: |
           npm --workspace @nina/api exec -- prisma migrate deploy --schema prisma/schema.prisma
-          npm --workspace @nina/api test -- --runInBand --json --outputFile="$RUNNER_TEMP/db-specs.json" '\.db\.spec\.ts$'
+          npm --workspace @nina/api test -- --runInBand --json --outputFile="$RUNNER_TEMP/db-specs.json" '\.db\.spec\.ts$' 'appointments\.live\.spec\.ts$'
           # A skipped database spec must fail the job instead of passing unnoticed.
           node -e 'const r = require(process.argv[1]); console.log(`Database specs: ${r.numPassedTests} passed, ${r.numPendingTests} skipped`); if (!r.numPassedTests || r.numPendingTests) process.exit(1);' "$RUNNER_TEMP/db-specs.json"
 

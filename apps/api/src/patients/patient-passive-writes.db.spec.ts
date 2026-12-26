@@ -187,22 +187,27 @@ suite('a passive patient against a real database', () => {
   };
 
   /**
-   * Waits until a backend is blocked on a lock in a statement about the patient
-   * row, seen from an independent connection. A promise that is still pending
-   * after a while could also mean the write has not started yet, and then the
-   * refusal that follows would pass even without the row lock.
+   * Waits until a backend is blocked on a lock in a statement like the pattern,
+   * seen from an independent connection. A promise that is still pending after
+   * a while could also mean the write has not started yet, and then what
+   * follows would pass even without the lock.
    */
-  const blockedOnThePatient = async () => {
+  const blockedOn = async (statement: string, failure: string) => {
     for (let attempt = 0; attempt < 100; attempt += 1) {
       const [{ waiting }] = await monitor.$queryRaw<{ waiting: number }[]>`
         SELECT count(*)::int AS "waiting" FROM pg_stat_activity
         WHERE datname = current_database() AND pid <> pg_backend_pid()
-          AND wait_event_type = 'Lock' AND query LIKE '%"Patient"%'`;
+          AND wait_event_type = 'Lock' AND query LIKE ${statement}`;
       if (waiting > 0) return;
       await delay(50);
     }
-    throw new Error('no statement ever waited for the patient row lock');
+    throw new Error(failure);
   };
+  const blockedOnThePatient = () =>
+    blockedOn(
+      '%"Patient"%',
+      'no statement ever waited for the patient row lock',
+    );
 
   /**
    * Holds a transaction on the patient row until `release` is called. The
@@ -444,19 +449,21 @@ suite('a passive patient against a real database', () => {
     const delivered = dispatches
       .send(delivery)
       .then(() => order.push('delivery'));
-    const passivated = patients
-      .passivate(patientId)
-      .then(() => order.push('passivation'));
+    let passivated: Promise<unknown> | undefined;
     try {
-      for (let attempt = 0; ; attempt += 1) {
-        const [{ waiting }] = await monitor.$queryRaw<{ waiting: number }[]>`
-          SELECT count(*)::int AS "waiting" FROM pg_stat_activity
-          WHERE datname = current_database() AND wait_event_type = 'Lock'
-            AND query LIKE 'UPDATE "public"."Patient"%'`;
-        if (waiting > 0) break;
-        if (attempt > 100) throw new Error('the passivation never waited');
-        await delay(50);
-      }
+      // A delivery waiting for the lot surely holds the patient. A passivation
+      // started any earlier could take the patient first.
+      await blockedOn(
+        '%FROM "Batch"%',
+        'the delivery never waited for the lot',
+      );
+      passivated = patients
+        .passivate(patientId)
+        .then(() => order.push('passivation'));
+      await blockedOn(
+        'UPDATE "public"."Patient"%',
+        'the passivation never waited',
+      );
     } finally {
       batches.release();
       await batches.finished.catch(() => undefined);

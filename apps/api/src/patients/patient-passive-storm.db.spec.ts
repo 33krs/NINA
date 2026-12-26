@@ -213,5 +213,6 @@ suite('a passivation racing every write', () => {
     // The race was real: some writes won it, some lost it.
     expect(refused).toBeGreaterThan(0);
     expect(accepted).toBeGreaterThan(0);
-  });
+    // Sixty rounds do not fit the default five seconds on a slow runner.
+  }, 30_000);
 });
