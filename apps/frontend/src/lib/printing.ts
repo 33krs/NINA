@@ -12,6 +12,7 @@ import {
   type Movement,
 } from './movements.ts';
 import {
+  ORDER_ANNULMENT_REASONS,
   ORDER_PRIORITIES,
   ORDER_REASONS,
   ORDER_STATUSES,
@@ -31,6 +32,7 @@ import {
   type Reception,
 } from './pharmacy.ts';
 import {
+  deliveryLine,
   posologyLine,
   prescriptionStatusLabel,
   prescriptionTypeLine,
@@ -173,6 +175,16 @@ const ORDER_MARKS: Partial<Record<OrderStatus, string>> = {
 /** The request pharmacy sends to the central warehouse. */
 export function orderRequestDocument(order: Order): PrintDocument {
   const mark = ORDER_MARKS[order.status];
+  const { annulmentReason, annulmentNote, rejectionReason } = order;
+  const voidedBy: [string, string][] = [];
+  if (annulmentReason)
+    voidedBy.push([
+      'Motivo de anulación',
+      [optionLabel(ORDER_ANNULMENT_REASONS, annulmentReason), annulmentNote]
+        .filter(Boolean)
+        .join(' · '),
+    ]);
+  if (rejectionReason) voidedBy.push(['Motivo del rechazo', rejectionReason]);
   return {
     title: 'Solicitud de pedido',
     ...(mark ? { mark } : {}),
@@ -186,6 +198,7 @@ export function orderRequestDocument(order: Order): PrintDocument {
       ['Estado', optionLabel(ORDER_STATUSES, order.status)],
       ['Responsable', order.createdBy.username],
       ['Observación', order.note ?? '—'],
+      ...voidedBy,
     ],
     columns: ['Artículo', 'Código', 'Cantidad solicitada'],
     rows: order.lines.map((line) => [
@@ -246,6 +259,8 @@ export function voucherDocument(
   const type = prescriptionTypeLine(prescription);
   if (type) fields.push(['Tipo', type]);
   for (const line of paperLines(prescription)) fields.push(['Registro', line]);
+  if (prescription.closureReason)
+    fields.push(['Motivo', prescription.closureReason]);
   return {
     title: `Receta N.º ${prescription.number}`,
     ...voided(prescription),
@@ -254,7 +269,9 @@ export function voucherDocument(
     rows: prescription.items.map((item) => [
       item.medication.name,
       String(item.quantity),
-      posologyLine(item) ?? '—',
+      [posologyLine(item), deliveryLine(item.deliveryQuantity)]
+        .filter(Boolean)
+        .join(' · ') || '—',
     ]),
   };
 }
@@ -267,10 +284,8 @@ export function labelDocuments(
 ): PrintDocument[] {
   return prescription.items
     .filter((item) => itemIds.includes(item.id))
-    .map((item) => ({
-      title: item.medication.name,
-      ...voided(prescription),
-      fields: [
+    .map((item) => {
+      const fields: [string, string][] = [
         ...forPatient(patient),
         [
           'Receta',
@@ -278,8 +293,15 @@ export function labelDocuments(
         ],
         ['Cantidad', String(item.quantity)],
         ['Indicación', posologyLine(item) ?? '—'],
-      ],
-      columns: [],
-      rows: [],
-    }));
+      ];
+      const delivery = deliveryLine(item.deliveryQuantity);
+      if (delivery) fields.push(['Entrega', delivery]);
+      return {
+        title: item.medication.name,
+        ...voided(prescription),
+        fields,
+        columns: [],
+        rows: [],
+      };
+    });
 }

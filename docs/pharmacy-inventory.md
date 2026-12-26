@@ -256,8 +256,8 @@ gives them whole:
 ## Printing
 
 Printing is the browser's print, which also makes the PDF. The sheet takes the
-place of the page, and each one says that it is a simulation and not an official
-record.
+place of the page, and every page says that it is a simulation and not an
+official record.
 
 | Printed              | From                                   |
 | -------------------- | -------------------------------------- |
@@ -274,7 +274,9 @@ when it has more than eight columns.
 A reception and a dispatch guide take the price of a line as net and add IVA
 19%, rounded to pesos; the screens show the sum of the lines. An annulled
 movement, an order that is not sent, annulled or rejected, and a prescription
-that is annulled, rejected, closed or expired say so in large letters.
+that is annulled, rejected, closed or expired say so in large letters, with the
+reason where the record has one. A periodic article of a prescription also says
+what each delivery takes.
 
 ## Export
 

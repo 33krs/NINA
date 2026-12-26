@@ -252,6 +252,7 @@ const prescription = {
         durationUnit: 'DAY',
       },
       instructions: 'Con comida',
+      deliveryQuantity: null,
       medication: { code: 'PAR', name: 'Paracetamol' },
     },
     {
@@ -259,6 +260,7 @@ const prescription = {
       quantity: 1,
       posology: null,
       instructions: null,
+      deliveryQuantity: null,
       medication: { code: 'SAL', name: 'Sales' },
     },
   ],
@@ -300,4 +302,55 @@ test('one label for each article chosen', () => {
   assert.deepEqual(labels[0].columns, []);
   assert.equal(labelDocuments(prescription, patient, ['i1', 'i2']).length, 2);
   assert.equal(labelDocuments(prescription, patient, []).length, 0);
+});
+
+test('a periodic article says what each delivery takes', () => {
+  const periodic = {
+    ...prescription,
+    items: [{ ...prescription.items[1], quantity: 270, deliveryQuantity: 90 }],
+  };
+  assert.equal(
+    voucherDocument(periodic, patient).rows[0][2],
+    'Se entregan 90 unidades cada 30 días',
+  );
+  const [label] = labelDocuments(periodic, patient, ['i2']);
+  assert.equal(field(label, 'Cantidad'), '270');
+  assert.equal(field(label, 'Entrega'), 'Se entregan 90 unidades cada 30 días');
+});
+
+test('paper says why a prescription or an order was voided', () => {
+  const voucher = voucherDocument(
+    {
+      ...prescription,
+      status: 'CLOSED',
+      state: 'CLOSED',
+      closureReason: 'Cambio de esquema',
+    },
+    patient,
+  );
+  assert.equal(field(voucher, 'Motivo'), 'Cambio de esquema');
+  assert.equal(
+    field(voucherDocument(prescription, patient), 'Motivo'),
+    undefined,
+  );
+  const annulled = orderRequestDocument({
+    ...order,
+    status: 'ANNULLED',
+    annulmentReason: 'TYPING_ERROR',
+    annulmentNote: 'Se repite',
+  });
+  assert.equal(
+    field(annulled, 'Motivo de anulación'),
+    'Anulado por error de digitación · Se repite',
+  );
+  const rejected = orderRequestDocument({
+    ...order,
+    status: 'REJECTED',
+    rejectionReason: 'Sin presupuesto',
+  });
+  assert.equal(field(rejected, 'Motivo del rechazo'), 'Sin presupuesto');
+  assert.equal(
+    field(orderRequestDocument(order), 'Motivo del rechazo'),
+    undefined,
+  );
 });

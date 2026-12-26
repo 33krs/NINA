@@ -83,45 +83,64 @@ function Page({
   const { title, mark, fields, columns, rows, totals } = document;
   return (
     <article
-      className={`flex flex-col gap-3 text-sm ${columns.length > PORTRAIT_COLUMNS ? 'wide' : ''}`}
+      className={`text-sm ${columns.length > PORTRAIT_COLUMNS ? 'wide' : ''}`}
     >
-      <header className="border-b pb-1">
-        <p>NINA · Establecimiento de práctica</p>
-        <p className="font-bold">Simulación: no es un registro oficial</p>
-        <p>Impreso el {formatDateTime(printedAt)}</p>
-      </header>
-      <h1 className="text-lg font-semibold">{title}</h1>
-      {mark && <p className="text-2xl font-bold">{mark}</p>}
-      <Pairs pairs={fields} />
-      {columns.length > 0 && (
-        <table className="w-full text-left">
-          <thead>
-            <tr className="border-b">
-              {columns.map((column) => (
-                <th key={column} scope="col" className="pr-2">
-                  {column}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, index) => (
-              <tr key={index} className="border-b align-top">
-                {row.map((cell, at) => (
-                  <td
-                    key={columns[at]}
-                    // Words stay whole unless one cannot fit anyway.
-                    className={`pr-2 ${LONG_WORD.test(String(cell)) ? '[overflow-wrap:anywhere]' : ''}`}
-                  >
-                    {cell}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {totals && <Pairs pairs={totals} />}
+      {/* A table header is printed again on every page the sheet runs onto. */}
+      <table role="presentation" className="w-full table-fixed text-left">
+        <thead>
+          <tr>
+            <td>
+              <header className="border-b pb-1">
+                <p>NINA · Establecimiento de práctica</p>
+                <p className="font-bold">
+                  Simulación: no es un registro oficial
+                </p>
+                <p>Impreso el {formatDateTime(printedAt)}</p>
+              </header>
+            </td>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <div className="flex flex-col gap-3 pt-3">
+                <h1 className="text-lg font-semibold">{title}</h1>
+                {mark && <p className="text-2xl font-bold">{mark}</p>}
+                <Pairs pairs={fields} />
+                {columns.length > 0 && (
+                  <table className="w-full text-left">
+                    <thead>
+                      <tr className="border-b">
+                        {columns.map((column) => (
+                          <th key={column} scope="col" className="pr-2">
+                            {column}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row, index) => (
+                        <tr key={index} className="border-b align-top">
+                          {row.map((cell, at) => (
+                            <td
+                              key={columns[at]}
+                              // Words stay whole unless one cannot fit anyway.
+                              className={`pr-2 ${LONG_WORD.test(String(cell)) ? '[overflow-wrap:anywhere]' : ''}`}
+                            >
+                              {cell}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {totals && <Pairs pairs={totals} />}
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </article>
   );
 }

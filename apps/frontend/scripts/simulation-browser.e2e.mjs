@@ -605,6 +605,12 @@ try {
       const paper = await evalInPage(
         "window.__printed ? document.body.innerText : ''",
       );
+      // In a table header, so that every page of the sheet carries it.
+      const heading = await evalInPage(
+        "document.querySelector('.print-sheet thead')?.textContent ?? ''",
+      );
+      if (!heading.includes('no es un registro oficial'))
+        throw new Error(`${label} says it is a simulation on one page only`);
       await dev.call('Emulation.setEmulatedMedia', { media: '' }, id);
       await evalInPage(
         "window.__printed = false; window.dispatchEvent(new Event('afterprint'))",
