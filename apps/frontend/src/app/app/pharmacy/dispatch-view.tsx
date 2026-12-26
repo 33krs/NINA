@@ -30,7 +30,10 @@ import { useKeptPage } from '../patients/use-kept-page';
 import { DispatchDetail, type Refusal } from './dispatch-detail';
 import type { ReviewedDispatch } from './dispatch-form';
 import { LoadError } from './load-error';
-import { PaperRegistration } from './paper-registration';
+import {
+  PaperRegistration,
+  useRegistrationInFlight,
+} from './paper-registration';
 import { PatientSearch } from './patient-search';
 
 const field = 'rounded border px-2 py-1';
@@ -60,6 +63,7 @@ export function DispatchView() {
     source?: PrescriptionDetail;
   }>();
   const [registered, setRegistered] = useState<number>();
+  const saving = useRegistrationInFlight();
   // Events sent and not confirmed; kept while a prescription is closed.
   const sent = useRef(new Map<string, string>());
   // Sent and not known to be recorded, by prescription.
@@ -100,11 +104,12 @@ export function DispatchView() {
           </p>
           <button
             type="button"
+            disabled={saving}
             onClick={() => {
               setRegistering(undefined);
               show(id);
             }}
-            className="rounded border px-3 py-1"
+            className="rounded border px-3 py-1 disabled:opacity-60"
           >
             Revisar
           </button>
@@ -117,11 +122,12 @@ export function DispatchView() {
           </p>
           <button
             type="button"
+            disabled={saving}
             onClick={() => {
               setRegistering(undefined);
               show(id);
             }}
-            className="rounded border px-3 py-1"
+            className="rounded border px-3 py-1 disabled:opacity-60"
           >
             Revisar
           </button>

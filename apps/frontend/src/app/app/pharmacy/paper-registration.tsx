@@ -14,6 +14,13 @@ import { LoadError } from './load-error';
 import { PaperPrescriptionForm } from './paper-prescription-form';
 import { PatientSearch } from './patient-search';
 
+/** While a registration is sent, leaving it would lose what became of it. */
+export function useRegistrationInFlight(): boolean {
+  return (
+    useIsMutating({ mutationKey: queryKeys.pharmacy.dispatch.register() }) > 0
+  );
+}
+
 /**
  * Registers a prescription written on paper: of a patient searched here, or
  * copying another prescription.
@@ -40,9 +47,7 @@ export function PaperRegistration({
     // is read anew and the form waits for it.
     refetchOnMount: 'always',
   });
-  // Leaving while it is sent would lose what became of it.
-  const saving =
-    useIsMutating({ mutationKey: queryKeys.pharmacy.dispatch.register() }) > 0;
+  const saving = useRegistrationInFlight();
 
   return (
     <section className="flex flex-col gap-3">

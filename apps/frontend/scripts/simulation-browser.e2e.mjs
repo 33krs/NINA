@@ -1898,6 +1898,12 @@ try {
       ),
       'the way back held while registering',
     );
+    // The refusal on screen is a way out too.
+    const ways = await evalInPage(
+      "[...document.querySelectorAll('button')].filter((x) => x.textContent.trim() === 'Revisar').map((x) => x.disabled)",
+    );
+    if (!ways.length || ways.includes(false))
+      throw new Error(`A registration being sent can be left: ${ways}`);
     await seen('the copy registered and open', 'registrada.', ...onPaper);
     if (await text('Origen: Hospital sintético'))
       throw new Error('The copy of an encounter kept the origin text');
