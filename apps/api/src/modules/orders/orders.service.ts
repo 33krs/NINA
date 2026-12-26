@@ -174,9 +174,9 @@ export class OrdersService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Sending the same `eventId` again answers the order it created and creates
-   * nothing; with different content it is refused, unless the order changed
-   * since, which is answered as it is.
+   * Sending the same `eventId` again creates nothing: it answers the order if
+   * it still holds that content, and is refused otherwise, so nothing sent is
+   * ever dropped while answering success.
    */
   async create(dto: CreateOrderDto, createdById: string) {
     // A uuid column compares equal whatever the case; this is how it is shown.
@@ -190,7 +190,7 @@ export class OrdersService {
           select: DETAIL,
         });
         if (replay) {
-          if (replay.version === 1 && !sameContent(replay, content))
+          if (!sameContent(replay, content))
             throw conflict(
               ApiErrorCode.ORDER_EVENT_MISMATCH,
               'This eventId was used for a different order',

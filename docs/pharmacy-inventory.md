@@ -212,7 +212,7 @@ Every change names the `version` of the order it was made over. The change raise
 - Sending the same change again answers the order as it left it, and changes nothing.
 - A change over an older version is refused with `ORDER_CHANGED` (409).
 - A change the state does not allow is refused with `ORDER_NOT_EDITABLE` (409): only a new order is replaced or sent, and an annulled one takes no change.
-- `POST /orders` with an `eventId` already used answers that order and creates nothing. With other content it is refused with `ORDER_EVENT_MISMATCH` (409), unless the order was changed since.
+- `POST /orders` with an `eventId` already used creates nothing. It answers that order while the order still holds what is sent, and is otherwise refused with `ORDER_EVENT_MISMATCH` (409), also when someone edited it since.
 
 ### Obtaining an order
 

@@ -205,13 +205,30 @@ suite('stock orders against a real database', () => {
       );
   });
 
-  it('answers a repeated request with an order that changed since', async () => {
+  it('answers a repeated request with the order as it was sent since', async () => {
+    const { order, dto } = await newOrder();
+    const sent = await orders.submit(order.id, { version: 1 }, authorId);
+    expect(await orders.create(dto, authorId)).toEqual(sent);
+  });
+
+  it('refuses a repeated request the order no longer holds', async () => {
     const { order, dto, warehouseId, medicationId } = await newOrder();
+    const lines = [{ medicationId, quantity: 8 }];
     const edited = await orders.replace(order.id, {
       version: 1,
-      ...content(warehouseId, [{ medicationId, quantity: 8 }]),
+      ...content(warehouseId, lines),
     });
-    expect(await orders.create(dto, authorId)).toEqual(edited);
+    // Neither what it asked for first nor anything else is silently dropped.
+    for (const other of [
+      dto,
+      { ...dto, lines: [{ medicationId, quantity: 2 }] },
+    ])
+      await unchanged(
+        order.id,
+        () => orders.create(other, authorId),
+        refusal(409, 'ORDER_EVENT_MISMATCH'),
+      );
+    expect(await orders.create({ ...dto, lines }, authorId)).toEqual(edited);
   });
 
   it('creates nothing it cannot order', async () => {
