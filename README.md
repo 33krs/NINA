@@ -91,31 +91,16 @@ npm --workspace @nina/frontend run build:static
 
 ### 5. Create the first account
 
-NINA has no screen or command to create accounts yet, so write the first one
-into the database. The password needs 15 to 128 characters; the role is `ADMIN`,
-`INSTRUCTOR` or `STUDENT`.
+NINA has no screen to create accounts. This command writes one into the database
+of this machine, and refuses any other:
 
 ```sh
-read -rsp 'Password: ' NINA_PASSWORD && echo
-(cd apps/api && NINA_PASSWORD="$NINA_PASSWORD" NINA_USERNAME=admin NINA_ROLE=ADMIN node -e '
-  const { PrismaClient } = require("@prisma/client");
-  const { hashPassword } = require("./dist/modules/auth/password-hash");
-  const { canonicalizeUsername } = require("./dist/modules/auth/username");
-  (async () => {
-    const prisma = new PrismaClient();
-    const { username, role } = await prisma.user.create({
-      data: {
-        username: canonicalizeUsername(process.env.NINA_USERNAME),
-        passwordHash: await hashPassword(process.env.NINA_PASSWORD),
-        role: process.env.NINA_ROLE,
-      },
-    });
-    console.log(`Created ${role} ${username}`);
-    await prisma.$disconnect();
-  })();
-')
-unset NINA_PASSWORD
+npm --workspace @nina/api run account:create -- --username admin --role ADMIN
 ```
+
+It asks for the password twice without showing it (15 to 128 characters). The
+roles are `ADMIN`, `INSTRUCTOR` and `STUDENT`. Run it again with another name
+for each person; it never changes an account that exists.
 
 ### 6. Start
 

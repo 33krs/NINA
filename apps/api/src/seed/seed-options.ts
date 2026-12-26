@@ -126,22 +126,25 @@ const OCTET = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
 const LOOPBACK_IPV4 = new RegExp(`^127(?:\\.${OCTET}){3}$`);
 
 /**
- * Refuses any DATABASE_URL that is not a PostgreSQL server on this machine, so
- * the seed can never write into a shared or production database. A `host`
- * query parameter (which can point the driver elsewhere) is refused as well.
+ * Whether a DATABASE_URL is a PostgreSQL server on this machine. A `host` query
+ * parameter (which can point the driver elsewhere) makes it not one.
  */
-export function assertLocalDatabaseUrl(url: string | undefined): void {
+export function isLocalDatabaseUrl(url: string | undefined): boolean {
   let parsed: URL;
   try {
     parsed = new URL(url ?? '');
   } catch {
-    throw new SeedUsageError(LOCAL_DATABASE_ONLY);
+    return false;
   }
   const host = parsed.hostname;
-  if (
-    (parsed.protocol !== 'postgresql:' && parsed.protocol !== 'postgres:') ||
-    parsed.searchParams.has('host') ||
-    !(host === 'localhost' || host === '[::1]' || LOOPBACK_IPV4.test(host))
-  )
-    throw new SeedUsageError(LOCAL_DATABASE_ONLY);
+  return (
+    (parsed.protocol === 'postgresql:' || parsed.protocol === 'postgres:') &&
+    !parsed.searchParams.has('host') &&
+    (host === 'localhost' || host === '[::1]' || LOOPBACK_IPV4.test(host))
+  );
+}
+
+/** So the seed can never write into a shared or production database. */
+export function assertLocalDatabaseUrl(url: string | undefined): void {
+  if (!isLocalDatabaseUrl(url)) throw new SeedUsageError(LOCAL_DATABASE_ONLY);
 }
