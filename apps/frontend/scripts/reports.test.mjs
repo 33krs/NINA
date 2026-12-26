@@ -318,3 +318,30 @@ test('the exported file is named after its report', () => {
   assert.equal(reportFileName('consumption'), 'consumo-v-s-stock-actual');
   assert.equal(reportFileName('movements'), 'informe-por-tipos-de-movimiento');
 });
+
+// GET /stock leaves out a deactivated article that has no units and none
+// reserved, so what it consumed in the period is only in the other answers.
+test('consumption lists a consumed article the stock no longer answers', () => {
+  const { rows } = consumptionTable(
+    [entry('Aspirina', 5)],
+    [{ medication: medication('Dipirona'), quantity: 6, prescriptions: 1 }],
+    [
+      line({
+        type: 'INTERNAL_UNIT',
+        quantity: 10,
+        medication: medication('Gasa'),
+      }),
+      line({
+        type: 'INTERNAL_UNIT',
+        quantity: 9,
+        medication: medication('Venda'),
+        annulled: true,
+      }),
+    ],
+  );
+  assert.deepEqual(rows, [
+    ['ASPIRINA', 'Aspirina', 0, 0, 0, 5],
+    ['DIPIRONA', 'Dipirona', 6, 0, 6, 0],
+    ['GASA', 'Gasa', 0, 10, 10, 0],
+  ]);
+});

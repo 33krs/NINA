@@ -261,6 +261,21 @@ export function consumptionTable(
   for (const { medication, quantity, annulled } of internal)
     if (!annulled)
       toUnits.set(medication.id, (toUnits.get(medication.id) ?? 0) + quantity);
+  // Stock leaves out a deactivated article that holds no units, so what was
+  // consumed also names its articles.
+  const articles = new Map(
+    [
+      ...dispatched.map(({ medication }) => medication),
+      ...internal
+        .filter(({ annulled }) => !annulled)
+        .map(({ medication }) => medication),
+    ].map(({ id, code, name }) => [id, { id, code, name, available: 0 }]),
+  );
+  for (const { article, available } of stock) {
+    const { id, code, name, isActive } = article;
+    if (isActive || articles.has(id))
+      articles.set(id, { id, code, name, available });
+  }
   return {
     columns: [
       'Código',
@@ -270,22 +285,12 @@ export function consumptionTable(
       'Consumo',
       'Stock disponible',
     ],
-    rows: stock
-      .toSorted((a, b) => byName(a.article, b.article))
-      .flatMap(({ article, available }) => {
-        const patients = toPatients.get(article.id) ?? 0;
-        const units = toUnits.get(article.id) ?? 0;
-        if (!article.isActive && patients + units === 0) return [];
-        return [
-          [
-            article.code,
-            article.name,
-            patients,
-            units,
-            patients + units,
-            available,
-          ],
-        ];
+    rows: [...articles.values()]
+      .sort(byName)
+      .map(({ id, code, name, available }) => {
+        const patients = toPatients.get(id) ?? 0;
+        const units = toUnits.get(id) ?? 0;
+        return [code, name, patients, units, patients + units, available];
       }),
   };
 }
