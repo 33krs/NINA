@@ -68,6 +68,7 @@ const stored = {
   recordedById: ACTOR,
   date: '2026-12-23T12:00:00.000Z',
   status: 'ISSUED',
+  isExternal: false,
   cancelledAt: null,
   cancelledById: null,
   closedAt: null,
@@ -90,9 +91,12 @@ const stored = {
   ],
 };
 
+const { isExternal, ...storedFields } = stored;
+
 /** The stored prescription as the API answers it. */
 const served = {
-  ...stored,
+  ...storedFields,
+  external: isExternal,
   diagnosis: null,
   validUntil: '2999-12-31',
   state: 'TO_DISPATCH',
@@ -398,6 +402,57 @@ describe('prescriptions over HTTP', () => {
       const before = writes();
 
       expect((await register(part)).status).toBe(400);
+      expect(writes()).toBe(before);
+    });
+  });
+
+  describe('an external prescription', () => {
+    it('is stored from an encounter holding nothing', async () => {
+      const result = await prescribe({ ...valid, external: true });
+
+      expect(result.status).toBe(201);
+      expect(prisma.prescription.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            isExternal: true,
+            items: {
+              create: [
+                {
+                  medicationId: PARACETAMOL,
+                  quantity: 20,
+                  reservedQuantity: 0,
+                },
+              ],
+            },
+          }),
+        }),
+      );
+    });
+
+    it.each([
+      ['a text', 'true'],
+      ['a number', 1],
+      ['null', null],
+    ])('is refused as %s', async (_case, external) => {
+      const before = writes();
+
+      expect((await prescribe({ ...valid, external })).status).toBe(400);
+      expect(writes()).toBe(before);
+    });
+
+    it('is not typed from paper', async () => {
+      const before = writes();
+      const result = await prescribe(
+        {
+          diagnosisCode: 'J00',
+          origin: 'Hospital base',
+          items: [item()],
+          external: true,
+        },
+        { path: '/paper' },
+      );
+
+      expect(result.status).toBe(400);
       expect(writes()).toBe(before);
     });
   });

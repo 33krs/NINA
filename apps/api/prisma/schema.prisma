@@ -451,6 +451,9 @@ model Prescription {
   items        PrescriptionItem[]
   status       PrescriptionStatus
   dispensings  PrescriptionDispensing[]
+  /// Bought outside: written in an encounter, it holds no stock and is never
+  /// dispatched (database CHECK).
+  isExternal   Boolean                  @default(false)
   /// Null, with validUntil, for one written before types: it never expires (database CHECK).
   type         PrescriptionType?
   /// The last day, on the Chile clock, it can be dispensed.

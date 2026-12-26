@@ -27,6 +27,7 @@ import {
   prescriptionExpired,
   storedDay,
 } from './prescription-validity';
+import { prescriptionExternal } from './external-prescription';
 import { lockMedicationStock } from './reserved-stock';
 
 export interface DispatchRequest {
@@ -193,6 +194,7 @@ export class PharmacyDispatchService {
           return;
         }
         if (passive) throw patientPassive();
+        if (prescription.isExternal) throw prescriptionExternal();
         if (prescription.status !== PrescriptionStatus.ISSUED)
           throw new ConflictException(
             apiError(

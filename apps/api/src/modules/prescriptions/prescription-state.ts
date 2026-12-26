@@ -22,22 +22,27 @@ export const PRESCRIPTION_STATES = [
   'EXPIRED',
 ] as const;
 
+/** A state pharmacy lists and filters by. */
 export type PrescriptionState = (typeof PRESCRIPTION_STATES)[number];
 
+/** With the one of an external prescription in force, never listed there. */
+export type AnsweredState = PrescriptionState | 'EXTERNAL';
+
 export const prescriptionState = (
-  status: PrescriptionStatus,
+  { status, isExternal }: { status: PrescriptionStatus; isExternal: boolean },
   hasDeliveries: boolean,
   validUntil: string | null,
   now: Date,
-): PrescriptionState => {
+): AnsweredState => {
   if (status !== PrescriptionStatus.ISSUED) return status;
   if (isExpired(validUntil, now)) return 'EXPIRED';
+  if (isExternal) return 'EXTERNAL';
   return hasDeliveries ? 'PARTIAL' : 'TO_DISPATCH';
 };
 
 const DELIVERED = { some: { dispensingAllocations: { some: {} } } };
 
-/** The prescriptions in a state. */
+/** The prescriptions of pharmacy in a state. */
 export function inState(
   state: PrescriptionState,
   now: Date,

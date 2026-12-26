@@ -580,6 +580,7 @@ code through `apiError(ApiErrorCode.X, message)` from `src/common/api-error.ts`:
 | `INVALID_HISTORY_LIMIT`           | 400    | `limit` is outside 1 to 100                                 |
 | `INVALID_BEFORE_VERSION`          | 400    | `beforeVersion` is negative or not an integer               |
 | `PRESCRIPTION_ITEM_NOT_FOUND`     | 404    | The prescription has no such item                           |
+| `PRESCRIPTION_EXTERNAL`           | 409    | Pharmacy does not act on an external prescription           |
 | `INSUFFICIENT_STOCK`              | 409    | Not enough unexpired stock to deliver                       |
 | `STOCK_RESERVED`                  | 409    | The units are reserved for other prescriptions              |
 | `DISPENSING_EXCEEDS_PENDING`      | 409    | More than the item has pending                              |
