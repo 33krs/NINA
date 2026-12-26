@@ -35,16 +35,18 @@ Keep them outside the repository. This writes them once to `~/.config/nina`:
 ```sh
 mkdir -p ~/.config/nina && chmod 700 ~/.config/nina
 
-# The certificate of https://localhost:3001 and its key
+# The certificate of https://localhost:3001 and its key; it cannot sign others
 openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
   -subj /CN=localhost -addext subjectAltName=DNS:localhost \
+  -addext basicConstraints=critical,CA:FALSE \
   -keyout ~/.config/nina/tls-key.pem -out ~/.config/nina/tls-cert.pem
 
 # The key that signs sessions; it must not be the certificate's key
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
   -out ~/.config/nina/signing-key.pem
 
-cat > ~/.config/nina/env.sh <<EOF
+# Kept if it exists: the database keeps the password it was first created with
+test -e ~/.config/nina/env.sh || cat > ~/.config/nina/env.sh <<EOF
 export POSTGRES_PASSWORD=$(openssl rand -hex 24)
 export RABBITMQ_DEFAULT_PASS=$(openssl rand -hex 24)
 export DATABASE_URL="postgresql://nina_admin:\$POSTGRES_PASSWORD@127.0.0.1:5432/nina_db?schema=public"
@@ -131,7 +133,7 @@ with `certutil` (package `nss` or `libnss3-tools`):
 
 ```sh
 mkdir -p ~/.pki/nssdb
-certutil -d sql:$HOME/.pki/nssdb -A -n nina-localhost -t "C,," \
+certutil -d sql:$HOME/.pki/nssdb -A -n nina-localhost -t "P,," \
   -i ~/.config/nina/tls-cert.pem
 ```
 
