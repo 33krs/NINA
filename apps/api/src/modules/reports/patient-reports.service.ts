@@ -38,12 +38,10 @@ const AGE_GROUPS: readonly { fromAge: number; toAge: number | null }[] = [
 
 const text = (a: string, b: string) => a.localeCompare(b, 'es');
 
-const byPatient = (
-  a: { patient: { lastName: string; firstName: string } },
-  b: { patient: { lastName: string; firstName: string } },
-) =>
-  text(a.patient.lastName, b.patient.lastName) ||
-  text(a.patient.firstName, b.patient.firstName);
+type Named = { lastName: string; firstName: string };
+
+const byName = (a: Named, b: Named) =>
+  text(a.lastName, b.lastName) || text(a.firstName, b.firstName);
 
 /**
  * The pharmacy reports about patients (docs/pharmacy-inventory.md); all of them
@@ -84,7 +82,10 @@ export class PatientReportsService {
         },
       },
     });
+    // Sorted before their rows are made, so two of the same name, which stay as
+    // read, do not mix theirs.
     return patients
+      .sort(byName)
       .flatMap(({ dateOfBirth, healthProblems, prescriptions, ...patient }) => {
         const age = ageAt(dateOfBirth, now);
         const lastDispensedAt = prescriptions
@@ -98,23 +99,24 @@ export class PatientReportsService {
         const since = new Map<string, Date>();
         for (const { code, startedOn } of healthProblems)
           if (!since.has(code)) since.set(code, startedOn);
-        return [...since].flatMap(([code, startedOn]) => {
-          const gesProblem = gesProblemFor(code, age);
-          return gesProblem
-            ? [
-                {
-                  patient,
-                  age,
-                  code,
-                  gesProblem,
-                  startedOn: startedOn.toISOString().slice(0, 10),
-                  lastDispensedAt,
-                },
-              ]
-            : [];
-        });
-      })
-      .sort((a, b) => byPatient(a, b) || text(a.code, b.code));
+        return [...since]
+          .sort(([a], [b]) => text(a, b))
+          .flatMap(([code, startedOn]) => {
+            const gesProblem = gesProblemFor(code, age);
+            return gesProblem
+              ? [
+                  {
+                    patient,
+                    age,
+                    code,
+                    gesProblem,
+                    startedOn: startedOn.toISOString().slice(0, 10),
+                    lastDispensedAt,
+                  },
+                ]
+              : [];
+          });
+      });
   }
 
   /** Each delivery of a sentinel medication, oldest first. */
@@ -206,6 +208,7 @@ export class PatientReportsService {
     const rows = new Map<
       string,
       {
+        patientId: string;
         patient: Prisma.PatientGetPayload<typeof PATIENT>;
         medication: (typeof allocations)[number]['batch']['medication'];
         dispensings: Set<string>;
@@ -218,6 +221,7 @@ export class PatientReportsService {
       const { patientId, patient } = dispensing.prescription;
       const key = `${patientId} ${batch.medication.id}`;
       const row = rows.get(key) ?? {
+        patientId,
         patient,
         medication: batch.medication,
         dispensings: new Set<string>(),
@@ -233,12 +237,14 @@ export class PatientReportsService {
     return [...rows.values()]
       .sort(
         (a, b) =>
-          byPatient(a, b) ||
+          byName(a.patient, b.patient) ||
+          text(a.patientId, b.patientId) ||
           text(a.medication.name, b.medication.name) ||
           text(a.medication.code, b.medication.code),
       )
-      .map(({ dispensings, units, lastDispensedAt, ...row }) => ({
-        ...row,
+      .map(({ patient, medication, dispensings, units, lastDispensedAt }) => ({
+        patient,
+        medication,
         retrievals: dispensings.size,
         units,
         lastDispensedAt,

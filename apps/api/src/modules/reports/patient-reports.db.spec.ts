@@ -185,6 +185,11 @@ suite('patient reports against a real database', () => {
       const boy = await patient('Boy', '2035-01-01');
       await problem(boy, 'I10');
       await problem(boy, 'E11.9');
+      for (const rut of [`Gemma-${run}`, `Gemma2-${run}`]) {
+        const gemma = await patient('Gemma', '1980-01-01', { rut });
+        await problem(gemma, 'E11.9');
+        await problem(gemma, 'I10');
+      }
       const passive = await patient('Passive', '1980-01-01', {
         status: 'PASSIVE',
         statusChangedAt: new Date('2044-01-01'),
@@ -201,6 +206,11 @@ suite('patient reports against a real database', () => {
         ['Ana', 'E11.9', 44],
         ['Ana', 'I10', 44],
         ['Boy', 'E11.9', 10],
+        // Two patients of the same name keep their own rows together.
+        ['Gemma', 'E11.9', 65],
+        ['Gemma', 'I10', 65],
+        ['Gemma', 'E11.9', 65],
+        ['Gemma', 'I10', 65],
       ]);
       expect(rows[0]).toEqual({
         patient: person('Ana'),
@@ -211,6 +221,7 @@ suite('patient reports against a real database', () => {
         lastDispensedAt: new Date('2045-02-10T12:00:00Z'),
       });
       expect(rows[2].lastDispensedAt).toBeNull();
+      expect(rows[3].patient.rut).toBe(rows[4].patient.rut);
     });
   });
 
@@ -295,6 +306,38 @@ suite('patient reports against a real database', () => {
       expect(rows[0].patient).toEqual(person('Cora'));
     });
 
+    it('keeps together the rows of each of two patients of the same name', async () => {
+      const lots = [
+        [watched, await lot(watched, 'T1')],
+        [restricted, await lot(restricted, 'T2')],
+      ] as const;
+      for (const rut of [`Twin-${run}`, `Twin2-${run}`]) {
+        const twin = await patient('Twin', '1990-01-01', { rut });
+        const taken = await prescription(twin, [watched, restricted]);
+        await dispatch(
+          taken,
+          '2047-06-10T12:00:00Z',
+          lots.map(([medication, batch]) => [medication, batch, 1]),
+        );
+      }
+
+      const rows = own(
+        await reports.monitoredPatients({
+          from: '2047-06-10',
+          to: '2047-06-10',
+        }),
+      );
+
+      const [first, , second] = rows.map((row) => row.patient.rut);
+      expect(first).not.toBe(second);
+      expect(rows.map((row) => row.patient.rut)).toEqual([
+        first,
+        first,
+        second,
+        second,
+      ]);
+    });
+
     it('takes only what was delivered in those days', async () => {
       const day = { from: '2046-06-11', to: '2046-06-11' };
 
@@ -337,6 +380,12 @@ suite('patient reports against a real database', () => {
       await day(adult, '06', 'I10');
       await day(adult, '07', 'E11.9', {
         status: 'CANCELLED',
+      });
+      await day(adult, '07', 'J00', {
+        status: 'REJECTED',
+        closedAt: new Date(`${year}-06-07T15:00:00Z`),
+        closedById: userId,
+        closureReason: 'Test',
       });
       await day(elder, '08', 'I10');
       const encounter = await prisma.encounter.create({
