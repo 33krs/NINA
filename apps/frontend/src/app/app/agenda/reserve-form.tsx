@@ -23,6 +23,7 @@ export function ReserveForm({
   day,
   slot,
   taken,
+  closed,
   onDone,
 }: Readonly<{
   professionalId: string;
@@ -30,6 +31,8 @@ export function ReserveForm({
   slot: Slot;
   /** Whether the week now shows the slot filled, so it cannot be reserved. */
   taken: boolean;
+  /** Whether the institutional calendar now shuts the day. */
+  closed: boolean;
   onDone: () => void;
 }>) {
   const queryClient = useQueryClient();
@@ -52,15 +55,19 @@ export function ReserveForm({
         reserveInput(id, professionalId, slot),
       ),
     // Whatever the answer, the week is read again: a refused reservation, a
-    // taken slot above all, means the week on screen is stale.
+    // taken slot or a closed day, means the week on screen is stale.
     onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.appointments.all }),
+      Promise.all(
+        [queryKeys.appointments.all, queryKeys.pharmacy.calendar.all].map(
+          (queryKey) => queryClient.invalidateQueries({ queryKey }),
+        ),
+      ),
     onSuccess: () => {
       if (onScreen.current) onDone();
     },
   });
 
-  const disabled = reserve.isPending || taken;
+  const disabled = reserve.isPending || taken || closed;
 
   return (
     <section
@@ -79,7 +86,7 @@ export function ReserveForm({
           if (patientId !== null && !disabled) reserve.mutate(patientId);
         }}
       >
-        {taken && !reserve.isError && (
+        {(taken || closed) && !reserve.isError && (
           <p role="alert" className="text-red-700">
             Ese horario ya no está disponible.
           </p>

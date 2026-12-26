@@ -4340,36 +4340,62 @@ try {
       ),
       'a period too long told',
     );
-    // The institutional calendar: a day of next month is blocked, told on the
-    // day with its reason and who did it, and unblocked.
+    // The institutional calendar: this week's appointment shows on its day,
+    // then next week's Monday is blocked, told on the day with its reason and
+    // who did it, shut on the agenda, and unblocked.
     await clickLink('Calendario Institucional');
     await until(
       settled(async () => await hasSelector('[data-day]')),
       'the calendar',
     );
-    // The screen opens on the month in Chile, which can differ from UTC's.
-    const [chileYear, chileMonth] = new Intl.DateTimeFormat('en-CA', {
+    // The screens work on the Chile date, which can differ from UTC's.
+    const calendarToday = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'America/Santiago',
-    })
-      .format(new Date())
-      .split('-')
-      .map(Number);
-    const nextMonth = new Date(Date.UTC(chileYear, chileMonth, 15))
-      .toISOString()
-      .slice(0, 10);
-    const dayButton = `[data-day="${nextMonth}"]`;
-    await evalInPage(
-      `document.querySelector('[aria-label="Mes siguiente"]').click()`,
+    }).format(new Date());
+    const later = (day, count) =>
+      new Date(Date.parse(`${day}T00:00:00Z`) + count * 86400000)
+        .toISOString()
+        .slice(0, 10);
+    const thisMonday = later(
+      calendarToday,
+      -((new Date(`${calendarToday}T00:00:00Z`).getUTCDay() + 6) % 7),
     );
+    const nextMonday = later(thisMonday, 7);
+    const dayOfGrid = (day) => `[data-day="${day}"]`;
+    let shownMonth = calendarToday.slice(0, 7);
+    const showMonthOf = async (day) => {
+      while (shownMonth !== day.slice(0, 7)) {
+        const forward = shownMonth < day.slice(0, 7);
+        await evalInPage(
+          `document.querySelector('[aria-label="Mes ${forward ? 'siguiente' : 'anterior'}"]').click()`,
+        );
+        const [year, month] = shownMonth.split('-').map(Number);
+        shownMonth = new Date(Date.UTC(year, month - 1 + (forward ? 1 : -1), 1))
+          .toISOString()
+          .slice(0, 7);
+      }
+      await until(
+        settled(
+          async () =>
+            await evalInPage(
+              `document.querySelector(${JSON.stringify(dayOfGrid(day))})?.disabled === false`,
+            ),
+        ),
+        `the month of ${day}`,
+      );
+    };
+    await showMonthOf(thisMonday);
     await until(
       settled(
         async () =>
           await evalInPage(
-            `document.querySelector(${JSON.stringify(dayButton)})?.disabled === false`,
+            `document.querySelector(${JSON.stringify(dayOfGrid(thisMonday))}).title.includes('Con Agendas: 1 hora dada')`,
           ),
       ),
-      'the following month',
+      'the day with an appointment',
     );
+    await showMonthOf(nextMonday);
+    const dayButton = dayOfGrid(nextMonday);
     const pressDay = () =>
       evalInPage(
         `document.querySelector(${JSON.stringify(dayButton)}).click()`,
@@ -4404,6 +4430,35 @@ try {
     );
     if (calendarWidth > 360)
       throw new Error(`The calendar stretches the page to ${calendarWidth}px`);
+    await clickLink('Agenda');
+    await seen('the agenda of the instructor', 'Semana siguiente');
+    await click('Semana siguiente');
+    // Twenty slots a day: the blocked Monday offers none.
+    await until(
+      settled(
+        async () =>
+          (await text('Agenda cerrada: Feriado de prueba')) &&
+          (await evalInPage(
+            'document.querySelectorAll(\'button[aria-label^="Reservar "]\').length',
+          )) === 120,
+      ),
+      'the blocked day shut on the agenda',
+    );
+    await evalInPage(
+      "[...document.querySelectorAll('a')].find((a) => a.textContent.trim() === 'Farmacia')?.click()",
+    );
+    await until(
+      settled(async () => await text('Calendario Institucional')),
+      'the pharmacy again',
+    );
+    await clickLink('Calendario Institucional');
+    await until(
+      settled(async () => await hasSelector('[data-day]')),
+      'the calendar again',
+    );
+    shownMonth = calendarToday.slice(0, 7);
+    await showMonthOf(nextMonday);
+    await pressDay();
     await click('🔓 Desbloquear día');
     await click('Aceptar');
     await until(

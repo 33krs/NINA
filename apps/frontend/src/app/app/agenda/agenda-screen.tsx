@@ -19,6 +19,12 @@ import {
   type AgendaAppointment,
   type Slot,
 } from '@/lib/agenda';
+import {
+  agendaBlocks,
+  agendaClosedText,
+  weekCalendarPath,
+  type InstitutionalCalendar,
+} from '@/lib/institutional-calendar';
 import { formatDateTime } from '@/lib/patient-record';
 import { queryKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/stores/auth-store';
@@ -62,6 +68,15 @@ function Agenda({
     },
   });
 
+  // The days the agenda is shut. If it cannot be read, the slots stay on offer
+  // and the API still refuses a reservation on a closed day.
+  const calendar = useQuery({
+    queryKey: queryKeys.pharmacy.calendar.week(start),
+    queryFn: () =>
+      getApiClient().get<InstitutionalCalendar>(weekCalendarPath(start)),
+  });
+  const closed = agendaBlocks(calendar.data?.blocks ?? []);
+
   const goTo = (target: string) => {
     setStart(target);
     setAction(null);
@@ -103,6 +118,12 @@ function Agenda({
         </span>
       </div>
 
+      {calendar.isError && !calendar.data && (
+        <p role="alert" className="text-red-700">
+          No se pudo consultar el calendario institucional: la agenda no muestra
+          los días cerrados.
+        </p>
+      )}
       {week.isPending && <p>Cargando agenda…</p>}
       {week.isError && !week.data && (
         <div role="alert" className="flex flex-col items-start gap-2">
@@ -125,11 +146,19 @@ function Agenda({
                 <th scope="col" className="border px-2 py-1">
                   Hora
                 </th>
-                {days.map((day) => (
-                  <th key={day} scope="col" className="border px-2 py-1">
-                    {dayLabel(day)}
-                  </th>
-                ))}
+                {days.map((day) => {
+                  const block = closed.get(day);
+                  return (
+                    <th key={day} scope="col" className="border px-2 py-1">
+                      {dayLabel(day)}
+                      {block && (
+                        <span className="block text-xs font-normal text-red-800">
+                          🔒 {agendaClosedText(block)}
+                        </span>
+                      )}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
@@ -159,6 +188,8 @@ function Agenda({
                               Cancelar
                             </button>
                           </div>
+                        ) : closed.has(day) ? (
+                          <span className="text-gray-600">Cerrado</span>
                         ) : (
                           <button
                             type="button"
@@ -189,6 +220,7 @@ function Agenda({
           day={action.day}
           slot={action.slot}
           taken={appointmentIn(week.data ?? [], action.slot) !== null}
+          closed={closed.has(action.day)}
           onDone={() => setAction(null)}
         />
       )}

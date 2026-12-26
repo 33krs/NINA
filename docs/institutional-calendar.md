@@ -37,6 +37,8 @@ The read answers `{ blocks, deliveries, appointments }`. `deliveries` counts, pe
 
 Reserving and blocking a day take the same advisory lock inside their transactions, reservations in shared mode: once a block is answered, no appointment is added to that day, and reservations do not wait for each other.
 
+The agenda shows a shut day with its reason and offers no slot on it; its appointments stay listed. The calendar marks the days with appointments ("Con Agendas") and says how many a day has before it is blocked.
+
 ## The next dispatch date
 
 The calculated date (30 days after the dispatch) that falls on a `GENERAL` or `PHARMACY` block moves to the previous day that is not blocked, always after today. With every day until it blocked, it stays. The delivery still covers 30 days.

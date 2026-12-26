@@ -76,6 +76,8 @@ export const queryKeys = {
     calendar: {
       all: ['pharmacy', 'calendar'] as const,
       month: (month: string) => ['pharmacy', 'calendar', month] as const,
+      /** The week of the agenda; a block or unblock refreshes it too. */
+      week: (start: string) => ['pharmacy', 'calendar', 'week', start] as const,
     },
     report: (filters: string) => ['pharmacy', 'reports', filters] as const,
     orders: {

@@ -7,6 +7,7 @@ import { getApiClient } from '@/lib/api';
 import {
   BLOCKS_PATH,
   BLOCK_TYPES,
+  appointmentsText,
   blockFailureMessage,
   blockInput,
   blockText,
@@ -89,6 +90,9 @@ export function CalendarView() {
   );
   const deliveries = new Map(
     calendar.data?.deliveries.map(({ day, count }) => [day, count]),
+  );
+  const appointments = new Map(
+    calendar.data?.appointments.map(({ day, count }) => [day, count]),
   );
   const chosen = selected ? blocks.get(selected) : undefined;
   const goTo = (target: string) => {
@@ -201,6 +205,7 @@ export function CalendarView() {
                           day={day}
                           block={blocks.get(day)}
                           deliveries={deliveries.get(day) ?? 0}
+                          appointments={appointments.get(day) ?? 0}
                           today={day === today}
                           selected={day === selected}
                           disabled={saving}
@@ -222,6 +227,7 @@ export function CalendarView() {
                 {label}
               </li>
             ))}
+            <li className="rounded border px-2 py-1">📅 Con Agendas</li>
           </ul>
           {selected && (
             <section
@@ -239,6 +245,12 @@ export function CalendarView() {
                 <p>
                   Tiene {deliveriesText(deliveries.get(selected)!)}. Bloquear el
                   día no cambia fechas ya dadas.
+                </p>
+              )}
+              {!!appointments.get(selected) && (
+                <p>
+                  Tiene {appointmentsText(appointments.get(selected)!)}.
+                  Bloquear el día no las anula.
                 </p>
               )}
               {asking && !chosen && (
@@ -286,6 +298,7 @@ function DayButton({
   day,
   block,
   deliveries,
+  appointments,
   today,
   selected,
   disabled,
@@ -294,12 +307,13 @@ function DayButton({
   day: string;
   block: CalendarBlock | undefined;
   deliveries: number;
+  appointments: number;
   today: boolean;
   selected: boolean;
   disabled: boolean;
   onSelect: () => void;
 }>) {
-  const text = dayText(day, block, deliveries);
+  const text = dayText(day, block, deliveries, appointments);
   return (
     <button
       type="button"
@@ -322,7 +336,12 @@ function DayButton({
           {shortType(block.type)}
         </span>
       )}
-      {deliveries > 0 && <span className="text-xs">💊 {deliveries}</span>}
+      {(deliveries > 0 || appointments > 0) && (
+        <span className="flex flex-wrap gap-x-1 text-xs">
+          {deliveries > 0 && <span>💊 {deliveries}</span>}
+          {appointments > 0 && <span>📅 {appointments}</span>}
+        </span>
+      )}
     </button>
   );
 }

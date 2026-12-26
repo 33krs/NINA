@@ -32,6 +32,8 @@ export interface InstitutionalCalendar {
   blocks: CalendarBlock[];
   /** How many prescriptions have their next dispatch on each day. */
   deliveries: { day: string; count: number }[];
+  /** How many appointments, not cancelled, each day has. */
+  appointments: { day: string; count: number }[];
 }
 
 const MONTHS = [
@@ -82,6 +84,23 @@ export function monthWeeks(month: string): (string | null)[][] {
 export const calendarPath = (month: string) =>
   `/institutional-calendar?from=${month}-01&to=${lastDay(otherMonth(month, 1))}`;
 
+/** The seven days of a week of the agenda, from its Monday. */
+export const weekCalendarPath = (start: string) =>
+  `/institutional-calendar?from=${start}&to=${addDays(start, 6)}`;
+
+/** The days with no new appointments, each with the block that shuts it. */
+export const agendaBlocks = (
+  blocks: readonly CalendarBlock[],
+): Map<string, CalendarBlock> =>
+  new Map(
+    blocks
+      .filter(({ type }) => type !== 'PHARMACY')
+      .map((block) => [block.day, block]),
+  );
+
+export const agendaClosedText = ({ reason }: CalendarBlock) =>
+  `Agenda cerrada: ${reason}`;
+
 export const BLOCKS_PATH = '/institutional-calendar/blocks';
 
 export const unblockPath = (id: string) =>
@@ -119,16 +138,21 @@ export const blockText = ({ type, reason, blockedBy }: CalendarBlock) =>
 export const deliveriesText = (count: number) =>
   count === 1 ? '1 próximo despacho' : `${count} próximos despachos`;
 
+export const appointmentsText = (count: number) =>
+  count === 1 ? '1 hora dada' : `${count} horas dadas`;
+
 /** All a day of the grid says, for its tooltip and its accessible name. */
 export const dayText = (
   day: string,
   block: CalendarBlock | undefined,
   deliveries: number,
+  appointments = 0,
 ) =>
   [
     formatDay(day),
     ...(block ? [blockText(block)] : []),
     ...(deliveries ? [deliveriesText(deliveries)] : []),
+    ...(appointments ? [`Con Agendas: ${appointmentsText(appointments)}`] : []),
   ].join(' · ');
 
 /** The warning for a next dispatch on a closed day; nothing on another. */

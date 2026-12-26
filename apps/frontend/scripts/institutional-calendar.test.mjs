@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { ApiError, SubmissionUnconfirmedError } from '../src/lib/api-client.ts';
 import {
   BLOCK_TYPES,
+  agendaBlocks,
+  agendaClosedText,
   blockFailureMessage,
   blockInput,
   blockText,
@@ -15,6 +17,7 @@ import {
   otherMonth,
   unblockFailureMessage,
   unblockPath,
+  weekCalendarPath,
 } from '../src/lib/institutional-calendar.ts';
 
 const error = (statusCode, code) =>
@@ -92,6 +95,38 @@ test('a blocked day says its type, reason and responsible', () => {
   assert.equal(
     dayText('2027-01-02', undefined, 1),
     '02-01-2027 · 1 próximo despacho',
+  );
+});
+
+test('a day with appointments says how many it has', () => {
+  assert.equal(
+    dayText('2027-01-02', undefined, 0, 1),
+    '02-01-2027 · Con Agendas: 1 hora dada',
+  );
+  assert.equal(
+    dayText('2027-01-02', undefined, 1, 3),
+    '02-01-2027 · 1 próximo despacho · Con Agendas: 3 horas dadas',
+  );
+});
+
+test('a general or agenda block shuts the agenda, a pharmacy one does not', () => {
+  const on = (day, type) => ({ ...block, day, type });
+  const shut = agendaBlocks([
+    on('2027-01-01', 'GENERAL'),
+    on('2027-01-02', 'PHARMACY'),
+    on('2027-01-03', 'AGENDA'),
+  ]);
+  assert.deepEqual([...shut.keys()], ['2027-01-01', '2027-01-03']);
+  assert.equal(
+    agendaClosedText(shut.get('2027-01-01')),
+    'Agenda cerrada: Feriado',
+  );
+});
+
+test('the agenda reads the calendar of the week on screen', () => {
+  assert.equal(
+    weekCalendarPath('2026-12-28'),
+    '/institutional-calendar?from=2026-12-28&to=2027-01-03',
   );
 });
 
