@@ -126,6 +126,12 @@ The manual gives no rules for early or missed deliveries: these are assumptions.
 
 Prescriptions are served with `nextDispatchDate` while a delivery is still to come (else `null`), and each item with `deliveryQuantity` (units a delivery takes; `null` when delivered whole) and `dueQuantity` (what can be delivered today).
 
+## Renal problems
+
+"Con problemas renales" (RAYEN's Box manual, page 73) is stored on the prescription: `renalImpairment: true`, off when left out, also on a paper one. It is served with `renalImpairment`, and each item's `medication` with `renalPrecaution`, the mark the article has now (`docs/pharmacy-inventory.md`); `GET /medications` answers it too.
+
+When the patient has renal problems, the screens warn of the marked medications while prescribing, on the sheet and where pharmacy dispatches. The warning never blocks. The manual lists no medications, so none starts marked.
+
 ## External prescriptions
 
 "Receta externa" (RAYEN's Box manual, page 73) is one the patient buys outside. `POST /patients/:patientId/prescriptions` takes `external: true`, off when left out; a paper prescription cannot be external.

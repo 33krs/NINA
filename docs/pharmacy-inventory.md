@@ -26,16 +26,16 @@ A reception can add a batch to the warehouse while the change waits for the row,
 
 ## Articles
 
-The article catalog is the `Medication` table. An article has a unique `code` (2 to 30 characters: capital letters, digits and hyphens; it never changes), a `name` and an `activePrinciple` (1 to 120 characters each), a `kind` and `isActive`. It may also have two [stock levels](#stock-levels).
+The article catalog is the `Medication` table. An article has a unique `code` (2 to 30 characters: capital letters, digits and hyphens; it never changes), a `name` and an `activePrinciple` (1 to 120 characters each), a `kind` and `isActive`. It may also have two [stock levels](#stock-levels) and three [marks](#marks).
 
 - `kind` is `MEDICATION` or `SUPPLY`. A medication needs an active principle; a supply may have none. The database checks it, so SQL cannot store a medication whose principle is `NULL` (a blank one is not checked).
 - Rows written before this existed, and SQL that names neither column, are active medications.
 
-| Method and path       | Roles                 | Does                                                                                                                                                                                                                                     |
-| --------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /articles`       | every clinical role   | Lists every article, inactive ones included, by name, with `kind`, `isActive`, `minimumStock` and `criticalStock`                                                                                                                        |
-| `POST /articles`      | `ADMIN`, `INSTRUCTOR` | Creates one: `{code, name, kind, activePrinciple?, minimumStock?, criticalStock?}` (`activePrinciple` is required for a medication)                                                                                                      |
-| `PATCH /articles/:id` | `ADMIN`, `INSTRUCTOR` | Changes `name`, `activePrinciple`, `kind`, `isActive`, `minimumStock` or `criticalStock`; at least one. A level sent as `null` is removed. Turning a supply into a medication needs an active principle in the request or already stored |
+| Method and path       | Roles                 | Does                                                                                                                                                                                                                                             |
+| --------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /articles`       | every clinical role   | Lists every article, inactive ones included, by name, with `kind`, `isActive`, `minimumStock`, `criticalStock` and the marks                                                                                                                     |
+| `POST /articles`      | `ADMIN`, `INSTRUCTOR` | Creates one: `{code, name, kind, activePrinciple?, minimumStock?, criticalStock?, renalPrecaution?, sentinel?, controlled?}` (`activePrinciple` is required for a medication)                                                                    |
+| `PATCH /articles/:id` | `ADMIN`, `INSTRUCTOR` | Changes `name`, `activePrinciple`, `kind`, `isActive`, `minimumStock`, `criticalStock` or a mark; at least one. A level sent as `null` is removed. Turning a supply into a medication needs an active principle in the request or already stored |
 
 Errors: `400` for a body that does not validate, that changes nothing or that would leave the critical stock above the minimum (`VALIDATION_FAILED`; only a stock level accepts `null`, and only in a `PATCH`), or an id that is not a UUID (a plain `BAD_REQUEST`); `404 ARTICLE_NOT_FOUND`; `409 ARTICLE_CODE_TAKEN`. A `PATCH` that waits more than 5 seconds for the article, held by another change, answers `500` and changes nothing: send it again.
 
@@ -49,6 +49,18 @@ An article may have a `minimumStock` and a `criticalStock` (RAYEN's "stock míni
 | `Bajo el mínimo` | Otherwise, `available` is below `minimumStock` |
 
 A level only warns: it never stops a prescription, a delivery or a movement.
+
+### Marks
+
+Every article has three marks, set by `ADMIN` and `INSTRUCTOR` and all off until someone checks them:
+
+| Field             | On screen        | Used for                                                                                      |
+| ----------------- | ---------------- | --------------------------------------------------------------------------------------------- |
+| `renalPrecaution` | Precaución renal | Warns when prescribed or dispensed to a patient with renal problems (`docs/prescriptions.md`) |
+| `sentinel`        | Centinela        | Recorded for the sentinel medication reports                                                  |
+| `controlled`      | Controlado       | Recorded for the controlled medication reports                                                |
+
+No mark stops anything, and the catalog's data ships without them.
 
 ### What is prescribed
 

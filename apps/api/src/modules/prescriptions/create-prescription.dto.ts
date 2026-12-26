@@ -109,6 +109,11 @@ export class PrescriptionContentDto {
   @IsCalendarDay()
   validUntil?: string;
 
+  /** "Con problemas renales": warns of the marked medications, never blocks. */
+  @ValidateIf(given)
+  @IsBoolean()
+  renalImpairment?: boolean;
+
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(MAX_PRESCRIPTION_ITEMS)

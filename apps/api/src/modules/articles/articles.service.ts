@@ -19,6 +19,9 @@ const SELECTION = {
   isActive: true,
   minimumStock: true,
   criticalStock: true,
+  renalPrecaution: true,
+  sentinel: true,
+  controlled: true,
 } as const;
 
 function refuse(field: string, message: string): never {
@@ -66,6 +69,9 @@ export class ArticlesService {
     activePrinciple,
     minimumStock,
     criticalStock,
+    renalPrecaution,
+    sentinel,
+    controlled,
   }: CreateArticleDto) {
     checkLevels(minimumStock, criticalStock);
     try {
@@ -77,6 +83,9 @@ export class ArticlesService {
           activePrinciple: activePrinciple ?? null,
           minimumStock,
           criticalStock,
+          renalPrecaution,
+          sentinel,
+          controlled,
         },
         select: SELECTION,
       });
@@ -110,7 +119,7 @@ export class ArticlesService {
     if (!Object.keys(data).length)
       refuse(
         'body',
-        'Send at least one of name, activePrinciple, kind, isActive, minimumStock and criticalStock',
+        'Send at least one of name, activePrinciple, kind, isActive, minimumStock, criticalStock, renalPrecaution, sentinel and controlled',
       );
     return this.prisma.$transaction(async (tx) => {
       // NO KEY UPDATE: prescribing and receiving, which only refer to the

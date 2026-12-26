@@ -406,6 +406,30 @@ describe('prescriptions over HTTP', () => {
     });
   });
 
+  describe('the renal condition of the patient', () => {
+    it('is stored with the prescription', async () => {
+      const result = await prescribe({ ...valid, renalImpairment: true });
+
+      expect(result.status).toBe(201);
+      expect(prisma.prescription.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ renalImpairment: true }),
+        }),
+      );
+    });
+
+    it.each([
+      ['a text', 'true'],
+      ['a number', 1],
+      ['null', null],
+    ])('is refused as %s', async (_case, renalImpairment) => {
+      const before = writes();
+
+      expect((await prescribe({ ...valid, renalImpairment })).status).toBe(400);
+      expect(writes()).toBe(before);
+    });
+  });
+
   describe('an external prescription', () => {
     it('is stored from an encounter holding nothing', async () => {
       const result = await prescribe({ ...valid, external: true });

@@ -125,6 +125,7 @@ const PRESCRIPTION_SELECT = {
   date: true,
   status: true,
   isExternal: true,
+  renalImpairment: true,
   type: true,
   validUntil: true,
   nextDispatchDate: true,
@@ -149,7 +150,9 @@ const PRESCRIPTION_SELECT = {
       duration: true,
       durationUnit: true,
       instructions: true,
-      medication: { select: { code: true, name: true } },
+      medication: {
+        select: { code: true, name: true, renalPrecaution: true },
+      },
       dispensingAllocations: { select: { quantity: true } },
     },
     orderBy: [{ medication: { name: 'asc' } }, { id: 'asc' }],
@@ -327,7 +330,13 @@ export class PrescriptionsService {
   async catalog() {
     const medications = await this.prisma.medication.findMany({
       where: PRESCRIBABLE,
-      select: { id: true, code: true, name: true, activePrinciple: true },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        activePrinciple: true,
+        renalPrecaution: true,
+      },
       orderBy: [{ name: 'asc' }, { code: 'asc' }],
     });
     return medications.map(withPrinciple);
@@ -545,6 +554,7 @@ export class PrescriptionsService {
             status: PrescriptionStatus.ISSUED,
             // Left to its default on one pharmacy delivers.
             ...(external ? { isExternal: true } : {}),
+            ...(chosen.renalImpairment ? { renalImpairment: true } : {}),
             type,
             validUntil: storedDay(validUntil),
             items: {
