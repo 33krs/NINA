@@ -38,6 +38,7 @@ test('the pharmacy views are all on the one served page', () => {
   assert.deepEqual(PHARMACY_VIEWS, [
     { id: 'stock', label: 'Stock', href: '/app/pharmacy' },
     { id: 'dispatch', label: 'Despacho', href: '/app/pharmacy?view=dispatch' },
+    { id: 'orders', label: 'Pedidos', href: '/app/pharmacy?view=orders' },
     {
       id: 'receptions',
       label: 'Recepciones',

@@ -73,6 +73,11 @@ export const queryKeys = {
       detail: (id: string) => ['pharmacy', 'receptions', 'detail', id] as const,
     },
     history: (path: string) => ['pharmacy', 'history', path] as const,
+    orders: {
+      all: ['pharmacy', 'orders'] as const,
+      list: (path: string) => ['pharmacy', 'orders', 'list', path] as const,
+      detail: (id: string) => ['pharmacy', 'orders', 'detail', id] as const,
+    },
     movements: {
       all: ['pharmacy', 'movements'] as const,
       list: (path: string) => ['pharmacy', 'movements', 'list', path] as const,

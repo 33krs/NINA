@@ -7,6 +7,7 @@ import { CatalogView } from './catalog-view';
 import { DispatchView } from './dispatch-view';
 import { HistoryView } from './history-view';
 import { MovementsView } from './movements-view';
+import { OrdersView } from './orders-view';
 import { ReceptionsView } from './receptions-view';
 import { StockView } from './stock-view';
 
@@ -40,6 +41,7 @@ function Route() {
       </nav>
       {view === 'stock' && <StockView />}
       {view === 'dispatch' && <DispatchView />}
+      {view === 'orders' && <OrdersView />}
       {view === 'receptions' && <ReceptionsView />}
       {view === 'movements' && <MovementsView />}
       {view === 'history' && <HistoryView />}
