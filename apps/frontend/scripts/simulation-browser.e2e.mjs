@@ -3730,6 +3730,18 @@ try {
       'the order waiting for its dispatch',
     );
     await click('Anular pedido');
+    // On a narrow screen the locked fields stay inside their form: a fieldset
+    // is as wide as its content unless told otherwise.
+    if (
+      !(await atWidth(
+        360,
+        `(() => {
+          const form = document.querySelector('[name=annulmentNote]').closest('form');
+          return form.scrollWidth <= form.clientWidth;
+        })()`,
+      ))
+    )
+      throw new Error('The annulment spills out of its box on a narrow screen');
     await fill('annulmentReason', 'TYPING_ERROR');
     await click('Confirmar anulación');
     await until(
@@ -3759,6 +3771,16 @@ try {
       settled(async () => await hasSelector(preliminary)),
       'the preliminary of the second order',
     );
+    if (
+      !(await atWidth(
+        360,
+        `(() => {
+          const section = document.querySelector('[aria-label="Pedido preliminar"]');
+          return section.getBoundingClientRect().right <= section.closest('form').getBoundingClientRect().right;
+        })()`,
+      ))
+    )
+      throw new Error('The preliminary crosses its form on a narrow screen');
     await evalInPage(
       `document.querySelector(${JSON.stringify(preliminary)}).focus()`,
     );

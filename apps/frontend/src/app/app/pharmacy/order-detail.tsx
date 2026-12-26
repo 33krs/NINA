@@ -255,7 +255,10 @@ function Annulment({
       className="flex flex-col gap-2"
     >
       <p>La anulación no se puede deshacer.</p>
-      <fieldset disabled={annul.isPending} className="flex flex-col gap-2">
+      <fieldset
+        disabled={annul.isPending}
+        className="flex min-w-0 flex-col gap-2"
+      >
         <legend className="sr-only">Motivo y observación</legend>
         <FilterSelect
           label="Motivo de la anulación"

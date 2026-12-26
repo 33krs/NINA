@@ -135,7 +135,10 @@ export function OrderForm({
         {order ? `Editar el pedido N.º ${order.number}` : 'Solicitar pedido'}
       </h3>
       {/* Nothing changes while saving: what is typed then would be lost. */}
-      <fieldset disabled={save.isPending} className="flex flex-col gap-3">
+      <fieldset
+        disabled={save.isPending}
+        className="flex min-w-0 flex-col gap-3"
+      >
         <legend className="sr-only">Datos del pedido</legend>
         <div className="flex flex-wrap gap-3">
           <Choice
