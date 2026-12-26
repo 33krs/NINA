@@ -240,6 +240,10 @@ The screen proposes lines like RAYEN's "Obtener pedido": the active articles of 
 | Informe de recetas pendientes    | Each article still to deliver of the partly dispatched prescriptions, oldest first          |              |
 | Consumo v/s stock actual         | Units delivered on prescriptions plus units sent to internal units, against available stock | period       |
 
+The two stock reports can be of one warehouse. They then judge the units it
+holds that have not expired, whatever its kind: reservations are of an article,
+not of a warehouse, so none is taken off.
+
 A period is first and last day on the Chile clock, both included, at most 366
 days; it starts as the month so far. An annulled movement consumed nothing.
 Every active article is listed in the consumption report, and an inactive one
