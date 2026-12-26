@@ -482,4 +482,77 @@ suite('the supply of a stock order against a real database', () => {
 
     expect(await batches(order.warehouseId)).toHaveLength(400);
   });
+
+  it('lets only one of two answers over the same version happen', async () => {
+    type Sent = Awaited<ReturnType<typeof sentOrder>>;
+    const rivals = [
+      (order: Sent) =>
+        orders.annul(
+          order.id,
+          { version: 2, reason: 'TYPING_ERROR' },
+          authorId,
+        ),
+      (order: Sent) =>
+        orders.reject(order.id, { version: 2, reason: 'No' }, supplierId),
+      (order: Sent) =>
+        orders.dispatch(
+          order.id,
+          { version: 2, lines: [lot(order.ids[0], { lotNumber: 'OTHER' })] },
+          supplierId,
+        ),
+    ];
+    for (const rival of rivals)
+      for (let round = 0; round < 5; round += 1) {
+        const order = await sentOrder();
+        const dispatch = () =>
+          orders.dispatch(
+            order.id,
+            { version: 2, lines: [lot(order.ids[0])] },
+            supplierId,
+          );
+        const attempts =
+          round % 2 ? [dispatch(), rival(order)] : [rival(order), dispatch()];
+
+        const results = await Promise.allSettled(attempts);
+
+        expect(
+          results.filter((result) => result.status === 'fulfilled'),
+        ).toHaveLength(1);
+        const after = await stored(order.id);
+        expect(after.version).toBe(3);
+        expect(after.dispatchLines).toHaveLength(
+          after.status.endsWith('DISPATCHED') ? 1 : 0,
+        );
+      }
+  });
+
+  it('adds to one batch when orders bring the same new lot at once', async () => {
+    const first = await sentOrder([5]);
+    const ids = [first.id];
+    for (let at = 0; at < 5; at += 1) {
+      const { id } = await orders.create(
+        {
+          eventId: randomUUID(),
+          reason: 'MONTHLY',
+          warehouseId: first.warehouseId,
+          articleKind: 'MEDICATION',
+          priority: 'NORMAL',
+          lines: [{ medicationId: first.ids[0], quantity: 5 }],
+        },
+        authorId,
+      );
+      await orders.submit(id, { version: 1 }, authorId);
+      ids.push(id);
+    }
+    for (const id of ids)
+      await orders.dispatch(
+        id,
+        { version: 2, lines: [lot(first.ids[0])] },
+        supplierId,
+      );
+
+    await Promise.all(ids.map((id) => orders.receive(id, receipt(), authorId)));
+
+    expect(await stock(first.warehouseId)).toEqual(['L1:30']);
+  });
 });
