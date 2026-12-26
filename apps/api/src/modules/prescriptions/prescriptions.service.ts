@@ -43,6 +43,7 @@ import {
   prescriptionExpired,
   storedDay,
 } from '../pharmacy/prescription-validity';
+import { prescriptionExternal } from '../pharmacy/external-prescription';
 import {
   MAX_ITEM_QUANTITY,
   type CreatePaperPrescriptionDto,
@@ -123,6 +124,7 @@ const PRESCRIPTION_SELECT = {
   recordedById: true,
   date: true,
   status: true,
+  isExternal: true,
   type: true,
   validUntil: true,
   nextDispatchDate: true,
@@ -181,12 +183,12 @@ type StoredPrescription = Prisma.PrescriptionGetPayload<{
  * and what it lacks reserved. An expired one holds nothing.
  */
 function toPrescription<T extends StoredPrescription>(
-  { items, diagnosisCode, ...prescription }: T,
+  { items, diagnosisCode, isExternal, ...prescription }: T,
   now: Date,
 ) {
   const validUntil = dayOf(prescription.validUntil);
   const state = prescriptionState(
-    prescription.status,
+    { status: prescription.status, isExternal },
     items.some((item) => item.dispensingAllocations.length > 0),
     validUntil,
     now,
@@ -243,6 +245,7 @@ function toPrescription<T extends StoredPrescription>(
   });
   return {
     ...prescription,
+    external: isExternal,
     // Only one typed from paper says its own.
     diagnosis: namedDiagnosis(diagnosisCode),
     validUntil,
@@ -369,7 +372,7 @@ export class PrescriptionsService {
 
   async prescribe(
     patientId: string,
-    { encounterId, ...content }: CreatePrescriptionDto,
+    { encounterId, external = false, ...content }: CreatePrescriptionDto,
     recordedById: string,
   ) {
     await this.requireSimulatedPatient(patientId);
@@ -377,7 +380,7 @@ export class PrescriptionsService {
     return this.write(
       patientId,
       content,
-      { now, writtenAt: now, recordedById },
+      { now, writtenAt: now, recordedById, external },
       async (tx) => {
         // FOR SHARE holds the encounter row until this transaction ends, so it
         // cannot become COMPLETED between this check and the insert.
@@ -469,7 +472,14 @@ export class PrescriptionsService {
       now,
       writtenAt,
       recordedById,
-    }: { now: Date; writtenAt: Date; recordedById: string },
+      external = false,
+    }: {
+      now: Date;
+      writtenAt: Date;
+      recordedById: string;
+      /** Bought outside: the stock is neither read nor held. */
+      external?: boolean;
+    },
     source: (tx: Prisma.TransactionClient) => Promise<PrescriptionSource>,
   ) {
     const type = chosen.type ?? PrescriptionType.MORBIDITY;
@@ -505,13 +515,18 @@ export class PrescriptionsService {
         // First, so a passivation waits for this write or is seen by it.
         await lockActivePatient(tx, patientId);
         const said = await source(tx);
-        const { stock } = await lockMedicationStock(
-          tx,
-          items.map((item) => item.medicationId),
-        );
+        const stock = external
+          ? null
+          : (
+              await lockMedicationStock(
+                tx,
+                items.map((item) => item.medicationId),
+              )
+            ).stock;
         // Depleted is no unexpired unit at all; stock that is only reserved
         // still takes prescriptions.
         if (
+          stock &&
           items.some(
             ({ medicationId }) => stock.get(medicationId)!.eligible === 0,
           )
@@ -528,23 +543,29 @@ export class PrescriptionsService {
             ...said,
             recordedById,
             status: PrescriptionStatus.ISSUED,
+            // Left to its default on one pharmacy delivers.
+            ...(external ? { isExternal: true } : {}),
             type,
             validUntil: storedDay(validUntil),
             items: {
               create: lines.map(
                 ({ medicationId, quantity, posology, instructions }) => {
                   // A split one releases, and holds, one delivery at a time.
-                  const releasedQuantity = isSplit(type)
-                    ? deliveryUnits(posology, quantity)
-                    : null;
+                  // An external one has no deliveries at all.
+                  const releasedQuantity =
+                    stock && isSplit(type)
+                      ? deliveryUnits(posology, quantity)
+                      : null;
                   return {
                     medicationId,
                     quantity,
                     // A partial shortage never refuses the prescription.
-                    reservedQuantity: Math.min(
-                      releasedQuantity ?? quantity,
-                      freeStock(stock.get(medicationId)!),
-                    ),
+                    reservedQuantity: stock
+                      ? Math.min(
+                          releasedQuantity ?? quantity,
+                          freeStock(stock.get(medicationId)!),
+                        )
+                      : 0,
                     // Left empty on an item delivered whole.
                     ...(releasedQuantity === null ? {} : { releasedQuantity }),
                     ...posology,
@@ -634,9 +655,13 @@ export class PrescriptionsService {
         // The same row lock as dispensing: one of the two goes first, and the
         // other reads what it left.
         const [locked] = await tx.$queryRaw<
-          { status: PrescriptionStatus; validUntil: string | null }[]
+          {
+            status: PrescriptionStatus;
+            isExternal: boolean;
+            validUntil: string | null;
+          }[]
         >`
-          SELECT "status"::text AS "status",
+          SELECT "status"::text AS "status", "isExternal",
                  to_char("validUntil", 'YYYY-MM-DD') AS "validUntil"
           FROM "Prescription"
           WHERE "id" = ${prescriptionId} AND "patientId" = ${patientId}
@@ -655,6 +680,9 @@ export class PrescriptionsService {
               `Only an issued prescription can be ${verb}`,
             ),
           );
+        // Pharmacy has nothing to end on one it never delivers.
+        if (verb !== 'cancelled' && locked.isExternal)
+          throw prescriptionExternal();
         // "Caducada" is final.
         if (isExpired(locked.validUntil, new Date()))
           throw prescriptionExpired();
@@ -698,6 +726,8 @@ export class PrescriptionsService {
     const now = new Date();
     const where: Prisma.PrescriptionWhereInput = {
       patient: { isSimulated: true },
+      // Bought outside: nothing of it is for pharmacy.
+      isExternal: false,
       patientId,
       number,
       date: {
@@ -805,6 +835,7 @@ export class PrescriptionsService {
               'Prescription does not admit new deliveries',
             ),
           );
+        if (stored.isExternal) throw prescriptionExternal();
         const now = new Date();
         if (isExpired(dayOf(stored.validUntil), now))
           throw prescriptionExpired();

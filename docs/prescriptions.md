@@ -126,6 +126,16 @@ The manual gives no rules for early or missed deliveries: these are assumptions.
 
 Prescriptions are served with `nextDispatchDate` while a delivery is still to come (else `null`), and each item with `deliveryQuantity` (units a delivery takes; `null` when delivered whole) and `dueQuantity` (what can be delivered today).
 
+## External prescriptions
+
+"Receta externa" (RAYEN's Box manual, page 73) is one the patient buys outside. `POST /patients/:patientId/prescriptions` takes `external: true`, off when left out; a paper prescription cannot be external.
+
+- It holds no stock, so it takes depleted medications, and no item is split into periodic deliveries.
+- Pharmacy never acts on it: it is not in the queue, and `dispatch-options`, dispatching, closing and rejecting answer 409 `PRESCRIPTION_EXTERNAL`.
+- It is cancelled and printed like any other, and expires with its validity.
+
+Every prescription is served with `external`. An external one in force has the state `EXTERNAL`; cancelled or expired, `CANCELLED` or `EXPIRED`. The database keeps it written in an encounter, never typed from paper.
+
 ## The pharmacy queue
 
 Every prescription has a `number`: correlative, given when it is written, and by date to those that already existed. It also has a `state`, which separates the issued ones by what was delivered and by validity:
@@ -140,7 +150,7 @@ Every prescription has a `number`: correlative, given when it is written, and by
 | `CLOSED`      | Cerrada       | Ended by pharmacy, whatever was delivered |
 | `EXPIRED`     | Caducada      | Issued, and its validity is over          |
 
-`GET /prescriptions` lists those of every simulated patient, newest first, 20 a page, each with its `patient`. `GET /prescriptions/:id` opens one with its `dispatches`, or answers 404 `PRESCRIPTION_NOT_FOUND`. The list takes these filters, all optional and combined:
+`GET /prescriptions` lists those of every simulated patient, external ones left out, newest first, 20 a page, each with its `patient`. `GET /prescriptions/:id` opens one with its `dispatches`, or answers 404 `PRESCRIPTION_NOT_FOUND`. The list takes these filters, all optional and combined:
 
 - `patientId`, `number` and `medicationId` (an article of the prescription).
 - `state`, repeated for more than one: `?state=TO_DISPATCH&state=PARTIAL`.
@@ -214,7 +224,7 @@ The other refusals are those of cancelling.
 
 ## In the app
 
-The sheet lists the prescriptions ("Recetas"), newest first, each with its type and last day ("Crónico · vigente hasta 31-03-2027"); an expired one reads "Caducada" and offers nothing. One typed from paper shows the day on the paper, "Receta en papel, registrada el …", its "Diagnóstico" and, without an encounter, its "Origen". Editing an open encounter of a patient who is not passive shows the "Receta" form: "Tipo de receta", "Vigente hasta" (filled with what the type gives), a medication and a quantity per line, "Agregar medicamento", "Quitar" and "Guardar receta". An item with a shortage reads "(sin stock reservado: 10)" and a line with deliveries "(entregadas: 5)". For a split type the form says under each line what a delivery takes ("Se entregan 60 unidades cada 30 días"); the sheet repeats it and shows "Próximo despacho". An issued prescription of a patient who is not passive has "Anular receta", which asks to confirm ("Confirmar anulación"), and, while units are pending, "Entregar": a link to its dispatch screen, the one place to deliver. A rejected or closed prescription shows its "Motivo".
+The sheet lists the prescriptions ("Recetas"), newest first, each with its type and last day ("Crónico · vigente hasta 31-03-2027"); an expired one reads "Caducada" and offers nothing. One typed from paper shows the day on the paper, "Receta en papel, registrada el …", its "Diagnóstico" and, without an encounter, its "Origen". Editing an open encounter of a patient who is not passive shows the "Receta" form: "Receta externa" (off), "Tipo de receta", "Vigente hasta" (filled with what the type gives), a medication and a quantity per line, "Agregar medicamento", "Quitar" and "Guardar receta". An item with a shortage reads "(sin stock reservado: 10)" and a line with deliveries "(entregadas: 5)". For a split type the form says under each line what a delivery takes ("Se entregan 60 unidades cada 30 días"); the sheet repeats it and shows "Próximo despacho". An issued prescription of a patient who is not passive has "Anular receta", which asks to confirm ("Confirmar anulación"), and, while units are pending, "Entregar": a link to its dispatch screen, the one place to deliver. A rejected or closed prescription shows its "Motivo". An external one reads "Externa" (or "Anulada", "Caducada") and "Receta externa": it has "Anular receta" and its voucher, and offers no delivery and no labels.
 
 "Farmacia" has the "Despacho" view (`/app/pharmacy?view=dispatch`, and `&prescription=<id>` to open one):
 
@@ -233,7 +243,7 @@ Prescribing reserves stock in the same transaction. Batch stock is not moved: th
 
 Only batches in a warehouse that is active and not storage-only count as stock for reserving, dispensing and the depleted list (`docs/pharmacy-inventory.md`).
 
-Each item reserves the smaller of its quantity (of its current delivery, when delivered by periods) and the free stock of its medication. A medication is depleted when no batch that has not expired has a unit of it: a new prescription naming it is refused and nothing is stored. The list of depleted medications counts a batch whose date is not stored at UTC midnight as no stock; prescribing and dispensing reject it. Free stock is the units in batches that have not expired, minus what `ISSUED` prescriptions that have not expired already hold reserved. A partial shortage, or stock that is all reserved, never refuses the prescription: the item keeps what could be reserved, and stock that arrives later is not reserved for it.
+An external prescription reserves nothing. Each item of the others reserves the smaller of its quantity (of its current delivery, when delivered by periods) and the free stock of its medication. A medication is depleted when no batch that has not expired has a unit of it: a new prescription naming it is refused and nothing is stored. The list of depleted medications counts a batch whose date is not stored at UTC midnight as no stock; prescribing and dispensing reject it. Free stock is the units in batches that have not expired, minus what `ISSUED` prescriptions that have not expired already hold reserved. A partial shortage, or stock that is all reserved, never refuses the prescription: the item keeps what could be reserved, and stock that arrives later is not reserved for it.
 
 Every item carries `deliveredQuantity`, `reservedQuantity` and `unreservedQuantity`: what is still to be delivered, or of an item delivered by periods what is owed and the delivery to come, and has no stock reserved (0 once the prescription is no longer `ISSUED` or has expired, and then `reservedQuantity` is 0 too).
 

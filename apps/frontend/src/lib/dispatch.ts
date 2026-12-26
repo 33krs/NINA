@@ -151,7 +151,10 @@ export const PRESCRIPTION_STATES: readonly (readonly [
 ];
 
 export const prescriptionStateLabel = (state: string) =>
-  PRESCRIPTION_STATES.find(([key]) => key === state)?.[1] ?? state;
+  // No filter of the queue: one is only opened from its own address.
+  state === 'EXTERNAL'
+    ? 'Externa'
+    : (PRESCRIPTION_STATES.find(([key]) => key === state)?.[1] ?? state);
 
 export const SHORTAGE_REASONS: readonly (readonly [ShortageReason, string])[] =
   [

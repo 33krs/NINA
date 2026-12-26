@@ -5,6 +5,7 @@ import {
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsObject,
@@ -125,6 +126,11 @@ export class PrescriptionContentDto {
 export class CreatePrescriptionDto extends PrescriptionContentDto {
   @IsUUID()
   encounterId!: string;
+
+  /** "Receta externa": the patient buys it outside. Off when left out. */
+  @ValidateIf(given)
+  @IsBoolean()
+  external?: boolean;
 }
 
 /** One pharmacy types from paper: an encounter or an origin, never both. */

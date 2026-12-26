@@ -291,6 +291,16 @@ test('a prescription that is no longer to be delivered says so on paper', () => 
   assert.equal(mark({ state: 'EXPIRED' }), 'CADUCADA');
 });
 
+test('the voucher of an external prescription says it is one', () => {
+  const document = voucherDocument(
+    { ...prescription, external: true, state: 'EXTERNAL' },
+    patient,
+  );
+  assert.match(document.title, /^Receta externa N\.º \d+$/);
+  assert.equal(field(document, 'Estado'), 'Externa');
+  assert.equal(document.mark, undefined);
+});
+
 test('one label for each article chosen', () => {
   const labels = labelDocuments(prescription, patient, ['i2']);
   assert.equal(labels.length, 1);

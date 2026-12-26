@@ -41,6 +41,8 @@ export function PrescriptionForm({
   const [validity, setValidity] = useState(() =>
     newPrescriptionValidity(chileDay(new Date())),
   );
+  // Off for each new prescription: an external one is the exception.
+  const [external, setExternal] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const medications = useQuery({
@@ -60,6 +62,7 @@ export function PrescriptionForm({
     onSuccess: () => {
       setLines([emptyPrescriptionLine()]);
       setValidity(newPrescriptionValidity(chileDay(new Date())));
+      setExternal(false);
       setSaved(true);
     },
   });
@@ -110,10 +113,30 @@ export function PrescriptionForm({
         save.reset();
         const result = prescriptionInput(encounterId, lines, validity);
         setError(result.ok ? null : result.error);
-        if (result.ok) save.mutate(result.input);
+        if (result.ok)
+          save.mutate(external ? { ...result.input, external } : result.input);
       }}
     >
       <h3 className="font-medium">Receta</h3>
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          name="external"
+          checked={external}
+          disabled={save.isPending}
+          onChange={(event) => {
+            edited();
+            setExternal(event.target.checked);
+          }}
+        />
+        Receta externa
+      </label>
+      {external && (
+        <p>
+          El paciente la compra fuera: no reserva stock ni se despacha en
+          farmacia.
+        </p>
+      )}
       <ValidityFields
         validity={validity}
         min={today}
@@ -128,7 +151,8 @@ export function PrescriptionForm({
       <PrescriptionLines
         medications={medications.data}
         lines={lines}
-        split={isSplitType(validity.type)}
+        // Bought outside, it has no periodic deliveries.
+        split={!external && isSplitType(validity.type)}
         disabled={save.isPending}
         onChange={change}
       />
