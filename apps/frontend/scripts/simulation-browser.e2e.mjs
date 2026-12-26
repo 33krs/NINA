@@ -426,6 +426,8 @@ try {
               const data = body.data.filter((medication) => medication.id !== window.__retired);
               return new Response(JSON.stringify({ ...body, data }), { status: response.status, headers: { 'content-type': 'application/json' } });
             });
+          if (window.__holdOrders && method === 'POST' && url.split('?')[0].endsWith('/orders'))
+            return new Promise((resolve) => setTimeout(resolve, 3000)).then(() => original.call(this, input, init));
           if (window.__loseAnswer && method === 'POST' && url.split('?')[0].endsWith(window.__loseAnswer)) {
             window.__loseAnswer = null;
             return original.call(this, input, init).then(() => { throw new TypeError('Answer lost for the proof'); });
@@ -3628,6 +3630,192 @@ try {
         );
       }),
       'the dispatches over the unrecorded stock',
+    );
+    // An order to the central warehouse: proposed from the article under its
+    // minimum, saved once although an answer is lost, edited, sent, annulled.
+    await clickLink('Pedidos');
+    await until(
+      settled(() => text('Todavía no hay pedidos.')),
+      'the empty list of orders',
+    );
+    await click('Nuevo pedido');
+    await until(
+      settled(() => chooseOption('warehouseId', 'Bodega de farmacia')),
+      'the form of a new order',
+    );
+    await click('Obtener pedido');
+    const proposal = `[aria-label="Pedir ${levelled}"]`;
+    await until(
+      settled(async () => await hasSelector(proposal)),
+      'the article under its minimum proposed',
+    );
+    // [minimum, critical, available, need] of the proposed article.
+    const [minimum, , available, need] = JSON.parse(
+      await evalInPage(
+        `JSON.stringify([...document.querySelector(${JSON.stringify(proposal)}).closest('tr').children].slice(2, 6).map((cell) => Number(cell.textContent)))`,
+      ),
+    );
+    if (minimum !== 100000 || need !== minimum - available)
+      throw new Error(
+        `The need should be the minimum less the stock: ${JSON.stringify([minimum, available, need])}`,
+      );
+    await click('Añadir al pedido');
+    await until(
+      settled(async () => !(await hasSelector(proposal))),
+      'the proposed lines in the order',
+    );
+    const orderedQuantities = JSON.parse(
+      await evalInPage(
+        `JSON.stringify([...document.querySelectorAll('[name^="quantity-"]')].map((input) => input.value))`,
+      ),
+    );
+    if (!orderedQuantities.includes(String(need)))
+      throw new Error(
+        `The need was not added: ${JSON.stringify(orderedQuantities)}`,
+      );
+    await evalInPage("window.__loseAnswer = '/orders'");
+    await click('Guardar pedido');
+    await until(
+      settled(() => text('No se pudo confirmar si el cambio quedó guardado.')),
+      'the unconfirmed order explained',
+    );
+    await click('Guardar pedido');
+    const listedOrders = () =>
+      evalInPage(
+        "[...document.querySelectorAll('table')].find((table) => table.caption?.textContent === 'Pedidos registrados')?.tBodies[0].rows.length ?? 0",
+      );
+    await until(
+      settled(
+        async () =>
+          (await text('Pedido N.º 1 guardado.')) &&
+          (await text('Pedido N.º 1 · Nueva')) &&
+          (await listedOrders()) === 1,
+      ),
+      'the unconfirmed order saved once',
+    );
+    await click('Editar pedido');
+    await until(
+      settled(async () => await hasSelector('[name=quantity-0]')),
+      'the saved order in its form',
+    );
+    await fill('quantity-0', '3');
+    await fill('priority', 'URGENT');
+    await fill('note', 'Pedido de prueba');
+    await click('Guardar pedido');
+    /** The quantity of the first article of the open order. */
+    const orderedUnits = () =>
+      evalInPage(
+        "[...document.querySelectorAll('table')].find((table) => table.caption?.textContent === 'Artículos pedidos')?.tBodies[0].rows[0].cells[2].textContent",
+      );
+    await until(
+      settled(
+        async () =>
+          (await text('Prioridad: Urgente')) &&
+          (await text('Observación: Pedido de prueba')) &&
+          (await orderedUnits()) === '3',
+      ),
+      'the edited order',
+    );
+    await click('Enviar solicitud');
+    await click('Confirmar envío');
+    await until(
+      settled(
+        async () =>
+          (await text('Pedido N.º 1 · En espera despacho')) &&
+          (await text('Enviado el')) &&
+          !(await text('Editar pedido')) &&
+          !(await text('Confirmar envío')) &&
+          (await text('Anular pedido')),
+      ),
+      'the order waiting for its dispatch',
+    );
+    await click('Anular pedido');
+    // On a narrow screen the locked fields stay inside their form: a fieldset
+    // is as wide as its content unless told otherwise.
+    if (
+      !(await atWidth(
+        360,
+        `(() => {
+          const form = document.querySelector('[name=annulmentNote]').closest('form');
+          return form.scrollWidth <= form.clientWidth;
+        })()`,
+      ))
+    )
+      throw new Error('The annulment spills out of its box on a narrow screen');
+    await fill('annulmentReason', 'TYPING_ERROR');
+    await click('Confirmar anulación');
+    await until(
+      settled(
+        async () =>
+          (await text('Pedido N.º 1 · Anulada')) &&
+          (await text('Motivo: Anulado por error de digitación')),
+      ),
+      'the annulled order',
+    );
+    // The preliminary lives inside the order form: Enter in it must not save
+    // the order without what is still being picked.
+    await click('Cerrar');
+    await click('Nuevo pedido');
+    await until(
+      settled(() => chooseOption('warehouseId', 'Bodega de farmacia')),
+      'the form of a second order',
+    );
+    await until(
+      settled(() => chooseOption('medicationId-0', levelled)),
+      'the article of the second order',
+    );
+    await fill('quantity-0', '4');
+    const preliminary = `[aria-label="Cantidad a solicitar de ${levelled}"]`;
+    await click('Obtener pedido');
+    await until(
+      settled(async () => await hasSelector(preliminary)),
+      'the preliminary of the second order',
+    );
+    if (
+      !(await atWidth(
+        360,
+        `(() => {
+          const section = document.querySelector('[aria-label="Pedido preliminar"]');
+          return section.getBoundingClientRect().right <= section.closest('form').getBoundingClientRect().right;
+        })()`,
+      ))
+    )
+      throw new Error('The preliminary crosses its form on a narrow screen');
+    await evalInPage(
+      `document.querySelector(${JSON.stringify(preliminary)}).focus()`,
+    );
+    const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+    await dev.call(
+      'Input.dispatchKeyEvent',
+      { ...enter, type: 'keyDown', text: '\r' },
+      id,
+    );
+    await dev.call('Input.dispatchKeyEvent', { ...enter, type: 'keyUp' }, id);
+    await delay(1500);
+    if (
+      !(await hasSelector(preliminary)) ||
+      (await text('Pedido N.º 2 guardado.'))
+    )
+      throw new Error('Enter in the preliminary saved the order without it');
+    await click('Cerrar el preliminar');
+    // Nothing can be typed while the order is being saved, so nothing typed is
+    // dropped by the save that is already on its way.
+    await evalInPage('window.__holdOrders = true');
+    await click('Guardar pedido');
+    await until(
+      settled(() => text('Guardando…')),
+      'the second order being saved',
+    );
+    if (
+      !(await evalInPage(
+        "document.querySelector('[name=quantity-0]').matches(':disabled, [readonly]')",
+      ))
+    )
+      throw new Error('The order can be changed while it is being saved');
+    await evalInPage('window.__holdOrders = false');
+    await until(
+      settled(() => text('Pedido N.º 2 guardado.')),
+      'the second order saved',
     );
     await click('Cerrar sesión');
     await until(

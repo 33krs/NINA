@@ -183,14 +183,50 @@ Lines come newest first. Each has `id`, `kind`, `at`, `reference` (`id` and `num
 
 The balances are worked out back from the stock of today, so they agree with `GET /stock`. The units count whether or not they can be delivered: expired and reserved ones too. What no record explains, such as stock stored before receptions existed, is part of the `OPENING` balance; with `from`, that line is the balance at the start of that day. The lots and their records are read from one snapshot. Every record of the article is read to build a page.
 
+## Orders
+
+Pharmacy asks the central warehouse (RAYEN's "Bodega Central") for articles. An order moves no stock; its dispatch and reception are not built yet.
+
+| Method and path               | Roles               | Does                                                                                           |
+| ----------------------------- | ------------------- | ---------------------------------------------------------------------------------------------- |
+| `POST /orders`                | every clinical role | Creates a new order (201)                                                                      |
+| `GET /orders`                 | every clinical role | The orders newest first, 20 per page, filtered by `status`, `reason`, `from`, `to`             |
+| `GET /orders/:id`             | every clinical role | One order with its lines, its warehouse and who created, sent and annulled it                  |
+| `PUT /orders/:id`             | every clinical role | Replaces the content of a new order                                                            |
+| `POST /orders/:id/submission` | every clinical role | Sends a new order: it then waits for its dispatch (201)                                        |
+| `POST /orders/:id/annulment`  | every clinical role | Annuls a new or waiting order: `{version, reason, note?}` (201). The annulment is not reverted |
+
+The content of an order is `{reason, warehouseId, articleKind, priority, note?, lines}`, and each line `{medicationId, quantity}`: 1 to 200 articles, each once, with 1 to 1,000,000 units. The warehouse must be active, and every article an active one of `articleKind`. `POST` also takes an `eventId` (a uuid).
+
+| Field               | Values                                                                                                                              |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `reason`            | `MONTHLY` (Pedido mensual), `OVER_CONSUMPTION` (Sobre consumo), `OTHER`                                                             |
+| `priority`          | `NORMAL`, `URGENT`                                                                                                                  |
+| `status`            | `NEW` (Nueva), `AWAITING_DISPATCH` (En espera despacho), `ANNULLED` (Anulada)                                                       |
+| reason of annulment | `STAFF_DECISION`, `WITHDRAWN_BY_MINISTRY`, `ARTICLE_REPLACED`, `CONVERSION_FACTOR_CHANGED`, `TYPING_ERROR`, `ORDER_CLOSED`, `OTHER` |
+
+### Changing an order
+
+Every change names the `version` of the order it was made over. The change raises it by one.
+
+- Sending the same change again answers the order as it left it, and changes nothing.
+- A change over an older version is refused with `ORDER_CHANGED` (409).
+- A change the state does not allow is refused with `ORDER_NOT_EDITABLE` (409): only a new order is replaced or sent, and an annulled one takes no change.
+- `POST /orders` with an `eventId` already used creates nothing. It answers that order while the order still holds what is sent, and is otherwise refused with `ORDER_EVENT_MISMATCH` (409), also when someone edited it since.
+
+### Obtaining an order
+
+The screen proposes lines like RAYEN's "Obtener pedido": the active articles of the chosen type with fewer `available` units than their `minimumStock`, each for the difference. Orders already on the way are not taken off.
+
 ## Screens
 
-The "Farmacia" page (`/app/pharmacy`) has six views, chosen in the query (`?view=`) because the API serves only listed pages. Every clinical role can open them.
+The "Farmacia" page (`/app/pharmacy`) has seven views, chosen in the query (`?view=`) because the API serves only listed pages. Every clinical role can open them.
 
 | View               | Address                         | Does                                                                                                                                                                                                                                                   |
 | ------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Stock              | `/app/pharmacy`                 | The depleted medications, and the stock of every article by warehouse and lot, with a search by name or code. Marks the articles that are `Crítico` or `Bajo el mínimo`, and can show only those                                                       |
 | Despacho           | `/app/pharmacy?view=dispatch`   | The queue of prescriptions and the dispatch of one (`docs/prescriptions.md`)                                                                                                                                                                           |
+| Pedidos            | `/app/pharmacy?view=orders`     | Lists the orders to the central warehouse with their filters, opens one, and creates one, proposing what is under its minimum. A new order is edited and sent; a new or waiting one is annulled with a reason                                          |
 | Recepciones        | `/app/pharmacy?view=receptions` | Lists and opens receptions, and registers one: general data, article lines, then a summary to confirm                                                                                                                                                  |
 | Movimientos        | `/app/pharmacy?view=movements`  | Lists the lots that expired or expire within 90 days, and the movements with their filters and detail, and records one: general data, lots of the origin warehouse, then a summary to confirm. `ADMIN` and `INSTRUCTOR` also annul one from its detail |
 | Historial          | `/app/pharmacy?view=history`    | The history of one article, filtered by warehouse, lot and dates, each dispatch line linking to its prescription. Each article of the stock view links to its own                                                                                      |
