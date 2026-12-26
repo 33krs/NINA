@@ -71,13 +71,20 @@ export function PrintButton({
   );
 }
 
+const LONG_WORD = /\S{30}/;
+
+/** More than this many columns print across the page. */
+const PORTRAIT_COLUMNS = 8;
+
 function Page({
   document,
   printedAt,
 }: Readonly<{ document: PrintDocument; printedAt: string }>) {
   const { title, mark, fields, columns, rows, totals } = document;
   return (
-    <article className="flex flex-col gap-3 text-sm">
+    <article
+      className={`flex flex-col gap-3 text-sm ${columns.length > PORTRAIT_COLUMNS ? 'wide' : ''}`}
+    >
       <header className="border-b pb-1">
         <p>NINA · Establecimiento de práctica</p>
         <p className="font-bold">Simulación: no es un registro oficial</p>
@@ -103,7 +110,8 @@ function Page({
                 {row.map((cell, at) => (
                   <td
                     key={columns[at]}
-                    className="pr-2 [overflow-wrap:anywhere]"
+                    // Words stay whole unless one cannot fit anyway.
+                    className={`pr-2 ${LONG_WORD.test(String(cell)) ? '[overflow-wrap:anywhere]' : ''}`}
                   >
                     {cell}
                   </td>

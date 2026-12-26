@@ -4202,6 +4202,87 @@ try {
       'the late reception refused aloud',
     );
     await click('No recepcionar');
+    // The reports: each one reads what the day left, and is exported and
+    // printed as it is shown.
+    await clickLink('Informes');
+    await until(
+      settled(async () => await hasSelector('[name=reportType]')),
+      'the reports',
+    );
+    const reportRows = async (report) => {
+      await fill('reportType', report);
+      await until(
+        settled(
+          async () =>
+            await evalInPage(
+              "!document.body.innerText.includes('Cargando…') && Boolean(document.querySelector('tbody tr') || document.body.innerText.includes('No hay nada que informar.'))",
+            ),
+        ),
+        `the report ${report}`,
+      );
+      return JSON.parse(
+        await evalInPage(
+          "JSON.stringify([...document.querySelectorAll('tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent)))",
+        ),
+      );
+    };
+    const expectRows = (report, rows, check) => {
+      if (!check(rows))
+        throw new Error(`Wrong report ${report}: ${JSON.stringify(rows)}`);
+    };
+    expectRows('critical', await reportRows('critical'), (rows) =>
+      rows.every((row) => Number(row[3]) <= Number(row[5])),
+    );
+    expectRows('minimum', await reportRows('minimum'), (rows) =>
+      rows.every((row) => Number(row[3]) < Number(row[4])),
+    );
+    expectRows('dispatched', await reportRows('dispatched'), (rows) =>
+      rows.some(
+        (row) => row[1].startsWith('Paracetamol') && Number(row[2]) > 0,
+      ),
+    );
+    expectRows('pending', await reportRows('pending'), (rows) =>
+      rows.every((row) => Number(row[7]) > 0),
+    );
+    expectRows('consumption', await reportRows('consumption'), (rows) =>
+      rows.some(
+        (row) => row[1].startsWith('Paracetamol') && Number(row[4]) > 0,
+      ),
+    );
+    const moved = await reportRows('movements');
+    expectRows('movements', moved, (rows) =>
+      rows.some(
+        (row) => row[0] === 'Registrar Mermas' && row[11] === 'Anulado',
+      ),
+    );
+    const movementsFile = await exported();
+    if (
+      !movementsFile.name.startsWith('informe-por-tipos-de-movimiento-') ||
+      movementsFile.lines.length !== moved.length + 1
+    )
+      throw new Error(
+        `Wrong export of the movements: ${JSON.stringify(movementsFile)}`,
+      );
+    // A wide report scrolls in its own box, not the page.
+    const reportWidth = await atWidth(
+      360,
+      'document.documentElement.scrollWidth',
+    );
+    if (reportWidth > 360)
+      throw new Error(`The report stretches the page to ${reportWidth}px`);
+    await printed(
+      'Imprimir informe',
+      'Informe por tipos de movimiento',
+      'Desde',
+      'Registrar Mermas',
+    );
+    await fill('reportFrom', '2000-01-01');
+    await until(
+      settled(
+        async () => await text('El período puede ser de un año como máximo.'),
+      ),
+      'a period too long told',
+    );
     await click('Cerrar sesión');
     await until(
       settled(() => hasSelector('[name=username]')),

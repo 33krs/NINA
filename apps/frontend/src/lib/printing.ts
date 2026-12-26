@@ -3,6 +3,7 @@
  * component draws any of these, and the browser makes the PDF.
  */
 
+import type { Table } from './csv.ts';
 import { queueIdentification, type QueuedPatient } from './dispatch.ts';
 import {
   MOVEMENT_TYPES,
@@ -38,14 +39,12 @@ import {
 
 type Pairs = readonly (readonly [string, string])[];
 
-export interface PrintDocument {
+/** What is printed: a header of fields and, under it, a table. */
+export interface PrintDocument extends Table {
   title: string;
   /** What voids it or must not be missed: annulled, rejected… */
   mark?: string;
   fields: Pairs;
-  /** No table when empty, like on a label. */
-  columns: readonly string[];
-  rows: readonly (readonly string[])[];
   totals?: Pairs;
 }
 

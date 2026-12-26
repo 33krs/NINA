@@ -19,4 +19,12 @@
   .print-sheet > article + article {
     break-before: page;
   }
+
+  .print-sheet > article.wide {
+    page: wide;
+  }
+}
+
+@page wide {
+  size: landscape;
 }
