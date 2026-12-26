@@ -6,7 +6,16 @@ import {
   ORDER_REASONS,
   ORDER_STATUSES,
   addProposed,
+  canSupplyOrders,
+  dispatchDraft,
+  dispatchInput,
   draftOf,
+  isShortDispatch,
+  orderDispatchPath,
+  orderReceptionPath,
+  orderRejectionPath,
+  receiptInput,
+  rejectionInput,
   emptyOrderDraft,
   emptyOrderFilters,
   orderAnnulmentPath,
@@ -202,11 +211,18 @@ test('the choices are those of RAYEN', () => {
     ['NORMAL', 'Normal'],
     ['URGENT', 'Urgente'],
   ]);
-  assert.deepEqual(ORDER_STATUSES, [
-    ['NEW', 'Nueva'],
-    ['AWAITING_DISPATCH', 'En espera despacho'],
-    ['ANNULLED', 'Anulada'],
-  ]);
+  assert.deepEqual(
+    ORDER_STATUSES.map(([value]) => value),
+    [
+      'NEW',
+      'AWAITING_DISPATCH',
+      'DISPATCHED',
+      'PARTIALLY_DISPATCHED',
+      'REJECTED',
+      'RECEIVED',
+      'ANNULLED',
+    ],
+  );
   assert.deepEqual(
     ORDER_ANNULMENT_REASONS.map(([, label]) => label),
     [
@@ -266,4 +282,177 @@ test('what a failed change of an order says', () => {
     [new Error('x'), 'No se pudo guardar el pedido. Inténtalo de nuevo.'],
   ])
     assert.equal(orderFailureMessage(error), message);
+});
+
+const ASKED = [
+  { medication: { id: 'a', name: 'Amoxicilina' }, quantity: 5 },
+  { medication: { id: 'b', name: 'Zinc' }, quantity: 8 },
+];
+const row = (over = {}) => ({
+  medicationId: 'a',
+  lotNumber: 'L1',
+  expirationDate: '2030-01-31',
+  quantity: '5',
+  unitPrice: '120',
+  ...over,
+});
+const name = (id) =>
+  ASKED.find((line) => line.medication.id === id).medication.name;
+
+test('a dispatch starts with one lot per article, for what was asked', () => {
+  assert.deepEqual(dispatchDraft(ASKED), [
+    row({ lotNumber: '', expirationDate: '', quantity: '5', unitPrice: '' }),
+    row({
+      medicationId: 'b',
+      lotNumber: '',
+      expirationDate: '',
+      quantity: '8',
+      unitPrice: '',
+    }),
+  ]);
+});
+
+test('the lots to dispatch, with numbers and trimmed text', () => {
+  const result = dispatchInput(
+    [row({ lotNumber: ' L1 ', unitPrice: '0' }), row({ lotNumber: 'L2' })],
+    name,
+    '2026-12-26',
+  );
+  assert.deepEqual(result, {
+    ok: true,
+    lines: [
+      {
+        medicationId: 'a',
+        lotNumber: 'L1',
+        expirationDate: '2030-01-31',
+        quantity: 5,
+        unitPrice: 0,
+      },
+      {
+        medicationId: 'a',
+        lotNumber: 'L2',
+        expirationDate: '2030-01-31',
+        quantity: 5,
+        unitPrice: 120,
+      },
+    ],
+  });
+});
+
+test('the first thing to correct in a dispatch', () => {
+  const error = (rows) => dispatchInput(rows, name, '2026-12-26').error;
+  assert.equal(error([]), 'Agrega al menos un lote, o rechaza la solicitud.');
+  assert.equal(
+    error([row({ lotNumber: ' ' })]),
+    'Amoxicilina: escribe el lote.',
+  );
+  assert.equal(
+    error([row({ medicationId: 'b', expirationDate: '' })]),
+    'Zinc: escribe la fecha de vencimiento.',
+  );
+  assert.equal(
+    error([row({ expirationDate: '2026-12-25' })]),
+    'Amoxicilina: el lote ya está vencido.',
+  );
+  assert.match(error([row({ quantity: '0' })]), /^Amoxicilina: la cantidad/);
+  assert.match(
+    error([row({ unitPrice: '' })]),
+    /^Amoxicilina: el precio unitario/,
+  );
+  assert.equal(
+    error([row(), row()]),
+    'Amoxicilina: ese artículo ya está con el mismo lote y vencimiento.',
+  );
+  assert.equal(
+    error(Array.from({ length: 401 }, (_, at) => row({ lotNumber: `L${at}` }))),
+    'Un despacho admite hasta 400 lotes.',
+  );
+});
+
+test('a dispatch is partial when an article gets fewer units than asked', () => {
+  const lot = (medicationId, quantity) => ({ medicationId, quantity });
+  assert.equal(
+    isShortDispatch(ASKED, [lot('a', 3), lot('a', 2), lot('b', 8)]),
+    false,
+  );
+  assert.equal(isShortDispatch(ASKED, [lot('a', 5), lot('b', 7)]), true);
+  assert.equal(isShortDispatch(ASKED, [lot('a', 50)]), true);
+});
+
+test('the reason of a rejection', () => {
+  assert.deepEqual(rejectionInput('  Sin stock  '), {
+    ok: true,
+    reason: 'Sin stock',
+  });
+  assert.equal(rejectionInput(' ').error, 'Escribe el motivo del rechazo.');
+  assert.equal(
+    rejectionInput('x'.repeat(501)).error,
+    'El motivo admite hasta 500 caracteres.',
+  );
+});
+
+test('the document that comes with what is received', () => {
+  const draft = {
+    documentType: 'DISPATCH_GUIDE',
+    documentNumber: ' G-1 ',
+    reason: 'PURCHASE',
+  };
+  assert.deepEqual(receiptInput(draft), {
+    ok: true,
+    input: {
+      documentType: 'DISPATCH_GUIDE',
+      documentNumber: 'G-1',
+      reason: 'PURCHASE',
+    },
+  });
+  assert.deepEqual(receiptInput({ ...draft, documentType: 'NONE' }).input, {
+    documentType: 'NONE',
+    reason: 'PURCHASE',
+  });
+  assert.equal(
+    receiptInput({ ...draft, documentNumber: ' ' }).error,
+    'Escribe el número del documento.',
+  );
+  assert.equal(
+    receiptInput({ ...draft, documentNumber: 'x'.repeat(31) }).error,
+    'El número del documento admite hasta 30 caracteres.',
+  );
+  assert.equal(
+    receiptInput({ ...draft, reason: '' }).error,
+    'Elige el motivo de la recepción.',
+  );
+});
+
+test('the supply of an order: its paths, its roles and its refusals', () => {
+  assert.equal(orderDispatchPath('a/b'), '/orders/a%2Fb/dispatch');
+  assert.equal(orderRejectionPath('x'), '/orders/x/rejection');
+  assert.equal(orderReceptionPath('x'), '/orders/x/reception');
+  assert.deepEqual(
+    ['ADMIN', 'INSTRUCTOR', 'STUDENT', undefined].map(canSupplyOrders),
+    [true, true, false, false],
+  );
+  assert.deepEqual(
+    ORDER_STATUSES.map(([, label]) => label),
+    [
+      'Nueva',
+      'En espera despacho',
+      'Despacho completado',
+      'Despacho parcial',
+      'Solicitud rechazada',
+      'Recepción completada',
+      'Anulada',
+    ],
+  );
+  const failure = (code, status = 409) =>
+    orderFailureMessage(
+      new ApiError({ statusCode: status, code, message: 'x' }),
+    );
+  assert.equal(
+    failure('ORDER_INACTIVE_CONTENT'),
+    'La bodega o un artículo del pedido está inactivo. Reactívalo, o rechaza o anula el pedido.',
+  );
+  assert.equal(
+    failure('RECEPTION_STOCK_LIMIT'),
+    'Un lote superaría el máximo de unidades que admite. No se recibió nada.',
+  );
 });

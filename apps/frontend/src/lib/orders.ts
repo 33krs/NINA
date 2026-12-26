@@ -2,18 +2,37 @@
 
 import { ApiError } from './api-client.ts';
 import { searchableDay, submissionOutcome } from './movements.ts';
-import type { ArticleKind, StockEntry } from './pharmacy.ts';
+import {
+  canManageCatalog,
+  documentError,
+  lotInput,
+  sameLot,
+  type ArticleKind,
+  type DocumentType,
+  type ReceptionInput,
+  type ReceptionLineDraft,
+  type ReceptionReason,
+  type StockEntry,
+} from './pharmacy.ts';
 
 export const ORDERS_PATH = '/orders';
 
 /** The limits of the API. */
 export const MAX_ORDER_LINES = 200;
+const MAX_DISPATCH_LOTS = 400;
 const MAX_ORDER_QUANTITY = 1_000_000;
 const MAX_NOTE = 500;
 
 export type OrderReason = 'MONTHLY' | 'OVER_CONSUMPTION' | 'OTHER';
 export type OrderPriority = 'NORMAL' | 'URGENT';
-export type OrderStatus = 'NEW' | 'AWAITING_DISPATCH' | 'ANNULLED';
+export type OrderStatus =
+  | 'NEW'
+  | 'AWAITING_DISPATCH'
+  | 'DISPATCHED'
+  | 'PARTIALLY_DISPATCHED'
+  | 'REJECTED'
+  | 'RECEIVED'
+  | 'ANNULLED';
 export type OrderAnnulmentReason =
   | 'STAFF_DECISION'
   | 'WITHDRAWN_BY_MINISTRY'
@@ -37,6 +56,10 @@ export const ORDER_PRIORITIES: Options<OrderPriority> = [
 export const ORDER_STATUSES: Options<OrderStatus> = [
   ['NEW', 'Nueva'],
   ['AWAITING_DISPATCH', 'En espera despacho'],
+  ['DISPATCHED', 'Despacho completado'],
+  ['PARTIALLY_DISPATCHED', 'Despacho parcial'],
+  ['REJECTED', 'Solicitud rechazada'],
+  ['RECEIVED', 'Recepción completada'],
   ['ANNULLED', 'Anulada'],
 ];
 /** RAYEN's reasons to annul, in the order it lists them. */
@@ -81,11 +104,36 @@ export interface Order extends Omit<OrderSummary, 'lineCount'> {
   annulledBy: Account | null;
   annulmentReason: OrderAnnulmentReason | null;
   annulmentNote: string | null;
-  lines: {
+  dispatchedAt: string | null;
+  dispatchedBy: Account | null;
+  rejectedAt: string | null;
+  rejectedBy: Account | null;
+  rejectionReason: string | null;
+  reception: {
     id: string;
+    number: number;
+    createdAt: string;
+    receivedBy: Account;
+    documentType: DocumentType;
+    documentNumber: string | null;
+    reason: ReceptionReason;
+  } | null;
+  lines: { id: string; quantity: number; medication: OrderArticle }[];
+  dispatchLines: {
+    id: string;
+    medication: OrderArticle;
+    lotNumber: string;
+    expirationDate: string;
     quantity: number;
-    medication: { id: string; code: string; name: string; kind: ArticleKind };
+    unitPrice: number;
   }[];
+}
+
+interface OrderArticle {
+  id: string;
+  code: string;
+  name: string;
+  kind: ArticleKind;
 }
 
 export interface OrderLineDraft {
@@ -269,6 +317,107 @@ export const orderPath = (id: string) =>
 export const orderSubmissionPath = (id: string) =>
   `${orderPath(id)}/submission`;
 export const orderAnnulmentPath = (id: string) => `${orderPath(id)}/annulment`;
+export const orderDispatchPath = (id: string) => `${orderPath(id)}/dispatch`;
+export const orderRejectionPath = (id: string) => `${orderPath(id)}/rejection`;
+export const orderReceptionPath = (id: string) => `${orderPath(id)}/reception`;
+
+/** The central warehouse is played by instructors; the API decides. */
+export const canSupplyOrders = canManageCatalog;
+
+/** One lot to dispatch per article, for what was asked. */
+export const dispatchDraft = (
+  asked: readonly { medication: { id: string }; quantity: number }[],
+): ReceptionLineDraft[] =>
+  asked.map(({ medication, quantity }) => ({
+    medicationId: medication.id,
+    lotNumber: '',
+    expirationDate: '',
+    quantity: String(quantity),
+    unitPrice: '',
+  }));
+
+/** The lots to send, or the first thing to correct. `today` is YYYY-MM-DD. */
+export function dispatchInput(
+  rows: readonly ReceptionLineDraft[],
+  articleName: (medicationId: string) => string,
+  today: string,
+): { ok: true; lines: ReceptionInput['lines'] } | { ok: false; error: string } {
+  const fail = (error: string) => ({ ok: false as const, error });
+  if (rows.length === 0)
+    return fail('Agrega al menos un lote, o rechaza la solicitud.');
+  if (rows.length > MAX_DISPATCH_LOTS)
+    return fail(`Un despacho admite hasta ${MAX_DISPATCH_LOTS} lotes.`);
+  const lines: ReceptionInput['lines'] = [];
+  for (const row of rows) {
+    const name = articleName(row.medicationId);
+    const read = lotInput(row, today);
+    if (!read.ok) return fail(`${name}: ${read.error}`);
+    if (lines.some((other) => sameLot(other, read.lot)))
+      return fail(
+        `${name}: ese artículo ya está con el mismo lote y vencimiento.`,
+      );
+    lines.push(read.lot);
+  }
+  return { ok: true, lines };
+}
+
+/** Whether an article gets fewer units than asked, or none. */
+export const isShortDispatch = (
+  asked: readonly { medication: { id: string }; quantity: number }[],
+  lots: readonly { medicationId: string; quantity: number }[],
+) =>
+  asked.some(
+    ({ medication, quantity }) =>
+      lots
+        .filter((lot) => lot.medicationId === medication.id)
+        .reduce((sum, lot) => sum + lot.quantity, 0) < quantity,
+  );
+
+export function rejectionInput(
+  text: string,
+): { ok: true; reason: string } | { ok: false; error: string } {
+  const reason = text.trim();
+  if (!reason) return { ok: false, error: 'Escribe el motivo del rechazo.' };
+  if (reason.length > MAX_NOTE)
+    return {
+      ok: false,
+      error: `El motivo admite hasta ${MAX_NOTE} caracteres.`,
+    };
+  return { ok: true, reason };
+}
+
+export interface ReceiptDraft {
+  documentType: DocumentType;
+  documentNumber: string;
+  reason: ReceptionReason | '';
+}
+
+export interface ReceiptInput {
+  documentType: DocumentType;
+  documentNumber?: string;
+  reason: ReceptionReason;
+}
+
+/** The document that comes with a dispatch; its lines are already known. */
+export function receiptInput({
+  documentType,
+  documentNumber,
+  reason,
+}: ReceiptDraft):
+  { ok: true; input: ReceiptInput } | { ok: false; error: string } {
+  const number = documentNumber.trim();
+  const error = documentError(documentType, number);
+  if (error) return { ok: false, error };
+  if (!reason) return { ok: false, error: 'Elige el motivo de la recepción.' };
+  return {
+    ok: true,
+    input: {
+      documentType,
+      ...(documentType === 'NONE' ? {} : { documentNumber: number }),
+      reason,
+    },
+  };
+}
 
 /**
  * What to tell the user when a change of an order fails. Sending the same
@@ -280,6 +429,10 @@ export function orderFailureMessage(error: unknown): string {
       return 'El pedido cambió desde que lo abriste. Ciérralo y revisa cómo quedó.';
     if (error.code === 'ORDER_NOT_EDITABLE')
       return 'El estado del pedido ya no permite este cambio.';
+    if (error.code === 'ORDER_INACTIVE_CONTENT')
+      return 'La bodega o un artículo del pedido está inactivo. Reactívalo, o rechaza o anula el pedido.';
+    if (error.code === 'RECEPTION_STOCK_LIMIT')
+      return 'Un lote superaría el máximo de unidades que admite. No se recibió nada.';
     if (error.code === 'ORDER_EVENT_MISMATCH')
       return 'Ya se guardó otro pedido con este envío. Revisa la lista.';
     if (error.status === 400)

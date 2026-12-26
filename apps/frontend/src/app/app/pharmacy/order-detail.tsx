@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
@@ -8,6 +8,7 @@ import {
   ORDER_PRIORITIES,
   ORDER_REASONS,
   ORDER_STATUSES,
+  canSupplyOrders,
   orderAnnulmentPath,
   orderFailureMessage,
   orderPath,
@@ -16,12 +17,26 @@ import {
   type OrderAnnulmentReason,
 } from '@/lib/orders';
 import { formatDateTime } from '@/lib/patient-record';
-import { articleKindLabel, optionLabel } from '@/lib/pharmacy';
+import {
+  articleKindLabel,
+  calendarDate,
+  documentText,
+  optionLabel,
+  RECEPTION_REASONS,
+} from '@/lib/pharmacy';
 import { queryKeys } from '@/lib/query-keys';
+import { useAuthStore } from '@/stores/auth-store';
 import { FilterSelect } from './filter-select';
 import { LoadError } from './load-error';
+import { ReceiveOrder } from './order-reception';
+import { DispatchOrder, RejectOrder } from './order-supply';
+import { ReceptionLinesTable } from './reception-lines-table';
+import { useOrderChange } from './use-order-change';
 
-/** One order and what its state still allows: edit, send or annul. */
+/** What can still be done with an order in each of these states. */
+const OPEN = ['NEW', 'AWAITING_DISPATCH', 'DISPATCHED', 'PARTIALLY_DISPATCHED'];
+
+/** One order and what its state still allows. */
 export function OrderDetail({
   id,
   onEdit,
@@ -74,7 +89,8 @@ export function OrderDetail({
               {data.sentBy?.username}
             </p>
           )}
-          <Lines lines={data.lines} />
+          <Lines order={data} />
+          <Supply order={data} />
           {data.status === 'ANNULLED' && data.annulledAt && (
             <p role="status" className="font-semibold text-red-700">
               Anulado el {formatDateTime(data.annulledAt)} por{' '}
@@ -84,7 +100,7 @@ export function OrderDetail({
               {data.annulmentNote && ` · ${data.annulmentNote}`}
             </p>
           )}
-          {data.status !== 'ANNULLED' && (
+          {OPEN.includes(data.status) && (
             <Actions order={data} onEdit={onEdit} />
           )}
         </>
@@ -100,7 +116,13 @@ export function OrderDetail({
   );
 }
 
-function Lines({ lines }: Readonly<{ lines: Order['lines'] }>) {
+function Lines({ order }: Readonly<{ order: Order }>) {
+  const dispatched = order.dispatchedAt !== null;
+  const sent = (medicationId: string) =>
+    order.dispatchLines
+      .filter((lot) => lot.medication.id === medicationId)
+      .reduce((sum, lot) => sum + lot.quantity, 0);
+
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
@@ -110,14 +132,16 @@ function Lines({ lines }: Readonly<{ lines: Order['lines'] }>) {
             <th scope="col">Artículo</th>
             <th scope="col">Código</th>
             <th scope="col">Cantidad</th>
+            {dispatched && <th scope="col">Despachado</th>}
           </tr>
         </thead>
         <tbody>
-          {lines.map((line) => (
+          {order.lines.map((line) => (
             <tr key={line.id} className="border-t">
               <td>{line.medication.name}</td>
               <td>{line.medication.code}</td>
               <td>{line.quantity}</td>
+              {dispatched && <td>{sent(line.medication.id)}</td>}
             </tr>
           ))}
         </tbody>
@@ -126,18 +150,77 @@ function Lines({ lines }: Readonly<{ lines: Order['lines'] }>) {
   );
 }
 
+/** What the central warehouse answered, and what was received of it. */
+function Supply({ order }: Readonly<{ order: Order }>) {
+  return (
+    <>
+      {order.dispatchedAt && (
+        <>
+          <p>
+            Despachado el {formatDateTime(order.dispatchedAt)} por{' '}
+            {order.dispatchedBy?.username}
+          </p>
+          <ReceptionLinesTable
+            caption="Lotes despachados"
+            lines={order.dispatchLines.map((line) => ({
+              key: line.id,
+              article: line.medication.name,
+              lotNumber: line.lotNumber,
+              expiration: calendarDate(line.expirationDate),
+              quantity: line.quantity,
+              unitPrice: line.unitPrice,
+            }))}
+          />
+        </>
+      )}
+      {order.rejectedAt && (
+        <p role="status" className="font-semibold text-red-700">
+          Rechazado el {formatDateTime(order.rejectedAt)} por{' '}
+          {order.rejectedBy?.username}. Motivo: {order.rejectionReason}
+        </p>
+      )}
+      {order.reception && (
+        <p role="status" className="font-semibold">
+          Recepción N.º {order.reception.number} ·{' '}
+          {formatDateTime(order.reception.createdAt)} ·{' '}
+          {order.reception.receivedBy.username} ·{' '}
+          {documentText(
+            order.reception.documentType,
+            order.reception.documentNumber,
+          )}{' '}
+          · Motivo: {optionLabel(RECEPTION_REASONS, order.reception.reason)}
+        </p>
+      )}
+    </>
+  );
+}
+
+type Asked = 'send' | 'annul' | 'dispatch' | 'reject' | 'receive';
+
 function Actions({
   order,
   onEdit,
 }: Readonly<{ order: Order; onEdit: (order: Order) => void }>) {
-  const [asked, setAsked] = useState<'send' | 'annul'>();
+  const role = useAuthStore((state) => state.account?.role);
+  const [asked, setAsked] = useState<Asked>();
+  const cancel = () => setAsked(undefined);
   const button = 'rounded border px-3 py-1';
+  const primary = 'rounded bg-blue-700 px-3 py-1 text-white';
+  const waiting = order.status === 'AWAITING_DISPATCH';
+  const dispatched =
+    order.status === 'DISPATCHED' || order.status === 'PARTIALLY_DISPATCHED';
 
-  // Once sent, the question about sending it has nothing left to ask.
+  // Once the order left the state, what was asked has nothing left to ask.
   if (asked === 'send' && order.status === 'NEW')
-    return <Submission order={order} onCancel={() => setAsked(undefined)} />;
-  if (asked === 'annul')
-    return <Annulment order={order} onCancel={() => setAsked(undefined)} />;
+    return <Submission order={order} onCancel={cancel} />;
+  if (asked === 'annul' && (order.status === 'NEW' || waiting))
+    return <Annulment order={order} onCancel={cancel} />;
+  if (asked === 'dispatch' && waiting)
+    return <DispatchOrder order={order} onCancel={cancel} />;
+  if (asked === 'reject' && waiting)
+    return <RejectOrder order={order} onCancel={cancel} />;
+  if (asked === 'receive' && dispatched)
+    return <ReceiveOrder order={order} onCancel={cancel} />;
   return (
     <div className="flex flex-wrap gap-2">
       {order.status === 'NEW' && (
@@ -152,33 +235,50 @@ function Actions({
           <button
             type="button"
             onClick={() => setAsked('send')}
-            className="rounded bg-blue-700 px-3 py-1 text-white"
+            className={primary}
           >
             Enviar solicitud
           </button>
         </>
       )}
-      <button
-        type="button"
-        onClick={() => setAsked('annul')}
-        className={button}
-      >
-        Anular pedido
-      </button>
+      {waiting && canSupplyOrders(role) && (
+        <>
+          <button
+            type="button"
+            onClick={() => setAsked('dispatch')}
+            className={primary}
+          >
+            Despachar pedido
+          </button>
+          <button
+            type="button"
+            onClick={() => setAsked('reject')}
+            className={button}
+          >
+            Rechazar solicitud
+          </button>
+        </>
+      )}
+      {dispatched && (
+        <button
+          type="button"
+          onClick={() => setAsked('receive')}
+          className={primary}
+        >
+          Recepcionar pedido
+        </button>
+      )}
+      {(order.status === 'NEW' || waiting) && (
+        <button
+          type="button"
+          onClick={() => setAsked('annul')}
+          className={button}
+        >
+          Anular pedido
+        </button>
+      )}
     </div>
   );
-}
-
-/** A change of the order that was on screen when it was asked for. */
-function useOrderChange<T>(send: (body: T) => Promise<Order>) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: send,
-    onSettled: () =>
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.pharmacy.orders.all,
-      }),
-  });
 }
 
 function Submission({
