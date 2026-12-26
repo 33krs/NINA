@@ -64,10 +64,7 @@ test('the paths of the reports carry their filters', () => {
     movementsReportPath(period, 'WASTE'),
     '/reports/movements?from=2026-01-01&to=2026-01-31&type=WASTE',
   );
-  assert.equal(
-    pendingPath(2),
-    '/prescriptions?state=PARTIAL&page=2',
-  );
+  assert.equal(pendingPath(2), '/prescriptions?state=PARTIAL&page=2');
 });
 
 const entry = (name, available, over = {}) => ({
@@ -344,4 +341,54 @@ test('consumption lists a consumed article the stock no longer answers', () => {
     ['DIPIRONA', 'Dipirona', 6, 0, 6, 0],
     ['GASA', 'Gasa', 0, 10, 10, 0],
   ]);
+});
+
+// A warehouse is judged by what it holds: a reservation is of an article, not
+// of a warehouse, and expired units are never delivered.
+test('one warehouse is judged by the unexpired units it holds', () => {
+  const lot = (id, units, expired = false) => ({
+    warehouse: { id },
+    stock: units,
+    expired,
+  });
+  const held = [
+    {
+      ...entry('Aspirina', 100),
+      batches: [lot('a', 3), lot('b', 97), lot('a', 50, true)],
+    },
+    { ...entry('Zinc', 2), batches: [lot('b', 2)] },
+    { ...entry('Gasa', 0, { isActive: false }), batches: [] },
+  ];
+
+  const inA = belowStockTable(held, 'critical', 'a');
+  assert.equal(inA.columns[3], 'Stock en bodega');
+  assert.deepEqual(
+    inA.rows.map((row) => [row[1], row[3]]),
+    [
+      ['Aspirina', 3],
+      ['Zinc', 0],
+    ],
+  );
+  assert.deepEqual(
+    belowStockTable(held, 'minimum', 'b').rows.map((row) => [row[1], row[3]]),
+    [['Zinc', 2]],
+  );
+  assert.deepEqual(
+    belowStockTable(held, 'critical').rows.map((row) => [row[1], row[3]]),
+    [['Zinc', 2]],
+  );
+});
+
+test('a report of one warehouse names it on paper', () => {
+  const table = { columns: [], rows: [] };
+  const period = { from: '2026-01-01', to: '2026-01-31' };
+  assert.deepEqual(
+    reportDocument('critical', period, '', table, 'Bodega central').fields,
+    [['Bodega', 'Bodega central']],
+  );
+  assert.deepEqual(
+    reportDocument('dispatched', period, '', table, 'Bodega central').fields
+      .length,
+    2,
+  );
 });

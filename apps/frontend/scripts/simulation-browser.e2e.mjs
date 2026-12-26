@@ -4282,6 +4282,57 @@ try {
       'Desde',
       'Registrar Mermas',
     );
+    // No pharmacy list stretches a narrow screen.
+    const tooWide = [];
+    for (const view of [
+      'Stock',
+      'Despacho',
+      'Pedidos',
+      'Recepciones',
+      'Movimientos',
+      'Catálogo y bodegas',
+    ]) {
+      await clickLink(view);
+      await until(
+        settled(
+          async () =>
+            await evalInPage(
+              "!document.body.innerText.includes('Cargando') && Boolean(document.querySelector('tbody tr'))",
+            ),
+        ),
+        `the rows of ${view}`,
+      );
+      const width = await atWidth(360, 'document.documentElement.scrollWidth');
+      if (width > 360) tooWide.push(`${view} ${width}px`);
+    }
+    if (tooWide.length) throw new Error(`Stretched by: ${tooWide.join(', ')}`);
+    await clickLink('Informes');
+    await until(
+      settled(async () => await hasSelector('[name=reportType]')),
+      'the reports again',
+    );
+    // The stock reports are also of one warehouse, by the units it holds.
+    await reportRows('minimum');
+    await until(
+      settled(
+        async () =>
+          await hasSelector('[name=reportWarehouse] option:nth-child(2)'),
+      ),
+      'the warehouses of the report',
+    );
+    const warehouses = JSON.parse(
+      await evalInPage(
+        "JSON.stringify([...document.querySelector('[name=reportWarehouse]').options].filter((option) => option.value).map((option) => option.value))",
+      ),
+    );
+    let judged = 0;
+    for (const warehouse of warehouses) {
+      await fill('reportWarehouse', warehouse);
+      await reportRows('minimum');
+      if (await text('Stock en bodega')) judged += 1;
+    }
+    if (!judged) throw new Error('No warehouse was judged on its own');
+    await reportRows('movements');
     await fill('reportFrom', '2000-01-01');
     await until(
       settled(

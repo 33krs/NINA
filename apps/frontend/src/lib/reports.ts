@@ -106,11 +106,32 @@ const byName = (
   b: { name: string; code: string },
 ) => a.name.localeCompare(b.name, 'es') || a.code.localeCompare(b.code);
 
+/** The reports that can be of one warehouse. */
+export const isStockReport = (report: ReportId) =>
+  report === 'critical' || report === 'minimum';
+
+/** The units a warehouse holds that have not expired. */
+const heldIn = ({ batches }: StockEntry, warehouseId: string) =>
+  batches
+    .filter((lot) => lot.warehouse.id === warehouseId && !lot.expired)
+    .reduce((units, lot) => units + lot.stock, 0);
+
+/**
+ * Judged by what is available of the whole stock or, of one warehouse, by the
+ * units it holds: a reservation is of an article, not of a warehouse.
+ */
 export function belowStockTable(
   stock: readonly StockEntry[],
   level: 'critical' | 'minimum',
+  warehouseId = '',
 ): Table {
-  const low = stock.filter((entry) =>
+  const judged = warehouseId
+    ? stock.map((entry) => ({
+        ...entry,
+        available: heldIn(entry, warehouseId),
+      }))
+    : stock;
+  const low = judged.filter((entry) =>
     level === 'critical'
       ? stockAlert(entry) === 'Crítico'
       : entry.article.isActive &&
@@ -122,7 +143,7 @@ export function belowStockTable(
       'Código',
       'Artículo',
       'Tipo',
-      'Stock disponible',
+      warehouseId ? 'Stock en bodega' : 'Stock disponible',
       'Stock mínimo',
       'Stock crítico',
     ],
@@ -304,8 +325,10 @@ export function reportDocument(
   period: Period,
   type: MovementType | '',
   table: Table,
+  warehouse = '',
 ): PrintDocument {
   const fields: [string, string][] = [];
+  if (isStockReport(report) && warehouse) fields.push(['Bodega', warehouse]);
   if (hasPeriod(report))
     fields.push(
       ['Desde', calendarDate(period.from)],

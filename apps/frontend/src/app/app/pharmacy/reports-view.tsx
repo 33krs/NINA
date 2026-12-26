@@ -5,7 +5,12 @@ import { useState } from 'react';
 import { getApiClient } from '@/lib/api';
 import { allPages, type Table } from '@/lib/csv';
 import { MOVEMENT_TYPES, type MovementType } from '@/lib/movements';
-import { STOCK_PATH, type StockEntry } from '@/lib/pharmacy';
+import {
+  STOCK_PATH,
+  WAREHOUSES_PATH,
+  type StockEntry,
+  type Warehouse,
+} from '@/lib/pharmacy';
 import { queryKeys } from '@/lib/query-keys';
 import {
   REPORTS,
@@ -15,6 +20,7 @@ import {
   dispatchedPath,
   dispatchedTable,
   hasPeriod,
+  isStockReport,
   movementsReportPath,
   movementsTable,
   pendingPath,
@@ -38,6 +44,7 @@ async function readReport(
   report: ReportId,
   period: Period,
   type: MovementType | '',
+  warehouseId: string,
 ): Promise<Table> {
   const client = getApiClient();
   const stock = () => client.get<StockEntry[]>(STOCK_PATH);
@@ -48,7 +55,7 @@ async function readReport(
   switch (report) {
     case 'critical':
     case 'minimum':
-      return belowStockTable(await stock(), report);
+      return belowStockTable(await stock(), report, warehouseId);
     case 'dispatched':
       return dispatchedTable(await dispatched());
     case 'movements':
@@ -75,13 +82,26 @@ export function ReportsView() {
   const [report, setReport] = useState<ReportId>('critical');
   const [period, setPeriod] = useState(defaultPeriod);
   const [type, setType] = useState<MovementType | ''>('');
+  const [warehouseId, setWarehouseId] = useState('');
+  const byWarehouse = isStockReport(report);
+  const warehouses = useQuery({
+    queryKey: queryKeys.pharmacy.warehouses(),
+    queryFn: () => getApiClient().get<Warehouse[]>(WAREHOUSES_PATH),
+    enabled: byWarehouse,
+  });
+  const warehouse = warehouses.data?.find(({ id }) => id === warehouseId)?.name;
   const dated = hasPeriod(report);
   const problem = dated ? periodProblem(period) : '';
   const table = useQuery({
     queryKey: queryKeys.pharmacy.report(
-      JSON.stringify([report, dated && period, report === 'movements' && type]),
+      JSON.stringify([
+        report,
+        dated && period,
+        report === 'movements' && type,
+        byWarehouse && warehouseId,
+      ]),
     ),
-    queryFn: () => readReport(report, period, type),
+    queryFn: () => readReport(report, period, type, warehouseId),
     enabled: !problem,
     refetchOnMount: 'always',
   });
@@ -136,6 +156,18 @@ export function ReportsView() {
             </label>
           </>
         )}
+        {byWarehouse && (
+          <FilterSelect
+            label="Bodega"
+            name="reportWarehouse"
+            value={warehouseId}
+            all="Todas"
+            options={(warehouses.data ?? []).map(
+              ({ id, name }) => [id, name] as const,
+            )}
+            onChange={setWarehouseId}
+          />
+        )}
         {report === 'movements' && (
           <FilterSelect
             label="Tipo de movimiento"
@@ -166,7 +198,9 @@ export function ReportsView() {
             <ExportButton name={reportFileName(report)} table={() => shown} />
             <PrintButton
               label="Imprimir informe"
-              documents={() => [reportDocument(report, period, type, shown)]}
+              documents={() => [
+                reportDocument(report, period, type, shown, warehouse),
+              ]}
             />
           </div>
           <div className="overflow-x-auto">

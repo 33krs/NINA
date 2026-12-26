@@ -354,3 +354,20 @@ test('paper says why a prescription or an order was voided', () => {
     undefined,
   );
 });
+
+test('a foreigner is identified on paper by their document', () => {
+  const foreigner = {
+    ...patient,
+    identificationType: 'FOREIGN_NO_RUN',
+    rut: null,
+    foreignDocumentNumber: 'AB123456',
+    foreignDocumentCountry: 'PE',
+  };
+  const expected = 'Extranjero sin RUN · documento AB123456 (PE)';
+  assert.equal(
+    field(voucherDocument(prescription, foreigner), 'Identificación'),
+    expected,
+  );
+  const [label] = labelDocuments(prescription, foreigner, ['i1']);
+  assert.equal(field(label, 'Identificación'), expected);
+});
