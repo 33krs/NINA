@@ -4347,9 +4347,14 @@ try {
       settled(async () => await hasSelector('[data-day]')),
       'the calendar',
     );
-    const nextMonth = new Date(
-      Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 15),
-    )
+    // The screen opens on the month in Chile, which can differ from UTC's.
+    const [chileYear, chileMonth] = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Santiago',
+    })
+      .format(new Date())
+      .split('-')
+      .map(Number);
+    const nextMonth = new Date(Date.UTC(chileYear, chileMonth, 15))
       .toISOString()
       .slice(0, 10);
     const dayButton = `[data-day="${nextMonth}"]`;
