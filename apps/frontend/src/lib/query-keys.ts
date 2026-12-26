@@ -61,6 +61,8 @@ export const queryKeys = {
   medications: {
     /** The catalog: the same for every patient. */
     catalog: () => ['medications'] as const,
+    /** The catalog as a paper registration reads it, dropped when it closes. */
+    registration: () => ['medications', 'registration'] as const,
     depleted: () => ['medications', 'depleted'] as const,
   },
   pharmacy: {
@@ -83,6 +85,8 @@ export const queryKeys = {
       options: (id: string) => ['pharmacy', 'dispatch', 'options', id] as const,
       /** The mutation that dispatches a prescription. */
       send: (id: string) => ['pharmacy', 'dispatch', 'send', id] as const,
+      /** The mutation that registers a paper prescription. */
+      register: () => ['pharmacy', 'dispatch', 'register'] as const,
     },
     warehouses: () => ['pharmacy', 'warehouses'] as const,
     articles: () => ['pharmacy', 'articles'] as const,

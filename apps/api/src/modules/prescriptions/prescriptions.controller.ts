@@ -15,7 +15,10 @@ import {
   ClosePrescriptionDto,
   RejectPrescriptionDto,
 } from './close-prescription.dto';
-import { CreatePrescriptionDto } from './create-prescription.dto';
+import {
+  CreatePaperPrescriptionDto,
+  CreatePrescriptionDto,
+} from './create-prescription.dto';
 import { DispatchDto } from './dispatch.dto';
 import { ListPrescriptionsQueryDto } from './list-prescriptions-query.dto';
 import { PatientDispensingService } from './patient-dispensing.service';
@@ -82,6 +85,19 @@ export class PatientPrescriptionsController {
     @CurrentAccount() session: VerifiedAccessSession,
   ) {
     return this.prescriptions.prescribe(patientId, dto, session.account.id);
+  }
+
+  @Post('paper')
+  registerFromPaper(
+    @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Body() dto: CreatePaperPrescriptionDto,
+    @CurrentAccount() session: VerifiedAccessSession,
+  ) {
+    return this.prescriptions.registerFromPaper(
+      patientId,
+      dto,
+      session.account.id,
+    );
   }
 
   @Post(':prescriptionId/dispatches')

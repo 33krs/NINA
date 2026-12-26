@@ -1,6 +1,6 @@
 # Prescriptions
 
-A clinician prescribes medications from an open encounter of a simulated patient. These are the first steps of the pharmacy rules (`RAYEN_AUTONOMOUS_PLAN.md`, phase F).
+A clinician prescribes medications from an open encounter of a simulated patient, and pharmacy registers the ones written on paper. These are the first steps of the pharmacy rules (`RAYEN_AUTONOMOUS_PLAN.md`, phase F).
 
 ## Endpoints
 
@@ -12,6 +12,7 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work 
 | `GET /medications/depleted`                                          | The depleted medications (see Stock), by name: the logistic alert.                                                                                                                                                             |
 | `GET /patients/:patientId/prescriptions?page=`                       | The prescriptions of the patient, newest first, 20 a page, each with its items.                                                                                                                                                |
 | `POST /patients/:patientId/prescriptions`                            | Creates an `ISSUED` prescription, records who wrote it and reserves stock.                                                                                                                                                     |
+| `POST /patients/:patientId/prescriptions/paper`                      | Registers one written on paper (see Paper prescriptions) and reserves stock like the one above.                                                                                                                                |
 | `POST /patients/:patientId/prescriptions/:prescriptionId/cancel`     | Cancels an `ISSUED` prescription and frees its reservation. Body `{}`.                                                                                                                                                         |
 | `POST /patients/:patientId/prescriptions/:prescriptionId/dispatches` | Delivers what is due of the prescription (see Dispatching) and answers it with its deliveries.                                                                                                                                 |
 
@@ -38,18 +39,19 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work 
 
 `type` and `validUntil` are optional (see Type and validity). Each item takes a `posology` (see Posology) or a `quantity`; both only with `TIMES`.
 
-| Refusal                                                                                                                                                            | Answer                        |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
-| No items, more than 10, an unknown medication, a supply or deactivated one, a medication twice, a quantity that is not a whole number from 1 to 1000               | 400 `VALIDATION_FAILED`       |
-| The patient has no encounter with that id                                                                                                                          | 404 `ENCOUNTER_NOT_FOUND`     |
-| The encounter is completed                                                                                                                                         | 409 `ENCOUNTER_COMPLETED`     |
-| Cancelling a prescription the patient does not have                                                                                                                | 404 `PRESCRIPTION_NOT_FOUND`  |
-| Cancelling one that is not issued                                                                                                                                  | 409 `PRESCRIPTION_NOT_ISSUED` |
-| A medication of the prescription is depleted (see Stock)                                                                                                           | 409 `MEDICATION_DEPLETED`     |
-| An unknown type, a `validUntil` that is not a day from today to 365 days ahead, or a `null`                                                                        | 400 `VALIDATION_FAILED`       |
-| An item with neither `quantity` nor `posology`, or with both and not `TIMES`, a posology out of its limits or over 1000 units, or blank or too long `instructions` | 400 `VALIDATION_FAILED`       |
-| Cancelling an expired prescription                                                                                                                                 | 409 `PRESCRIPTION_EXPIRED`    |
-| The patient is passive                                                                                                                                             | 409 `PATIENT_PASSIVE`         |
+| Refusal                                                                                                                                                                                | Answer                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| No items, more than 10, an unknown medication, a supply or deactivated one, a medication twice, a quantity that is not a whole number from 1 to 1000                                   | 400 `VALIDATION_FAILED`       |
+| The patient has no encounter with that id                                                                                                                                              | 404 `ENCOUNTER_NOT_FOUND`     |
+| The encounter is completed                                                                                                                                                             | 409 `ENCOUNTER_COMPLETED`     |
+| Cancelling a prescription the patient does not have                                                                                                                                    | 404 `PRESCRIPTION_NOT_FOUND`  |
+| Cancelling one that is not issued                                                                                                                                                      | 409 `PRESCRIPTION_NOT_ISSUED` |
+| A medication of the prescription is depleted (see Stock)                                                                                                                               | 409 `MEDICATION_DEPLETED`     |
+| An unknown type, a `validUntil` that is not a day from today to 365 days ahead, or a `null`                                                                                            | 400 `VALIDATION_FAILED`       |
+| On a paper prescription: a `date` outside its limits, no diagnosis of the catalog, both or neither of `encounterId` and `origin`, or a `validUntil` past or over 365 days after `date` | 400 `VALIDATION_FAILED`       |
+| An item with neither `quantity` nor `posology`, or with both and not `TIMES`, a posology out of its limits or over 1000 units, or blank or too long `instructions`                     | 400 `VALIDATION_FAILED`       |
+| Cancelling an expired prescription                                                                                                                                                     | 409 `PRESCRIPTION_EXPIRED`    |
+| The patient is passive                                                                                                                                                                 | 409 `PATIENT_PASSIVE`         |
 
 The limits of 10 items and 1000 units are assumptions of this simulation.
 
@@ -89,6 +91,25 @@ A prescription has a `type`, one of RAYEN's, and a `validUntil`: the last day, o
 A request that names no type gets `MORBIDITY`. Whoever prescribes may choose another `validUntil`, from today to 365 days ahead. The manual gives no number of days: the defaults and the limit are assumptions. A prescription written before types (the seed's, for instance) has `type` and `validUntil` null and never expires.
 
 The day after `validUntil` an issued prescription is expired ("Caducada"). That is worked out when it is read, so no job runs. It is not dispensed, cancelled, closed or rejected, what it held reserved is free again, and what was delivered stays delivered.
+
+## Paper prescriptions
+
+Pharmacy types a prescription written on paper (RAYEN's "Registro de Receta Emitida en Papel"). The body takes `type`, `validUntil` and `items` as above, and:
+
+| Field           | Takes                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------- |
+| `date`          | The day written on it (`YYYY-MM-DD`), from 365 days ago to today; today when left out |
+| `diagnosisCode` | Required: a CIE-10 code of `GET /diagnoses`                                           |
+| `encounterId`   | An encounter of the patient, in any state                                             |
+| `origin`        | When there is no encounter, where it comes from, up to 200 characters                 |
+
+Exactly one of `encounterId` and `origin` is sent. The validity counts from `date`: by default that of the type, and at most 365 days after it. Its last day cannot be past, so a paper older than the validity of its type needs a later `validUntil` or is refused.
+
+The prescription's `date` is the day on the paper, and `paperRegisteredAt` when it was typed (`null` on one written in an encounter). It is served with `diagnosis` (`code` and `name`) and `origin`, both `null` on one written in an encounter. Everything else follows the rules of any prescription: stock, deliveries, the queue and its endings.
+
+`GET /prescriptions/:id` also answers `encounter`: its `id`, `date` and principal `diagnosis`, or `null`. It is what a copy starts from.
+
+The manual asks a diagnosis for each article; one per prescription, the limits of the date and the 200 characters are assumptions.
 
 ## Periodic delivery
 
@@ -192,16 +213,18 @@ The other refusals are those of cancelling.
 
 ## In the app
 
-The sheet lists the prescriptions ("Recetas"), newest first, each with its type and last day ("Crónico · vigente hasta 31-03-2027"); an expired one reads "Caducada" and offers nothing. Editing an open encounter of a patient who is not passive shows the "Receta" form: "Tipo de receta", "Vigente hasta" (filled with what the type gives), a medication and a quantity per line, "Agregar medicamento", "Quitar" and "Guardar receta". An item with a shortage reads "(sin stock reservado: 10)" and a line with deliveries "(entregadas: 5)". For a split type the form says under each line what a delivery takes ("Se entregan 60 unidades cada 30 días"); the sheet repeats it and shows "Próximo despacho". An issued prescription of a patient who is not passive has "Anular receta", which asks to confirm ("Confirmar anulación"), and, while units are pending, "Entregar": a link to its dispatch screen, the one place to deliver. A rejected or closed prescription shows its "Motivo".
+The sheet lists the prescriptions ("Recetas"), newest first, each with its type and last day ("Crónico · vigente hasta 31-03-2027"); an expired one reads "Caducada" and offers nothing. One typed from paper shows the day on the paper, "Receta en papel, registrada el …", its "Diagnóstico" and, without an encounter, its "Origen". Editing an open encounter of a patient who is not passive shows the "Receta" form: "Tipo de receta", "Vigente hasta" (filled with what the type gives), a medication and a quantity per line, "Agregar medicamento", "Quitar" and "Guardar receta". An item with a shortage reads "(sin stock reservado: 10)" and a line with deliveries "(entregadas: 5)". For a split type the form says under each line what a delivery takes ("Se entregan 60 unidades cada 30 días"); the sheet repeats it and shows "Próximo despacho". An issued prescription of a patient who is not passive has "Anular receta", which asks to confirm ("Confirmar anulación"), and, while units are pending, "Entregar": a link to its dispatch screen, the one place to deliver. A rejected or closed prescription shows its "Motivo".
 
 "Farmacia" has the "Despacho" view (`/app/pharmacy?view=dispatch`, and `&prescription=<id>` to open one):
 
 - **Queue**: the prescriptions of every simulated patient with their type and state, 20 a page. Filters: patient (searched by name or RUT), "N.º de receta", "Artículo", "Estado", "Desde" and "Hasta".
 - **A prescription**: its items, the previous dispatches with their lots, receivers and shortage reasons, and the patient's next appointments, the nearest 20. One delivered by periods also shows "Próximo despacho" and what each delivery takes; with nothing due it offers no dispatch and reads "Nada que entregar hasta el 24-01-2027." (or "No quedan entregas dentro de la vigencia.").
+- **Paper prescription**: "Registrar receta en papel", on the queue, searches an active patient and takes "Fecha de la receta" (today unless changed), type and "Vigente hasta" (counted again when the date or the type changes), the "Diagnóstico" from the catalog, its "Origen" ("Con atención en el sistema" to choose one, or "Sin atención" to write "Origen de la receta") and the medications, as on the sheet. "Registrar receta" saves it and opens it; while it is being sent, the screen's buttons that would leave the registration are disabled. When the answer is lost, the patient's prescriptions with that date are listed, to look at before sending it again. The warning and that list stay while the form is open, whatever is edited or refused afterwards. The catalog is read for each registration, never taken from an earlier one: when it cannot be read, that is said and the form waits for a retry.
+- **Copy**: "Copiar receta", on a prescription of a patient who is not passive, opens the same registration filled with its type, diagnosis (of one written in an encounter, the principal one), origin or encounter and items, dated today. It says which lines it could not fill: a medication no longer prescribable, or one prescribed without posology.
 - **Dispatch**: a warehouse (chosen already when only one can deliver), the lots with the ones that expire first filled in, a "Motivo" for each item delivered short, for a split prescription the "Próximo despacho" date (filled with the calculated one; only a date pharmacy writes is sent), and optionally "Retira un tercero" and "Entrega a domicilio". "Revisar despacho" shows what will be sent before "Confirmar despacho". A dispatch whose answer was lost stays on screen: confirming again repeats the same event, or "Descartar este envío" drops it. It survives going back to the queue, not changing view or reloading, so check the previous dispatches before sending it anew.
 - **Ending**: "Cerrar receta", and "Rechazar receta" while nothing was delivered, each with its reason and a confirmation.
 
-A passive patient's prescription can be read, not dispatched or ended. The "Stock" view lists the depleted medications ("Medicamentos agotados").
+A passive patient's prescription can be read, not dispatched, ended or copied. The "Stock" view lists the depleted medications ("Medicamentos agotados").
 
 ## Stock
 

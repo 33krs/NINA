@@ -454,6 +454,15 @@ model Prescription {
   recordedById String?                  @db.Uuid
   recordedBy   User?                    @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
+  /// Set when pharmacy registered it from paper; `date` is then the day written
+  /// on it, and it says its diagnosis and either an encounter or an origin
+  /// (database CHECK).
+  paperRegisteredAt DateTime?
+  /// A CIE-10 code of the application's catalog.
+  diagnosisCode     String?
+  /// Where it comes from, when no encounter says so.
+  origin            String?
+
   /// Both empty unless status is CANCELLED through the API.
   cancelledAt   DateTime?
   cancelledById String?   @db.Uuid

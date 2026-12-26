@@ -73,6 +73,8 @@ const stored = {
   closedAt: null,
   closedById: null,
   closureReason: null,
+  paperRegisteredAt: null,
+  origin: null,
   type: 'CHRONIC',
   validUntil: new Date('2999-12-31T00:00:00.000Z') as Date | null,
   items: [
@@ -91,6 +93,7 @@ const stored = {
 /** The stored prescription as the API answers it. */
 const served = {
   ...stored,
+  diagnosis: null,
   validUntil: '2999-12-31',
   state: 'TO_DISPATCH',
   nextDispatchDate: null,
@@ -263,12 +266,14 @@ describe('prescriptions over HTTP', () => {
   };
   const prescribe = async (
     body: unknown,
-    { role = 'STUDENT', patient = PATIENT } = {} as {
+    { role = 'STUDENT', patient = PATIENT, path = '' } = {} as {
       role?: string | null;
       patient?: string;
+      path?: string;
     },
   ) => {
-    const response = await fetch(`${url}/patients/${patient}/prescriptions`, {
+    const prescriptions = `${url}/patients/${patient}/prescriptions${path}`;
+    const response = await fetch(prescriptions, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -345,6 +350,55 @@ describe('prescriptions over HTTP', () => {
 
     it('asks for a session', async () => {
       expect((await get('/medications/depleted', null)).status).toBe(401);
+    });
+  });
+
+  describe('POST /patients/:id/prescriptions/paper', () => {
+    const paper = { diagnosisCode: 'J00', origin: ' Hospital base ' };
+    const register = (part: object, options = {}) =>
+      prescribe(
+        { ...paper, items: [item()], ...part },
+        { ...options, path: '/paper' },
+      );
+
+    it('stores one typed from paper with who recorded it', async () => {
+      const result = await register({});
+
+      expect(result.status).toBe(201);
+      expect(prisma.prescription.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            patientId: PATIENT,
+            recordedById: ACTOR,
+            diagnosisCode: 'J00',
+            origin: 'Hospital base',
+            date: expect.any(Date),
+            paperRegisteredAt: expect.any(Date),
+            validUntil: dayAhead(30),
+          }),
+        }),
+      );
+    });
+
+    it('needs a session', async () => {
+      expect((await register({}, { role: null })).status).toBe(401);
+    });
+
+    it.each([
+      ['no diagnosis', { diagnosisCode: undefined }],
+      ['a diagnosis that is not a text', { diagnosisCode: 7 }],
+      ['an origin of spaces', { origin: '   ' }],
+      ['an origin over 200 characters', { origin: 'x'.repeat(201) }],
+      ['a null encounter', { encounterId: null }],
+      ['a date that does not exist', { date: '2026-02-30' }],
+      ['a date with a time', { date: '2026-12-01T10:00:00Z' }],
+      ['no items', { items: [] }],
+      ['a status of its own', { status: 'DISPENSED' }],
+    ])('refuses %s without writing', async (_case, part) => {
+      const before = writes();
+
+      expect((await register(part)).status).toBe(400);
+      expect(writes()).toBe(before);
     });
   });
 
@@ -956,6 +1010,7 @@ describe('prescriptions over HTTP', () => {
     it('opens one, and only of a simulated patient', async () => {
       expect((await get(`/prescriptions/${ENCOUNTER}`)).body.data).toEqual({
         ...served,
+        encounter: null,
         dispatches: [],
       });
       expect(prisma.prescription.findFirst).toHaveBeenCalledWith(

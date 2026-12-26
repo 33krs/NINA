@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { getApiClient } from '@/lib/api';
 import { dispatchHref } from '@/lib/dispatch';
-import { formatDateTime } from '@/lib/patient-record';
+import { paperLines, prescriptionDate } from '@/lib/paper-prescription';
 import {
   canCancelPrescription,
   cancelPrescriptionFailureMessage,
@@ -70,7 +70,7 @@ function PrescriptionEntry({
       }),
   });
   const cancellable = canCancelPrescription(prescription, passive);
-  const date = formatDateTime(prescription.date);
+  const date = prescriptionDate(prescription);
   const typeLine = prescriptionTypeLine(prescription);
 
   return (
@@ -99,6 +99,11 @@ function PrescriptionEntry({
         )}
       </p>
       {typeLine && <p>{typeLine}</p>}
+      {paperLines(prescription).map((line) => (
+        <p key={line} className="[overflow-wrap:anywhere]">
+          {line}
+        </p>
+      ))}
       {nextDispatchLine(prescription) && (
         <p>{nextDispatchLine(prescription)}</p>
       )}
