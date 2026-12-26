@@ -66,7 +66,7 @@ test('the paths of the reports carry their filters', () => {
   );
   assert.equal(
     pendingPath(2),
-    '/prescriptions?state=TO_DISPATCH&state=PARTIAL&page=2',
+    '/prescriptions?state=PARTIAL&page=2',
   );
 });
 

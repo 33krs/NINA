@@ -87,9 +87,12 @@ export function movementsReportPath(
   return `/reports/movements?${query.toString()}`;
 }
 
-/** The prescriptions of the queue with something still to deliver. */
+/**
+ * A pending prescription is one dispatched in part, with deliveries still to
+ * come; one never dispatched is not pending.
+ */
 export const pendingPath = (page: number) =>
-  `${PRESCRIPTIONS_PATH}?state=TO_DISPATCH&state=PARTIAL&page=${page}`;
+  `${PRESCRIPTIONS_PATH}?state=PARTIAL&page=${page}`;
 
 interface ReportArticle {
   id: string;

@@ -231,14 +231,14 @@ The screen proposes lines like RAYEN's "Obtener pedido": the active articles of 
 
 ## Reports
 
-| Report                           | Says                                                                                              | Filters      |
-| -------------------------------- | ------------------------------------------------------------------------------------------------- | ------------ |
-| Artículos bajo stock crítico     | Active articles with no more units available than their critical stock                            |              |
-| Artículos bajo stock mínimo      | Active articles with fewer units available than their minimum, the critical ones included         |              |
-| Artículos despachados de recetas | Units delivered from prescriptions of each article, and on how many prescriptions                 | period       |
-| Informe por tipos de movimiento  | Every line of the movements, by type, annulled ones marked                                        | period, type |
-| Informe de recetas pendientes    | Each article still to deliver of the prescriptions to dispatch or partly dispatched, oldest first |              |
-| Consumo v/s stock actual         | Units delivered on prescriptions plus units sent to internal units, against available stock       | period       |
+| Report                           | Says                                                                                        | Filters      |
+| -------------------------------- | ------------------------------------------------------------------------------------------- | ------------ |
+| Artículos bajo stock crítico     | Active articles with no more units available than their critical stock                      |              |
+| Artículos bajo stock mínimo      | Active articles with fewer units available than their minimum, the critical ones included   |              |
+| Artículos despachados de recetas | Units delivered from prescriptions of each article, and on how many prescriptions           | period       |
+| Informe por tipos de movimiento  | Every line of the movements, by type, annulled ones marked                                  | period, type |
+| Informe de recetas pendientes    | Each article still to deliver of the partly dispatched prescriptions, oldest first          |              |
+| Consumo v/s stock actual         | Units delivered on prescriptions plus units sent to internal units, against available stock | period       |
 
 A period is first and last day on the Chile clock, both included, at most 366
 days; it starts as the month so far. An annulled movement consumed nothing.
