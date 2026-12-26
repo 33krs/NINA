@@ -23,6 +23,7 @@ import {
   emptyPrescriptionLine,
   isSplitType,
   newPrescriptionValidity,
+  savePrescriptionFailureMessage,
   type Medication,
   type Prescription,
   type PrescriptionLine,
@@ -94,6 +95,9 @@ export function PaperPrescriptionForm({
     start.encounter,
   );
   const [error, setError] = useState<string | null>(null);
+  // A registration whose answer was lost may be saved, whatever is typed or
+  // refused afterwards, so it is kept apart from the send in progress.
+  const [lost, setLost] = useState<{ date: string; message: string }>();
   const save = useMutation({
     mutationKey: queryKeys.pharmacy.dispatch.register(),
     mutationFn: (input: PaperPrescriptionInput) =>
@@ -103,8 +107,15 @@ export function PaperPrescriptionForm({
       ),
     onSettled: () => refreshDispatched(queryClient, patientId),
     onSuccess: onRegistered,
+    onError: (failed, { date }) => {
+      if (failed instanceof SubmissionUnconfirmedError)
+        setLost({ date, message: savePrescriptionFailureMessage(failed) });
+    },
   });
   const failure = useSaveFailure(save.error, lines);
+  // The lost answer is told by itself, below.
+  const refusal =
+    save.error instanceof SubmissionUnconfirmedError ? null : failure;
   const disabled = save.isPending;
 
   const edited = () => {
@@ -240,16 +251,18 @@ export function PaperPrescriptionForm({
         disabled={disabled}
         onChange={changeLines}
       />
-      {(error || failure) && (
+      {(error || refusal) && (
         <p role="alert" className="text-red-700">
-          {error ?? failure}
+          {error ?? refusal}
         </p>
       )}
-      {save.error instanceof SubmissionUnconfirmedError && (
-        <SameDayPrescriptions
-          patientId={patientId}
-          date={save.variables!.date}
-        />
+      {lost && (
+        <>
+          <p role="alert" className="text-red-700">
+            {lost.message}
+          </p>
+          <SameDayPrescriptions patientId={patientId} date={lost.date} />
+        </>
       )}
       <div className="flex flex-wrap gap-2">
         <AddLineButton

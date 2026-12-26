@@ -418,6 +418,8 @@ try {
             return new Promise((resolve) => setTimeout(resolve, 4000)).then(() => original.call(this, input, init));
           if (window.__holdRegistration && method === 'POST' && url.split('?')[0].endsWith('/paper'))
             return new Promise((resolve) => setTimeout(resolve, 2000)).then(() => original.call(this, input, init));
+          if (window.__failCatalog && method === 'GET' && url.split('?')[0].endsWith('/medications'))
+            return Promise.resolve(new Response('{}', { status: 500, headers: { 'content-type': 'application/json' } }));
           if (window.__retired && method === 'GET' && url.split('?')[0].endsWith('/medications'))
             return original.call(this, input, init).then(async (response) => {
               const body = await response.json();
@@ -1826,6 +1828,16 @@ try {
       'the registered prescription listed',
     );
     const paperNumber = (await listed()).match(/N\.º (\d+)/)[1];
+    // An edit, or a refusal after it, does not make the first one unsent.
+    await fill('origin', '');
+    await click('Registrar receta');
+    await seen('the empty origin refused', 'Escribe el origen de la receta.');
+    await seen(
+      'the lost registration still warned',
+      'No se pudo confirmar si la receta quedó guardada.',
+    );
+    if (!/N\.º \d+/.test(await listed()))
+      throw new Error('The list of the lost registration left the screen');
     await click('Volver a la cola');
     const open = `[aria-label="Despachar la receta ${paperNumber}"]`;
     await until(
@@ -1912,6 +1924,23 @@ try {
       `Receta N.º ${paperNumber}: el despacho no se registró.`,
     );
     await evalInPage('window.__holdRegistration = false');
+    // A catalog that cannot be read anew is said, not taken from before.
+    const paperForm = '[aria-label="Receta en papel"]';
+    await evalInPage('window.__failCatalog = true');
+    await click('Copiar receta');
+    await seen(
+      'the failed catalog said',
+      'No se pudieron cargar los medicamentos.',
+    );
+    if (await hasSelector(paperForm))
+      throw new Error('A copy opened on the medications read before');
+    await evalInPage('window.__failCatalog = false');
+    await click('Reintentar');
+    await until(
+      settled(() => hasSelector(paperForm)),
+      'the copy after reading the catalog',
+    );
+    await click('Volver a la receta');
     // A copy reads the catalog anew: an article retired meanwhile is said.
     await evalInPage(`window.__retired = ${JSON.stringify(medicationId)}`);
     await click('Copiar receta');

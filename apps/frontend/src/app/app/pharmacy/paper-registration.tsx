@@ -40,12 +40,12 @@ export function PaperRegistration({
       name: `${source.patient.lastName}, ${source.patient.firstName}`,
     },
   );
+  // A copy says which medications can no longer be prescribed, so a list read
+  // before will not do: none is kept from one registration to the next.
   const medications = useQuery({
-    queryKey: queryKeys.medications.catalog(),
+    queryKey: queryKeys.medications.registration(),
     queryFn: () => getApiClient().get<Medication[]>(MEDICATIONS_PATH),
-    // A copy says which medications can no longer be prescribed, so the list
-    // is read anew and the form waits for it.
-    refetchOnMount: 'always',
+    gcTime: 0,
   });
   const saving = useRegistrationInFlight();
 
@@ -86,8 +86,8 @@ export function PaperRegistration({
               onRetry={() => void medications.refetch()}
             />
           )}
-          {!medications.isFetchedAfterMount && <p>Cargando medicamentos…</p>}
-          {medications.isFetchedAfterMount && medications.data && (
+          {medications.isPending && <p>Cargando medicamentos…</p>}
+          {medications.data && (
             <PaperPrescriptionForm
               key={patient.id}
               patientId={patient.id}
