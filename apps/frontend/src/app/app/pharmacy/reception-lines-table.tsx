@@ -2,8 +2,10 @@ import { formatPesos } from '@/lib/pharmacy';
 
 /** The articles of a reception, recorded or about to be. */
 export function ReceptionLinesTable({
+  caption = 'Artículos recibidos',
   lines,
 }: Readonly<{
+  caption?: string;
   lines: readonly {
     key: string;
     article: string;
@@ -16,7 +18,7 @@ export function ReceptionLinesTable({
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
-        <caption className="sr-only">Artículos recibidos</caption>
+        <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
             <th scope="col">Artículo</th>

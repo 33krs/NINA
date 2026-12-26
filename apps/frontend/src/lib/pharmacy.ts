@@ -303,6 +303,53 @@ function wholeNumber(text: string, min: number, max: number): number | null {
   return /^\d+$/.test(trimmed) && value >= min && value <= max ? value : null;
 }
 
+type Lot = ReceptionInput['lines'][number];
+
+/** What a lot draft holds, or what to correct in it. `today` is YYYY-MM-DD. */
+export function lotInput(
+  line: ReceptionLineDraft,
+  today: string,
+): { ok: true; lot: Lot } | { ok: false; error: string } {
+  const fail = (error: string) => ({ ok: false as const, error });
+  const lotNumber = line.lotNumber.trim();
+  const { medicationId, expirationDate } = line;
+  if (!medicationId) return fail('elige un artículo.');
+  if (!lotNumber) return fail('escribe el lote.');
+  if (lotNumber.length > 40) return fail('el lote admite hasta 40 caracteres.');
+  if (!isDay(expirationDate)) return fail('escribe la fecha de vencimiento.');
+  if (expirationDate < today) return fail('el lote ya está vencido.');
+  const quantity = wholeNumber(line.quantity, 1, MAX_LINE_QUANTITY);
+  if (quantity === null)
+    return fail(`la cantidad es un número entero de 1 a ${MAX_LINE_QUANTITY}.`);
+  const unitPrice = wholeNumber(line.unitPrice, 0, MAX_UNIT_PRICE);
+  if (unitPrice === null)
+    return fail(
+      `el precio unitario es un número entero de 0 a ${MAX_UNIT_PRICE}.`,
+    );
+  return {
+    ok: true,
+    lot: { medicationId, lotNumber, expirationDate, quantity, unitPrice },
+  };
+}
+
+/** Whether two lines are the same article, lot and expiry. */
+export const sameLot = (a: Lot, b: Lot) =>
+  a.medicationId === b.medicationId &&
+  a.lotNumber === b.lotNumber &&
+  a.expirationDate === b.expirationDate;
+
+/** What to correct in the number of a document, already trimmed. */
+export function documentError(
+  type: DocumentType,
+  number: string,
+): string | null {
+  if (type === 'NONE') return null;
+  if (!number) return 'Escribe el número del documento.';
+  if (number.length > 30)
+    return 'El número del documento admite hasta 30 caracteres.';
+  return null;
+}
+
 /** The body to send, or the first thing to correct. `today` is YYYY-MM-DD. */
 export function receptionInput(
   draft: ReceptionDraft,
@@ -317,11 +364,8 @@ export function receptionInput(
   if (originName.length > 120)
     return fail('El origen admite hasta 120 caracteres.');
   if (originRut.length > 20) return fail('El RUT admite hasta 20 caracteres.');
-  if (draft.documentType !== 'NONE') {
-    if (!documentNumber) return fail('Escribe el número del documento.');
-    if (documentNumber.length > 30)
-      return fail('El número del documento admite hasta 30 caracteres.');
-  }
+  const document = documentError(draft.documentType, documentNumber);
+  if (document) return fail(document);
   if (draft.lines.length === 0) return fail('Agrega al menos un artículo.');
   if (draft.lines.length > MAX_RECEPTION_LINES)
     return fail(`Una recepción admite hasta ${MAX_RECEPTION_LINES} artículos.`);
@@ -329,44 +373,13 @@ export function receptionInput(
   const lines: ReceptionInput['lines'] = [];
   for (const [index, line] of draft.lines.entries()) {
     const position = `Artículo ${index + 1}`;
-    const lotNumber = line.lotNumber.trim();
-    const { medicationId, expirationDate } = line;
-    if (!medicationId) return fail(`${position}: elige un artículo.`);
-    if (!lotNumber) return fail(`${position}: escribe el lote.`);
-    if (lotNumber.length > 40)
-      return fail(`${position}: el lote admite hasta 40 caracteres.`);
-    if (!isDay(expirationDate))
-      return fail(`${position}: escribe la fecha de vencimiento.`);
-    if (expirationDate < today)
-      return fail(`${position}: el lote ya está vencido.`);
-    const quantity = wholeNumber(line.quantity, 1, MAX_LINE_QUANTITY);
-    if (quantity === null)
-      return fail(
-        `${position}: la cantidad es un número entero de 1 a ${MAX_LINE_QUANTITY}.`,
-      );
-    const unitPrice = wholeNumber(line.unitPrice, 0, MAX_UNIT_PRICE);
-    if (unitPrice === null)
-      return fail(
-        `${position}: el precio unitario es un número entero de 0 a ${MAX_UNIT_PRICE}.`,
-      );
-    if (
-      lines.some(
-        (other) =>
-          other.medicationId === medicationId &&
-          other.lotNumber === lotNumber &&
-          other.expirationDate === expirationDate,
-      )
-    )
+    const read = lotInput(line, today);
+    if (!read.ok) return fail(`${position}: ${read.error}`);
+    if (lines.some((other) => sameLot(other, read.lot)))
       return fail(
         `${position}: ese artículo ya está con el mismo lote y vencimiento.`,
       );
-    lines.push({
-      medicationId,
-      lotNumber,
-      expirationDate,
-      quantity,
-      unitPrice,
-    });
+    lines.push(read.lot);
   }
   return {
     ok: true,

@@ -1,5 +1,7 @@
 import {
   MedicationKind,
+  ReceptionDocumentType,
+  ReceptionReason,
   StockOrderAnnulmentReason,
   StockOrderPriority,
   StockOrderReason,
@@ -23,6 +25,10 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { trimmed } from '../../common/trimmed';
+import {
+  IsDocumentNumber,
+  ReceptionLineDto,
+} from '../receptions/create-reception.dto';
 
 export const MAX_ORDER_LINES = 200;
 export const MAX_ORDER_QUANTITY = 1_000_000;
@@ -108,4 +114,43 @@ export class AnnulOrderDto extends OrderVersionDto {
   @MinLength(1)
   @MaxLength(MAX_NOTE_LENGTH)
   note?: string;
+}
+
+export const MAX_DISPATCH_LINES = 400;
+
+/** What the central warehouse sends for an order, by lot. */
+export class DispatchOrderDto extends OrderVersionDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_DISPATCH_LINES)
+  @ArrayUnique(
+    (line: ReceptionLineDto) =>
+      `${line?.medicationId}|${line?.lotNumber}|${line?.expirationDate}`,
+    { message: 'lines must not repeat an article, lot and expiry' },
+  )
+  // ValidateNested alone lets a list inside the list through.
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => ReceptionLineDto)
+  lines!: ReceptionLineDto[];
+}
+
+export class RejectOrderDto extends OrderVersionDto {
+  @Transform(trimmed)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  reason!: string;
+}
+
+/** The document that comes with a dispatch; the lines are the dispatched ones. */
+export class ReceiveOrderDto extends OrderVersionDto {
+  @IsEnum(ReceptionDocumentType)
+  documentType!: ReceptionDocumentType;
+
+  @IsDocumentNumber()
+  documentNumber?: string;
+
+  @IsEnum(ReceptionReason)
+  reason!: ReceptionReason;
 }

@@ -35,6 +35,8 @@ model User {
   createdStockOrders     StockOrder[]             @relation("StockOrderCreator")
   sentStockOrders        StockOrder[]             @relation("StockOrderSender")
   annulledStockOrders    StockOrder[]             @relation("StockOrderAnnuller")
+  dispatchedStockOrders  StockOrder[]             @relation("StockOrderDispatcher")
+  rejectedStockOrders    StockOrder[]             @relation("StockOrderRejecter")
   cancelledPrescriptions Prescription[]           @relation("PrescriptionCanceller")
   closedPrescriptions    Prescription[]           @relation("PrescriptionCloser")
   dispensings            PrescriptionDispensing[] @relation("PrescriptionDispenser")
@@ -381,22 +383,23 @@ enum MedicationKind {
 }
 
 model Medication {
-  id              String             @id @default(uuid())
-  code            String             @unique
-  name            String
+  id                 String                   @id @default(uuid())
+  code               String                   @unique
+  name               String
   /// Empty only for a supply: the database checks that a medication has one.
-  activePrinciple String?
-  kind            MedicationKind     @default(MEDICATION)
+  activePrinciple    String?
+  kind               MedicationKind           @default(MEDICATION)
   /// A deactivated article is no longer prescribed; what was issued with it
   /// can still be dispensed and cancelled.
-  isActive        Boolean            @default(true)
+  isActive           Boolean                  @default(true)
   /// Stock levels the pharmacy is warned by; the database checks that neither
   /// is negative and that the critical one is not above the minimum.
-  minimumStock    Int?
-  criticalStock   Int?
-  batches         Batch[]
-  prescriptions   PrescriptionItem[]
-  orderLines      StockOrderLine[]
+  minimumStock       Int?
+  criticalStock      Int?
+  batches            Batch[]
+  prescriptions      PrescriptionItem[]
+  orderLines         StockOrderLine[]
+  orderDispatchLines StockOrderDispatchLine[]
 }
 
 /// A place where stock is kept. Only an active warehouse that is not
@@ -709,6 +712,7 @@ model StockReception {
   receivedBy     User                  @relation(fields: [receivedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   createdAt      DateTime              @default(now())
   lines          StockReceptionLine[]
+  order          StockOrder?
 
   @@index([warehouseId])
 }
@@ -812,6 +816,10 @@ enum StockOrderStatus {
   NEW
   AWAITING_DISPATCH
   ANNULLED
+  DISPATCHED
+  PARTIALLY_DISPATCHED
+  REJECTED
+  RECEIVED
 }
 
 enum StockOrderReason {
@@ -866,7 +874,20 @@ model StockOrder {
   annulledAt      DateTime?
   annulmentReason StockOrderAnnulmentReason?
   annulmentNote   String?
+  /// Both set once it was dispatched (database CHECK).
+  dispatchedById  String?                    @db.Uuid
+  dispatchedBy    User?                      @relation("StockOrderDispatcher", fields: [dispatchedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  dispatchedAt    DateTime?
+  /// The three set exactly when status is REJECTED (database CHECK).
+  rejectedById    String?                    @db.Uuid
+  rejectedBy      User?                      @relation("StockOrderRejecter", fields: [rejectedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  rejectedAt      DateTime?
+  rejectionReason String?
+  /// Set exactly when status is RECEIVED (database CHECK): received once.
+  receptionId     String?                    @unique
+  reception       StockReception?            @relation(fields: [receptionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   lines           StockOrderLine[]
+  dispatchLines   StockOrderDispatchLine[]
 
   @@index([warehouseId])
 }
@@ -880,5 +901,22 @@ model StockOrderLine {
   quantity     Int
 
   @@unique([orderId, medicationId])
+  @@index([medicationId])
+}
+
+/// What the central warehouse sent for an order, by lot.
+model StockOrderDispatchLine {
+  id             String     @id @default(uuid())
+  orderId        String
+  order          StockOrder @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  medicationId   String
+  medication     Medication @relation(fields: [medicationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  lotNumber      String
+  expirationDate DateTime
+  quantity       Int
+  /// Whole Chilean pesos per unit.
+  unitPrice      Int
+
+  @@unique([orderId, medicationId, lotNumber, expirationDate])
   @@index([medicationId])
 }

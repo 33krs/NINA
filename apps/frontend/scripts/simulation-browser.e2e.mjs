@@ -3632,7 +3632,8 @@ try {
       'the dispatches over the unrecorded stock',
     );
     // An order to the central warehouse: proposed from the article under its
-    // minimum, saved once although an answer is lost, edited, sent, annulled.
+    // minimum, saved once although an answer is lost, edited, sent, annulled;
+    // later ones are dispatched and received, or rejected.
     await clickLink('Pedidos');
     await until(
       settled(() => text('Todavía no hay pedidos.')),
@@ -3817,6 +3818,298 @@ try {
       settled(() => text('Pedido N.º 2 guardado.')),
       'the second order saved',
     );
+    // The central warehouse sends less than asked, and pharmacy receives it:
+    // the units count only once they are received.
+    const availableUnits = () =>
+      evalInPage(
+        `fetch('/stock', { credentials: 'same-origin' }).then((response) => response.json()).then((body) => body.data.find((entry) => entry.article.name === ${JSON.stringify(levelled)}).available)`,
+      );
+    const sendOrder = async (number) => {
+      await click('Enviar solicitud');
+      await click('Confirmar envío');
+      await until(
+        settled(() => text(`Pedido N.º ${number} · En espera despacho`)),
+        `order ${number} waiting for its dispatch`,
+      );
+    };
+    await until(
+      settled(() => text('Enviar solicitud')),
+      'the second order open',
+    );
+    await sendOrder(2);
+    const beforeSupply = await availableUnits();
+    await click('Despachar pedido');
+    await until(
+      settled(() => hasSelector('[name=lotNumber-0]')),
+      'the dispatch form',
+    );
+    await fill('lotNumber-0', 'E2E-PEDIDO');
+    await fill('expirationDate-0', '2035-12-31');
+    await fill('quantity-0', '3');
+    await fill('unitPrice-0', '150');
+    const fits = (label) =>
+      atWidth(
+        360,
+        `(() => {
+          const box = document.querySelector('[aria-label="${label}"]');
+          return box.scrollWidth <= box.clientWidth;
+        })()`,
+      );
+    if (!(await fits('Despachar pedido')))
+      throw new Error('The dispatch spills out of its box on a narrow screen');
+    await click('Revisar despacho');
+    await until(
+      settled(
+        async () =>
+          (await text('Quedará como Despacho parcial')) &&
+          (await text('E2E-PEDIDO')) &&
+          (await text('31-12-2035')),
+      ),
+      'the dispatch to review',
+    );
+    await click('Confirmar despacho');
+    await until(
+      settled(
+        async () =>
+          (await text('Pedido N.º 2 · Despacho parcial')) &&
+          (await text('Despachado el')) &&
+          (await text('Recepcionar pedido')) &&
+          !(await text('Anular pedido')),
+      ),
+      'the dispatched order',
+    );
+    if ((await availableUnits()) !== beforeSupply)
+      throw new Error('A dispatch changed the stock before being received');
+    await click('Recepcionar pedido');
+    await until(
+      settled(() => hasSelector('[name=documentNumber]')),
+      'the reception of the order',
+    );
+    if (!(await fits('Recepcionar pedido')))
+      throw new Error('The reception spills out of its box on a narrow screen');
+    const lotTables = await evalInPage(
+      "[...document.querySelectorAll('table')].filter((table) => table.textContent.includes('E2E-PEDIDO')).length",
+    );
+    if (lotTables !== 1)
+      throw new Error(`The received lots are listed ${lotTables} times`);
+    await fill('documentNumber', 'GUIA-E2E-1');
+    await click('Confirmar recepción');
+    await until(
+      settled(() => text('Elige el motivo de la recepción.')),
+      'the reception without a reason refused',
+    );
+    await fill('reason', 'PURCHASE');
+    await click('Confirmar recepción');
+    await until(
+      settled(
+        async () =>
+          (await text('Pedido N.º 2 · Recepción completada')) &&
+          (await text('Recepción N.º')) &&
+          (await text('GUIA-E2E-1')) &&
+          !(await text('Recepcionar pedido')),
+      ),
+      'the received order',
+    );
+    if ((await availableUnits()) !== beforeSupply + 3)
+      throw new Error('The received units are not in the stock');
+    // A third order waits while its article is deactivated: it is not
+    // dispatched, and a student is not offered to answer it.
+    await click('Cerrar');
+    await click('Nuevo pedido');
+    await until(
+      settled(() => chooseOption('warehouseId', 'Bodega de farmacia')),
+      'the form of a third order',
+    );
+    await until(
+      settled(() => chooseOption('medicationId-0', levelled)),
+      'the article of the third order',
+    );
+    await fill('quantity-0', '2');
+    await click('Guardar pedido');
+    await until(
+      settled(() => text('Pedido N.º 3 guardado.')),
+      'the third order saved',
+    );
+    await sendOrder(3);
+    const setLevelledActive = (isActive) =>
+      evalInPage(`(async () => {
+        const articles = (await (await fetch('/articles', { credentials: 'same-origin' })).json()).data;
+        const { id } = articles.find((article) => article.name === ${JSON.stringify(levelled)});
+        const response = await fetch('/articles/' + id, {
+          method: 'PATCH',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+          body: JSON.stringify({ isActive: ${isActive} }),
+        });
+        return response.ok;
+      })()`);
+    if (!(await setLevelledActive(false)))
+      throw new Error('The article could not be deactivated');
+    await click('Despachar pedido');
+    await until(
+      settled(() => hasSelector('[name=lotNumber-0]')),
+      'the dispatch of the third order',
+    );
+    await fill('lotNumber-0', 'E2E-PEDIDO');
+    await fill('expirationDate-0', '2035-12-31');
+    await fill('unitPrice-0', '150');
+    await click('Revisar despacho');
+    await click('Confirmar despacho');
+    await until(
+      settled(() => text('La bodega o un artículo del pedido está inactivo.')),
+      'the dispatch of an inactive article refused',
+    );
+    if (!(await setLevelledActive(true)))
+      throw new Error('The article could not be reactivated');
+    const openOrder = async (number) => {
+      await until(
+        settled(() =>
+          hasSelector(`button[aria-label="Ver el pedido ${number}"]`),
+        ),
+        `order ${number} listed`,
+      );
+      await evalInPage(
+        `document.querySelector('button[aria-label="Ver el pedido ${number}"]').click()`,
+      );
+    };
+    const signInToOrders = async (account) => {
+      await click('Cerrar sesión');
+      await until(
+        settled(() => hasSelector('[name=username]')),
+        'the sign-in form after logging out of the orders',
+      );
+      await dev.call(
+        'Page.navigate',
+        { url: `${origin}/app/pharmacy?view=orders` },
+        id,
+      );
+      await until(
+        settled(() => hasSelector('[name=username]')),
+        'the sign-in form of the orders',
+      );
+      await fill('username', account);
+      await fill('password', password);
+      await click('Ingresar');
+      await openOrder(3);
+      await until(
+        settled(() => text('Pedido N.º 3 · En espera despacho')),
+        'the waiting order open',
+      );
+    };
+    await signInToOrders(username);
+    await until(
+      settled(() => text('Anular pedido')),
+      'the actions of a student',
+    );
+    if ((await text('Despachar pedido')) || (await text('Rechazar solicitud')))
+      throw new Error('A student is offered to answer for the warehouse');
+    await signInToOrders(process.env.NINA_SIMULATION_INSTRUCTOR_USERNAME);
+    await until(
+      settled(() => text('Rechazar solicitud')),
+      'the order an instructor can reject',
+    );
+    await click('Rechazar solicitud');
+    await fill('rejectionReason', 'Sin stock en la central');
+    await click('Confirmar rechazo');
+    await until(
+      settled(
+        async () =>
+          (await text('Pedido N.º 3 · Solicitud rechazada')) &&
+          (await text('Motivo: Sin stock en la central')) &&
+          !(await text('Anular pedido')),
+      ),
+      'the rejected order',
+    );
+    // Someone else answers while a form is open: the refusal of the late answer
+    // is told and what was typed stays, although the order left that state.
+    await click('Cerrar');
+    await click('Nuevo pedido');
+    await until(
+      settled(() => chooseOption('warehouseId', 'Bodega de farmacia')),
+      'the form of a fourth order',
+    );
+    await until(
+      settled(() => chooseOption('medicationId-0', levelled)),
+      'the article of the fourth order',
+    );
+    await fill('quantity-0', '1');
+    await click('Guardar pedido');
+    await until(
+      settled(() => text('Pedido N.º 4 guardado.')),
+      'the fourth order saved',
+    );
+    await sendOrder(4);
+    const changeElsewhere = async (change, body) => {
+      const done = await evalInPage(`(async () => {
+        const read = async (path) => (await (await fetch(path, { credentials: 'same-origin' })).json()).data;
+        const { id, version } = (await read('/orders')).find((order) => order.number === 4);
+        const body = ${JSON.stringify(body)};
+        if (body.lines) {
+          const [{ medication }] = (await read('/orders/' + id)).lines;
+          body.lines = body.lines.map((line) => ({ ...line, medicationId: medication.id }));
+        }
+        const response = await fetch('/orders/' + id + '/${change}', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+          body: JSON.stringify({ version, ...body }),
+        });
+        return response.ok;
+      })()`);
+      if (!done) throw new Error(`The rival ${change} was not recorded`);
+    };
+    const fieldValue = (name) =>
+      evalInPage(`document.querySelector('[name=${name}]')?.value ?? ''`);
+    const refusedAloud = async (name, value, state, label) =>
+      until(
+        settled(
+          async () =>
+            (await text('El estado del pedido ya no permite este cambio.')) &&
+            (await text(`Pedido N.º 4 · ${state}`)) &&
+            (await fieldValue(name)) === value,
+        ),
+        label,
+      );
+    await click('Rechazar solicitud');
+    await fill('rejectionReason', 'Motivo que llega tarde');
+    await changeElsewhere('dispatch', {
+      lines: [
+        {
+          lotNumber: 'E2E-RIVAL',
+          expirationDate: '2035-12-31',
+          quantity: 1,
+          unitPrice: 150,
+        },
+      ],
+    });
+    await click('Confirmar rechazo');
+    await refusedAloud(
+      'rejectionReason',
+      'Motivo que llega tarde',
+      'Despacho completado',
+      'the late rejection refused aloud',
+    );
+    await click('No rechazar');
+    await click('Recepcionar pedido');
+    await until(
+      settled(() => hasSelector('[name=documentNumber]')),
+      'the reception of the fourth order',
+    );
+    await fill('documentNumber', 'GUIA-TARDE');
+    await fill('reason', 'PURCHASE');
+    await changeElsewhere('reception', {
+      documentType: 'DISPATCH_GUIDE',
+      documentNumber: 'GUIA-RIVAL',
+      reason: 'PURCHASE',
+    });
+    await click('Confirmar recepción');
+    await refusedAloud(
+      'documentNumber',
+      'GUIA-TARDE',
+      'Recepción completada',
+      'the late reception refused aloud',
+    );
+    await click('No recepcionar');
     await click('Cerrar sesión');
     await until(
       settled(() => hasSelector('[name=username]')),
