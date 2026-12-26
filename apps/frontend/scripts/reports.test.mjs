@@ -14,6 +14,19 @@ import {
   reportDocument,
   reportFileName,
   REPORTS,
+  balancePath,
+  balanceTable,
+  defaultMonth,
+  hourlyPath,
+  hourlyTable,
+  isStockReport,
+  monthEndTable,
+  monthPeriod,
+  monthProblem,
+  paperPath,
+  paperTable,
+  valuedPath,
+  valuedTable,
 } from '../src/lib/reports.ts';
 import { PHARMACY_VIEWS, pharmacyViewFromSearch } from '../src/lib/pharmacy.ts';
 
@@ -29,6 +42,11 @@ test('the reports are a view of pharmacy, named as in the manual', () => {
       'Informe por tipos de movimiento',
       'Informe de recetas pendientes',
       'Consumo v/s stock actual',
+      'Movimiento y saldo de artículos',
+      'Stock a final de mes',
+      'Consolidado de recetas valorizadas',
+      'Recetas despachadas por horario',
+      'Informe de recetas ingresadas administrativamente',
     ],
   );
 });
@@ -390,5 +408,194 @@ test('a report of one warehouse names it on paper', () => {
     reportDocument('dispatched', period, '', table, 'Bodega central').fields
       .length,
     2,
+  );
+});
+
+test('the month-end report is of a month up to the current one', () => {
+  // 02:00 UTC of the 1st is still the last day of May in Chile.
+  assert.equal(defaultMonth(new Date('2026-06-01T02:00:00Z')), '2026-05');
+  assert.deepEqual(monthPeriod('2028-02'), {
+    from: '2028-02-01',
+    to: '2028-02-29',
+  });
+  const now = new Date('2026-05-15T12:00:00Z');
+  assert.equal(monthProblem('2026-05', now), '');
+  assert.match(monthProblem('', now), /Elige el mes/);
+  assert.match(monthProblem('2026-13', now), /Elige el mes/);
+  assert.match(monthProblem('2026-06', now), /aún no llega/);
+});
+
+test('the balances can be of one warehouse', () => {
+  const period = { from: '2026-01-01', to: '2026-01-31' };
+  assert.equal(
+    balancePath(period, ''),
+    '/reports/balance?from=2026-01-01&to=2026-01-31',
+  );
+  assert.equal(
+    balancePath(period, 'a'),
+    '/reports/balance?from=2026-01-01&to=2026-01-31&warehouseId=a',
+  );
+  assert.equal(
+    valuedPath(period),
+    '/reports/valued?from=2026-01-01&to=2026-01-31',
+  );
+  assert.equal(
+    hourlyPath(period),
+    '/reports/hourly?from=2026-01-01&to=2026-01-31',
+  );
+  assert.equal(
+    paperPath(period),
+    '/reports/paper?from=2026-01-01&to=2026-01-31',
+  );
+  assert.ok(isStockReport('balance'));
+  assert.ok(isStockReport('month-end'));
+  assert.ok(!isStockReport('valued'));
+});
+
+test('a balance says both ends, and the month end only the last one', () => {
+  const rows = [
+    {
+      medication: medication('Zinc'),
+      opening: 18,
+      entries: 10,
+      exits: 6,
+      closing: 22,
+    },
+  ];
+  assert.deepEqual(balanceTable(rows).columns, [
+    'Código',
+    'Artículo',
+    'Saldo inicial',
+    'Entradas',
+    'Salidas',
+    'Saldo final',
+  ]);
+  assert.deepEqual(balanceTable(rows).rows, [
+    [medication('Zinc').code, 'Zinc', 18, 10, 6, 22],
+  ]);
+  assert.deepEqual(monthEndTable(rows), {
+    columns: ['Código', 'Artículo', 'Saldo'],
+    rows: [[medication('Zinc').code, 'Zinc', 22]],
+  });
+});
+
+const patient = {
+  firstName: 'Ada',
+  lastName: 'Lovelace',
+  identificationType: 'RUN',
+  rut: '30.000.000-0',
+};
+
+test('valued prescriptions add up, and what has no price is not $0', () => {
+  const table = valuedTable([
+    { number: 1, patient, units: 9, value: 700, unpricedUnits: 5 },
+    { number: 2, patient, units: 5, value: null, unpricedUnits: 5 },
+  ]);
+  assert.deepEqual(table.columns, [
+    'N.º receta',
+    'Paciente',
+    'Identificación',
+    'Unidades',
+    'Valor ($)',
+    'Unidades sin precio',
+  ]);
+  assert.deepEqual(table.rows, [
+    [1, 'Lovelace, Ada', 'RUT 30.000.000-0', 9, 700, 5],
+    [2, 'Lovelace, Ada', 'RUT 30.000.000-0', 5, '', 5],
+    ['Total', '', '', 14, 700, 10],
+  ]);
+  assert.deepEqual(
+    valuedTable([
+      { number: 2, patient, units: 5, value: null, unpricedUnits: 5 },
+    ]).rows.at(-1),
+    ['Total', '', '', 5, '', 5],
+  );
+  assert.deepEqual(valuedTable([]).rows, []);
+});
+
+test('dispatches by hour name each hour', () => {
+  assert.deepEqual(
+    hourlyTable([{ hour: 8, dispensings: 3, prescriptions: 2, units: 6 }]),
+    {
+      columns: ['Horario', 'Despachos', 'Recetas', 'Unidades'],
+      rows: [['08:00 a 08:59', 3, 2, 6]],
+    },
+  );
+});
+
+test('the prescriptions typed from paper say who typed them and from where', () => {
+  const typed = {
+    id: 'a',
+    number: 7,
+    date: '2026-01-02T03:00:00.000Z',
+    paperRegisteredAt: '2026-01-10T12:00:00.000Z',
+    patient,
+    type: 'CHRONIC',
+    origin: 'Hospital base',
+    encounterDate: null,
+    diagnosis: { code: 'E11.9', name: 'Diabetes' },
+    recordedBy: 'paula',
+    state: 'TO_DISPATCH',
+  };
+  const table = paperTable([
+    typed,
+    {
+      ...typed,
+      id: 'b',
+      number: 8,
+      type: null,
+      origin: null,
+      encounterDate: '2026-01-03T15:00:00.000Z',
+      recordedBy: null,
+      state: 'CANCELLED',
+    },
+  ]);
+  assert.deepEqual(table.columns, [
+    'N.º',
+    'Fecha de receta',
+    'Fecha de ingreso',
+    'Paciente',
+    'Identificación',
+    'Tipo',
+    'Origen',
+    'Diagnóstico',
+    'Ingresada por',
+    'Estado',
+  ]);
+  assert.equal(table.rows[0][0], 7);
+  assert.equal(table.rows[0][1], '02-01-2026');
+  assert.match(table.rows[0][2], /^10-01-2026/);
+  assert.deepEqual(table.rows[0].slice(3), [
+    'Lovelace, Ada',
+    'RUT 30.000.000-0',
+    'Crónico',
+    'Hospital base',
+    'E11.9 · Diabetes',
+    'paula',
+    'Por despachar',
+  ]);
+  assert.deepEqual(table.rows[1].slice(5), [
+    '',
+    'Atención del 03-01-2026',
+    'E11.9 · Diabetes',
+    '',
+    'Anulada',
+  ]);
+});
+
+test('on paper the month-end report names its month', () => {
+  const table = { columns: [], rows: [] };
+  assert.deepEqual(
+    reportDocument(
+      'month-end',
+      monthPeriod('2026-05'),
+      '',
+      table,
+      'Bodega central',
+    ).fields,
+    [
+      ['Bodega', 'Bodega central'],
+      ['Mes', '05-2026'],
+    ],
   );
 });

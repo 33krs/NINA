@@ -1,5 +1,5 @@
 import { StockMovementType } from '@prisma/client';
-import { IsEnum, IsOptional, Matches } from 'class-validator';
+import { IsEnum, IsOptional, IsUUID, Matches } from 'class-validator';
 import {
   IsCalendarDay,
   PLAUSIBLE_YEAR,
@@ -15,6 +15,12 @@ export class ReportPeriodDto {
   @IsCalendarDay()
   @Matches(PLAUSIBLE_YEAR, YEAR_MESSAGE)
   to!: string;
+}
+
+export class BalanceReportDto extends ReportPeriodDto {
+  @IsOptional()
+  @IsUUID()
+  warehouseId?: string;
 }
 
 export class MovementsReportDto extends ReportPeriodDto {

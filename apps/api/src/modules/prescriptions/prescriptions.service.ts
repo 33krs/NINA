@@ -16,7 +16,10 @@ import { addDays, chileDay, chileDayStart } from '../../common/calendar-day';
 import { paginated } from '../../common/paginated';
 import { lockActivePatient } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
-import { diagnosisByCode } from '../encounters/diagnosis-catalog';
+import {
+  diagnosisByCode,
+  namedDiagnosis,
+} from '../encounters/diagnosis-catalog';
 import { closedDays } from '../pharmacy/closed-days';
 import {
   deliveryUnits,
@@ -77,9 +80,6 @@ function refuse(field: string, message: string): never {
     details: [{ field, message }],
   });
 }
-
-const namedDiagnosis = (code: string | null | undefined) =>
-  code ? { code, name: diagnosisByCode(code)?.name ?? '' } : null;
 
 const encounterNotFound = () =>
   new NotFoundException(

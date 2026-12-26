@@ -17,6 +17,10 @@ describe('reports over HTTP (the service is a double)', () => {
     dispatched: jest.fn<(...args: unknown[]) => Promise<unknown>>(
       async () => [],
     ),
+    balance: jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => []),
+    valued: jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => []),
+    hourly: jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => []),
+    paper: jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => []),
     movements: jest.fn<(...args: unknown[]) => Promise<unknown>>(
       async () => [],
     ),
@@ -72,7 +76,14 @@ describe('reports over HTTP (the service is a double)', () => {
       })
     ).status;
 
-  describe.each(['dispatched', 'movements'] as const)('%s', (report) => {
+  describe.each([
+    'dispatched',
+    'movements',
+    'balance',
+    'valued',
+    'hourly',
+    'paper',
+  ] as const)('%s', (report) => {
     const path = `/reports/${report}`;
 
     it.each(['ADMIN', 'INSTRUCTOR', 'STUDENT'])(
@@ -121,6 +132,31 @@ describe('reports over HTTP (the service is a double)', () => {
     );
     expect(
       await status('STUDENT', `/reports/dispatched?${PERIOD}&type=WASTE`),
+    ).toBe(400);
+  });
+
+  it('asks the balance for the warehouse of the address', async () => {
+    const warehouseId = '00000000-0000-4000-8000-000000000001';
+    service.balance.mockClear();
+
+    await status(
+      'STUDENT',
+      `/reports/balance?${PERIOD}&warehouseId=${warehouseId}`,
+    );
+
+    expect(service.balance).toHaveBeenCalledWith({
+      from: '2026-01-01',
+      to: '2026-01-31',
+      warehouseId,
+    });
+    expect(
+      await status('STUDENT', `/reports/balance?${PERIOD}&warehouseId=x`),
+    ).toBe(400);
+    expect(
+      await status(
+        'STUDENT',
+        `/reports/valued?${PERIOD}&warehouseId=${warehouseId}`,
+      ),
     ).toBe(400);
   });
 });

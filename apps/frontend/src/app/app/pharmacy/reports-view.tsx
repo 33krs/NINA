@@ -14,13 +14,23 @@ import {
 import { queryKeys } from '@/lib/query-keys';
 import {
   REPORTS,
+  balancePath,
+  balanceTable,
   belowStockTable,
   consumptionTable,
+  defaultMonth,
   defaultPeriod,
   dispatchedPath,
   dispatchedTable,
   hasPeriod,
+  hourlyPath,
+  hourlyTable,
   isStockReport,
+  monthEndTable,
+  monthPeriod,
+  monthProblem,
+  paperPath,
+  paperTable,
   movementsReportPath,
   movementsTable,
   pendingPath,
@@ -28,11 +38,17 @@ import {
   periodProblem,
   reportDocument,
   reportFileName,
+  valuedPath,
+  valuedTable,
+  type BalanceRow,
   type DispatchedArticle,
+  type HourlyRow,
   type MovementReportLine,
+  type PaperRow,
   type PendingPrescription,
   type Period,
   type ReportId,
+  type ValuedRow,
 } from '@/lib/reports';
 import { ExportButton } from '../export-button';
 import { PrintButton } from '../print-button';
@@ -45,8 +61,11 @@ async function readReport(
   period: Period,
   type: MovementType | '',
   warehouseId: string,
+  month: string,
 ): Promise<Table> {
   const client = getApiClient();
+  const balances = (of: Period) =>
+    client.get<BalanceRow[]>(balancePath(of, warehouseId));
   const stock = () => client.get<StockEntry[]>(STOCK_PATH);
   const dispatched = () =>
     client.get<DispatchedArticle[]>(dispatchedPath(period));
@@ -74,6 +93,16 @@ async function readReport(
           movements('INTERNAL_UNIT'),
         ])),
       );
+    case 'balance':
+      return balanceTable(await balances(period));
+    case 'month-end':
+      return monthEndTable(await balances(monthPeriod(month)));
+    case 'valued':
+      return valuedTable(await client.get<ValuedRow[]>(valuedPath(period)));
+    case 'hourly':
+      return hourlyTable(await client.get<HourlyRow[]>(hourlyPath(period)));
+    case 'paper':
+      return paperTable(await client.get<PaperRow[]>(paperPath(period)));
   }
 }
 
@@ -83,6 +112,7 @@ export function ReportsView() {
   const [period, setPeriod] = useState(defaultPeriod);
   const [type, setType] = useState<MovementType | ''>('');
   const [warehouseId, setWarehouseId] = useState('');
+  const [month, setMonth] = useState(defaultMonth);
   const byWarehouse = isStockReport(report);
   const warehouses = useQuery({
     queryKey: queryKeys.pharmacy.warehouses(),
@@ -91,7 +121,10 @@ export function ReportsView() {
   });
   const warehouse = warehouses.data?.find(({ id }) => id === warehouseId)?.name;
   const dated = hasPeriod(report);
-  const problem = dated ? periodProblem(period) : '';
+  const monthly = report === 'month-end';
+  let problem = '';
+  if (dated) problem = periodProblem(period);
+  if (monthly) problem = monthProblem(month);
   const table = useQuery({
     queryKey: queryKeys.pharmacy.report(
       JSON.stringify([
@@ -99,9 +132,10 @@ export function ReportsView() {
         dated && period,
         report === 'movements' && type,
         byWarehouse && warehouseId,
+        monthly && month,
       ]),
     ),
-    queryFn: () => readReport(report, period, type, warehouseId),
+    queryFn: () => readReport(report, period, type, warehouseId, month),
     enabled: !problem,
     refetchOnMount: 'always',
   });
@@ -113,13 +147,14 @@ export function ReportsView() {
     <section className="flex flex-col gap-3">
       <h2 className="font-semibold">Informes</h2>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1">
+        {/* The longest name of a report is wider than a narrow screen. */}
+        <label className="flex max-w-full min-w-0 flex-col gap-1">
           Tipo de informe
           <select
             name="reportType"
             value={report}
             onChange={(event) => setReport(event.target.value as ReportId)}
-            className={field}
+            className={`${field} max-w-full`}
           >
             {REPORTS.map(([id, label]) => (
               <option key={id} value={id}>
@@ -155,6 +190,19 @@ export function ReportsView() {
               />
             </label>
           </>
+        )}
+        {monthly && (
+          <label className="flex flex-col gap-1">
+            Mes
+            <input
+              type="month"
+              name="reportMonth"
+              value={month}
+              max={defaultMonth()}
+              onChange={(event) => setMonth(event.target.value)}
+              className={field}
+            />
+          </label>
         )}
         {byWarehouse && (
           <FilterSelect
@@ -199,7 +247,13 @@ export function ReportsView() {
             <PrintButton
               label="Imprimir informe"
               documents={() => [
-                reportDocument(report, period, type, shown, warehouse),
+                reportDocument(
+                  report,
+                  monthly ? monthPeriod(month) : period,
+                  type,
+                  shown,
+                  warehouse,
+                ),
               ]}
             />
           </div>

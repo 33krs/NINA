@@ -5,7 +5,12 @@
 
 import { chileDay } from './agenda.ts';
 import type { Table } from './csv.ts';
-import { PRESCRIPTIONS_PATH, queueIdentification } from './dispatch.ts';
+import { diagnosisLabel, type Diagnosis } from './diagnoses.ts';
+import {
+  PRESCRIPTIONS_PATH,
+  prescriptionStateLabel,
+  queueIdentification,
+} from './dispatch.ts';
 import type { QueuedPatient } from './dispatch.ts';
 import {
   MOVEMENT_TYPES,
@@ -24,7 +29,11 @@ import {
   type ArticleKind,
   type StockEntry,
 } from './pharmacy.ts';
-import type { Prescription } from './prescriptions.ts';
+import {
+  PRESCRIPTION_TYPE_GROUPS,
+  type Prescription,
+  type PrescriptionType,
+} from './prescriptions.ts';
 import type { PrintDocument } from './printing.ts';
 
 export const REPORTS = [
@@ -34,13 +43,27 @@ export const REPORTS = [
   ['movements', 'Informe por tipos de movimiento'],
   ['pending', 'Informe de recetas pendientes'],
   ['consumption', 'Consumo v/s stock actual'],
+  ['balance', 'Movimiento y saldo de artículos'],
+  ['month-end', 'Stock a final de mes'],
+  ['valued', 'Consolidado de recetas valorizadas'],
+  ['hourly', 'Recetas despachadas por horario'],
+  ['paper', 'Informe de recetas ingresadas administrativamente'],
 ] as const;
 
 export type ReportId = (typeof REPORTS)[number][0];
 
-/** Whether a report is of the days asked, not of how things are now. */
-export const hasPeriod = (report: ReportId) =>
-  report === 'dispatched' || report === 'movements' || report === 'consumption';
+const PERIOD_REPORTS: readonly ReportId[] = [
+  'dispatched',
+  'movements',
+  'consumption',
+  'balance',
+  'valued',
+  'hourly',
+  'paper',
+];
+
+/** Whether a report is of the days asked, not of a month or of today. */
+export const hasPeriod = (report: ReportId) => PERIOD_REPORTS.includes(report);
 
 const reportLabel = (report: ReportId) => optionLabel(REPORTS, report);
 
@@ -72,6 +95,24 @@ export function periodProblem({ from, to }: Period): string {
   return days > 366 ? 'El período puede ser de un año como máximo.' : '';
 }
 
+/** The current month, YYYY-MM, on the Chile clock. */
+export const defaultMonth = (now = new Date()) => chileDay(now).slice(0, 7);
+
+/** Why there is no stock at the end of a month; nothing when there is. */
+export function monthProblem(month: string, now = new Date()): string {
+  if (!searchableDay(`${month}-01`) || !/-(0[1-9]|1[0-2])$/.test(month))
+    return 'Elige el mes.';
+  return month > defaultMonth(now) ? 'Ese mes aún no llega.' : '';
+}
+
+/** The days of a month, YYYY-MM. */
+export function monthPeriod(month: string): Period {
+  const [year, number] = month.split('-').map(Number);
+  // Day 0 of the next month is the last one of this.
+  const last = new Date(Date.UTC(year, number, 0)).getUTCDate();
+  return { from: `${month}-01`, to: `${month}-${last}` };
+}
+
 const periodQuery = ({ from, to }: Period) =>
   new globalThis.URLSearchParams({ from, to });
 
@@ -86,6 +127,21 @@ export function movementsReportPath(
   if (type) query.set('type', type);
   return `/reports/movements?${query.toString()}`;
 }
+
+export function balancePath(period: Period, warehouseId: string): string {
+  const query = periodQuery(period);
+  if (warehouseId) query.set('warehouseId', warehouseId);
+  return `/reports/balance?${query.toString()}`;
+}
+
+export const valuedPath = (period: Period) =>
+  `/reports/valued?${periodQuery(period).toString()}`;
+
+export const hourlyPath = (period: Period) =>
+  `/reports/hourly?${periodQuery(period).toString()}`;
+
+export const paperPath = (period: Period) =>
+  `/reports/paper?${periodQuery(period).toString()}`;
 
 /**
  * A pending prescription is one dispatched in part, with deliveries still to
@@ -108,7 +164,10 @@ const byName = (
 
 /** The reports that can be of one warehouse. */
 export const isStockReport = (report: ReportId) =>
-  report === 'critical' || report === 'minimum';
+  report === 'critical' ||
+  report === 'minimum' ||
+  report === 'balance' ||
+  report === 'month-end';
 
 /** The units a warehouse holds that have not expired. */
 const heldIn = ({ batches }: StockEntry, warehouseId: string) =>
@@ -259,7 +318,7 @@ export const pendingTable = (
         .map((item) => [
           prescription.number,
           prescriptionDate(prescription),
-          `${prescription.patient.lastName}, ${prescription.patient.firstName}`,
+          patientName(prescription.patient),
           queueIdentification(prescription.patient),
           item.medication.name,
           item.quantity,
@@ -319,6 +378,161 @@ export function consumptionTable(
   };
 }
 
+export interface BalanceRow {
+  medication: ReportArticle;
+  opening: number;
+  entries: number;
+  exits: number;
+  closing: number;
+}
+
+export const balanceTable = (rows: readonly BalanceRow[]): Table => ({
+  columns: [
+    'Código',
+    'Artículo',
+    'Saldo inicial',
+    'Entradas',
+    'Salidas',
+    'Saldo final',
+  ],
+  rows: rows.map(({ medication, opening, entries, exits, closing }) => [
+    medication.code,
+    medication.name,
+    opening,
+    entries,
+    exits,
+    closing,
+  ]),
+});
+
+/** The stock at the end of a month is what its balance closes with. */
+export const monthEndTable = (rows: readonly BalanceRow[]): Table => ({
+  columns: ['Código', 'Artículo', 'Saldo'],
+  rows: rows.map(({ medication, closing }) => [
+    medication.code,
+    medication.name,
+    closing,
+  ]),
+});
+
+type ReportPatient = Pick<
+  QueuedPatient,
+  'firstName' | 'lastName' | 'identificationType' | 'rut'
+>;
+
+const patientName = ({ firstName, lastName }: ReportPatient) =>
+  `${lastName}, ${firstName}`;
+
+export interface ValuedRow {
+  number: number;
+  patient: ReportPatient;
+  units: number;
+  /** Null when nothing of it has a price. */
+  value: number | null;
+  unpricedUnits: number;
+}
+
+export function valuedTable(rows: readonly ValuedRow[]): Table {
+  const sum = (of: (row: ValuedRow) => number) =>
+    rows.reduce((total, row) => total + of(row), 0);
+  const priced = rows.some((row) => row.value !== null);
+  return {
+    columns: [
+      'N.º receta',
+      'Paciente',
+      'Identificación',
+      'Unidades',
+      'Valor ($)',
+      'Unidades sin precio',
+    ],
+    rows: [
+      ...rows.map((row) => [
+        row.number,
+        patientName(row.patient),
+        queueIdentification(row.patient),
+        row.units,
+        row.value ?? '',
+        row.unpricedUnits,
+      ]),
+      ...(rows.length
+        ? [
+            [
+              'Total',
+              '',
+              '',
+              sum((row) => row.units),
+              priced ? sum((row) => row.value ?? 0) : '',
+              sum((row) => row.unpricedUnits),
+            ],
+          ]
+        : []),
+    ],
+  };
+}
+
+export interface HourlyRow {
+  /** 0 to 23, on the Chile clock. */
+  hour: number;
+  dispensings: number;
+  prescriptions: number;
+  units: number;
+}
+
+export const hourlyTable = (rows: readonly HourlyRow[]): Table => ({
+  columns: ['Horario', 'Despachos', 'Recetas', 'Unidades'],
+  rows: rows.map(({ hour, dispensings, prescriptions, units }) => {
+    const from = String(hour).padStart(2, '0');
+    return [`${from}:00 a ${from}:59`, dispensings, prescriptions, units];
+  }),
+});
+
+export interface PaperRow {
+  id: string;
+  number: number;
+  date: string;
+  paperRegisteredAt: string;
+  patient: ReportPatient;
+  type: PrescriptionType | null;
+  /** Null on one attached to an encounter, which is its origin. */
+  origin: string | null;
+  encounterDate: string | null;
+  diagnosis: Diagnosis | null;
+  recordedBy: string | null;
+  state: string;
+}
+
+const TYPES = PRESCRIPTION_TYPE_GROUPS.flatMap(({ types }) => types);
+
+export const paperTable = (rows: readonly PaperRow[]): Table => ({
+  columns: [
+    'N.º',
+    'Fecha de receta',
+    'Fecha de ingreso',
+    'Paciente',
+    'Identificación',
+    'Tipo',
+    'Origen',
+    'Diagnóstico',
+    'Ingresada por',
+    'Estado',
+  ],
+  rows: rows.map((row) => [
+    row.number,
+    prescriptionDate(row),
+    formatDateTime(row.paperRegisteredAt),
+    patientName(row.patient),
+    queueIdentification(row.patient),
+    row.type ? optionLabel(TYPES, row.type) : '',
+    row.origin ??
+      (row.encounterDate
+        ? `Atención del ${calendarDate(chileDay(new Date(row.encounterDate)))}`
+        : ''),
+    row.diagnosis ? diagnosisLabel(row.diagnosis) : '',
+    row.recordedBy ?? '',
+    prescriptionStateLabel(row.state),
+  ]),
+});
+
 /** A report on paper: its name, the filters that made it and its table. */
 export function reportDocument(
   report: ReportId,
@@ -334,6 +548,11 @@ export function reportDocument(
       ['Desde', calendarDate(period.from)],
       ['Hasta', calendarDate(period.to)],
     );
+  if (report === 'month-end')
+    fields.push([
+      'Mes',
+      `${period.from.slice(5, 7)}-${period.from.slice(0, 4)}`,
+    ]);
   if (report === 'movements' && type)
     fields.push(['Tipo de movimiento', optionLabel(MOVEMENT_TYPES, type)]);
   return { title: reportLabel(report), fields, ...table };
