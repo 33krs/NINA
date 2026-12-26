@@ -25,6 +25,7 @@ import { queryKeys } from '@/lib/query-keys';
 import { DispatchForm, type ReviewedDispatch } from './dispatch-form';
 import { DispatchHistory, UpcomingAppointments } from './dispatch-history';
 import { PrescriptionPrint } from '../prescription-print';
+import { RenalNotice } from '../renal-notice';
 import { LoadError } from './load-error';
 import { PrescriptionClosure } from './prescription-closure';
 
@@ -109,6 +110,7 @@ export function DispatchDetail({
         </a>
       </p>
       {typeLine && <p>{typeLine}</p>}
+      <RenalNotice prescription={prescription} />
       {paperLines(prescription).map((line) => (
         <p key={line} className="[overflow-wrap:anywhere]">
           {line}

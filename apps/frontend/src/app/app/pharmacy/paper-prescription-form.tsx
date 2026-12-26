@@ -34,6 +34,7 @@ import { DiagnosisSearch } from '../patients/diagnosis-search';
 import {
   AddLineButton,
   PrescriptionLines,
+  RenalCheck,
   ValidityFields,
   useSaveFailure,
 } from '../patients/prescription-lines';
@@ -250,6 +251,13 @@ export function PaperPrescriptionForm({
         split={isSplitType(validity.type)}
         disabled={disabled}
         onChange={changeLines}
+      />
+      <RenalCheck
+        checked={fields.renalImpairment}
+        medications={medications}
+        lines={lines}
+        disabled={disabled}
+        onChange={(renalImpairment) => set({ renalImpairment })}
       />
       {(error || refusal) && (
         <p role="alert" className="text-red-700">

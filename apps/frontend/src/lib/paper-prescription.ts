@@ -31,6 +31,8 @@ export interface PaperFields {
   hasEncounter: boolean;
   encounterId: string;
   origin: string;
+  /** "Con problemas renales". */
+  renalImpairment: boolean;
 }
 
 export const emptyPaperFields = (today: string): PaperFields => ({
@@ -39,6 +41,7 @@ export const emptyPaperFields = (today: string): PaperFields => ({
   hasEncounter: true,
   encounterId: '',
   origin: '',
+  renalImpairment: false,
 });
 
 export type PaperPrescriptionInput = Omit<PrescriptionInput, 'encounterId'> & {
@@ -56,7 +59,14 @@ export type PaperPrescriptionResult =
 
 /** The body to send, or the first thing to correct. */
 export function paperPrescriptionInput(
-  { date, diagnosis, hasEncounter, encounterId, origin }: PaperFields,
+  {
+    date,
+    diagnosis,
+    hasEncounter,
+    encounterId,
+    origin,
+    renalImpairment,
+  }: PaperFields,
   lines: readonly PrescriptionLine[],
   { type, validUntil }: PrescriptionValidity,
   today = chileDay(new Date()),
@@ -91,6 +101,7 @@ export function paperPrescriptionInput(
       validUntil,
       diagnosisCode: diagnosis.code,
       ...(hasEncounter ? { encounterId } : { origin: text }),
+      ...(renalImpairment ? { renalImpairment } : {}),
       items: said.items,
     },
   };
@@ -100,7 +111,7 @@ export function paperPrescriptionInput(
 export const paperFieldsFrom = (
   source: Pick<
     PrescriptionDetail,
-    'diagnosis' | 'origin' | 'encounterId' | 'encounter'
+    'diagnosis' | 'origin' | 'encounterId' | 'encounter' | 'renalImpairment'
   >,
   today: string,
 ): PaperFields => ({
@@ -109,6 +120,7 @@ export const paperFieldsFrom = (
   hasEncounter: source.origin === null,
   encounterId: source.encounterId ?? '',
   origin: source.origin ?? '',
+  renalImpairment: source.renalImpairment,
 });
 
 /** The line of an item as the form would have it written. */

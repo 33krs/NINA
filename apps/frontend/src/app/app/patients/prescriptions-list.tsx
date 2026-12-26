@@ -20,6 +20,7 @@ import {
 } from '@/lib/prescriptions';
 import { queryKeys } from '@/lib/query-keys';
 import { PrescriptionPrint } from '../prescription-print';
+import { RenalNotice } from '../renal-notice';
 
 /**
  * The prescriptions of one page; an issued one is cancelled here and delivered
@@ -109,6 +110,7 @@ function PrescriptionEntry({
         <p>Receta externa: el paciente la compra fuera.</p>
       )}
       {typeLine && <p>{typeLine}</p>}
+      <RenalNotice prescription={prescription} />
       {paperLines(prescription).map((line) => (
         <p key={line} className="[overflow-wrap:anywhere]">
           {line}

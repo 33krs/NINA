@@ -49,6 +49,7 @@ test('the registration starts today, with an encounter still to choose', () => {
     hasEncounter: true,
     encounterId: '',
     origin: '',
+    renalImpairment: false,
   });
   assert.equal(
     paperPrescriptionPath('p 1'),
@@ -114,6 +115,7 @@ test('a copy takes the diagnosis and origin of its source, dated today', () => {
     diagnosis: null,
     origin: null,
     encounterId: 'e1',
+    renalImpairment: false,
     encounter: { id: 'e1', date: '2026-01-15T14:00:00.000Z', diagnosis: COLD },
   };
   assert.deepEqual(paperFieldsFrom(source, TODAY), {
@@ -122,6 +124,7 @@ test('a copy takes the diagnosis and origin of its source, dated today', () => {
     hasEncounter: true,
     encounterId: 'e1',
     origin: '',
+    renalImpairment: false,
   });
   // Its own diagnosis goes before the one of the encounter.
   assert.deepEqual(
@@ -135,6 +138,7 @@ test('a copy takes the diagnosis and origin of its source, dated today', () => {
         origin: 'Hospital base',
         encounterId: null,
         encounter: null,
+        renalImpairment: false,
       },
       TODAY,
     ),
@@ -144,6 +148,7 @@ test('a copy takes the diagnosis and origin of its source, dated today', () => {
       hasEncounter: false,
       encounterId: '',
       origin: 'Hospital base',
+      renalImpairment: false,
     },
   );
 });
@@ -241,4 +246,17 @@ test('one typed from paper is said as such, by its day', () => {
   const written = { ...paper, paperRegisteredAt: null, diagnosis: null };
   assert.equal(prescriptionDate(written), '01-12-2026 00:00');
   assert.deepEqual(paperLines(written), []);
+});
+
+test('the renal condition is sent when checked, and copied with the rest', () => {
+  assert.equal(input({ renalImpairment: true }).input.renalImpairment, true);
+  assert.equal('renalImpairment' in input({}).input, false);
+  const source = {
+    diagnosis: COLD,
+    origin: 'Hospital base',
+    encounterId: null,
+    encounter: null,
+    renalImpairment: true,
+  };
+  assert.equal(paperFieldsFrom(source, TODAY).renalImpairment, true);
 });
