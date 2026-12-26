@@ -272,6 +272,9 @@ official record.
 | Prescription voucher | the patient's sheet and the dispatch   |
 | Prescription labels  | the same places, one label per article |
 
+A voucher and labels identify a foreigner without RUN by the document and its
+country.
+
 A report prints from its screen under its name and filters, across the page
 when it has more than eight columns.
 

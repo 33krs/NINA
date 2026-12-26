@@ -11,6 +11,7 @@ import {
   patientDetailPath,
   patientIdFromSearch,
 } from './patient-record.ts';
+import type { Patient } from './patients.ts';
 import { isPassiveRefusal, PASSIVE_REFUSAL_MESSAGE } from './patient-status.ts';
 import {
   isOpenPrescription,
@@ -54,6 +55,9 @@ export interface Dispatch {
 }
 
 export interface PrescriptionDetail extends QueuedPrescription {
+  /** Only one opened carries a foreigner's document. */
+  patient: QueuedPatient &
+    Pick<Patient, 'foreignDocumentNumber' | 'foreignDocumentCountry'>;
   dispatches: Dispatch[];
   /** The encounter it names, with its principal diagnosis. */
   encounter: {

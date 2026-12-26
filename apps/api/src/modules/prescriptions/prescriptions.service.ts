@@ -721,6 +721,14 @@ export class PrescriptionsService {
           where: { id, patient: { isSimulated: true } },
           select: {
             ...QUEUED_SELECT,
+            // What is printed of one opened names a foreigner by the document.
+            patient: {
+              select: {
+                ...QUEUED_SELECT.patient.select,
+                foreignDocumentNumber: true,
+                foreignDocumentCountry: true,
+              },
+            },
             encounter: {
               select: {
                 id: true,

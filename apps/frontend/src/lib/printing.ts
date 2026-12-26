@@ -4,7 +4,7 @@
  */
 
 import type { Table } from './csv.ts';
-import { queueIdentification, type QueuedPatient } from './dispatch.ts';
+import type { QueuedPatient } from './dispatch.ts';
 import {
   MOVEMENT_TYPES,
   movementDestination,
@@ -38,6 +38,7 @@ import {
   prescriptionTypeLine,
   type Prescription,
 } from './prescriptions.ts';
+import { patientIdentification } from './patients.ts';
 
 type Pairs = readonly (readonly [string, string])[];
 
@@ -228,14 +229,12 @@ export function dispatchGuideDocument(order: Order): PrintDocument {
   };
 }
 
-type PrintedPatient = Pick<
-  QueuedPatient,
-  'firstName' | 'lastName' | 'identificationType' | 'rut'
->;
+type PrintedPatient = Pick<QueuedPatient, 'firstName' | 'lastName'> &
+  Parameters<typeof patientIdentification>[0];
 
 const forPatient = (patient: PrintedPatient): [string, string][] => [
   ['Paciente', `${patient.lastName}, ${patient.firstName}`],
-  ['Identificación', queueIdentification(patient)],
+  ['Identificación', patientIdentification(patient)],
 ];
 
 /** Said on paper of one that is no longer to be delivered. */

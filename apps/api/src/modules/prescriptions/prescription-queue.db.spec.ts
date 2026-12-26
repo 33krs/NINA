@@ -112,6 +112,38 @@ suite('the prescription queue against a real database', () => {
     await prisma?.$disconnect();
   });
 
+  // The voucher printed from the dispatch names a foreigner by their document.
+  it('answers the foreign document of whoever one is for, only when opened', async () => {
+    const foreignerId = randomUUID();
+    await prisma.patient.create({
+      data: {
+        id: foreignerId,
+        identificationType: 'FOREIGN_NO_RUN',
+        foreignDocumentNumber: `RQ${run}`,
+        foreignDocumentCountry: 'PE',
+        firstName: 'Pre',
+        lastName: 'Foreigner',
+        dateOfBirth: new Date('1990-01-01'),
+        isSimulated: true,
+      },
+    });
+    const { id } = await service.prescribe(
+      foreignerId,
+      {
+        encounterId: (await encounter(foreignerId, 'IN_PROGRESS')).id,
+        items: [{ medicationId, quantity: 1 }],
+      },
+      actorId,
+    );
+
+    expect((await service.get(id)).patient).toMatchObject({
+      foreignDocumentNumber: `RQ${run}`,
+      foreignDocumentCountry: 'PE',
+    });
+    const [queued] = (await service.queue({ patientId: foreignerId })).items;
+    expect(queued.patient).not.toHaveProperty('foreignDocumentNumber');
+  });
+
   it('numbers them, tells their state and finds them by it', async () => {
     const untouched = await issue(5);
     const partial = await issue(5);
