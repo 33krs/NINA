@@ -158,9 +158,34 @@ Each batch has `id`, `warehouse` (`id`, `code`, `name`, `isActive`, `storageOnly
 
 Listed are the active articles, with or without stock, and an inactive one while it has stock or units reserved. Emptied lots are left out. Articles are ordered by name and then code; their batches by warehouse name, expiry and lot. Stock and reservations are read from one snapshot, so a delivery in between is never seen by half. The list is not paginated, like `/articles`.
 
+## Article history
+
+`GET /stock/:medicationId/history` (every clinical role) is the "Bincard" of an article: what entered and left it, with the balance after each line. It only reads, and answers `404 ARTICLE_NOT_FOUND` for an article that does not exist. It also answers for an inactive or emptied article.
+
+| Parameter     | Meaning                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| `warehouseId` | Only the lots of that warehouse                                                             |
+| `lotNumber`   | Only the lots with that number, written exactly (1 to 40 characters)                        |
+| `from`, `to`  | First and last day shown, on the Chile clock, both included (`YYYY-MM-DD`, years 1000–2999) |
+| `page`        | 20 lines a page                                                                             |
+
+Lines come newest first. Each has `id`, `kind`, `at`, `reference` (`id` and `number`), `movementType`, `warehouse` (`id`, `code`, `name`), `lotNumber`, `expirationDate`, `quantity` (positive entering, negative leaving) and `balance`, the units the chosen lots held after it.
+
+| `kind`      | One line per                                                    | `reference`      |
+| ----------- | --------------------------------------------------------------- | ---------------- |
+| `RECEPTION` | Reception line                                                  | The reception    |
+| `DISPATCH`  | Lot delivered for a prescription item                           | The prescription |
+| `MOVEMENT`  | Movement line; a transfer has one leaving and one arriving      | The movement     |
+| `ANNULMENT` | Line of an annulled movement, undone at the time of annulment   | The movement     |
+| `OPENING`   | The balance before the first line shown; always the oldest line | `null`           |
+
+`movementType` is set for `MOVEMENT` and `ANNULMENT`. An `OPENING` line has no date, lot or warehouse either; its `quantity` equals its `balance`.
+
+The balances are worked out back from the stock of today, so they agree with `GET /stock`. The units count whether or not they can be delivered: expired and reserved ones too. What no record explains, such as stock stored before receptions existed, is part of the `OPENING` balance; with `from`, that line is the balance at the start of that day. The lots and their records are read from one snapshot. Every record of the article is read to build a page.
+
 ## Screens
 
-The "Farmacia" page (`/app/pharmacy`) has five views, chosen in the query (`?view=`) because the API serves only listed pages. Every clinical role can open them.
+The "Farmacia" page (`/app/pharmacy`) has six views, chosen in the query (`?view=`) because the API serves only listed pages. Every clinical role can open them.
 
 | View               | Address                         | Does                                                                                                                                                                                                                                                   |
 | ------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -168,6 +193,7 @@ The "Farmacia" page (`/app/pharmacy`) has five views, chosen in the query (`?vie
 | Despacho           | `/app/pharmacy?view=dispatch`   | The queue of prescriptions and the dispatch of one (`docs/prescriptions.md`)                                                                                                                                                                           |
 | Recepciones        | `/app/pharmacy?view=receptions` | Lists and opens receptions, and registers one: general data, article lines, then a summary to confirm                                                                                                                                                  |
 | Movimientos        | `/app/pharmacy?view=movements`  | Lists the lots that expired or expire within 90 days, and the movements with their filters and detail, and records one: general data, lots of the origin warehouse, then a summary to confirm. `ADMIN` and `INSTRUCTOR` also annul one from its detail |
+| Historial          | `/app/pharmacy?view=history`    | The history of one article, filtered by warehouse, lot and dates, each dispatch line linking to its prescription. Each article of the stock view links to its own                                                                                      |
 | Catálogo y bodegas | `/app/pharmacy?view=catalog`    | Lists articles and warehouses. `ADMIN` and `INSTRUCTOR` also create, edit and deactivate them, and set the stock levels of an article; a `STUDENT` only reads                                                                                          |
 
 The reception and movement forms repeat the `eventId` when the same data is sent again, so one whose answer was lost is not recorded twice. Closing the form keeps it. Changing view or reloading loads the page again and forgets it, so check the list before sending it again.

@@ -26,6 +26,7 @@ import { queryKeys } from '@/lib/query-keys';
 import { Pager } from '../patients/pager';
 import { useKeptPage } from '../patients/use-kept-page';
 import { ExpiryAlert } from './expiry-alert';
+import { FilterSelect } from './filter-select';
 import { LoadError } from './load-error';
 import { MovementDetail } from './movement-detail';
 import { MovementForm, type Reviewed } from './movement-form';
@@ -204,31 +205,6 @@ function Filters({
   const set = (part: Partial<MovementFilters>) =>
     onChange({ ...filters, ...part });
   const field = 'rounded border px-2 py-1';
-  const choice = (
-    label: string,
-    name: string,
-    value: string,
-    all: string,
-    options: readonly (readonly [string, string])[],
-    pick: (value: string) => void,
-  ) => (
-    <label className="flex flex-col gap-1">
-      {label}
-      <select
-        name={name}
-        value={value}
-        onChange={(event) => pick(event.target.value)}
-        className={field}
-      >
-        <option value="">{all}</option>
-        {options.map(([option, text]) => (
-          <option key={option} value={option}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
   const ignored = ignoredDates(filters);
   const places = (warehouses.data ?? []).map(
     ({ id, name }) => [id, name] as const,
@@ -237,38 +213,40 @@ function Filters({
   return (
     <fieldset className="flex flex-wrap items-end gap-3">
       <legend className="font-medium">Filtros</legend>
-      {choice(
-        'Tipo',
-        'filterType',
-        filters.type,
-        'Todos',
-        MOVEMENT_TYPES,
-        (type) => set({ type: type as MovementType | '' }),
-      )}
-      {choice(
-        'Bodega de origen',
-        'filterOrigin',
-        filters.originWarehouseId,
-        'Todas',
-        places,
-        (originWarehouseId) => set({ originWarehouseId }),
-      )}
-      {choice(
-        'Bodega de destino',
-        'filterDestination',
-        filters.destinationWarehouseId,
-        'Todas',
-        places,
-        (destinationWarehouseId) => set({ destinationWarehouseId }),
-      )}
-      {choice(
-        'Artículo',
-        'filterArticle',
-        filters.medicationId,
-        'Todos',
-        (articles.data ?? []).map(({ id, name }) => [id, name] as const),
-        (medicationId) => set({ medicationId }),
-      )}
+      <FilterSelect
+        label="Tipo"
+        name="filterType"
+        value={filters.type}
+        all="Todos"
+        options={MOVEMENT_TYPES}
+        onChange={(type) => set({ type: type as MovementType | '' })}
+      />
+      <FilterSelect
+        label="Bodega de origen"
+        name="filterOrigin"
+        value={filters.originWarehouseId}
+        all="Todas"
+        options={places}
+        onChange={(originWarehouseId) => set({ originWarehouseId })}
+      />
+      <FilterSelect
+        label="Bodega de destino"
+        name="filterDestination"
+        value={filters.destinationWarehouseId}
+        all="Todas"
+        options={places}
+        onChange={(destinationWarehouseId) => set({ destinationWarehouseId })}
+      />
+      <FilterSelect
+        label="Artículo"
+        name="filterArticle"
+        value={filters.medicationId}
+        all="Todos"
+        options={(articles.data ?? []).map(
+          ({ id, name }) => [id, name] as const,
+        )}
+        onChange={(medicationId) => set({ medicationId })}
+      />
       <label className="flex flex-col gap-1">
         Desde
         <input

@@ -137,7 +137,9 @@ export const searchableDay = (value: string) =>
   /^[12]\d{3}-\d{2}-\d{2}$/.test(value);
 
 /** The date filters written but not searched, by their names on screen. */
-export const ignoredDates = (filters: MovementFilters): string[] =>
+export const ignoredDates = (
+  filters: Pick<MovementFilters, 'from' | 'to'>,
+): string[] =>
   (
     [
       ['from', 'Desde'],

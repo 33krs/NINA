@@ -12,6 +12,7 @@ import {
   stockAlert,
   type StockEntry,
 } from '@/lib/pharmacy';
+import { historyHref } from '@/lib/article-history';
 import { queryKeys } from '@/lib/query-keys';
 import { DepletedAlert } from './depleted-alert';
 import { LoadError } from './load-error';
@@ -89,6 +90,13 @@ function StockItem({ entry }: Readonly<{ entry: StockEntry }>) {
         · Total: {total}
       </p>
       {levels && <p className="text-sm">{levels}</p>}
+      <a
+        href={historyHref(article.id)}
+        aria-label={`Ver el historial de ${article.name}`}
+        className="self-start text-sm underline"
+      >
+        Ver historial
+      </a>
       {alert && <p className="font-semibold text-red-700">{alert}</p>}
       {batches.length === 0 ? (
         <p>Sin stock.</p>

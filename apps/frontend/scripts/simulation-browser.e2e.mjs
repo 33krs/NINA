@@ -3549,6 +3549,86 @@ try {
       settled(async () => (await receivedUnits()) === '["7"]'),
       'the units back in their lot',
     );
+    // The history of an article, reached from its stock: every record of the
+    // lot, and a balance that each line continues from the one before it.
+    const openHistory = (lot) =>
+      evalInPage(
+        `[...document.querySelectorAll('li')].find((item) => item.querySelector('h3') && item.textContent.includes(${JSON.stringify(lot)})).querySelector('a[aria-label^="Ver el historial"]').click()`,
+      );
+    /** `[detail, entry, exit, balance]` of each line, newest first. */
+    const historyRows = async () =>
+      JSON.parse(
+        await evalInPage(
+          "JSON.stringify([...document.querySelectorAll('tbody tr')].map((row) => [1, 5, 6, 7].map((cell) => row.children[cell]?.textContent)))",
+        ),
+      );
+    await openHistory('E2E-RECIBIDO');
+    await until(
+      settled(async () => await text('Saldo inicial')),
+      'the history of the article',
+    );
+    await fill('historyLot', 'E2E-RECIBIDO');
+    const wasted = JSON.stringify([
+      ['Anulación: Registrar Mermas N.º 1', '2', '', '7'],
+      ['Registrar Mermas N.º 1', '', '2', '5'],
+      ['Recepción', '7', '', '7'],
+      ['Saldo inicial', '', '', '0'],
+    ]);
+    const receivedLines = async () =>
+      JSON.stringify(
+        (await historyRows()).map(([detail, ...units]) => [
+          detail.replace(/^Recepción N\.º \d+$/, 'Recepción'),
+          ...units,
+        ]),
+      );
+    await until(
+      settled(async () => (await receivedLines()) === wasted),
+      'the reception, the waste and its annulment with their balances',
+    );
+    await fill('historyTo', '2000-01-01');
+    await until(
+      settled(
+        async () =>
+          JSON.stringify(await historyRows()) ===
+          JSON.stringify([['Saldo inicial', '', '', '0']]),
+      ),
+      'no line before the first record',
+    );
+    await clickLink('Stock');
+    await until(
+      settled(() => text('E2E-LOT')),
+      'the stock before the next history',
+    );
+    await openHistory('E2E-LOT');
+    await until(
+      settled(async () => await text('Saldo inicial')),
+      'the history of the dispatched article',
+    );
+    await fill('historyLot', 'E2E-LOT');
+    // Twenty units stored by SQL, so no record explains them, then dispatches.
+    await until(
+      settled(async () => {
+        const rows = await historyRows();
+        const continues = rows
+          .slice(0, -1)
+          .every(
+            ([, entry, exit, balance], at) =>
+              Number(balance) ===
+              Number(rows[at + 1][3]) + Number(entry) - Number(exit),
+          );
+        return (
+          rows.length > 1 &&
+          continues &&
+          rows.at(-1)[0] === 'Saldo inicial' &&
+          rows.at(-1)[3] === '20' &&
+          rows.some(([detail]) =>
+            detail.startsWith('Despacho de la receta N.º'),
+          ) &&
+          (await hasSelector('tbody a[href*="view=dispatch&prescription="]'))
+        );
+      }),
+      'the dispatches over the unrecorded stock',
+    );
     await click('Cerrar sesión');
     await until(
       settled(() => hasSelector('[name=username]')),
