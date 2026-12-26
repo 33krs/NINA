@@ -17,6 +17,7 @@ import { paginated } from '../../common/paginated';
 import { lockActivePatient } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
 import { diagnosisByCode } from '../encounters/diagnosis-catalog';
+import { closedDays } from '../pharmacy/closed-days';
 import {
   deliveryUnits,
   isPartlyReleased,
@@ -260,9 +261,14 @@ function toPrescription<T extends StoredPrescription>(
 
 /**
  * The next date a dispatch made now would set, and the days pharmacy may choose
- * instead; null when that dispatch leaves no delivery to come.
+ * instead, with those it is closed; null when that dispatch leaves no delivery
+ * to come.
  */
-function nextDispatchChoice(stored: StoredPrescription, now: Date) {
+async function nextDispatchChoice(
+  tx: Prisma.TransactionClient,
+  stored: StoredPrescription,
+  now: Date,
+) {
   const today = chileDay(now);
   const validUntil = dayOf(stored.validUntil);
   const from = addDays(storedDay(today), 1);
@@ -273,12 +279,20 @@ function nextDispatchChoice(stored: StoredPrescription, now: Date) {
     return isPartlyReleased({ ...schedule, released });
   });
   if (!toCome || (validUntil !== null && from > validUntil)) return null;
-  const date = nextDateAfter(current, today);
+  const closed = await closedDays(tx, today);
+  const date = nextDateAfter(
+    current,
+    today,
+    new Set(closed.map(({ day }) => day)),
+  );
   return {
     // Null when the calculated day is past the validity.
     date: validUntil === null || date <= validUntil ? date : null,
     from,
     to: validUntil,
+    closed: closed.filter(
+      ({ day }) => validUntil === null || day <= validUntil,
+    ),
   };
 }
 
@@ -796,7 +810,7 @@ export class PrescriptionsService {
           throw prescriptionExpired();
         return {
           ...(await dispatchOptions(tx, toPrescription(stored, now).items)),
-          nextDispatch: nextDispatchChoice(stored, now),
+          nextDispatch: await nextDispatchChoice(tx, stored, now),
         };
       },
       { isolationLevel: 'RepeatableRead' },

@@ -9,6 +9,7 @@ import { ApiErrorCode, apiError } from '../../common/api-error';
 import { chileDay } from '../../common/calendar-day';
 import { patientPassive } from '../../patients/patient-write-lock';
 import { PrismaService } from '../../prisma/prisma.service';
+import { closedDays } from './closed-days';
 import {
   isPartlyReleased,
   nextDateAfter,
@@ -125,7 +126,8 @@ function scheduledItems(
  * The next date once this dispatch is recorded, null when no delivery is left
  * to come: the one pharmacy chose, else the calculated one.
  */
-function nextDateOf(
+async function nextDateOf(
+  tx: Prisma.TransactionClient,
   prescription: Prescribed,
   toCome: boolean,
   chosen: string | undefined,
@@ -146,7 +148,12 @@ function nextDateOf(
     return chosen;
   }
   if (!toCome) return null;
-  return nextDateAfter(dayOf(prescription.nextDispatchDate), today);
+  const closed = await closedDays(tx, today);
+  return nextDateAfter(
+    dayOf(prescription.nextDispatchDate),
+    today,
+    new Set(closed.map(({ day }) => day)),
+  );
 }
 
 @Injectable()
@@ -228,7 +235,8 @@ export class PharmacyDispatchService {
               'Nothing is due before the next date',
             ),
           );
-        const nextDate = nextDateOf(
+        const nextDate = await nextDateOf(
+          tx,
           prescription,
           scheduled.some(({ schedule }) => isPartlyReleased(schedule)),
           request.nextDispatchDate,

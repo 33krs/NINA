@@ -44,6 +44,8 @@ model User {
   waitingFor             WaitlistEntry[]          @relation("WaitlistProfessional")
   appointments           Appointment[]            @relation("AppointmentProfessional")
   encounters             Encounter[]              @relation("EncounterProfessional")
+  calendarBlocks         CalendarBlock[]          @relation("CalendarBlocker")
+  removedCalendarBlocks  CalendarBlock[]          @relation("CalendarBlockRemover")
 }
 
 model AuthSession {
@@ -919,4 +921,29 @@ model StockOrderDispatchLine {
 
   @@unique([orderId, medicationId, lotNumber, expirationDate])
   @@index([medicationId])
+}
+
+/// RAYEN's "Bloqueo general", "Bloqueo farmacia" and "Bloqueo agenda".
+enum CalendarBlockType {
+  GENERAL
+  PHARMACY
+  AGENDA
+}
+
+/// A day the institution does not work. Unblocking keeps the row; a partial
+/// unique index allows one block in force per day.
+model CalendarBlock {
+  id          String            @id @default(uuid())
+  day         DateTime          @db.Date
+  type        CalendarBlockType
+  reason      String
+  blockedById String            @db.Uuid
+  blockedBy   User              @relation("CalendarBlocker", fields: [blockedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  blockedAt   DateTime          @default(now())
+  /// Both empty while it is in force (database CHECK).
+  removedById String?           @db.Uuid
+  removedBy   User?             @relation("CalendarBlockRemover", fields: [removedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  removedAt   DateTime?
+
+  @@index([day])
 }

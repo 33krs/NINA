@@ -89,9 +89,17 @@ export const upcomingUnits = (
 
 /**
  * The next date a dispatch made `today` leaves: the one still to come, else a
- * delivery period from today.
+ * delivery period from today, or the last day before it that is not `closed`.
+ * With every day until it closed, it stays.
  */
-export const nextDateAfter = (current: string | null, today: string) =>
-  current !== null && current > today
-    ? current
-    : addDays(storedDay(today), DELIVERY_DAYS);
+export function nextDateAfter(
+  current: string | null,
+  today: string,
+  closed: ReadonlySet<string>,
+): string {
+  if (current !== null && current > today) return current;
+  const calculated = addDays(storedDay(today), DELIVERY_DAYS);
+  let day = calculated;
+  while (closed.has(day)) day = addDays(storedDay(day), -1);
+  return day > today ? day : calculated;
+}
