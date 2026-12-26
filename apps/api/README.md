@@ -491,7 +491,9 @@ is held, a concurrent loser may answer `APPOINTMENT_SLOT_BEING_RESERVED`
 instead). A reservation that sends `status: "CANCELLED"` is still accepted and
 answers 201 even when a live appointment holds the slot, because a cancelled row
 never holds one (before D9 it answered 409); the status stays an accepted input
-and is not restricted. `schema.prisma` cannot
+and is not restricted. No new reservation is
+accepted on a day the [institutional calendar](../../docs/institutional-calendar.md)
+blocks as `GENERAL` or `AGENDA` (409 `APPOINTMENT_DAY_BLOCKED`). `schema.prisma` cannot
 express that index, so the `Appointment` model declares no `@@unique`; declaring
 it again would make Prisma recreate the full index.
 `appointment-slot-index.spec.ts` guards this, and `appointments.live.spec.ts`
@@ -596,6 +598,7 @@ code through `apiError(ApiErrorCode.X, message)` from `src/common/api-error.ts`:
 | `WAREHOUSE_STOCK_RESERVED`        | 409    | Issued prescriptions hold stock of the warehouse reserved   |
 | `APPOINTMENT_SLOT_BEING_RESERVED` | 409    | Another request holds the lock for the exact slot           |
 | `APPOINTMENT_SLOT_TAKEN`          | 409    | A non-cancelled appointment already holds the exact slot    |
+| `APPOINTMENT_DAY_BLOCKED`         | 409    | The institutional calendar closes the agenda on that day    |
 | `PROFESSIONAL_NOT_FOUND`          | 404    | The professional's account is missing or inactive           |
 | `APPOINTMENT_RESERVATION_FAILED`  | 500    | The reservation failed for an unconfirmed reason            |
 | `RESERVATION_SERVICE_UNAVAILABLE` | 503    | The slot lock service is unavailable                        |

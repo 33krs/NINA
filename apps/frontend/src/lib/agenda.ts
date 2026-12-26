@@ -230,6 +230,8 @@ export function reserveFailureMessage(error: unknown): string {
       return 'Slot tomado: otra persona reservó ese horario. Se actualizó la semana.';
     if (error.code === 'APPOINTMENT_SLOT_BEING_RESERVED')
       return 'Ese horario se está reservando en este momento. Inténtalo de nuevo en unos segundos.';
+    if (error.code === 'APPOINTMENT_DAY_BLOCKED')
+      return 'Ese día tiene la agenda cerrada en el calendario institucional. Se actualizó la semana.';
     if (error.code === 'PATIENT_NOT_FOUND')
       return 'No se encontró el paciente.';
     if (error.code === 'RESERVATION_SERVICE_UNAVAILABLE')

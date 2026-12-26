@@ -27,7 +27,14 @@ describe('institutional calendar over HTTP (dependency doubles)', () => {
       findFirst: jest.fn(async (): Promise<typeof ROW | null> => ROW),
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
+    appointment: { findMany: jest.fn(async () => [] as unknown[]) },
+    patient: { findMany: jest.fn(async () => [] as unknown[]) },
     $queryRaw: jest.fn(async () => [] as unknown[]),
+    // Blocking a day runs in a transaction; the double is its own.
+    $transaction: jest.fn(
+      async (fn: (tx: unknown) => Promise<unknown>): Promise<unknown> =>
+        fn(prisma),
+    ),
   };
   let app: INestApplication;
   let url: string;
@@ -118,6 +125,7 @@ describe('institutional calendar over HTTP (dependency doubles)', () => {
             },
           ],
           deliveries: [],
+          appointments: [],
         },
       ]);
     expect((await call('GET', READ, undefined, null))[0]).toBe(401);

@@ -16,6 +16,8 @@ import { ReserveAppointmentDto } from './reserve-appointment.dto';
 import { ApiErrorCode, apiError } from '../../common/api-error';
 import { lockActivePatient } from '../../patients/patient-write-lock';
 import { paginated } from '../../common/paginated';
+import { chileDay } from '../../common/calendar-day';
+import { assertAgendaOpen } from '../institutional-calendar/day-lock';
 
 /** The widest window a calendar read may span. */
 const MAX_RANGE_MS = 31 * 24 * 60 * 60 * 1000;
@@ -91,6 +93,7 @@ export class AppointmentsService {
         // and a passive patient (or a real one) is refused.
         await lockActivePatient(tx, input.patientId);
         await lockActiveProfessional(tx, input.professionalId);
+        await assertAgendaOpen(tx, chileDay(startTime));
         return tx.appointment.create({
           data: { ...input, startTime, endTime },
         });
@@ -103,7 +106,7 @@ export class AppointmentsService {
             'Exact slot is already reserved',
           ),
         );
-      // The patient's and the professional's own answers.
+      // The patient's, the professional's and the calendar's own answers.
       if (
         error instanceof NotFoundException ||
         error instanceof ConflictException

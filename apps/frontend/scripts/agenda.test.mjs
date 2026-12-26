@@ -197,6 +197,13 @@ test('a slot being reserved by someone else asks to try again', () => {
   );
 });
 
+test('a closed day is told as such', () => {
+  assert.match(
+    reserveFailureMessage(apiError('APPOINTMENT_DAY_BLOCKED', 409)),
+    /agenda cerrada/,
+  );
+});
+
 test('the other reservation failures have their own message', () => {
   assert.match(
     reserveFailureMessage(apiError('PATIENT_NOT_FOUND', 404)),
