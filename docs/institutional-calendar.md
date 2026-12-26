@@ -6,23 +6,23 @@ The days the institution does not work, as in RAYEN's "Calendario Institucional"
 
 A block names a day, a type, a free text reason of up to 200 characters, who blocked it and when. There is one block in force per day.
 
-| Type       | Label            | Effect                                               |
-| ---------- | ---------------- | ---------------------------------------------------- |
-| `GENERAL`  | Bloqueo general  | A calculated next dispatch date avoids the day       |
-| `PHARMACY` | Bloqueo farmacia | A calculated next dispatch date avoids the day       |
-| `AGENDA`   | Bloqueo agenda   | Recorded and shown; it does not yet close the agenda |
+| Type       | Label            | Effect                                                             |
+| ---------- | ---------------- | ------------------------------------------------------------------ |
+| `GENERAL`  | Bloqueo general  | A calculated next dispatch date avoids the day; the agenda is shut |
+| `PHARMACY` | Bloqueo farmacia | A calculated next dispatch date avoids the day                     |
+| `AGENDA`   | Bloqueo agenda   | The agenda is shut                                                 |
 
 Only today and later days can be blocked or unblocked. Unblocking keeps the row, with who did it and when.
 
 ## Endpoints
 
-| Endpoint                                          | Roles                 | Does                                       |
-| ------------------------------------------------- | --------------------- | ------------------------------------------ |
-| `GET /institutional-calendar?from=&to=`           | every clinical role   | The blocks and deliveries of up to 93 days |
-| `POST /institutional-calendar/blocks`             | `ADMIN`, `INSTRUCTOR` | Blocks a day: `{ day, type, reason }`      |
-| `POST /institutional-calendar/blocks/:id/removal` | `ADMIN`, `INSTRUCTOR` | Unblocks it                                |
+| Endpoint                                          | Roles                 | Does                                         |
+| ------------------------------------------------- | --------------------- | -------------------------------------------- |
+| `GET /institutional-calendar?from=&to=`           | every clinical role   | Blocks, deliveries and appointments, 93 days |
+| `POST /institutional-calendar/blocks`             | `ADMIN`, `INSTRUCTOR` | Blocks a day: `{ day, type, reason }`        |
+| `POST /institutional-calendar/blocks/:id/removal` | `ADMIN`, `INSTRUCTOR` | Unblocks it                                  |
 
-The read answers `{ blocks, deliveries }`; `deliveries` counts, per day from today on, the issued prescriptions whose next delivery falls on it; an overdue one is not counted on its past day.
+The read answers `{ blocks, deliveries, appointments }`. `deliveries` counts, per day from today on, the issued prescriptions whose next delivery falls on it; an overdue one is not counted on its past day. `appointments` counts, per day on a Chile clock, the appointments that are not cancelled: the days "Con Agendas".
 
 | Refusal                                       | Answer                         |
 | --------------------------------------------- | ------------------------------ |
@@ -30,6 +30,12 @@ The read answers `{ blocks, deliveries }`; `deliveries` counts, per day from tod
 | The day is already blocked                    | 409 `CALENDAR_DAY_BLOCKED`     |
 | A past day to unblock                         | 409 `CALENDAR_DAY_PAST`        |
 | No block in force with that id                | 404 `CALENDAR_BLOCK_NOT_FOUND` |
+
+## A shut agenda
+
+`POST /appointments` on a day with a `GENERAL` or `AGENDA` block answers 409 `APPOINTMENT_DAY_BLOCKED` and writes nothing. The day of an appointment is the Chile day it starts on. Appointments already given stay, and can still be attended or cancelled.
+
+Reserving and blocking a day take the same advisory lock inside their transactions, reservations in shared mode: once a block is answered, no appointment is added to that day, and reservations do not wait for each other.
 
 ## The next dispatch date
 

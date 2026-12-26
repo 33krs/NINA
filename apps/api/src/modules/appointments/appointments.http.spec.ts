@@ -58,6 +58,9 @@ describe('appointment HTTP behavior (dependency doubles; access boundary overrid
           (args: { data: Omit<Appointment, 'id'> }) => Promise<Appointment>
         >(),
     },
+    calendarBlock: {
+      findFirst: jest.fn<() => Promise<{ id: string } | null>>(),
+    },
   };
   const prisma = {
     $transaction:
@@ -192,6 +195,15 @@ describe('appointment HTTP behavior (dependency doubles; access boundary overrid
     // Not the generic 500 the reservation maps every unexpected failure to.
     expect(response.status).toBe(409);
     expect(await errorCode(response)).toBe('PATIENT_PASSIVE');
+    expect(transaction.appointment.create).not.toHaveBeenCalled();
+    expect(owners.size).toBe(0);
+  });
+
+  it('returns 409 APPOINTMENT_DAY_BLOCKED on a closed day without creating an appointment', async () => {
+    transaction.calendarBlock.findFirst.mockResolvedValue({ id: 'block-1' });
+    const response = await post();
+    expect(response.status).toBe(409);
+    expect(await errorCode(response)).toBe('APPOINTMENT_DAY_BLOCKED');
     expect(transaction.appointment.create).not.toHaveBeenCalled();
     expect(owners.size).toBe(0);
   });

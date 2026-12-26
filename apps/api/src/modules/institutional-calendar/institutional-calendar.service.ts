@@ -6,10 +6,11 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
-import { addDays, chileDay } from '../../common/calendar-day';
+import { addDays, chileDay, chileDayStart } from '../../common/calendar-day';
 import { PrismaService } from '../../prisma/prisma.service';
 import { dayOf, storedDay } from '../pharmacy/prescription-validity';
 import type { BlockDayDto, ReadCalendarDto } from './calendar.dto';
+import { lockDayForBlock } from './day-lock';
 
 /** What a screen of a few months needs. */
 export const MOST_DAYS = 93;
@@ -54,7 +55,7 @@ export class InstitutionalCalendarService {
       refuse('to', `to must be a day from ${from} to ${last}`);
     const [first, end] = [storedDay(from), storedDay(to)];
     const today = chileDay(new Date());
-    const [blocks, deliveries] = await Promise.all([
+    const [blocks, deliveries, appointments] = await Promise.all([
       this.prisma.calendarBlock.findMany({
         where: { removedAt: null, day: { gte: first, lte: end } },
         select: BLOCK,
@@ -76,6 +77,7 @@ export class InstitutionalCalendarService {
             WHERE item."prescriptionId" = p."id"
               AND item."releasedQuantity" < item."quantity")
         GROUP BY 1 ORDER BY 1`,
+      this.appointmentsByDay(from, to),
     ]);
     return {
       blocks: blocks.map(toView),
@@ -83,7 +85,38 @@ export class InstitutionalCalendarService {
         day: dayOf(day)!,
         count,
       })),
+      appointments,
     };
+  }
+
+  /**
+   * The appointments not cancelled of each day on a Chile clock. A real
+   * patient's one behaves as absent, as it does in the agenda.
+   */
+  private async appointmentsByDay(from: string, to: string) {
+    const booked = await this.prisma.appointment.findMany({
+      where: {
+        startTime: { gte: chileDayStart(from), lt: chileDayStart(to, 1) },
+        status: { not: 'CANCELLED' },
+      },
+      select: { patientId: true, startTime: true },
+      orderBy: { startTime: 'asc' },
+    });
+    const simulated = await this.prisma.patient.findMany({
+      where: {
+        id: { in: [...new Set(booked.map((a) => a.patientId))] },
+        isSimulated: true,
+      },
+      select: { id: true },
+    });
+    const visible = new Set(simulated.map((patient) => patient.id));
+    const counts = new Map<string, number>();
+    for (const { patientId, startTime } of booked) {
+      if (!visible.has(patientId)) continue;
+      const day = chileDay(startTime);
+      counts.set(day, (counts.get(day) ?? 0) + 1);
+    }
+    return [...counts].map(([day, count]) => ({ day, count }));
   }
 
   /** Dates of dispatch already set and appointments already given stay. */
@@ -92,9 +125,12 @@ export class InstitutionalCalendarService {
       refuse('day', 'day must be today or a later day');
     try {
       return toView(
-        await this.prisma.calendarBlock.create({
-          data: { day: storedDay(day), type, reason, blockedById },
-          select: BLOCK,
+        await this.prisma.$transaction(async (tx) => {
+          await lockDayForBlock(tx, day);
+          return tx.calendarBlock.create({
+            data: { day: storedDay(day), type, reason, blockedById },
+            select: BLOCK,
+          });
         }),
       );
     } catch (error) {
