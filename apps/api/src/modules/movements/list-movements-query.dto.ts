@@ -1,11 +1,11 @@
 import { StockMovementType } from '@prisma/client';
 import { IsEnum, IsOptional, IsUUID, Matches } from 'class-validator';
-import { IsCalendarDay } from '../../common/is-calendar-day';
+import {
+  IsCalendarDay,
+  PLAUSIBLE_YEAR,
+  YEAR_MESSAGE,
+} from '../../common/is-calendar-day';
 import { PageQueryDto } from '../../common/page-query';
-
-/** The day after 9999-12-31 is not one the database driver takes. */
-const PLAUSIBLE_YEAR = /^[12]\d{3}-/;
-const YEAR_MESSAGE = { message: '$property must be between 1000 and 2999' };
 
 /** The filters of RAYEN's movement search that this simulation has data for. */
 export class ListMovementsQueryDto extends PageQueryDto {
