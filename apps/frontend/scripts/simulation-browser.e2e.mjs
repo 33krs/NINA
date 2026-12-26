@@ -1333,6 +1333,37 @@ try {
       (medication) => medication.code === 'E2E-PARACETAMOL',
     )?.id;
     if (!medicationId) throw new Error('The catalog has no medication');
+    // "Receta externa" is bought outside: it holds none of the stock the next
+    // one still finds, and has no periodic delivery, label nor dispatch. It is
+    // written first, so the cancellation further down is of pharmacy's own.
+    const external = "document.querySelector('[name=external]')";
+    if (await evalInPage(`${external}.checked`))
+      throw new Error('"Receta externa" should start off');
+    await evalInPage(`${external}.click()`);
+    await fill('prescription-type', 'CHRONIC');
+    await fill('medication-0', medicationId);
+    await fill('dose-0', '1');
+    await fill('every-0', '24');
+    await fill('duration-0', '40');
+    await seen('the total of an external one', 'Total recetado: 40');
+    if (await text('Se entregan'))
+      throw new Error('An external prescription has no periodic delivery');
+    await click('Guardar receta');
+    await seen(
+      'the external prescription listed',
+      'Receta guardada.',
+      'Externa',
+      'Receta externa: el paciente la compra fuera.',
+      'Paracetamol 500 mg (práctica): 40 unidades',
+    );
+    if (await evalInPage(`${external}.checked`))
+      throw new Error('"Receta externa" should be off again after saving');
+    const externalActions = await evalInPage(
+      `[...[...document.querySelectorAll('li')].find((x) => x.innerText.includes('Receta externa:')).querySelectorAll('a, button')].map((x) => x.textContent.trim()).join()`,
+    );
+    if (externalActions !== 'Anular receta,Imprimir voucher')
+      throw new Error(`An external prescription offers: ${externalActions}`);
+    await printed('Imprimir voucher', 'Receta externa N.º', 'Externa');
     await fill('medication-0', medicationId);
     await fill('dose-0', '0');
     await click('Guardar receta');
@@ -1807,6 +1838,17 @@ try {
     await click('Imprimir etiqueta');
     await printed('Imprimir etiquetas', 'Paciente', 'Indicación');
     await click('Cerrar etiquetas');
+    // The external one is ended the same way, the encounter completed.
+    await click('Anular receta');
+    await seen(
+      'the warning of an external one',
+      'Se anulará la receta. No se puede deshacer.',
+    );
+    await click('Confirmar anulación');
+    await until(
+      settled(async () => !(await text('Anular receta'))),
+      'the external prescription cancelled',
+    );
 
     // Pharmacy registers a prescription written on paper, with a text for
     // where it comes from, and copies it into one of an encounter.

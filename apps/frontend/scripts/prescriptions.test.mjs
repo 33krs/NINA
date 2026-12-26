@@ -506,3 +506,16 @@ test('a split prescription says what each delivery takes, as the API does', () =
   );
   assert.equal(nextDispatchLine({ nextDispatchDate: null }), null);
 });
+
+test('an external prescription is told apart and can only be cancelled', () => {
+  const inForce = { status: 'ISSUED', state: 'EXTERNAL' };
+  assert.equal(prescriptionStatusLabel(inForce), 'Externa');
+  assert.equal(
+    prescriptionStatusLabel({ status: 'CANCELLED', state: 'CANCELLED' }),
+    'Anulada',
+  );
+  assert.equal(canCancelPrescription(inForce, false), true);
+  assert.equal(canCancelPrescription(inForce, true), false);
+  const items = [{ quantity: 5, deliveredQuantity: 0 }];
+  assert.equal(hasPendingDelivery({ ...inForce, items }, false), false);
+});

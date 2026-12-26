@@ -32,7 +32,8 @@ export function PrescriptionPrint({
           name={`Imprimir voucher de ${of}`}
           documents={() => [voucherDocument(prescription, patient)]}
         />
-        {!chosen && (
+        {/* A label goes on what is handed over, and nothing is. */}
+        {!chosen && !prescription.external && (
           <button
             type="button"
             aria-label={`Imprimir etiqueta de ${of}`}

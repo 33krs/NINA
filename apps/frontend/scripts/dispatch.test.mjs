@@ -93,6 +93,9 @@ test('the states and shortage reasons are named as in RAYEN', () => {
   ]);
   assert.equal(prescriptionStateLabel('PARTIAL'), 'Pendiente');
   assert.equal(prescriptionStateLabel('OTHER'), 'OTHER');
+  // Named where one is opened, and never offered as a filter of the queue.
+  assert.equal(prescriptionStateLabel('EXTERNAL'), 'Externa');
+  assert.ok(!PRESCRIPTION_STATES.some(([state]) => state === 'EXTERNAL'));
   assert.deepEqual(SHORTAGE_REASONS, [
     ['OUT_OF_STOCK', 'Sin Stock'],
     ['PATIENT_REFUSES', 'Paciente rechaza fármacos'],

@@ -181,13 +181,17 @@ export type PrescriptionState =
   | 'CANCELLED'
   | 'REJECTED'
   | 'CLOSED'
-  | 'EXPIRED';
+  | 'EXPIRED'
+  /** An external one still in force; pharmacy never lists it. */
+  | 'EXTERNAL';
 
 export interface Prescription {
   id: string;
   /** Correlative, given when it was written. */
   number: number;
   state: PrescriptionState;
+  /** "Receta externa": the patient buys it outside. */
+  external: boolean;
   /** Both null on a prescription written before types. */
   type: PrescriptionType | null;
   /** The last day, YYYY-MM-DD, it can be dispensed. */
@@ -262,6 +266,8 @@ export const newPrescriptionValidity = (
 
 export interface PrescriptionInput {
   encounterId: string;
+  /** Sent only when on. */
+  external?: boolean;
   type: PrescriptionType;
   validUntil: string;
   items: {
@@ -317,7 +323,9 @@ export const hasPendingDelivery = (
 export const canCancelPrescription = (
   prescription: Pick<Prescription, 'state'>,
   passive: boolean,
-) => isOpenPrescription(prescription) && !passive;
+) =>
+  (isOpenPrescription(prescription) || prescription.state === 'EXTERNAL') &&
+  !passive;
 
 /** What to tell the user when cancelling fails. */
 export function cancelPrescriptionFailureMessage(error: unknown): string {
@@ -408,8 +416,11 @@ const STATUS_LABELS: Record<PrescriptionStatus, string> = {
 export const prescriptionStatusLabel = ({
   status,
   state,
-}: Pick<Prescription, 'status' | 'state'>) =>
-  state === 'EXPIRED' ? 'Caducada' : (STATUS_LABELS[status] ?? status);
+}: Pick<Prescription, 'status' | 'state'>) => {
+  if (state === 'EXPIRED') return 'Caducada';
+  if (state === 'EXTERNAL') return 'Externa';
+  return STATUS_LABELS[status] ?? status;
+};
 
 /** Its type and last day; null for one written before types. */
 export function prescriptionTypeLine({

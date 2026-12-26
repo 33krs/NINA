@@ -261,7 +261,7 @@ export function voucherDocument(
   if (prescription.closureReason)
     fields.push(['Motivo', prescription.closureReason]);
   return {
-    title: `Receta N.º ${prescription.number}`,
+    title: `${prescription.external ? 'Receta externa' : 'Receta'} N.º ${prescription.number}`,
     ...voided(prescription),
     fields,
     columns: ['Artículo', 'Cantidad', 'Indicación'],

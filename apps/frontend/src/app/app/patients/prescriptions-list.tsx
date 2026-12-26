@@ -105,6 +105,9 @@ function PrescriptionEntry({
           </button>
         )}
       </p>
+      {prescription.external && (
+        <p>Receta externa: el paciente la compra fuera.</p>
+      )}
       {typeLine && <p>{typeLine}</p>}
       {paperLines(prescription).map((line) => (
         <p key={line} className="[overflow-wrap:anywhere]">
@@ -143,8 +146,9 @@ function PrescriptionEntry({
       {cancellable && confirming && (
         <div className="flex flex-col gap-2 rounded border p-3">
           <p>
-            Se anulará la receta y se liberará su stock reservado. No se puede
-            deshacer.
+            {prescription.external
+              ? 'Se anulará la receta. No se puede deshacer.'
+              : 'Se anulará la receta y se liberará su stock reservado. No se puede deshacer.'}
           </p>
           <div className="flex gap-2">
             <button
