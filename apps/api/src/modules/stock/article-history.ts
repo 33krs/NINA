@@ -26,6 +26,8 @@ export interface StockChange {
   readonly movementType: StockMovementType | null;
   readonly batchId: string;
   readonly quantity: number;
+  /** One side of a transfer, which leaves the article with the same units. */
+  readonly betweenLots?: boolean;
 }
 
 export interface HistoryFilter {

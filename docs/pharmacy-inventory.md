@@ -243,14 +243,19 @@ The screen proposes lines like RAYEN's "Obtener pedido": the active articles of 
 
 ## Reports
 
-| Report                           | Says                                                                                        | Filters      |
-| -------------------------------- | ------------------------------------------------------------------------------------------- | ------------ |
-| Artículos bajo stock crítico     | Active articles with no more units available than their critical stock                      |              |
-| Artículos bajo stock mínimo      | Active articles with fewer units available than their minimum, the critical ones included   |              |
-| Artículos despachados de recetas | Units delivered from prescriptions of each article, and on how many prescriptions           | period       |
-| Informe por tipos de movimiento  | Every line of the movements, by type, annulled ones marked                                  | period, type |
-| Informe de recetas pendientes    | Each article still to deliver of the partly dispatched prescriptions, oldest first          |              |
-| Consumo v/s stock actual         | Units delivered on prescriptions plus units sent to internal units, against available stock | period       |
+| Report                                            | Says                                                                                        | Filters           |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------- |
+| Artículos bajo stock crítico                      | Active articles with no more units available than their critical stock                      | warehouse         |
+| Artículos bajo stock mínimo                       | Active articles with fewer units available than their minimum, the critical ones included   | warehouse         |
+| Artículos despachados de recetas                  | Units delivered from prescriptions of each article, and on how many prescriptions           | period            |
+| Informe por tipos de movimiento                   | Every line of the movements, by type, annulled ones marked                                  | period, type      |
+| Informe de recetas pendientes                     | Each article still to deliver of the partly dispatched prescriptions, oldest first          |                   |
+| Consumo v/s stock actual                          | Units delivered on prescriptions plus units sent to internal units, against available stock | period            |
+| Movimiento y saldo de artículos                   | Units held before the period, what entered and left, and units held after it                | period, warehouse |
+| Stock a final de mes                              | Units held of each article at the end of the month; today's while it lasts                  | month, warehouse  |
+| Consolidado de recetas valorizadas                | What was delivered on each prescription and what it is worth, with a total                  | period            |
+| Recetas despachadas por horario                   | Dispatches, prescriptions and units of each hour of the day                                 | period            |
+| Informe de recetas ingresadas administrativamente | Prescriptions typed from paper, with who typed each one                                     | period            |
 
 The two stock reports can be of one warehouse. They then judge the units it
 holds that have not expired, whatever its kind: reservations are of an article,
@@ -261,13 +266,39 @@ days; it starts as the month so far. An annulled movement consumed nothing.
 Every active article is listed in the consumption report, and an inactive one
 only if it was consumed.
 
-Two reports are answered by the API, to every clinical role, because no list
-gives them whole:
+### Balances
 
-| Route                     | Takes                 | Answers                                                           |
-| ------------------------- | --------------------- | ----------------------------------------------------------------- |
-| `GET /reports/dispatched` | `from`, `to`          | For each article: `medication`, `quantity` and `prescriptions`    |
-| `GET /reports/movements`  | `from`, `to`, `type?` | For each movement line: its movement, article, lot and `quantity` |
+The balance and month-end reports count the units physically held, expired ones
+included, and work them out back from the stock of today, as the
+[Bincard](#article-history) does, so a period up to today closes with the current
+stock. A transfer between warehouses is neither an entry nor an exit unless one
+warehouse is chosen. An annulment counts when it was made. Every active article
+is listed, and an inactive one while it had units or changes.
+
+### Values and dates
+
+A lot (article, lot number and expiry, in any warehouse) costs the weighted
+average price of all its receptions, so a later reception changes what an earlier
+delivery of it is worth. Units of a lot with no reception are listed as "Unidades
+sin precio" and are never valued at $0; the demonstration data has no
+receptions.
+
+The valued and hourly reports go by the day of the dispatch; the paper report by
+the day the prescription was typed in, not the date written on it.
+
+### Routes
+
+The API answers these to every clinical role, because no list gives them whole.
+The month-end report is the balance of the month asked.
+
+| Route                     | Takes                        | Answers                                                                       |
+| ------------------------- | ---------------------------- | ----------------------------------------------------------------------------- |
+| `GET /reports/dispatched` | `from`, `to`                 | For each article: `medication`, `quantity` and `prescriptions`                |
+| `GET /reports/movements`  | `from`, `to`, `type?`        | For each movement line: its movement, article, lot and `quantity`             |
+| `GET /reports/balance`    | `from`, `to`, `warehouseId?` | For each article: `medication`, `opening`, `entries`, `exits` and `closing`   |
+| `GET /reports/valued`     | `from`, `to`                 | For each prescription: `number`, `patient`, `units`, `value`, `unpricedUnits` |
+| `GET /reports/hourly`     | `from`, `to`                 | For each `hour` (0 to 23): `dispensings`, `prescriptions` and `units`         |
+| `GET /reports/paper`      | `from`, `to`                 | Each prescription typed from paper: patient, type, origin, diagnosis, state   |
 
 ## Printing
 

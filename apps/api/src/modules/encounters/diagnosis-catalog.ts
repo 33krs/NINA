@@ -91,6 +91,10 @@ export function diagnosisByCode(code: string): Diagnosis | undefined {
   return BY_CODE.get(code);
 }
 
+/** A stored code as it is answered, with its name of the catalog. */
+export const namedDiagnosis = (code: string | null | undefined) =>
+  code ? { code, name: diagnosisByCode(code)?.name ?? '' } : null;
+
 /** Lowercase and without accents, so "HIPERTENSIÓN" finds "Hipertensión". */
 const plain = (text: string) =>
   text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();

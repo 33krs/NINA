@@ -20,6 +20,18 @@ export function chileDay(instant: Date): string {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
+const chileHourFormat = new Intl.DateTimeFormat('en-GB', {
+  timeZone: CHILE_TIME_ZONE,
+  numberingSystem: 'latn',
+  hour: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** The hour (0 to 23) that a Chile clock shows at an instant. */
+export function chileHour(instant: Date): number {
+  return Number(chileHourFormat.format(instant));
+}
+
 /**
  * The first instant of a day (YYYY-MM-DD) on a Chile clock, or of the day that
  * is `plusDays` after it. Chile moves its clocks at midnight, so a day may start
