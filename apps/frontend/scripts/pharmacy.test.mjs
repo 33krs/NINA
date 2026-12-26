@@ -24,6 +24,7 @@ import {
   receptionsPath,
   articleChanges,
   articleInput,
+  articleMarks,
   articlePath,
   canManageCatalog,
   catalogFailureMessage,
@@ -616,4 +617,35 @@ test('a confirmed reception forgets only its own event', () => {
   assert.equal(submissionEventId(sent, unconfirmed, create), 'event-1');
   // The same data after a confirmation is another delivery.
   assert.equal(submissionEventId(sent, confirmed, create), 'event-3');
+});
+
+const UNMARKED = {
+  renalPrecaution: false,
+  sentinel: false,
+  controlled: false,
+};
+
+test('a new article sends the marks that are checked', () => {
+  const { input } = articleInput(
+    newArticle({ ...UNMARKED, renalPrecaution: true, controlled: true }),
+  );
+  assert.equal(input.renalPrecaution, true);
+  assert.equal(input.controlled, true);
+  assert.equal('sentinel' in input, false);
+});
+
+test('editing the marks sends the ones that changed', () => {
+  const current = { ...stored, ...UNMARKED, sentinel: true };
+  assert.deepEqual(
+    articleChanges(current, edited({ ...UNMARKED, renalPrecaution: true })),
+    { ok: true, input: { renalPrecaution: true, sentinel: false } },
+  );
+});
+
+test('the marks of an article are said in words', () => {
+  assert.equal(
+    articleMarks({ ...UNMARKED, renalPrecaution: true, controlled: true }),
+    'Precaución renal, Controlado',
+  );
+  assert.equal(articleMarks(UNMARKED), '');
 });

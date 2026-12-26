@@ -1429,6 +1429,12 @@ try {
       'Total recetado: 60',
       'Se entregan 30 unidades cada 30 días',
     );
+    // "Con problemas renales", of an article without the mark: nothing to warn.
+    await evalInPage(
+      "document.querySelector('[name=renal-impairment]').click()",
+    );
+    if (await text('Precaución renal'))
+      throw new Error('An unmarked medication was warned of');
     await click('Guardar receta');
     await seen(
       'the prescription saved and listed',
@@ -3618,10 +3624,41 @@ try {
       settled(() => fill('minimumStock', '100000')),
       'the article form with its levels',
     );
+    await toggle('renalPrecaution');
     await click('Guardar');
     await until(
       settled(async () => !(await hasSelector('[name=minimumStock]'))),
       'the saved stock level',
+    );
+    await until(
+      settled(async () =>
+        (await rowOf('E2E-PARACETAMOL')).includes('Precaución renal'),
+      ),
+      'the marked article in the catalog',
+    );
+    // The mark is read as it is now, so what a student wrote before it is warned
+    // of, where it is dispatched and in the form that copies it.
+    await dev.call(
+      'Page.navigate',
+      {
+        url: `${origin}/app/pharmacy?view=dispatch&prescription=${toDispatch.id}`,
+      },
+      id,
+    );
+    await seen(
+      'the renal warning where it is dispatched',
+      'Con problemas renales',
+      `Precaución renal: ${levelled}.`,
+    );
+    await click('Copiar receta');
+    await until(
+      settled(
+        async () =>
+          (await evalInPage(
+            `(() => { const form = document.querySelector('form[aria-label="Receta en papel"]'); return form ? [form.querySelector('[name=renal-impairment]').checked, form.querySelector('[role=status]')?.textContent].join() : ''; })()`,
+          )) === `true,Precaución renal: ${levelled}.`,
+      ),
+      'the warning while it is written again',
     );
     await clickLink('Stock');
     await until(

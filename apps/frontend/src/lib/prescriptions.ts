@@ -168,6 +168,8 @@ export interface Medication {
   code: string;
   name: string;
   activePrinciple: string;
+  /** Said by the prescribing catalog, not by the depleted list. */
+  renalPrecaution?: boolean;
 }
 
 export type PrescriptionStatus =
@@ -192,6 +194,8 @@ export interface Prescription {
   state: PrescriptionState;
   /** "Receta externa": the patient buys it outside. */
   external: boolean;
+  /** "Con problemas renales": the patient, when it was written. */
+  renalImpairment: boolean;
   /** Both null on a prescription written before types. */
   type: PrescriptionType | null;
   /** The last day, YYYY-MM-DD, it can be dispensed. */
@@ -225,7 +229,7 @@ export interface Prescription {
     deliveryQuantity: number | null;
     /** What can be delivered today. */
     dueQuantity: number;
-    medication: { code: string; name: string };
+    medication: { code: string; name: string; renalPrecaution: boolean };
   }[];
 }
 
@@ -266,8 +270,9 @@ export const newPrescriptionValidity = (
 
 export interface PrescriptionInput {
   encounterId: string;
-  /** Sent only when on. */
+  /** Both sent only when on. */
   external?: boolean;
+  renalImpairment?: boolean;
   type: PrescriptionType;
   validUntil: string;
   items: {
@@ -318,6 +323,22 @@ export const hasPendingDelivery = (
   prescription.items.some(
     (item) => pendingQuantity(prescription, item, passive) > 0,
   );
+
+/**
+ * The medications to take care with in a patient with renal problems, as a
+ * sentence; null when there is nothing to warn of. It never stops anything.
+ */
+export function renalWarning(
+  renalImpairment: boolean,
+  medications: readonly Pick<Medication, 'name' | 'renalPrecaution'>[],
+): string | null {
+  const names = medications
+    .filter(({ renalPrecaution }) => renalPrecaution)
+    .map(({ name }) => name);
+  return renalImpairment && names.length
+    ? `Precaución renal: ${names.join(', ')}.`
+    : null;
+}
 
 /** A passive patient's record is frozen. */
 export const canCancelPrescription = (

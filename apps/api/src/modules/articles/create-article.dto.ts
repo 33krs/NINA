@@ -1,6 +1,7 @@
 import { MedicationKind } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsEnum,
   IsInt,
   IsString,
@@ -62,4 +63,17 @@ export class CreateArticleDto {
   @Min(0)
   @Max(MAX_STOCK_LEVEL)
   criticalStock?: number;
+
+  /** "Precaución renal": off when left out, like the two below. */
+  @ValidateIf((body: CreateArticleDto) => body.renalPrecaution !== undefined)
+  @IsBoolean()
+  renalPrecaution?: boolean;
+
+  @ValidateIf((body: CreateArticleDto) => body.sentinel !== undefined)
+  @IsBoolean()
+  sentinel?: boolean;
+
+  @ValidateIf((body: CreateArticleDto) => body.controlled !== undefined)
+  @IsBoolean()
+  controlled?: boolean;
 }

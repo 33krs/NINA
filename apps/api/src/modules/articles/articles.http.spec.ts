@@ -178,6 +178,9 @@ describe('articles over HTTP (dependency doubles)', () => {
       { ...VALID, activePrinciple: 'x'.repeat(121) },
     ],
     ['an extra field', { ...VALID, isActive: false }],
+    ['a mark as text', { ...VALID, renalPrecaution: 'true' }],
+    ['a mark as null', { ...VALID, sentinel: null }],
+    ['a mark as a number', { ...VALID, controlled: 1 }],
     ['a negative minimum stock', { ...VALID, minimumStock: -1 }],
     ['a minimum stock with decimals', { ...VALID, minimumStock: 1.5 }],
     ['a minimum stock as text', { ...VALID, minimumStock: '5' }],
@@ -212,6 +215,31 @@ describe('articles over HTTP (dependency doubles)', () => {
         )
       )[0],
     ).toBe(201);
+  });
+
+  it('takes the three marks, on a new article and on a change', async () => {
+    const marks = {
+      renalPrecaution: true,
+      sentinel: true,
+      controlled: true,
+    };
+    prisma.medication.create.mockClear();
+
+    expect(
+      (await call('POST', '/articles', { ...VALID, ...marks }, 'ADMIN'))[0],
+    ).toBe(201);
+    expect(prisma.medication.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining(marks) }),
+    );
+    for (const mark of Object.keys(marks)) {
+      // A mark alone says something; no article is stored here to change.
+      expect(
+        await call('PATCH', `/articles/${ID}`, { [mark]: true }, 'ADMIN'),
+      ).toEqual([404, 'ARTICLE_NOT_FOUND']);
+      expect(
+        await call('PATCH', `/articles/${ID}`, { [mark]: null }, 'ADMIN'),
+      ).toEqual([400, 'VALIDATION_FAILED']);
+    }
   });
 
   it('answers 409 when the code is taken', async () => {

@@ -126,6 +126,12 @@ The manual gives no rules for early or missed deliveries: these are assumptions.
 
 Prescriptions are served with `nextDispatchDate` while a delivery is still to come (else `null`), and each item with `deliveryQuantity` (units a delivery takes; `null` when delivered whole) and `dueQuantity` (what can be delivered today).
 
+## Renal problems
+
+"Con problemas renales" (RAYEN's Box manual, page 73) is stored on the prescription: `renalImpairment: true`, off when left out, also on a paper one. It is served with `renalImpairment`, and each item's `medication` with `renalPrecaution`, the mark the article has now (`docs/pharmacy-inventory.md`); `GET /medications` answers it too.
+
+When the patient has renal problems, the screens warn of the marked medications while prescribing, on the sheet and where pharmacy dispatches. The warning never blocks. The manual lists no medications, so none starts marked.
+
 ## External prescriptions
 
 "Receta externa" (RAYEN's Box manual, page 73) is one the patient buys outside. `POST /patients/:patientId/prescriptions` takes `external: true`, off when left out; a paper prescription cannot be external.
@@ -224,7 +230,7 @@ The other refusals are those of cancelling.
 
 ## In the app
 
-The sheet lists the prescriptions ("Recetas"), newest first, each with its type and last day ("Crónico · vigente hasta 31-03-2027"); an expired one reads "Caducada" and offers nothing. One typed from paper shows the day on the paper, "Receta en papel, registrada el …", its "Diagnóstico" and, without an encounter, its "Origen". Editing an open encounter of a patient who is not passive shows the "Receta" form: "Receta externa" (off), "Tipo de receta", "Vigente hasta" (filled with what the type gives), a medication and a quantity per line, "Agregar medicamento", "Quitar" and "Guardar receta". An item with a shortage reads "(sin stock reservado: 10)" and a line with deliveries "(entregadas: 5)". For a split type the form says under each line what a delivery takes ("Se entregan 60 unidades cada 30 días"); the sheet repeats it and shows "Próximo despacho". An issued prescription of a patient who is not passive has "Anular receta", which asks to confirm ("Confirmar anulación"), and, while units are pending, "Entregar": a link to its dispatch screen, the one place to deliver. A rejected or closed prescription shows its "Motivo". An external one reads "Externa" (or "Anulada", "Caducada") and "Receta externa": it has "Anular receta" and its voucher, and offers no delivery and no labels.
+The sheet lists the prescriptions ("Recetas"), newest first, each with its type and last day ("Crónico · vigente hasta 31-03-2027"); an expired one reads "Caducada" and offers nothing. One typed from paper shows the day on the paper, "Receta en papel, registrada el …", its "Diagnóstico" and, without an encounter, its "Origen". Editing an open encounter of a patient who is not passive shows the "Receta" form: "Receta externa" (off), "Con problemas renales" (off, with the warning under it), "Tipo de receta", "Vigente hasta" (filled with what the type gives), a medication and a quantity per line, "Agregar medicamento", "Quitar" and "Guardar receta". An item with a shortage reads "(sin stock reservado: 10)" and a line with deliveries "(entregadas: 5)". For a split type the form says under each line what a delivery takes ("Se entregan 60 unidades cada 30 días"); the sheet repeats it and shows "Próximo despacho". An issued prescription of a patient who is not passive has "Anular receta", which asks to confirm ("Confirmar anulación"), and, while units are pending, "Entregar": a link to its dispatch screen, the one place to deliver. A rejected or closed prescription shows its "Motivo". One of a patient with renal problems reads "Con problemas renales" and, with a marked medication, "Precaución renal: …", here and on its dispatch screen; the paper registration has the same checkbox, and a copy keeps it. An external one reads "Externa" (or "Anulada", "Caducada") and "Receta externa": it has "Anular receta" and its voucher, and offers no delivery and no labels.
 
 "Farmacia" has the "Despacho" view (`/app/pharmacy?view=dispatch`, and `&prescription=<id>` to open one):
 

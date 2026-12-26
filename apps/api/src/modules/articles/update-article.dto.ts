@@ -51,4 +51,16 @@ export class UpdateArticleDto {
   @Min(0)
   @Max(MAX_STOCK_LEVEL)
   criticalStock?: number | null;
+
+  @ValidateIf((body: UpdateArticleDto) => body.renalPrecaution !== undefined)
+  @IsBoolean()
+  renalPrecaution?: boolean;
+
+  @ValidateIf((body: UpdateArticleDto) => body.sentinel !== undefined)
+  @IsBoolean()
+  sentinel?: boolean;
+
+  @ValidateIf((body: UpdateArticleDto) => body.controlled !== undefined)
+  @IsBoolean()
+  controlled?: boolean;
 }

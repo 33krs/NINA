@@ -172,7 +172,25 @@ export interface Article {
   isActive: boolean;
   minimumStock: number | null;
   criticalStock: number | null;
+  renalPrecaution: boolean;
+  sentinel: boolean;
+  controlled: boolean;
 }
+
+/** The marks an article can carry, and what each is called. */
+export const ARTICLE_MARKS = [
+  ['renalPrecaution', 'Precaución renal'],
+  ['sentinel', 'Centinela'],
+  ['controlled', 'Controlado'],
+] as const;
+
+export type ArticleMarks = Record<(typeof ARTICLE_MARKS)[number][0], boolean>;
+
+/** The ones it carries, as a list in words; empty with none. */
+export const articleMarks = (article: ArticleMarks) =>
+  ARTICLE_MARKS.filter(([mark]) => article[mark])
+    .map(([, label]) => label)
+    .join(', ');
 
 /** The limits of the API (docs/pharmacy-inventory.md). */
 export const MAX_RECEPTION_LINES = 50;
@@ -472,7 +490,7 @@ export const canManageCatalog = (role: string | null | undefined) =>
   role === 'ADMIN' || role === 'INSTRUCTOR';
 
 /** What an article is edited as; the code never changes. */
-export interface ArticleDraft {
+export interface ArticleDraft extends ArticleMarks {
   name: string;
   kind: ArticleKind;
   activePrinciple: string;
@@ -531,21 +549,25 @@ function stockLevels(draft: {
 const NEEDS_PRINCIPLE = 'Un medicamento necesita un principio activo.';
 const LONG_PRINCIPLE = 'El principio activo admite hasta 120 caracteres.';
 
-export function articleInput(draft: {
-  code: string;
-  name: string;
-  kind: ArticleKind;
-  activePrinciple: string;
-  minimumStock: string;
-  criticalStock: string;
-}): FormResult<{
-  code: string;
-  name: string;
-  kind: ArticleKind;
-  activePrinciple?: string;
-  minimumStock?: number;
-  criticalStock?: number;
-}> {
+export function articleInput(
+  draft: ArticleMarks & {
+    code: string;
+    name: string;
+    kind: ArticleKind;
+    activePrinciple: string;
+    minimumStock: string;
+    criticalStock: string;
+  },
+): FormResult<
+  Partial<ArticleMarks> & {
+    code: string;
+    name: string;
+    kind: ArticleKind;
+    activePrinciple?: string;
+    minimumStock?: number;
+    criticalStock?: number;
+  }
+> {
   const code = draft.code.trim().toUpperCase();
   const name = draft.name.trim();
   const activePrinciple = draft.activePrinciple.trim();
@@ -566,19 +588,34 @@ export function articleInput(draft: {
       ...(activePrinciple ? { activePrinciple } : {}),
       ...(minimumStock !== null ? { minimumStock } : {}),
       ...(criticalStock !== null ? { criticalStock } : {}),
+      // One left out is off.
+      ...marksWhere(draft, (mark) => draft[mark]),
     },
   };
 }
 
+/** The marks of the draft that pass `sent`. */
+const marksWhere = (
+  draft: ArticleMarks,
+  sent: (mark: keyof ArticleMarks) => boolean,
+): Partial<ArticleMarks> =>
+  Object.fromEntries(
+    ARTICLE_MARKS.filter(([mark]) => sent(mark)).map(([mark]) => [
+      mark,
+      draft[mark],
+    ]),
+  );
+
 const NO_CHANGES = 'No hay cambios para guardar.';
 
 type ArticleChanges = Partial<
-  Pick<Article, 'name' | 'kind' | 'isActive'> & {
-    activePrinciple: string;
-    /** null removes the level. */
-    minimumStock: number | null;
-    criticalStock: number | null;
-  }
+  Pick<Article, 'name' | 'kind' | 'isActive'> &
+    ArticleMarks & {
+      activePrinciple: string;
+      /** null removes the level. */
+      minimumStock: number | null;
+      criticalStock: number | null;
+    }
 >;
 
 /** The body of the PATCH: only what differs from the stored article. */
@@ -614,6 +651,7 @@ export function articleChanges(
       : {}),
     ...(minimumStock !== current.minimumStock ? { minimumStock } : {}),
     ...(criticalStock !== current.criticalStock ? { criticalStock } : {}),
+    ...marksWhere(draft, (mark) => draft[mark] !== current[mark]),
   };
   return Object.keys(input).length ? { ok: true, input } : refuse(NO_CHANGES);
 }

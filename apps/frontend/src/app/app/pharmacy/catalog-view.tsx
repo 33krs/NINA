@@ -7,6 +7,7 @@ import {
   ARTICLES_PATH,
   WAREHOUSES_PATH,
   articleKindLabel,
+  articleMarks,
   canManageCatalog,
   type Article,
   type Warehouse,
@@ -79,6 +80,7 @@ function Articles({ canManage }: Readonly<{ canManage: boolean }>) {
                 <th scope="col">Nombre</th>
                 <th scope="col">Tipo</th>
                 <th scope="col">Principio activo</th>
+                <th scope="col">Marcas</th>
                 <th scope="col">Estado</th>
                 {canManage && (
                   <th scope="col">
@@ -94,6 +96,7 @@ function Articles({ canManage }: Readonly<{ canManage: boolean }>) {
                   <td>{article.name}</td>
                   <td>{articleKindLabel(article.kind)}</td>
                   <td>{article.activePrinciple}</td>
+                  <td>{articleMarks(article)}</td>
                   <td>{article.isActive ? 'Activo' : 'Inactivo'}</td>
                   {canManage && (
                     <td>

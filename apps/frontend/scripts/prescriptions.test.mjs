@@ -11,6 +11,7 @@ import {
   prescriptionInput,
   prescriptionItemLine,
   prescriptionStatusLabel,
+  renalWarning,
   savePrescriptionFailureMessage,
   hasPendingDelivery,
   pendingQuantity,
@@ -518,4 +519,15 @@ test('an external prescription is told apart and can only be cancelled', () => {
   assert.equal(canCancelPrescription(inForce, true), false);
   const items = [{ quantity: 5, deliveredQuantity: 0 }];
   assert.equal(hasPendingDelivery({ ...inForce, items }, false), false);
+});
+
+test('a renal precaution is said only of a patient with renal problems', () => {
+  const marked = { name: 'Metformina', renalPrecaution: true };
+  const plain = { name: 'Paracetamol', renalPrecaution: false };
+  assert.equal(
+    renalWarning(true, [plain, marked, { ...marked, name: 'Ketoprofeno' }]),
+    'Precaución renal: Metformina, Ketoprofeno.',
+  );
+  assert.equal(renalWarning(true, [plain]), null);
+  assert.equal(renalWarning(false, [marked]), null);
 });

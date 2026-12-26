@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import {
+  ARTICLE_MARKS,
   ARTICLES_PATH,
   articleChanges,
   articleInput,
@@ -30,6 +31,9 @@ export function ArticleForm({
     isActive: article?.isActive ?? true,
     minimumStock: article?.minimumStock?.toString() ?? '',
     criticalStock: article?.criticalStock?.toString() ?? '',
+    renalPrecaution: article?.renalPrecaution ?? false,
+    sentinel: article?.sentinel ?? false,
+    controlled: article?.controlled ?? false,
   });
   const [invalid, setInvalid] = useState('');
   const save = useCatalogChange(queryKeys.pharmacy.articles(), onClose);
@@ -125,6 +129,20 @@ export function ArticleForm({
           className={field}
         />
       </label>
+      <fieldset className="flex flex-col items-start gap-1">
+        <legend>Marcas</legend>
+        {ARTICLE_MARKS.map(([mark, label]) => (
+          <label key={mark} className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              name={mark}
+              checked={draft[mark]}
+              onChange={(event) => change({ [mark]: event.target.checked })}
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
       {article && (
         <label className="flex items-center gap-2">
           <input

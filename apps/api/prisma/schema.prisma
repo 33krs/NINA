@@ -398,6 +398,10 @@ model Medication {
   /// is negative and that the critical one is not above the minimum.
   minimumStock       Int?
   criticalStock      Int?
+  /// Warns when prescribed to, or dispensed for, a patient with renal problems.
+  renalPrecaution    Boolean                  @default(false)
+  sentinel           Boolean                  @default(false)
+  controlled         Boolean                  @default(false)
   batches            Batch[]
   prescriptions      PrescriptionItem[]
   orderLines         StockOrderLine[]
@@ -454,6 +458,8 @@ model Prescription {
   /// Bought outside: written in an encounter, it holds no stock and is never
   /// dispatched (database CHECK).
   isExternal   Boolean                  @default(false)
+  /// "Con problemas renales": it warns of the marked medications, no more.
+  renalImpairment Boolean                  @default(false)
   /// Null, with validUntil, for one written before types: it never expires (database CHECK).
   type         PrescriptionType?
   /// The last day, on the Chile clock, it can be dispensed.

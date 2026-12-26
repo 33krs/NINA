@@ -21,6 +21,7 @@ import { queryKeys } from '@/lib/query-keys';
 import {
   AddLineButton,
   PrescriptionLines,
+  RenalCheck,
   ValidityFields,
   useSaveFailure,
 } from './prescription-lines';
@@ -43,6 +44,7 @@ export function PrescriptionForm({
   );
   // Off for each new prescription: an external one is the exception.
   const [external, setExternal] = useState(false);
+  const [renalImpairment, setRenalImpairment] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const medications = useQuery({
@@ -63,6 +65,7 @@ export function PrescriptionForm({
       setLines([emptyPrescriptionLine()]);
       setValidity(newPrescriptionValidity(chileDay(new Date())));
       setExternal(false);
+      setRenalImpairment(false);
       setSaved(true);
     },
   });
@@ -114,7 +117,11 @@ export function PrescriptionForm({
         const result = prescriptionInput(encounterId, lines, validity);
         setError(result.ok ? null : result.error);
         if (result.ok)
-          save.mutate(external ? { ...result.input, external } : result.input);
+          save.mutate({
+            ...result.input,
+            ...(external ? { external } : {}),
+            ...(renalImpairment ? { renalImpairment } : {}),
+          });
       }}
     >
       <h3 className="font-medium">Receta</h3>
@@ -155,6 +162,16 @@ export function PrescriptionForm({
         split={!external && isSplitType(validity.type)}
         disabled={save.isPending}
         onChange={change}
+      />
+      <RenalCheck
+        checked={renalImpairment}
+        medications={medications.data}
+        lines={lines}
+        disabled={save.isPending}
+        onChange={(checked) => {
+          edited();
+          setRenalImpairment(checked);
+        }}
       />
       {saved && <p role="status">Receta guardada.</p>}
       {(error || failure) && (

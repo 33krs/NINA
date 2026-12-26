@@ -14,6 +14,7 @@ import {
   emptyPrescriptionLine,
   lineDelivery,
   lineTotal,
+  renalWarning,
   savePrescriptionFailureMessage,
   type DurationUnit,
   type Medication,
@@ -96,6 +97,47 @@ export function ValidityFields({
           className="rounded border px-2 py-1"
         />
       </label>
+    </div>
+  );
+}
+
+/** "Con problemas renales", and what it warns of among the chosen ones. */
+export function RenalCheck({
+  checked,
+  medications,
+  lines,
+  disabled,
+  onChange,
+}: Readonly<{
+  checked: boolean;
+  medications: readonly Medication[];
+  lines: readonly PrescriptionLine[];
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}>) {
+  const warning = renalWarning(
+    checked,
+    medications.filter(({ id }) =>
+      lines.some((line) => line.medicationId === id),
+    ),
+  );
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          name="renal-impairment"
+          checked={checked}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+        Con problemas renales
+      </label>
+      {warning && (
+        <p role="status" className="font-medium text-amber-800">
+          {warning}
+        </p>
+      )}
     </div>
   );
 }
