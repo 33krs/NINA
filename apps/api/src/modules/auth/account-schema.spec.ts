@@ -34,7 +34,7 @@ describe('training account schema foundation', () => {
     // waitlist, apart from the professional of an appointment and an encounter;
     // the User model never holds a foreign key.
     expect(userModel).not.toMatch(
-      /@relation\((?!"(HealthProblem(Recorded|Resolved)By|PrescriptionCanceller|PrescriptionCloser|(Waitlist|Appointment|Encounter)Professional|WaitlistCreatedBy|PrescriptionDispenser)"\))/,
+      /@relation\((?!"(HealthProblem(Recorded|Resolved)By|PrescriptionCanceller|PrescriptionCloser|(Waitlist|Appointment|Encounter)Professional|WaitlistCreatedBy|PrescriptionDispenser|StockOrder(Creator|Sender|Annuller))"\))/,
     );
     // Exact fields prevent another implicit relation from bypassing this guard.
     expect(
@@ -63,6 +63,10 @@ describe('training account schema foundation', () => {
       'stockMovements',
       // Who annulled a movement (StockMovementAnnulment.annulledById, RESTRICT).
       'stockAnnulments',
+      // Who created, sent and annulled each order (StockOrder, RESTRICT).
+      'createdStockOrders',
+      'sentStockOrders',
+      'annulledStockOrders',
       'cancelledPrescriptions',
       // Who closed or rejected one (Prescription.closedById, RESTRICT).
       'closedPrescriptions',

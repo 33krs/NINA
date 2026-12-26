@@ -32,6 +32,9 @@ model User {
   stockReceptions        StockReception[]
   stockMovements         StockMovement[]
   stockAnnulments        StockMovementAnnulment[]
+  createdStockOrders     StockOrder[]             @relation("StockOrderCreator")
+  sentStockOrders        StockOrder[]             @relation("StockOrderSender")
+  annulledStockOrders    StockOrder[]             @relation("StockOrderAnnuller")
   cancelledPrescriptions Prescription[]           @relation("PrescriptionCanceller")
   closedPrescriptions    Prescription[]           @relation("PrescriptionCloser")
   dispensings            PrescriptionDispensing[] @relation("PrescriptionDispenser")
@@ -393,6 +396,7 @@ model Medication {
   criticalStock   Int?
   batches         Batch[]
   prescriptions   PrescriptionItem[]
+  orderLines      StockOrderLine[]
 }
 
 /// A place where stock is kept. Only an active warehouse that is not
@@ -409,6 +413,7 @@ model Warehouse {
   receptions   StockReception[]
   movementsOut StockMovement[]          @relation("MovementOrigin")
   movementsIn  StockMovement[]          @relation("MovementDestination")
+  orders       StockOrder[]
   dispatches   PrescriptionDispensing[]
 }
 
@@ -801,4 +806,79 @@ model StockMovementAnnulment {
   annulledById String        @db.Uuid
   annulledBy   User          @relation(fields: [annulledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   createdAt    DateTime      @default(now())
+}
+
+enum StockOrderStatus {
+  NEW
+  AWAITING_DISPATCH
+  ANNULLED
+}
+
+enum StockOrderReason {
+  MONTHLY
+  OVER_CONSUMPTION
+  OTHER
+}
+
+enum StockOrderPriority {
+  NORMAL
+  URGENT
+}
+
+enum StockOrderAnnulmentReason {
+  STAFF_DECISION
+  WITHDRAWN_BY_MINISTRY
+  ARTICLE_REPLACED
+  CONVERSION_FACTOR_CHANGED
+  TYPING_ERROR
+  ORDER_CLOSED
+  OTHER
+}
+
+/// Articles pharmacy asks of the central warehouse. Edited only while new.
+model StockOrder {
+  id              String                     @id @default(uuid())
+  /// Correlative: increasing, and an order that rolled back leaves a gap.
+  number          Int                        @unique @default(autoincrement())
+  /// Chosen by the client: sending it again never orders twice.
+  eventId         String                     @unique @db.Uuid
+  status          StockOrderStatus           @default(NEW)
+  /// Raised by every change; a change names the one it saw.
+  version         Int                        @default(1)
+  reason          StockOrderReason
+  /// Where the units are to be received.
+  warehouseId     String
+  warehouse       Warehouse                  @relation(fields: [warehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// Every line is an article of this kind.
+  articleKind     MedicationKind
+  priority        StockOrderPriority
+  note            String?
+  createdById     String                     @db.Uuid
+  createdBy       User                       @relation("StockOrderCreator", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt       DateTime                   @default(now())
+  /// Both set once it was sent (database CHECK).
+  sentById        String?                    @db.Uuid
+  sentBy          User?                      @relation("StockOrderSender", fields: [sentById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sentAt          DateTime?
+  /// The first three set exactly when status is ANNULLED (database CHECK).
+  annulledById    String?                    @db.Uuid
+  annulledBy      User?                      @relation("StockOrderAnnuller", fields: [annulledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  annulledAt      DateTime?
+  annulmentReason StockOrderAnnulmentReason?
+  annulmentNote   String?
+  lines           StockOrderLine[]
+
+  @@index([warehouseId])
+}
+
+model StockOrderLine {
+  id           String     @id @default(uuid())
+  orderId      String
+  order        StockOrder @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  medicationId String
+  medication   Medication @relation(fields: [medicationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  quantity     Int
+
+  @@unique([orderId, medicationId])
+  @@index([medicationId])
 }
