@@ -8,6 +8,7 @@
     "start:prod": "node dist/main",
     "outbox:publisher": "node dist/pharmacy-outbox-main",
     "outbox:consumer": "node dist/pharmacy-consumer-main",
+    "account:create": "node dist/accounts/account",
     "seed": "node dist/seed/seed",
     "test": "jest",
     "test:pharmacy:postgres": "node scripts/verify-odontogram-postgres.cjs --suite=pharmacy-ledger",

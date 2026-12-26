@@ -1632,6 +1632,27 @@ The runner starts the real HTTPS API with per-run TLS and signing keys, drives
 an isolated Chromium profile, verifies registration, audit and session state in
 PostgreSQL, and cleans up. It does not use your running app or personal browser profile.
 
+## Local accounts
+
+No route creates accounts. After building the API, this creates one:
+
+```sh
+npm --workspace @nina/api run account:create -- --username <name> --role <role>
+```
+
+| Option       | Meaning                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------ |
+| `--username` | 3 to 32 ASCII letters, digits, `.`, `_` or `-`, starting with a letter or digit. Stored in lower case. |
+| `--role`     | `ADMIN`, `INSTRUCTOR` or `STUDENT`.                                                                    |
+
+The password, 15 to 128 characters, is asked twice on a terminal and never shown;
+when piped, the first line of the input is taken. It is never an argument, which
+the shell history and the process list would keep. Like the seed, it reads
+`DATABASE_URL` and refuses any host other than this machine. It exits with 1 and
+writes nothing on a refusal, a username that exists included: it does not change
+passwords, roles or deactivate accounts. On success it prints
+`ACCOUNT_CREATED username=… role=…`.
+
 ## Synthetic population seed
 
 The seed fills a local database with a synthetic population, the dataset that
