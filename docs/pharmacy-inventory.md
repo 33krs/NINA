@@ -185,7 +185,7 @@ The balances are worked out back from the stock of today, so they agree with `GE
 
 ## Screens
 
-The "Farmacia" page (`/app/pharmacy`) has five views, chosen in the query (`?view=`) because the API serves only listed pages. Every clinical role can open them.
+The "Farmacia" page (`/app/pharmacy`) has six views, chosen in the query (`?view=`) because the API serves only listed pages. Every clinical role can open them.
 
 | View               | Address                         | Does                                                                                                                                                                                                                                                   |
 | ------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -193,6 +193,7 @@ The "Farmacia" page (`/app/pharmacy`) has five views, chosen in the query (`?vie
 | Despacho           | `/app/pharmacy?view=dispatch`   | The queue of prescriptions and the dispatch of one (`docs/prescriptions.md`)                                                                                                                                                                           |
 | Recepciones        | `/app/pharmacy?view=receptions` | Lists and opens receptions, and registers one: general data, article lines, then a summary to confirm                                                                                                                                                  |
 | Movimientos        | `/app/pharmacy?view=movements`  | Lists the lots that expired or expire within 90 days, and the movements with their filters and detail, and records one: general data, lots of the origin warehouse, then a summary to confirm. `ADMIN` and `INSTRUCTOR` also annul one from its detail |
+| Historial          | `/app/pharmacy?view=history`    | The history of one article, filtered by warehouse, lot and dates, each dispatch line linking to its prescription. Each article of the stock view links to its own                                                                                      |
 | Catálogo y bodegas | `/app/pharmacy?view=catalog`    | Lists articles and warehouses. `ADMIN` and `INSTRUCTOR` also create, edit and deactivate them, and set the stock levels of an article; a `STUDENT` only reads                                                                                          |
 
 The reception and movement forms repeat the `eventId` when the same data is sent again, so one whose answer was lost is not recorded twice. Closing the form keeps it. Changing view or reloading loads the page again and forgets it, so check the list before sending it again.

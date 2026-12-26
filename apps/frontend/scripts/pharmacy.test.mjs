@@ -49,6 +49,11 @@ test('the pharmacy views are all on the one served page', () => {
       href: '/app/pharmacy?view=movements',
     },
     {
+      id: 'history',
+      label: 'Historial',
+      href: '/app/pharmacy?view=history',
+    },
+    {
       id: 'catalog',
       label: 'Catálogo y bodegas',
       href: '/app/pharmacy?view=catalog',
@@ -58,6 +63,7 @@ test('the pharmacy views are all on the one served page', () => {
   assert.equal(pharmacyViewFromSearch('receptions'), 'receptions');
   assert.equal(pharmacyViewFromSearch('catalog'), 'catalog');
   assert.equal(pharmacyViewFromSearch('movements'), 'movements');
+  assert.equal(pharmacyViewFromSearch('history'), 'history');
   for (const other of ['', 'stock', 'nope', 'constructor', 'Catalog'])
     assert.equal(pharmacyViewFromSearch(other), 'stock', other);
   assert.equal(STOCK_PATH, '/stock');
