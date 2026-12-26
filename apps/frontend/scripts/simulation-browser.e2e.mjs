@@ -618,6 +618,33 @@ try {
       if (paper.includes('Cerrar sesión'))
         throw new Error(`${label} prints the screen too`);
     };
+    // Exporting, with the file read as the browser hands it to the download.
+    const exported = async () => {
+      await evalInPage(`(() => {
+        window.__csv = null;
+        window.__csvName = null;
+        const create = URL.createObjectURL.bind(URL);
+        URL.createObjectURL = (blob) => {
+          URL.createObjectURL = create;
+          blob.text().then((value) => { window.__csv = value; });
+          return create(blob);
+        };
+        const press = HTMLAnchorElement.prototype.click;
+        HTMLAnchorElement.prototype.click = function () {
+          HTMLAnchorElement.prototype.click = press;
+          window.__csvName = this.download;
+        };
+      })()`);
+      await click('Exportar CSV');
+      await until(
+        async () => await evalInPage('window.__csv !== null'),
+        'the exported file',
+      );
+      return {
+        name: await evalInPage('window.__csvName'),
+        lines: (await evalInPage('window.__csv')).trim().split('\r\n'),
+      };
+    };
     const seen = (label, ...texts) =>
       until(
         settled(async () => {
@@ -3629,6 +3656,18 @@ try {
       settled(async () => (await receivedLines()) === wasted),
       'the reception, the waste and its annulment with their balances',
     );
+    const ledgerFile = await exported();
+    if (
+      !/^historial-E2E-PARACETAMOL-\d{4}-\d{2}-\d{2}\.csv$/.test(
+        ledgerFile.name,
+      ) ||
+      ledgerFile.lines.length !== 5 ||
+      ledgerFile.lines[0] !==
+        '"Fecha";"Detalle";"Bodega";"Lote";"Vencimiento";"Entrada";"Salida";"Saldo"'
+    )
+      throw new Error(
+        `Wrong export of the history: ${JSON.stringify(ledgerFile)}`,
+      );
     await fill('historyTo', '2000-01-01');
     await until(
       settled(

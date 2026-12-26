@@ -249,6 +249,14 @@ A reception and a dispatch guide take the price of a line as net and add IVA
 movement, an order that is not sent, annulled or rejected, and a prescription
 that is annulled, rejected, closed or expired say so in large letters.
 
+## Export
+
+"Exportar CSV" downloads every line of what is on screen, all its pages, under
+the current filters. The file opens in Excel set up for Chile: semicolons as
+separator, UTF-8 with a byte order mark, numbers bare and dates as
+day-month-year. Text that a spreadsheet would run as a formula is kept as text
+with a leading apostrophe. The history of an article is exported this way.
+
 ## Screens
 
 The "Farmacia" page (`/app/pharmacy`) has seven views, chosen in the query (`?view=`) because the API serves only listed pages. Every clinical role can open them.
