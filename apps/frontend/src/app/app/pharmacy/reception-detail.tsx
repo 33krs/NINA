@@ -13,7 +13,9 @@ import {
   receptionPath,
   type Reception,
 } from '@/lib/pharmacy';
+import { receptionDocument } from '@/lib/printing';
 import { queryKeys } from '@/lib/query-keys';
+import { PrintButton } from '../print-button';
 import { LoadError } from './load-error';
 import { ReceptionLinesTable } from './reception-lines-table';
 
@@ -66,6 +68,10 @@ export function ReceptionDetail({
             }))}
           />
           <p className="font-medium">Total: {formatPesos(data.totalPrice)}</p>
+          <PrintButton
+            label="Imprimir recepción"
+            documents={() => [receptionDocument(data)]}
+          />
         </>
       )}
       <button

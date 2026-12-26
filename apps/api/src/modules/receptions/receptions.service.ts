@@ -34,6 +34,7 @@ const DETAIL = {
   documentNumber: true,
   reason: true,
   receivedById: true,
+  receivedBy: { select: { id: true, username: true } },
   createdAt: true,
   lines: {
     select: {
@@ -190,6 +191,7 @@ function toView(stored: Stored) {
     documentNumber: stored.documentNumber,
     reason: stored.reason,
     receivedById: stored.receivedById,
+    receivedBy: stored.receivedBy,
     createdAt: stored.createdAt,
     totalPrice: lines.reduce((sum, l) => sum + l.quantity * l.unitPrice, 0),
     lines,

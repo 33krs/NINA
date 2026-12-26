@@ -68,7 +68,7 @@ Lines (1 to 50): `medicationId` (an active article, a medication or a supply), `
 | ----------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `POST /receptions`      | every clinical role | Receives the lines (201) and answers the reception with its lines and `totalPrice`                                              |
 | `GET /receptions?page=` | every clinical role | The receptions newest first, 20 per page: `number`, `createdAt`, warehouse, origin, document, reason, `lineCount`, `totalPrice` |
-| `GET /receptions/:id`   | every clinical role | One reception with its lines                                                                                                    |
+| `GET /receptions/:id`   | every clinical role | One reception with its lines and who received it                                                                                |
 
 ### What a reception does
 
@@ -106,7 +106,7 @@ The rest of the body: `eventId`, `originWarehouseId`, `note` (optional, 1 to 500
 | `POST /movements`               | every clinical role   | Records it (201) and answers it with its lines and `totalQuantity`                                                                                                                                                                                                                                |
 | `GET /movements`                | every clinical role   | Newest first, 20 per page, with `lineCount`, `totalQuantity` and `annulledAt` (`null` when it is not annulled). Filters, together: `page`, `type`, `originWarehouseId`, `destinationWarehouseId`, `medicationId`, `from` and `to` (days on the Chile clock, both included, of years 1000 to 2999) |
 | `POST /movements/:id/annulment` | `ADMIN`, `INSTRUCTOR` | Annuls it (201) with a `reason` of 1 to 500 characters and answers it                                                                                                                                                                                                                             |
-| `GET /movements/:id`            | every clinical role   | One movement with its lines and its `annulment`: `null`, or the `reason`, `annulledById` and `createdAt`                                                                                                                                                                                          |
+| `GET /movements/:id`            | every clinical role   | One movement with its lines, who recorded it, and its `annulment`: `null`, or the `reason`, `annulledById` and `createdAt`                                                                                                                                                                        |
 
 ### What a movement does
 
@@ -229,9 +229,67 @@ A reception of an order takes its lines from the dispatch, into the order's ware
 
 The screen proposes lines like RAYEN's "Obtener pedido": the active articles of the chosen type with fewer `available` units than their `minimumStock`, each for the difference. Orders already on the way are not taken off.
 
+## Reports
+
+| Report                           | Says                                                                                        | Filters      |
+| -------------------------------- | ------------------------------------------------------------------------------------------- | ------------ |
+| Artículos bajo stock crítico     | Active articles with no more units available than their critical stock                      |              |
+| Artículos bajo stock mínimo      | Active articles with fewer units available than their minimum, the critical ones included   |              |
+| Artículos despachados de recetas | Units delivered from prescriptions of each article, and on how many prescriptions           | period       |
+| Informe por tipos de movimiento  | Every line of the movements, by type, annulled ones marked                                  | period, type |
+| Informe de recetas pendientes    | Each article still to deliver of the partly dispatched prescriptions, oldest first          |              |
+| Consumo v/s stock actual         | Units delivered on prescriptions plus units sent to internal units, against available stock | period       |
+
+A period is first and last day on the Chile clock, both included, at most 366
+days; it starts as the month so far. An annulled movement consumed nothing.
+Every active article is listed in the consumption report, and an inactive one
+only if it was consumed.
+
+Two reports are answered by the API, to every clinical role, because no list
+gives them whole:
+
+| Route                     | Takes                 | Answers                                                           |
+| ------------------------- | --------------------- | ----------------------------------------------------------------- |
+| `GET /reports/dispatched` | `from`, `to`          | For each article: `medication`, `quantity` and `prescriptions`    |
+| `GET /reports/movements`  | `from`, `to`, `type?` | For each movement line: its movement, article, lot and `quantity` |
+
+## Printing
+
+Printing is the browser's print, which also makes the PDF. The sheet takes the
+place of the page, and every page says that it is a simulation and not an
+official record.
+
+| Printed              | From                                   |
+| -------------------- | -------------------------------------- |
+| Reception            | the detail of a reception              |
+| Movement             | the detail of a movement               |
+| Order request        | the detail of an order, in any state   |
+| Dispatch guide       | the detail of a dispatched order       |
+| Prescription voucher | the patient's sheet and the dispatch   |
+| Prescription labels  | the same places, one label per article |
+
+A report prints from its screen under its name and filters, across the page
+when it has more than eight columns.
+
+A reception and a dispatch guide take the price of a line as net and add IVA
+19%, rounded to pesos; the screens show the sum of the lines. An annulled
+movement, an order that is not sent, annulled or rejected, and a prescription
+that is annulled, rejected, closed or expired say so in large letters, with the
+reason where the record has one. A periodic article of a prescription also says
+what each delivery takes.
+
+## Export
+
+"Exportar CSV" downloads every line of what is on screen, all its pages, under
+the current filters. The file opens in Excel set up for Chile: semicolons as
+separator, UTF-8 with a byte order mark, numbers bare and dates as
+day-month-year. Text that a spreadsheet would run as a formula is kept as text
+with a leading apostrophe. The reports and the history of an article are
+exported this way.
+
 ## Screens
 
-The "Farmacia" page (`/app/pharmacy`) has seven views, chosen in the query (`?view=`) because the API serves only listed pages. Every clinical role can open them.
+The "Farmacia" page (`/app/pharmacy`) has eight views, chosen in the query (`?view=`) because the API serves only listed pages. Every clinical role can open them.
 
 | View               | Address                         | Does                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ------------------ | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -241,6 +299,7 @@ The "Farmacia" page (`/app/pharmacy`) has seven views, chosen in the query (`?vi
 | Recepciones        | `/app/pharmacy?view=receptions` | Lists and opens receptions, and registers one: general data, article lines, then a summary to confirm                                                                                                                                                                                                                                                                                                                              |
 | Movimientos        | `/app/pharmacy?view=movements`  | Lists the lots that expired or expire within 90 days, and the movements with their filters and detail, and records one: general data, lots of the origin warehouse, then a summary to confirm. `ADMIN` and `INSTRUCTOR` also annul one from its detail                                                                                                                                                                             |
 | Historial          | `/app/pharmacy?view=history`    | The history of one article, filtered by warehouse, lot and dates, each dispatch line linking to its prescription. Each article of the stock view links to its own                                                                                                                                                                                                                                                                  |
+| Informes           | `/app/pharmacy?view=reports`    | The pharmacy reports, each shown, exported and printed with its filters (see Reports)                                                                                                                                                                                                                                                                                                                                              |
 | Catálogo y bodegas | `/app/pharmacy?view=catalog`    | Lists articles and warehouses. `ADMIN` and `INSTRUCTOR` also create, edit and deactivate them, and set the stock levels of an article; a `STUDENT` only reads                                                                                                                                                                                                                                                                      |
 
 The reception and movement forms repeat the `eventId` when the same data is sent again, so one whose answer was lost is not recorded twice. Closing the form keeps it. Changing view or reloading loads the page again and forgets it, so check the list before sending it again.

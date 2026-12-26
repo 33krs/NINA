@@ -228,6 +228,8 @@ suite('receptions against a real database', () => {
         documentNumber: 'F-100',
         reason: 'PURCHASE',
         receivedById: receiverId,
+        // Who received it, as the printed reception says it.
+        receivedBy: { id: receiverId, username: `rc${run}` },
         totalPrice: 3000,
         lines: [
           {

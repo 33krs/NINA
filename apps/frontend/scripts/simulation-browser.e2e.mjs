@@ -596,6 +596,61 @@ try {
     // create a patient. The fixtures seed the patient, its family and its
     // appointment; the practice flow above registered PRACTICE-ONE.
     browserStage = 'patients';
+    // Printing, with the browser's dialog stood in: with the print styles on,
+    // what the page shows is what goes on paper.
+    const printed = async (label, ...expected) => {
+      await evalInPage('window.print = () => { window.__printed = true; }');
+      await click(label);
+      await dev.call('Emulation.setEmulatedMedia', { media: 'print' }, id);
+      const paper = await evalInPage(
+        "window.__printed ? document.body.innerText : ''",
+      );
+      // In a table header, so that every page of the sheet carries it.
+      const heading = await evalInPage(
+        "document.querySelector('.print-sheet thead')?.textContent ?? ''",
+      );
+      if (!heading.includes('no es un registro oficial'))
+        throw new Error(`${label} says it is a simulation on one page only`);
+      await dev.call('Emulation.setEmulatedMedia', { media: '' }, id);
+      await evalInPage(
+        "window.__printed = false; window.dispatchEvent(new Event('afterprint'))",
+      );
+      for (const value of [
+        'Simulación: no es un registro oficial',
+        ...expected,
+      ])
+        if (!paper.includes(value))
+          throw new Error(`${label} does not print ${value}: ${paper}`);
+      if (paper.includes('Cerrar sesión'))
+        throw new Error(`${label} prints the screen too`);
+    };
+    // Exporting, with the file read as the browser hands it to the download.
+    const exported = async () => {
+      await evalInPage(`(() => {
+        window.__csv = null;
+        window.__csvName = null;
+        const create = URL.createObjectURL.bind(URL);
+        URL.createObjectURL = (blob) => {
+          URL.createObjectURL = create;
+          blob.text().then((value) => { window.__csv = value; });
+          return create(blob);
+        };
+        const press = HTMLAnchorElement.prototype.click;
+        HTMLAnchorElement.prototype.click = function () {
+          HTMLAnchorElement.prototype.click = press;
+          window.__csvName = this.download;
+        };
+      })()`);
+      await click('Exportar CSV');
+      await until(
+        async () => await evalInPage('window.__csv !== null'),
+        'the exported file',
+      );
+      return {
+        name: await evalInPage('window.__csvName'),
+        lines: (await evalInPage('window.__csv')).trim().split('\r\n'),
+      };
+    };
     const seen = (label, ...texts) =>
       until(
         settled(async () => {
@@ -1748,6 +1803,10 @@ try {
       'Anulada',
       'Paracetamol 500 mg (práctica): 60 unidades',
     );
+    await printed('Imprimir voucher', 'Receta N.º', 'Paciente', 'Indicación');
+    await click('Imprimir etiqueta');
+    await printed('Imprimir etiquetas', 'Paciente', 'Indicación');
+    await click('Cerrar etiquetas');
 
     // Pharmacy registers a prescription written on paper, with a text for
     // where it comes from, and copies it into one of an encounter.
@@ -3160,6 +3219,15 @@ try {
       settled(() => text('Origen: Institución, Proveedor de práctica')),
       'the opened reception',
     );
+    await printed(
+      'Imprimir recepción',
+      'Recepción de artículos',
+      'E2E-RECIBIDO',
+      '$1.050',
+      'IVA (19%)',
+      '$200',
+      '$1.250',
+    );
     await clickLink('Stock');
     await until(
       settled(() => text('E2E-RECIBIDO')),
@@ -3286,6 +3354,13 @@ try {
           (await text('Motivo: Deterioro')),
       ),
       'the opened movement',
+    );
+    await printed(
+      'Imprimir movimiento',
+      'Movimiento de artículos',
+      'Registrar Mermas',
+      'Deterioro',
+      'E2E-RECIBIDO',
     );
     if (await text('Anular movimiento'))
       throw new Error('A student was offered to annul a movement');
@@ -3587,6 +3662,18 @@ try {
       settled(async () => (await receivedLines()) === wasted),
       'the reception, the waste and its annulment with their balances',
     );
+    const ledgerFile = await exported();
+    if (
+      !/^historial-E2E-PARACETAMOL-\d{4}-\d{2}-\d{2}\.csv$/.test(
+        ledgerFile.name,
+      ) ||
+      ledgerFile.lines.length !== 5 ||
+      ledgerFile.lines[0] !==
+        '"Fecha";"Detalle";"Bodega";"Lote";"Vencimiento";"Entrada";"Salida";"Saldo"'
+    )
+      throw new Error(
+        `Wrong export of the history: ${JSON.stringify(ledgerFile)}`,
+      );
     await fill('historyTo', '2000-01-01');
     await until(
       settled(
@@ -3910,6 +3997,17 @@ try {
       ),
       'the received order',
     );
+    await printed(
+      'Imprimir solicitud',
+      'Solicitud de pedido',
+      'Recepción completada',
+    );
+    await printed(
+      'Imprimir guía de despacho',
+      'Guía de despacho',
+      'Bodega Central',
+      'Precio total',
+    );
     if ((await availableUnits()) !== beforeSupply + 3)
       throw new Error('The received units are not in the stock');
     // A third order waits while its article is deactivated: it is not
@@ -4110,6 +4208,87 @@ try {
       'the late reception refused aloud',
     );
     await click('No recepcionar');
+    // The reports: each one reads what the day left, and is exported and
+    // printed as it is shown.
+    await clickLink('Informes');
+    await until(
+      settled(async () => await hasSelector('[name=reportType]')),
+      'the reports',
+    );
+    const reportRows = async (report) => {
+      await fill('reportType', report);
+      await until(
+        settled(
+          async () =>
+            await evalInPage(
+              "!document.body.innerText.includes('Cargando…') && Boolean(document.querySelector('tbody tr') || document.body.innerText.includes('No hay nada que informar.'))",
+            ),
+        ),
+        `the report ${report}`,
+      );
+      return JSON.parse(
+        await evalInPage(
+          "JSON.stringify([...document.querySelectorAll('tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent)))",
+        ),
+      );
+    };
+    const expectRows = (report, rows, check) => {
+      if (!check(rows))
+        throw new Error(`Wrong report ${report}: ${JSON.stringify(rows)}`);
+    };
+    expectRows('critical', await reportRows('critical'), (rows) =>
+      rows.every((row) => Number(row[3]) <= Number(row[5])),
+    );
+    expectRows('minimum', await reportRows('minimum'), (rows) =>
+      rows.every((row) => Number(row[3]) < Number(row[4])),
+    );
+    expectRows('dispatched', await reportRows('dispatched'), (rows) =>
+      rows.some(
+        (row) => row[1].startsWith('Paracetamol') && Number(row[2]) > 0,
+      ),
+    );
+    expectRows('pending', await reportRows('pending'), (rows) =>
+      rows.every((row) => Number(row[7]) > 0),
+    );
+    expectRows('consumption', await reportRows('consumption'), (rows) =>
+      rows.some(
+        (row) => row[1].startsWith('Paracetamol') && Number(row[4]) > 0,
+      ),
+    );
+    const moved = await reportRows('movements');
+    expectRows('movements', moved, (rows) =>
+      rows.some(
+        (row) => row[0] === 'Registrar Mermas' && row[11] === 'Anulado',
+      ),
+    );
+    const movementsFile = await exported();
+    if (
+      !movementsFile.name.startsWith('informe-por-tipos-de-movimiento-') ||
+      movementsFile.lines.length !== moved.length + 1
+    )
+      throw new Error(
+        `Wrong export of the movements: ${JSON.stringify(movementsFile)}`,
+      );
+    // A wide report scrolls in its own box, not the page.
+    const reportWidth = await atWidth(
+      360,
+      'document.documentElement.scrollWidth',
+    );
+    if (reportWidth > 360)
+      throw new Error(`The report stretches the page to ${reportWidth}px`);
+    await printed(
+      'Imprimir informe',
+      'Informe por tipos de movimiento',
+      'Desde',
+      'Registrar Mermas',
+    );
+    await fill('reportFrom', '2000-01-01');
+    await until(
+      settled(
+        async () => await text('El período puede ser de un año como máximo.'),
+      ),
+      'a period too long told',
+    );
     await click('Cerrar sesión');
     await until(
       settled(() => hasSelector('[name=username]')),

@@ -50,6 +50,7 @@ const DETAIL = {
   eventId: true,
   note: true,
   recordedById: true,
+  recordedBy: { select: { id: true, username: true } },
   annulment: {
     select: { reason: true, annulledById: true, createdAt: true },
   },

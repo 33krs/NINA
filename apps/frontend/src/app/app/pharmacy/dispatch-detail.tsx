@@ -24,6 +24,7 @@ import {
 import { queryKeys } from '@/lib/query-keys';
 import { DispatchForm, type ReviewedDispatch } from './dispatch-form';
 import { DispatchHistory, UpcomingAppointments } from './dispatch-history';
+import { PrescriptionPrint } from '../prescription-print';
 import { LoadError } from './load-error';
 import { PrescriptionClosure } from './prescription-closure';
 
@@ -122,6 +123,11 @@ export function DispatchDetail({
       {prescription.closureReason && (
         <p>Motivo: {prescription.closureReason}</p>
       )}
+      <PrescriptionPrint
+        prescription={prescription}
+        patient={patient}
+        of={`la receta N.º ${prescription.number}`}
+      />
       <table className="w-full text-left text-sm">
         <caption className="sr-only">Artículos de la receta</caption>
         <thead>

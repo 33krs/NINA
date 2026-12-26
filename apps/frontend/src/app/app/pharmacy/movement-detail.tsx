@@ -14,8 +14,10 @@ import {
 } from '@/lib/movements';
 import { formatDateTime } from '@/lib/patient-record';
 import { calendarDate, canManageCatalog, optionLabel } from '@/lib/pharmacy';
+import { movementDocument } from '@/lib/printing';
 import { queryKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/stores/auth-store';
+import { PrintButton } from '../print-button';
 import { LoadError } from './load-error';
 import { MovementLinesTable } from './movement-lines-table';
 import { refreshMovedStock } from './refresh-moved-stock';
@@ -66,6 +68,10 @@ export function MovementDetail({
               expiration: calendarDate(line.expirationDate),
               quantity: line.quantity,
             }))}
+          />
+          <PrintButton
+            label="Imprimir movimiento"
+            documents={() => [movementDocument(data)]}
           />
           {data.annulment ? (
             <p role="status" className="font-semibold text-red-700">

@@ -253,6 +253,8 @@ suite('movements against a real database', () => {
         destinationName: null,
         note: 'Caja rota',
         recordedById: recorderId,
+        // Who recorded it, as the printed movement says it.
+        recordedBy: { id: recorderId, username: `mv${run}` },
         totalQuantity: 9,
         // By article name.
         lines: [

@@ -19,6 +19,7 @@ import { MovementsModule } from './modules/movements/movements.module';
 import { OrdersModule } from './modules/orders/orders.module';
 import { ReceptionsModule } from './modules/receptions/receptions.module';
 import { StockModule } from './modules/stock/stock.module';
+import { ReportsModule } from './modules/reports/reports.module';
 import { WarehousesModule } from './modules/warehouses/warehouses.module';
 import { HealthProblemsModule } from './modules/health-problems/health-problems.module';
 import { SupervisionCalendarModule } from './modules/supervision-calendar/supervision-calendar.module';
@@ -52,6 +53,7 @@ import {
     MovementsModule,
     OrdersModule,
     StockModule,
+    ReportsModule,
     HealthProblemsModule,
     SupervisionCalendarModule,
   ],

@@ -1,10 +1,11 @@
+import type { Table } from './csv.ts';
 import {
   MOVEMENT_TYPES,
   searchableDay,
   type MovementType,
 } from './movements.ts';
-import { patientIdFromSearch } from './patient-record.ts';
-import { STOCK_PATH, optionLabel } from './pharmacy.ts';
+import { formatDateTime, patientIdFromSearch } from './patient-record.ts';
+import { STOCK_PATH, calendarDate, optionLabel } from './pharmacy.ts';
 
 /** A line of the "Bincard" of an article, as the API answers it. */
 export interface HistoryLine {
@@ -81,3 +82,26 @@ export function historyUnits({
   if (kind === 'OPENING') return ['', ''];
   return quantity < 0 ? ['', -quantity] : [quantity, ''];
 }
+
+/** The history as it is exported. */
+export const historyTable = (lines: readonly HistoryLine[]): Table => ({
+  columns: [
+    'Fecha',
+    'Detalle',
+    'Bodega',
+    'Lote',
+    'Vencimiento',
+    'Entrada',
+    'Salida',
+    'Saldo',
+  ],
+  rows: lines.map((line) => [
+    line.at ? formatDateTime(line.at) : '',
+    historyDetail(line),
+    line.warehouse?.name ?? '',
+    line.lotNumber ?? '',
+    line.expirationDate ? calendarDate(line.expirationDate) : '',
+    ...historyUnits(line),
+    line.balance,
+  ]),
+});

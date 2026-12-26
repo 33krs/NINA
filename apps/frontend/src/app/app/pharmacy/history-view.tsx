@@ -9,10 +9,12 @@ import {
   emptyHistoryFilters,
   historyDetail,
   historyPath,
+  historyTable,
   historyUnits,
   type HistoryFilters,
   type HistoryLine,
 } from '@/lib/article-history';
+import { allPages } from '@/lib/csv';
 import { dispatchHref } from '@/lib/dispatch';
 import { ignoredDates } from '@/lib/movements';
 import { formatDateTime } from '@/lib/patient-record';
@@ -27,6 +29,7 @@ import {
 import { queryKeys } from '@/lib/query-keys';
 import { Pager } from '../patients/pager';
 import { useKeptPage } from '../patients/use-kept-page';
+import { ExportButton } from '../export-button';
 import { FilterSelect } from './filter-select';
 import { LoadError } from './load-error';
 
@@ -99,6 +102,23 @@ export function HistoryView() {
             />
           )}
           {!shown && history.isPending && <p>Cargando…</p>}
+          {shown && !!shown.items.length && (
+            <ExportButton
+              name={`historial-${
+                articles.data?.find(({ id }) => id === articleId)?.code ??
+                'articulo'
+              }`}
+              table={async () =>
+                historyTable(
+                  await allPages((asked) =>
+                    getApiClient().getPage<HistoryLine>(
+                      historyPath(articleId, filters, asked),
+                    ),
+                  ),
+                )
+              }
+            />
+          )}
           {shown && <HistoryTable lines={shown.items} />}
           {shown && (
             <Pager

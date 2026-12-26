@@ -363,7 +363,12 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
         path={(params) => patientPrescriptionsPath(id, params)}
       >
         {(items) => (
-          <PrescriptionsList patientId={id} items={items} passive={passive} />
+          <PrescriptionsList
+            patientId={id}
+            patient={patient.data}
+            items={items}
+            passive={passive}
+          />
         )}
       </PagedBlock>
 

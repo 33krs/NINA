@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { getApiClient } from '@/lib/api';
 import { dispatchHref } from '@/lib/dispatch';
 import { paperLines, prescriptionDate } from '@/lib/paper-prescription';
@@ -19,6 +19,7 @@ import {
   type Prescription,
 } from '@/lib/prescriptions';
 import { queryKeys } from '@/lib/query-keys';
+import { PrescriptionPrint } from '../prescription-print';
 
 /**
  * The prescriptions of one page; an issued one is cancelled here and delivered
@@ -26,10 +27,13 @@ import { queryKeys } from '@/lib/query-keys';
  */
 export function PrescriptionsList({
   patientId,
+  patient,
   items,
   passive,
 }: Readonly<{
   patientId: string;
+  /** Who the printed voucher and labels are for. */
+  patient: ComponentProps<typeof PrescriptionPrint>['patient'];
   items: Prescription[];
   passive: boolean;
 }>) {
@@ -39,6 +43,7 @@ export function PrescriptionsList({
         <PrescriptionEntry
           key={prescription.id}
           patientId={patientId}
+          patient={patient}
           prescription={prescription}
           passive={passive}
         />
@@ -49,10 +54,12 @@ export function PrescriptionsList({
 
 function PrescriptionEntry({
   patientId,
+  patient,
   prescription,
   passive,
 }: Readonly<{
   patientId: string;
+  patient: ComponentProps<typeof PrescriptionPrint>['patient'];
   prescription: Prescription;
   passive: boolean;
 }>) {
@@ -123,6 +130,11 @@ function PrescriptionEntry({
       {prescription.closureReason && (
         <p>Motivo: {prescription.closureReason}</p>
       )}
+      <PrescriptionPrint
+        prescription={prescription}
+        patient={patient}
+        of={`la receta del ${date}`}
+      />
       {cancel.isError && (
         <p role="alert" className="text-red-700">
           {cancelPrescriptionFailureMessage(cancel.error)}

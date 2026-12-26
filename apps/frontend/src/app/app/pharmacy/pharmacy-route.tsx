@@ -6,6 +6,7 @@ import { PHARMACY_VIEWS, pharmacyViewFromSearch } from '@/lib/pharmacy';
 import { CatalogView } from './catalog-view';
 import { DispatchView } from './dispatch-view';
 import { HistoryView } from './history-view';
+import { ReportsView } from './reports-view';
 import { MovementsView } from './movements-view';
 import { OrdersView } from './orders-view';
 import { ReceptionsView } from './receptions-view';
@@ -45,6 +46,7 @@ function Route() {
       {view === 'receptions' && <ReceptionsView />}
       {view === 'movements' && <MovementsView />}
       {view === 'history' && <HistoryView />}
+      {view === 'reports' && <ReportsView />}
       {view === 'catalog' && <CatalogView />}
     </section>
   );
