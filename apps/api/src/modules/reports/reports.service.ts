@@ -1,6 +1,6 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { addDays, chileDayStart, chileHour } from '../../common/calendar-day';
+import { chileHour } from '../../common/calendar-day';
 import { PrismaService } from '../../prisma/prisma.service';
 import { namedDiagnosis } from '../encounters/diagnosis-catalog';
 import { prescriptionState } from '../prescriptions/prescription-state';
@@ -10,10 +10,8 @@ import type {
   MovementsReportDto,
   ReportPeriodDto,
 } from './report-query.dto';
+import { PATIENT, period } from './report-scope';
 import { stockBalance } from './stock-balance';
-
-/** A report is read whole, so its period is bounded: a leap year. */
-const MOST_DAYS = 366;
 
 /**
  * The balance reads what changed since its period began, up to today, which can
@@ -24,29 +22,6 @@ const BALANCE_TIMEOUT_MS = 30_000;
 const ARTICLE = {
   select: { id: true, code: true, name: true, kind: true },
 } satisfies Prisma.MedicationDefaultArgs;
-
-/** The instants of those days of Chile. */
-function period({ from, to }: ReportPeriodDto) {
-  const last = addDays(new Date(`${from}T00:00:00.000Z`), MOST_DAYS - 1);
-  if (to < from || to > last) {
-    const message = `to must be a day from ${from} to ${last}`;
-    throw new BadRequestException({
-      message: [message],
-      details: [{ field: 'to', message }],
-    });
-  }
-  return { gte: chileDayStart(from), lt: chileDayStart(to, 1) };
-}
-
-/** Who a prescription is for, as a report names them. */
-const PATIENT = {
-  select: {
-    identificationType: true,
-    rut: true,
-    firstName: true,
-    lastName: true,
-  },
-} satisfies Prisma.PatientDefaultArgs;
 
 /** What tells a lot apart; a transfer keeps it in another warehouse. */
 const LOT = {

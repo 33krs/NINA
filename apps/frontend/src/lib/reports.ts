@@ -48,6 +48,10 @@ export const REPORTS = [
   ['valued', 'Consolidado de recetas valorizadas'],
   ['hourly', 'Recetas despachadas por horario'],
   ['paper', 'Informe de recetas ingresadas administrativamente'],
+  ['ges', 'Informe GES pacientes crónicos'],
+  ['sentinel', 'Monitoreo de medicamentos centinela'],
+  ['monitored', 'Pacientes que retiran centinelas y controlados'],
+  ['age-diagnosis', 'Recetas por grupo etario y diagnóstico'],
 ] as const;
 
 export type ReportId = (typeof REPORTS)[number][0];
@@ -60,6 +64,9 @@ const PERIOD_REPORTS: readonly ReportId[] = [
   'valued',
   'hourly',
   'paper',
+  'sentinel',
+  'monitored',
+  'age-diagnosis',
 ];
 
 /** Whether a report is of the days asked, not of a month or of today. */
@@ -142,6 +149,18 @@ export const hourlyPath = (period: Period) =>
 
 export const paperPath = (period: Period) =>
   `/reports/paper?${periodQuery(period).toString()}`;
+
+/** The chronic GES patients are those of today, so it takes no days. */
+export const GES_PATH = '/reports/ges';
+
+export const sentinelPath = (period: Period) =>
+  `/reports/sentinel?${periodQuery(period).toString()}`;
+
+export const monitoredPath = (period: Period) =>
+  `/reports/monitored-patients?${periodQuery(period).toString()}`;
+
+export const ageDiagnosisPath = (period: Period) =>
+  `/reports/age-diagnosis?${periodQuery(period).toString()}`;
 
 /**
  * A pending prescription is one dispatched in part, with deliveries still to
@@ -530,6 +549,131 @@ export const paperTable = (rows: readonly PaperRow[]): Table => ({
     row.diagnosis ? diagnosisLabel(row.diagnosis) : '',
     row.recordedBy ?? '',
     prescriptionStateLabel(row.state),
+  ]),
+});
+
+/** The calendar day of Chile of an instant, as a report writes it. */
+const dayOf = (instant: string) => calendarDate(chileDay(new Date(instant)));
+
+export interface GesRow {
+  patient: ReportPatient;
+  age: number;
+  code: string;
+  gesProblem: string;
+  /** A calendar day, YYYY-MM-DD. */
+  startedOn: string;
+  /** Null when the patient never took anything from pharmacy. */
+  lastDispensedAt: string | null;
+}
+
+export const gesTable = (rows: readonly GesRow[]): Table => ({
+  columns: [
+    'Paciente',
+    'Identificación',
+    'Edad',
+    'Problema GES',
+    'Desde',
+    'Último retiro',
+  ],
+  rows: rows.map((row) => [
+    patientName(row.patient),
+    queueIdentification(row.patient),
+    row.age,
+    row.gesProblem,
+    calendarDate(row.startedOn),
+    row.lastDispensedAt ? dayOf(row.lastDispensedAt) : '',
+  ]),
+});
+
+export interface SentinelRow {
+  dispensedAt: string;
+  patient: ReportPatient;
+  age: number;
+  medication: string;
+  units: number;
+  prescriptionNumber: number;
+  diagnosis: Diagnosis | null;
+}
+
+export const sentinelTable = (rows: readonly SentinelRow[]): Table => ({
+  columns: [
+    'Fecha de entrega',
+    'Paciente',
+    'Identificación',
+    'Edad',
+    'Medicamento',
+    'Unidades',
+    'N.º receta',
+    'Diagnóstico',
+  ],
+  rows: rows.map((row) => [
+    formatDateTime(row.dispensedAt),
+    patientName(row.patient),
+    queueIdentification(row.patient),
+    row.age,
+    row.medication,
+    row.units,
+    row.prescriptionNumber,
+    row.diagnosis ? diagnosisLabel(row.diagnosis) : '',
+  ]),
+});
+
+export interface MonitoredRow {
+  patient: ReportPatient;
+  medication: {
+    id: string;
+    code: string;
+    name: string;
+    sentinel: boolean;
+    controlled: boolean;
+  };
+  retrievals: number;
+  units: number;
+  lastDispensedAt: string;
+}
+
+const markOf = ({ sentinel, controlled }: MonitoredRow['medication']) => {
+  if (sentinel && controlled) return 'Centinela y controlado';
+  return sentinel ? 'Centinela' : 'Controlado';
+};
+
+export const monitoredTable = (rows: readonly MonitoredRow[]): Table => ({
+  columns: [
+    'Paciente',
+    'Identificación',
+    'Medicamento',
+    'Marca',
+    'Retiros',
+    'Unidades',
+    'Último retiro',
+  ],
+  rows: rows.map((row) => [
+    patientName(row.patient),
+    queueIdentification(row.patient),
+    row.medication.name,
+    markOf(row.medication),
+    row.retrievals,
+    row.units,
+    dayOf(row.lastDispensedAt),
+  ]),
+});
+
+export interface AgeDiagnosisRow {
+  fromAge: number;
+  /** Null on the oldest group. */
+  toAge: number | null;
+  diagnosis: Diagnosis | null;
+  prescriptions: number;
+  patients: number;
+}
+
+export const ageDiagnosisTable = (rows: readonly AgeDiagnosisRow[]): Table => ({
+  columns: ['Grupo etario', 'Diagnóstico', 'Recetas', 'Pacientes'],
+  rows: rows.map(({ fromAge, toAge, diagnosis, prescriptions, patients }) => [
+    toAge === null ? `${fromAge} años o más` : `${fromAge} a ${toAge} años`,
+    diagnosis ? diagnosisLabel(diagnosis) : 'Sin diagnóstico',
+    prescriptions,
+    patients,
   ]),
 });
 

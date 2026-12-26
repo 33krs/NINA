@@ -57,6 +57,12 @@ export const GES_PROBLEMS: ReadonlyMap<string, GesProblem> = new Map([
   ],
 ]);
 
+/**
+ * The ones of the list above that are followed for life. ASSUMPTION: an acute
+ * illness (the pneumonia) and depression are not counted as chronic.
+ */
+export const CHRONIC_GES_CODES: readonly string[] = ['E03.9', 'E11.9', 'I10'];
+
 /** The GES problem a diagnosis matches at an age, or null when it has no guarantee. */
 export function gesProblemFor(code: string, ageYears: number): string | null {
   const found = GES_PROBLEMS.get(code);

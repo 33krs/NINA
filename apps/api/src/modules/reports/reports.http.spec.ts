@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { AppModule } from '../../app.module';
 import { PrismaService } from '../../prisma/prisma.service';
 import { BrowserRequestPolicy } from '../auth/browser-request-policy';
+import { PatientReportsService } from './patient-reports.service';
 import { ReportsService } from './reports.service';
 
 const { fetch } = globalThis;
@@ -22,6 +23,16 @@ describe('reports over HTTP (the service is a double)', () => {
     hourly: jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => []),
     paper: jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => []),
     movements: jest.fn<(...args: unknown[]) => Promise<unknown>>(
+      async () => [],
+    ),
+  };
+  const patients = {
+    ges: jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => []),
+    sentinel: jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => []),
+    monitoredPatients: jest.fn<(...args: unknown[]) => Promise<unknown>>(
+      async () => [],
+    ),
+    ageDiagnosis: jest.fn<(...args: unknown[]) => Promise<unknown>>(
       async () => [],
     ),
   };
@@ -54,6 +65,8 @@ describe('reports over HTTP (the service is a double)', () => {
       .useValue({})
       .overrideProvider(ReportsService)
       .useValue(service)
+      .overrideProvider(PatientReportsService)
+      .useValue(patients)
       .overrideProvider('APPOINTMENT_REDIS')
       .useValue({ isOpen: false })
       .overrideProvider('PHARMACY_REDIS')
@@ -158,5 +171,56 @@ describe('reports over HTTP (the service is a double)', () => {
         `/reports/valued?${PERIOD}&warehouseId=${warehouseId}`,
       ),
     ).toBe(400);
+  });
+
+  describe.each([
+    ['sentinel', 'sentinel'],
+    ['monitored-patients', 'monitoredPatients'],
+    ['age-diagnosis', 'ageDiagnosis'],
+  ] satisfies [string, 'sentinel' | 'monitoredPatients' | 'ageDiagnosis'][])(
+    '%s',
+    (route, method) => {
+      const path = `/reports/${route}`;
+
+      it('shows every clinical role the report of the period', async () => {
+        patients[method].mockClear();
+
+        for (const role of ['ADMIN', 'INSTRUCTOR', 'STUDENT'])
+          expect(await status(role, `${path}?${PERIOD}`)).toBe(200);
+        expect(patients[method]).toHaveBeenLastCalledWith({
+          from: '2026-01-01',
+          to: '2026-01-31',
+        });
+      });
+
+      it.each([
+        ['nobody signed in', null, PERIOD, 401],
+        ['another role', 'OTHER', PERIOD, 403],
+        ['no period', 'STUDENT', '', 400],
+        ['an unknown filter', 'STUDENT', `${PERIOD}&page=2`, 400],
+      ])('refuses %s', async (_label, role, query, expected) => {
+        patients[method].mockClear();
+
+        expect(await status(role, `${path}?${query}`)).toBe(expected);
+        expect(patients[method]).not.toHaveBeenCalled();
+      });
+    },
+  );
+
+  describe('chronic GES patients', () => {
+    it('shows every clinical role the report of today', async () => {
+      for (const role of ['ADMIN', 'INSTRUCTOR', 'STUDENT'])
+        expect(await status(role, '/reports/ges')).toBe(200);
+    });
+
+    it.each([
+      ['nobody signed in', null, 401],
+      ['another role', 'OTHER', 403],
+    ])('refuses %s', async (_label, role, expected) => {
+      patients.ges.mockClear();
+
+      expect(await status(role, '/reports/ges')).toBe(expected);
+      expect(patients.ges).not.toHaveBeenCalled();
+    });
   });
 });
