@@ -56,6 +56,11 @@ test('the pharmacy views are all on the one served page', () => {
     },
     { id: 'reports', label: 'Informes', href: '/app/pharmacy?view=reports' },
     {
+      id: 'calendar',
+      label: 'Calendario Institucional',
+      href: '/app/pharmacy?view=calendar',
+    },
+    {
       id: 'catalog',
       label: 'Catálogo y bodegas',
       href: '/app/pharmacy?view=catalog',

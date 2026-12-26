@@ -10,6 +10,7 @@ export type PharmacyView =
   | 'movements'
   | 'history'
   | 'reports'
+  | 'calendar'
   | 'catalog';
 
 /**
@@ -36,6 +37,11 @@ export const PHARMACY_VIEWS: readonly {
   },
   { id: 'history', label: 'Historial', href: '/app/pharmacy?view=history' },
   { id: 'reports', label: 'Informes', href: '/app/pharmacy?view=reports' },
+  {
+    id: 'calendar',
+    label: 'Calendario Institucional',
+    href: '/app/pharmacy?view=calendar',
+  },
   {
     id: 'catalog',
     label: 'Catálogo y bodegas',

@@ -4340,6 +4340,80 @@ try {
       ),
       'a period too long told',
     );
+    // The institutional calendar: a day of next month is blocked, told on the
+    // day with its reason and who did it, and unblocked.
+    await clickLink('Calendario Institucional');
+    await until(
+      settled(async () => await hasSelector('[data-day]')),
+      'the calendar',
+    );
+    const nextMonth = new Date(
+      Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 15),
+    )
+      .toISOString()
+      .slice(0, 10);
+    const dayButton = `[data-day="${nextMonth}"]`;
+    await evalInPage(
+      `document.querySelector('[aria-label="Mes siguiente"]').click()`,
+    );
+    await until(
+      settled(
+        async () =>
+          await evalInPage(
+            `document.querySelector(${JSON.stringify(dayButton)})?.disabled === false`,
+          ),
+      ),
+      'the following month',
+    );
+    const pressDay = () =>
+      evalInPage(
+        `document.querySelector(${JSON.stringify(dayButton)}).click()`,
+      );
+    const dayLabelled = (part) =>
+      until(
+        settled(
+          async () =>
+            await evalInPage(
+              `document.querySelector(${JSON.stringify(dayButton)}).title.includes(${JSON.stringify(part)})`,
+            ),
+        ),
+        `the day saying ${part}`,
+      );
+    await pressDay();
+    await until(
+      settled(async () => await text('Sin bloqueo.')),
+      'the free day chosen',
+    );
+    await click('🔒 Bloquear día');
+    await fill('blockType', 'GENERAL');
+    await fill('blockReason', 'Feriado de prueba');
+    await click('Aceptar');
+    await until(
+      settled(async () => await text('Se bloqueó el ')),
+      'the day blocked',
+    );
+    await dayLabelled('Motivo: Feriado de prueba · Responsable: ');
+    const calendarWidth = await atWidth(
+      360,
+      'document.documentElement.scrollWidth',
+    );
+    if (calendarWidth > 360)
+      throw new Error(`The calendar stretches the page to ${calendarWidth}px`);
+    await click('🔓 Desbloquear día');
+    await click('Aceptar');
+    await until(
+      settled(async () => await text('Se desbloqueó el ')),
+      'the day unblocked',
+    );
+    await until(
+      settled(
+        async () =>
+          await evalInPage(
+            `!document.querySelector(${JSON.stringify(dayButton)}).title.includes('Motivo')`,
+          ),
+      ),
+      'the day free again',
+    );
     await click('Cerrar sesión');
     await until(
       settled(() => hasSelector('[name=username]')),
