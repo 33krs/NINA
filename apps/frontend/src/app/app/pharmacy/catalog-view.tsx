@@ -70,7 +70,7 @@ function Articles({ canManage }: Readonly<{ canManage: boolean }>) {
       )}
       {articles.isPending && <p>Cargando…</p>}
       {!!articles.data?.length && (
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Artículos del catálogo</caption>
             <thead>
@@ -151,7 +151,7 @@ function Warehouses({ canManage }: Readonly<{ canManage: boolean }>) {
       )}
       {warehouses.isPending && <p>Cargando…</p>}
       {!!warehouses.data?.length && (
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Bodegas registradas</caption>
             <thead>

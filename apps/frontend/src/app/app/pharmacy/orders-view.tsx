@@ -122,7 +122,7 @@ function OrdersTable({
   onOpen: (id: string) => void;
 }>) {
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full text-left text-sm">
         <caption className="sr-only">Pedidos registrados</caption>
         <thead>
