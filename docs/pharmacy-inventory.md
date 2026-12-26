@@ -286,19 +286,43 @@ receptions.
 The valued and hourly reports go by the day of the dispatch; the paper report by
 the day the prescription was typed in, not the date written on it.
 
+### Patients
+
+| Report                                         | Says                                                                                                  | Filters |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------- |
+| Informe GES pacientes crónicos                 | Each active chronic [GES](health-problems.md) guarantee, with the last time the patient took anything |         |
+| Monitoreo de medicamentos centinela            | Each delivery of a sentinel medication, with the patient, their age and the diagnosis                 | period  |
+| Pacientes que retiran centinelas y controlados | Times and units each patient took of each sentinel or controlled medication                           | period  |
+| Recetas por grupo etario y diagnóstico         | Prescriptions and patients of each age group and diagnosis                                            | period  |
+
+- Chronic GES problems are those of diabetes, hypertension and hypothyroidism:
+  the pneumonia is acute and depression is left out. Passive patients are not
+  listed. These are assumptions.
+- "Sentinel" and "controlled" are the [marks](#marks) the article has now. No
+  article of the demonstration data is marked, so those two reports start empty.
+- The age groups are 0 to 9, 10 to 19, 20 to 64 and 65 or more, at the date of
+  the prescription. Annulled and rejected prescriptions are not counted; one with
+  nothing to say what it was for reads "Sin diagnóstico".
+- The two medication reports go by the day of delivery, the last one by the date
+  of the prescription.
+
 ### Routes
 
 The API answers these to every clinical role, because no list gives them whole.
 The month-end report is the balance of the month asked.
 
-| Route                     | Takes                        | Answers                                                                       |
-| ------------------------- | ---------------------------- | ----------------------------------------------------------------------------- |
-| `GET /reports/dispatched` | `from`, `to`                 | For each article: `medication`, `quantity` and `prescriptions`                |
-| `GET /reports/movements`  | `from`, `to`, `type?`        | For each movement line: its movement, article, lot and `quantity`             |
-| `GET /reports/balance`    | `from`, `to`, `warehouseId?` | For each article: `medication`, `opening`, `entries`, `exits` and `closing`   |
-| `GET /reports/valued`     | `from`, `to`                 | For each prescription: `number`, `patient`, `units`, `value`, `unpricedUnits` |
-| `GET /reports/hourly`     | `from`, `to`                 | For each `hour` (0 to 23): `dispensings`, `prescriptions` and `units`         |
-| `GET /reports/paper`      | `from`, `to`                 | Each prescription typed from paper: patient, type, origin, diagnosis, state   |
+| Route                             | Takes                        | Answers                                                                                        |
+| --------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------- |
+| `GET /reports/dispatched`         | `from`, `to`                 | For each article: `medication`, `quantity` and `prescriptions`                                 |
+| `GET /reports/movements`          | `from`, `to`, `type?`        | For each movement line: its movement, article, lot and `quantity`                              |
+| `GET /reports/balance`            | `from`, `to`, `warehouseId?` | For each article: `medication`, `opening`, `entries`, `exits` and `closing`                    |
+| `GET /reports/valued`             | `from`, `to`                 | For each prescription: `number`, `patient`, `units`, `value`, `unpricedUnits`                  |
+| `GET /reports/hourly`             | `from`, `to`                 | For each `hour` (0 to 23): `dispensings`, `prescriptions` and `units`                          |
+| `GET /reports/paper`              | `from`, `to`                 | Each prescription typed from paper: patient, type, origin, diagnosis, state                    |
+| `GET /reports/ges`                |                              | For each patient and guarantee: `age`, `gesProblem`, `startedOn`, `lastDispensedAt`            |
+| `GET /reports/sentinel`           | `from`, `to`                 | For each delivery and medication: `patient`, `age`, `units`, `prescriptionNumber`, `diagnosis` |
+| `GET /reports/monitored-patients` | `from`, `to`                 | For each patient and medication: `retrievals`, `units`, `lastDispensedAt`                      |
+| `GET /reports/age-diagnosis`      | `from`, `to`                 | For each age group and diagnosis: `fromAge`, `toAge`, `prescriptions`, `patients`              |
 
 ## Printing
 
