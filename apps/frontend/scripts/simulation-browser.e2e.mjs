@@ -4361,6 +4361,63 @@ try {
       'Desde',
       'Registrar Mermas',
     );
+    // The balance closes with the stock of today, and the month ends so far
+    // with the same.
+    const stocked = JSON.parse(
+      await evalInPage(`(async () => {
+        const stock = (await (await fetch('/stock', { credentials: 'same-origin' })).json()).data;
+        return JSON.stringify(Object.fromEntries(stock.map((entry) => [entry.article.code, entry.total])));
+      })()`),
+    );
+    const balances = await reportRows('balance');
+    expectRows(
+      'balance',
+      balances,
+      (rows) =>
+        rows.some((row) => Number(row[5]) > 0) &&
+        rows.every(
+          (row) =>
+            Number(row[2]) + Number(row[3]) - Number(row[4]) ===
+              Number(row[5]) && Number(row[5]) === (stocked[row[0]] ?? 0),
+        ),
+    );
+    expectRows(
+      'month-end',
+      await reportRows('month-end'),
+      (rows) =>
+        JSON.stringify(rows) ===
+        JSON.stringify(balances.map((row) => [row[0], row[1], row[5]])),
+    );
+    // What was delivered is the same units by article, by value and by hour.
+    const unitsIn = (rows, column) =>
+      rows.reduce((units, row) => units + Number(row[column]), 0);
+    const given = unitsIn(await reportRows('dispatched'), 2);
+    expectRows('valued', await reportRows('valued'), (rows) => {
+      const total = rows.at(-1);
+      const each = rows.slice(0, -1);
+      return (
+        total[0] === 'Total' &&
+        Number(total[3]) === given &&
+        unitsIn(each, 3) === given &&
+        unitsIn(each, 4) === Number(total[4]) &&
+        unitsIn(each, 5) === Number(total[5])
+      );
+    });
+    expectRows(
+      'hourly',
+      await reportRows('hourly'),
+      (rows) => unitsIn(rows, 3) === given,
+    );
+    expectRows('paper', await reportRows('paper'), (rows) =>
+      rows.some((row) => row[2] !== '' && row[7] !== '' && row[8] !== ''),
+    );
+    const paperWidth = await atWidth(
+      360,
+      'document.documentElement.scrollWidth',
+    );
+    if (paperWidth > 360)
+      throw new Error(`The paper report stretches to ${paperWidth}px`);
+    await printed('Imprimir informe', 'recetas ingresadas', 'Desde', 'Origen');
     // No pharmacy list stretches a narrow screen.
     const tooWide = [];
     for (const view of [
