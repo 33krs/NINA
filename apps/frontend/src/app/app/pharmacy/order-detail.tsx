@@ -24,8 +24,10 @@ import {
   optionLabel,
   RECEPTION_REASONS,
 } from '@/lib/pharmacy';
+import { dispatchGuideDocument, orderRequestDocument } from '@/lib/printing';
 import { queryKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/stores/auth-store';
+import { PrintButton } from '../print-button';
 import { FilterSelect } from './filter-select';
 import { LoadError } from './load-error';
 import { ReceiveOrder } from './order-reception';
@@ -94,6 +96,18 @@ export function OrderDetail({
           )}
           <Lines order={data} />
           <Supply order={data} hideLots={asked === 'receive'} />
+          <div className="flex flex-wrap gap-2">
+            <PrintButton
+              label="Imprimir solicitud"
+              documents={() => [orderRequestDocument(data)]}
+            />
+            {data.dispatchedAt && (
+              <PrintButton
+                label="Imprimir guía de despacho"
+                documents={() => [dispatchGuideDocument(data)]}
+              />
+            )}
+          </div>
           {data.status === 'ANNULLED' && data.annulledAt && (
             <p role="status" className="font-semibold text-red-700">
               Anulado el {formatDateTime(data.annulledAt)} por{' '}

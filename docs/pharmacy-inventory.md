@@ -68,7 +68,7 @@ Lines (1 to 50): `medicationId` (an active article, a medication or a supply), `
 | ----------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `POST /receptions`      | every clinical role | Receives the lines (201) and answers the reception with its lines and `totalPrice`                                              |
 | `GET /receptions?page=` | every clinical role | The receptions newest first, 20 per page: `number`, `createdAt`, warehouse, origin, document, reason, `lineCount`, `totalPrice` |
-| `GET /receptions/:id`   | every clinical role | One reception with its lines                                                                                                    |
+| `GET /receptions/:id`   | every clinical role | One reception with its lines and who received it                                                                                |
 
 ### What a reception does
 
@@ -106,7 +106,7 @@ The rest of the body: `eventId`, `originWarehouseId`, `note` (optional, 1 to 500
 | `POST /movements`               | every clinical role   | Records it (201) and answers it with its lines and `totalQuantity`                                                                                                                                                                                                                                |
 | `GET /movements`                | every clinical role   | Newest first, 20 per page, with `lineCount`, `totalQuantity` and `annulledAt` (`null` when it is not annulled). Filters, together: `page`, `type`, `originWarehouseId`, `destinationWarehouseId`, `medicationId`, `from` and `to` (days on the Chile clock, both included, of years 1000 to 2999) |
 | `POST /movements/:id/annulment` | `ADMIN`, `INSTRUCTOR` | Annuls it (201) with a `reason` of 1 to 500 characters and answers it                                                                                                                                                                                                                             |
-| `GET /movements/:id`            | every clinical role   | One movement with its lines and its `annulment`: `null`, or the `reason`, `annulledById` and `createdAt`                                                                                                                                                                                          |
+| `GET /movements/:id`            | every clinical role   | One movement with its lines, who recorded it, and its `annulment`: `null`, or the `reason`, `annulledById` and `createdAt`                                                                                                                                                                        |
 
 ### What a movement does
 
@@ -228,6 +228,26 @@ A reception of an order takes its lines from the dispatch, into the order's ware
 ### Obtaining an order
 
 The screen proposes lines like RAYEN's "Obtener pedido": the active articles of the chosen type with fewer `available` units than their `minimumStock`, each for the difference. Orders already on the way are not taken off.
+
+## Printing
+
+Printing is the browser's print, which also makes the PDF. The sheet takes the
+place of the page, and each one says that it is a simulation and not an official
+record.
+
+| Printed              | From                                   |
+| -------------------- | -------------------------------------- |
+| Reception            | the detail of a reception              |
+| Movement             | the detail of a movement               |
+| Order request        | the detail of an order, in any state   |
+| Dispatch guide       | the detail of a dispatched order       |
+| Prescription voucher | the patient's sheet and the dispatch   |
+| Prescription labels  | the same places, one label per article |
+
+A reception and a dispatch guide take the price of a line as net and add IVA
+19%, rounded to pesos; the screens show the sum of the lines. An annulled
+movement, an order that is not sent, annulled or rejected, and a prescription
+that is annulled, rejected, closed or expired say so in large letters.
 
 ## Screens
 

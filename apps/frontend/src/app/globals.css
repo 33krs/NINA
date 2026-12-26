@@ -1,3 +1,22 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* A sheet to print (print-button.tsx) is the only thing on paper. */
+.print-sheet {
+  display: none;
+}
+
+@media print {
+  body:has(> .print-sheet) > :not(.print-sheet) {
+    display: none !important;
+  }
+
+  .print-sheet {
+    display: block;
+  }
+
+  .print-sheet > article + article {
+    break-before: page;
+  }
+}

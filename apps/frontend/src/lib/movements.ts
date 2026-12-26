@@ -96,6 +96,7 @@ export interface Movement extends Omit<
   'lineCount' | 'annulledAt'
 > {
   note: string | null;
+  recordedBy: { id: string; username: string } | null;
   annulment: { reason: string; createdAt: string } | null;
   lines: {
     id: string;

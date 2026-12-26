@@ -596,6 +596,28 @@ try {
     // create a patient. The fixtures seed the patient, its family and its
     // appointment; the practice flow above registered PRACTICE-ONE.
     browserStage = 'patients';
+    // Printing, with the browser's dialog stood in: with the print styles on,
+    // what the page shows is what goes on paper.
+    const printed = async (label, ...expected) => {
+      await evalInPage('window.print = () => { window.__printed = true; }');
+      await click(label);
+      await dev.call('Emulation.setEmulatedMedia', { media: 'print' }, id);
+      const paper = await evalInPage(
+        "window.__printed ? document.body.innerText : ''",
+      );
+      await dev.call('Emulation.setEmulatedMedia', { media: '' }, id);
+      await evalInPage(
+        "window.__printed = false; window.dispatchEvent(new Event('afterprint'))",
+      );
+      for (const value of [
+        'Simulación: no es un registro oficial',
+        ...expected,
+      ])
+        if (!paper.includes(value))
+          throw new Error(`${label} does not print ${value}: ${paper}`);
+      if (paper.includes('Cerrar sesión'))
+        throw new Error(`${label} prints the screen too`);
+    };
     const seen = (label, ...texts) =>
       until(
         settled(async () => {
@@ -1748,6 +1770,10 @@ try {
       'Anulada',
       'Paracetamol 500 mg (práctica): 60 unidades',
     );
+    await printed('Imprimir voucher', 'Receta N.º', 'Paciente', 'Indicación');
+    await click('Imprimir etiqueta');
+    await printed('Imprimir etiquetas', 'Paciente', 'Indicación');
+    await click('Cerrar etiquetas');
 
     // Pharmacy registers a prescription written on paper, with a text for
     // where it comes from, and copies it into one of an encounter.
@@ -3160,6 +3186,15 @@ try {
       settled(() => text('Origen: Institución, Proveedor de práctica')),
       'the opened reception',
     );
+    await printed(
+      'Imprimir recepción',
+      'Recepción de artículos',
+      'E2E-RECIBIDO',
+      '$1.050',
+      'IVA (19%)',
+      '$200',
+      '$1.250',
+    );
     await clickLink('Stock');
     await until(
       settled(() => text('E2E-RECIBIDO')),
@@ -3286,6 +3321,13 @@ try {
           (await text('Motivo: Deterioro')),
       ),
       'the opened movement',
+    );
+    await printed(
+      'Imprimir movimiento',
+      'Movimiento de artículos',
+      'Registrar Mermas',
+      'Deterioro',
+      'E2E-RECIBIDO',
     );
     if (await text('Anular movimiento'))
       throw new Error('A student was offered to annul a movement');
@@ -3909,6 +3951,17 @@ try {
           !(await text('Recepcionar pedido')),
       ),
       'the received order',
+    );
+    await printed(
+      'Imprimir solicitud',
+      'Solicitud de pedido',
+      'Recepción completada',
+    );
+    await printed(
+      'Imprimir guía de despacho',
+      'Guía de despacho',
+      'Bodega Central',
+      'Precio total',
     );
     if ((await availableUnits()) !== beforeSupply + 3)
       throw new Error('The received units are not in the stock');

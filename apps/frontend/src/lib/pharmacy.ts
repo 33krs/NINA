@@ -219,6 +219,7 @@ export interface ReceptionSummary {
 }
 
 export interface Reception extends Omit<ReceptionSummary, 'lineCount'> {
+  receivedBy: { id: string; username: string } | null;
   originType: OriginType;
   originRut: string | null;
   lines: {
