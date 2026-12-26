@@ -14,6 +14,15 @@ import {
   reportDocument,
   reportFileName,
   REPORTS,
+  GES_PATH,
+  ageDiagnosisPath,
+  ageDiagnosisTable,
+  gesTable,
+  hasPeriod,
+  monitoredPath,
+  monitoredTable,
+  sentinelPath,
+  sentinelTable,
   balancePath,
   balanceTable,
   defaultMonth,
@@ -47,6 +56,10 @@ test('the reports are a view of pharmacy, named as in the manual', () => {
       'Consolidado de recetas valorizadas',
       'Recetas despachadas por horario',
       'Informe de recetas ingresadas administrativamente',
+      'Informe GES pacientes crónicos',
+      'Monitoreo de medicamentos centinela',
+      'Pacientes que retiran centinelas y controlados',
+      'Recetas por grupo etario y diagnóstico',
     ],
   );
 });
@@ -598,4 +611,145 @@ test('on paper the month-end report names its month', () => {
       ['Mes', '05-2026'],
     ],
   );
+});
+
+test('the patient reports are of a period, except the chronic one', () => {
+  const period = { from: '2026-01-01', to: '2026-01-31' };
+  assert.equal(GES_PATH, '/reports/ges');
+  assert.equal(
+    sentinelPath(period),
+    '/reports/sentinel?from=2026-01-01&to=2026-01-31',
+  );
+  assert.equal(
+    monitoredPath(period),
+    '/reports/monitored-patients?from=2026-01-01&to=2026-01-31',
+  );
+  assert.equal(
+    ageDiagnosisPath(period),
+    '/reports/age-diagnosis?from=2026-01-01&to=2026-01-31',
+  );
+  assert.ok(!hasPeriod('ges'));
+  for (const report of ['sentinel', 'monitored', 'age-diagnosis']) {
+    assert.ok(hasPeriod(report));
+    assert.ok(!isStockReport(report));
+  }
+});
+
+test('the chronic GES patients, with the last time they took something', () => {
+  const row = {
+    patient,
+    age: 44,
+    code: 'E11.9',
+    gesProblem: 'Diabetes mellitus tipo 2',
+    startedOn: '2020-03-01',
+    // 22:00 of the 10th in Chile, already the 11th in UTC.
+    lastDispensedAt: '2026-05-11T02:00:00.000Z',
+  };
+  const table = gesTable([row, { ...row, lastDispensedAt: null }]);
+  assert.deepEqual(table.columns, [
+    'Paciente',
+    'Identificación',
+    'Edad',
+    'Problema GES',
+    'Desde',
+    'Último retiro',
+  ]);
+  assert.deepEqual(table.rows[0], [
+    'Lovelace, Ada',
+    'RUT 30.000.000-0',
+    44,
+    'Diabetes mellitus tipo 2',
+    '01-03-2020',
+    '10-05-2026',
+  ]);
+  assert.equal(table.rows[1][5], '');
+});
+
+test('each delivery of a sentinel medication, with who took it and why', () => {
+  const row = {
+    dispensedAt: '2026-05-10T12:00:00.000Z',
+    patient,
+    age: 29,
+    medication: 'Isotretinoína',
+    units: 5,
+    prescriptionNumber: 12,
+    diagnosis: { code: 'E11.9', name: 'Diabetes' },
+  };
+  const table = sentinelTable([row, { ...row, diagnosis: null }]);
+  assert.deepEqual(table.columns, [
+    'Fecha de entrega',
+    'Paciente',
+    'Identificación',
+    'Edad',
+    'Medicamento',
+    'Unidades',
+    'N.º receta',
+    'Diagnóstico',
+  ]);
+  assert.match(table.rows[0][0], /^10-05-2026/);
+  assert.deepEqual(table.rows[0].slice(1), [
+    'Lovelace, Ada',
+    'RUT 30.000.000-0',
+    29,
+    'Isotretinoína',
+    5,
+    12,
+    'E11.9 · Diabetes',
+  ]);
+  assert.equal(table.rows[1][7], '');
+});
+
+test('what each patient took, saying which mark the medication has', () => {
+  const row = (sentinel, controlled) => ({
+    patient,
+    medication: { ...medication('Zinc'), sentinel, controlled },
+    retrievals: 2,
+    units: 6,
+    lastDispensedAt: '2026-05-10T12:00:00.000Z',
+  });
+  const table = monitoredTable([
+    row(true, false),
+    row(false, true),
+    row(true, true),
+  ]);
+  assert.deepEqual(table.columns, [
+    'Paciente',
+    'Identificación',
+    'Medicamento',
+    'Marca',
+    'Retiros',
+    'Unidades',
+    'Último retiro',
+  ]);
+  assert.deepEqual(
+    table.rows.map((cells) => cells[3]),
+    ['Centinela', 'Controlado', 'Centinela y controlado'],
+  );
+  assert.deepEqual(table.rows[0].slice(4), [2, 6, '10-05-2026']);
+});
+
+test('prescriptions by age group and diagnosis, the unnamed ones said so', () => {
+  const table = ageDiagnosisTable([
+    {
+      fromAge: 0,
+      toAge: 9,
+      diagnosis: { code: 'J00', name: 'Resfriado' },
+      prescriptions: 3,
+      patients: 2,
+    },
+    {
+      fromAge: 65,
+      toAge: null,
+      diagnosis: null,
+      prescriptions: 1,
+      patients: 1,
+    },
+  ]);
+  assert.deepEqual(table, {
+    columns: ['Grupo etario', 'Diagnóstico', 'Recetas', 'Pacientes'],
+    rows: [
+      ['0 a 9 años', 'J00 · Resfriado', 3, 2],
+      ['65 años o más', 'Sin diagnóstico', 1, 1],
+    ],
+  });
 });

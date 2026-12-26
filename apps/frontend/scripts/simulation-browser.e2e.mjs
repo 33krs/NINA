@@ -3625,6 +3625,9 @@ try {
       'the article form with its levels',
     );
     await toggle('renalPrecaution');
+    // These two are only read by the patient reports, further down.
+    await toggle('sentinel');
+    await toggle('controlled');
     await click('Guardar');
     await until(
       settled(async () => !(await hasSelector('[name=minimumStock]'))),
@@ -4418,6 +4421,51 @@ try {
     if (paperWidth > 360)
       throw new Error(`The paper report stretches to ${paperWidth}px`);
     await printed('Imprimir informe', 'recetas ingresadas', 'Desde', 'Origen');
+    // The patient reports: the article marked above is the only sentinel and
+    // controlled one, so both tell the units dispatched of it.
+    const watched = unitsIn(
+      (await reportRows('dispatched')).filter((row) => row[1] === levelled),
+      2,
+    );
+    expectRows('ges', await reportRows('ges'), (rows) =>
+      rows.some((row) => row[3] === 'Diabetes mellitus tipo 2'),
+    );
+    expectRows(
+      'sentinel',
+      await reportRows('sentinel'),
+      (rows) =>
+        watched > 0 &&
+        rows.every((row) => row[4] === levelled) &&
+        unitsIn(rows, 5) === watched,
+    );
+    const sentinelWidth = await atWidth(
+      360,
+      'document.documentElement.scrollWidth',
+    );
+    if (sentinelWidth > 360)
+      throw new Error(`The sentinel report stretches to ${sentinelWidth}px`);
+    await printed('Imprimir informe', 'centinela', 'Desde', 'Diagnóstico');
+    expectRows(
+      'monitored',
+      await reportRows('monitored'),
+      (rows) =>
+        rows.every(
+          (row) => row[2] === levelled && row[3] === 'Centinela y controlado',
+        ) && unitsIn(rows, 5) === watched,
+    );
+    expectRows(
+      'age-diagnosis',
+      await reportRows('age-diagnosis'),
+      (rows) =>
+        rows.length > 0 &&
+        rows.every(
+          (row) =>
+            row[0].includes('años') &&
+            row[1] !== '' &&
+            Number(row[2]) >= Number(row[3]) &&
+            Number(row[3]) > 0,
+        ),
+    );
     // No pharmacy list stretches a narrow screen.
     const tooWide = [];
     for (const view of [

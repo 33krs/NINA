@@ -13,7 +13,10 @@ import {
 } from '@/lib/pharmacy';
 import { queryKeys } from '@/lib/query-keys';
 import {
+  GES_PATH,
   REPORTS,
+  ageDiagnosisPath,
+  ageDiagnosisTable,
   balancePath,
   balanceTable,
   belowStockTable,
@@ -22,12 +25,15 @@ import {
   defaultPeriod,
   dispatchedPath,
   dispatchedTable,
+  gesTable,
   hasPeriod,
   hourlyPath,
   hourlyTable,
   isStockReport,
   monthEndTable,
   monthPeriod,
+  monitoredPath,
+  monitoredTable,
   monthProblem,
   paperPath,
   paperTable,
@@ -38,16 +44,22 @@ import {
   periodProblem,
   reportDocument,
   reportFileName,
+  sentinelPath,
+  sentinelTable,
   valuedPath,
   valuedTable,
+  type AgeDiagnosisRow,
   type BalanceRow,
   type DispatchedArticle,
+  type GesRow,
   type HourlyRow,
+  type MonitoredRow,
   type MovementReportLine,
   type PaperRow,
   type PendingPrescription,
   type Period,
   type ReportId,
+  type SentinelRow,
   type ValuedRow,
 } from '@/lib/reports';
 import { ExportButton } from '../export-button';
@@ -103,6 +115,20 @@ async function readReport(
       return hourlyTable(await client.get<HourlyRow[]>(hourlyPath(period)));
     case 'paper':
       return paperTable(await client.get<PaperRow[]>(paperPath(period)));
+    case 'ges':
+      return gesTable(await client.get<GesRow[]>(GES_PATH));
+    case 'sentinel':
+      return sentinelTable(
+        await client.get<SentinelRow[]>(sentinelPath(period)),
+      );
+    case 'monitored':
+      return monitoredTable(
+        await client.get<MonitoredRow[]>(monitoredPath(period)),
+      );
+    case 'age-diagnosis':
+      return ageDiagnosisTable(
+        await client.get<AgeDiagnosisRow[]>(ageDiagnosisPath(period)),
+      );
   }
 }
 
