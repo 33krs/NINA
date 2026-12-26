@@ -30,6 +30,21 @@ const ORDER = { eventId: EVENT, ...CONTENT };
 const REPLACEMENT = { version: 1, ...CONTENT };
 const SUBMISSION = { version: 1 };
 const ANNULMENT = { version: 1, reason: 'TYPING_ERROR' };
+const LOT = {
+  medicationId: LINE.medicationId,
+  lotNumber: 'L1',
+  expirationDate: '2030-01-31',
+  quantity: 10,
+  unitPrice: 120,
+};
+const DISPATCH = { version: 2, lines: [LOT] };
+const REJECTION = { version: 2, reason: 'Out of stock' };
+const RECEPTION = {
+  version: 3,
+  documentType: 'DISPATCH_GUIDE',
+  documentNumber: 'G-1',
+  reason: 'PURCHASE',
+};
 const VIEW = { id: ID, number: 1, version: 1, lines: [] };
 
 type Json = Record<string, unknown>;
@@ -47,7 +62,68 @@ const WRITES = [
   ['PUT', `/orders/${ID}`, REPLACEMENT, 'replace'],
   ['POST', `/orders/${ID}/submission`, SUBMISSION, 'submit'],
   ['POST', `/orders/${ID}/annulment`, ANNULMENT, 'annul'],
+  ['POST', `/orders/${ID}/reception`, RECEPTION, 'receive'],
 ] as const;
+
+/** The writes of the central warehouse, played by instructors. */
+const SUPPLIER_WRITES = [
+  ['POST', `/orders/${ID}/dispatch`, DISPATCH, 'dispatch'],
+  ['POST', `/orders/${ID}/rejection`, REJECTION, 'reject'],
+] as const;
+
+const lots = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    ...LOT,
+    lotNumber: `L${index}`,
+  }));
+
+/** What each change of the supply refuses, besides its version. */
+const BAD_SUPPLY: [string, string, Json][] = [
+  ['dispatch', 'no version', without(DISPATCH, 'version')],
+  ['rejection', 'no version', without(REJECTION, 'version')],
+  ['dispatch', 'no lines', { version: 2 }],
+  ['dispatch', 'an empty list of lines', { version: 2, lines: [] }],
+  ['dispatch', '401 lots', { version: 2, lines: lots(401) }],
+  ['dispatch', 'a lot twice', { version: 2, lines: [LOT, LOT] }],
+  [
+    'dispatch',
+    'a blank lot',
+    { version: 2, lines: [{ ...LOT, lotNumber: ' ' }] },
+  ],
+  [
+    'dispatch',
+    'an expiry that is not a day',
+    { version: 2, lines: [{ ...LOT, expirationDate: '2030-02-30' }] },
+  ],
+  [
+    'dispatch',
+    'a quantity of 0',
+    { version: 2, lines: [{ ...LOT, quantity: 0 }] },
+  ],
+  [
+    'dispatch',
+    'half a peso',
+    { version: 2, lines: [{ ...LOT, unitPrice: 0.5 }] },
+  ],
+  [
+    'dispatch',
+    'a line without price',
+    { version: 2, lines: [without(LOT, 'unitPrice')] },
+  ],
+  ['rejection', 'no reason', { version: 2 }],
+  ['rejection', 'a blank reason', { version: 2, reason: '  ' }],
+  [
+    'rejection',
+    'a reason of 501 characters',
+    { version: 2, reason: 'x'.repeat(501) },
+  ],
+  ['reception', 'no document type', without(RECEPTION, 'documentType')],
+  ['reception', 'no document number', without(RECEPTION, 'documentNumber')],
+  ['reception', 'no reason', without(RECEPTION, 'reason')],
+  ['reception', 'an unknown reason', { ...RECEPTION, reason: 'X' }],
+  ['reception', 'its own lines', { ...RECEPTION, lines: [LOT] }],
+  ['reception', 'a warehouse', { ...RECEPTION, warehouseId: WAREHOUSE }],
+];
 
 /** What is wrong with the content of an order, to create it or replace it. */
 const BAD_CONTENT: [string, (body: Json) => Json][] = [
@@ -106,6 +182,9 @@ describe('orders over HTTP (the service is a double)', () => {
     replace: double(),
     submit: double(),
     annul: double(),
+    dispatch: double(),
+    reject: double(),
+    receive: double(),
     list: jest.fn<(...args: unknown[]) => Promise<unknown>>(async () =>
       paginated([], { total: 0, page: 1, pageSize: 20 }),
     ),
@@ -217,6 +296,7 @@ describe('orders over HTTP (the service is a double)', () => {
           replace: [ID, body],
           submit: [ID, body, ID],
           annul: [ID, body, ID],
+          receive: [ID, body, ID],
         }[name],
       ]);
     }
@@ -277,6 +357,55 @@ describe('orders over HTTP (the service is a double)', () => {
     for (const [method, path, body] of WRITES.slice(1))
       expect((await call(method, path.replace(ID, 'x'), body))[0]).toBe(400);
     expect((await call('GET', '/orders/x'))[0]).toBe(400);
+  });
+
+  it('lets only an instructor or an admin dispatch or reject', async () => {
+    for (const [method, path, body, name] of SUPPLIER_WRITES) {
+      service[name].mockClear();
+      expect((await call(method, path, body, null))[0]).toBe(401);
+      expect((await call(method, path, body, 'STUDENT'))[0]).toBe(403);
+      expect(service[name]).not.toHaveBeenCalled();
+      for (const role of ['INSTRUCTOR', 'ADMIN'])
+        expect((await call(method, path, body, role))[0]).toBe(201);
+      expect(service[name]).toHaveBeenLastCalledWith(ID, body, ID);
+    }
+  });
+
+  it.each(BAD_SUPPLY)('refuses a %s with %s', async (change, _what, body) => {
+    const name = (
+      {
+        dispatch: 'dispatch',
+        rejection: 'reject',
+        reception: 'receive',
+      } as const
+    )[change as 'dispatch' | 'rejection' | 'reception'];
+    service[name].mockClear();
+    expect(
+      (await call('POST', `/orders/${ID}/${change}`, body, 'INSTRUCTOR'))[0],
+    ).toBe(400);
+    expect(service[name]).not.toHaveBeenCalled();
+  });
+
+  it('takes 400 lots and a reception without a document', async () => {
+    expect(
+      (
+        await call(
+          'POST',
+          `/orders/${ID}/dispatch`,
+          { version: 2, lines: lots(400) },
+          'ADMIN',
+        )
+      )[0],
+    ).toBe(201);
+    expect(
+      (
+        await call('POST', `/orders/${ID}/reception`, {
+          version: 3,
+          documentType: 'NONE',
+          reason: 'OTHER',
+        })
+      )[0],
+    ).toBe(201);
   });
 
   it('hands the filters to the list and answers its page', async () => {

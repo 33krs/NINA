@@ -1,3 +1,4 @@
+import { applyDecorators } from '@nestjs/common';
 import {
   ReceptionDocumentType,
   ReceptionOriginType,
@@ -55,6 +56,24 @@ export class ReceptionLineDto {
   unitPrice!: number;
 }
 
+/** A document number, required unless there is no document. */
+export const IsDocumentNumber = () =>
+  // Listed as TypeScript applies stacked decorators, so messages keep order.
+  applyDecorators(
+    MaxLength(30),
+    MinLength(1),
+    IsString(),
+    Transform(trimmed),
+    ValidateIf(
+      (body: {
+        documentType?: ReceptionDocumentType;
+        documentNumber?: unknown;
+      }) =>
+        body.documentType !== ReceptionDocumentType.NONE ||
+        body.documentNumber !== undefined,
+    ),
+  );
+
 export class CreateReceptionDto {
   /** Chosen by the client: sending it again never receives twice. */
   @IsUUID()
@@ -83,16 +102,7 @@ export class CreateReceptionDto {
   @IsEnum(ReceptionDocumentType)
   documentType!: ReceptionDocumentType;
 
-  /** Required unless there is no document. */
-  @ValidateIf(
-    (body: CreateReceptionDto) =>
-      body.documentType !== ReceptionDocumentType.NONE ||
-      body.documentNumber !== undefined,
-  )
-  @Transform(trimmed)
-  @IsString()
-  @MinLength(1)
-  @MaxLength(30)
+  @IsDocumentNumber()
   documentNumber?: string;
 
   @IsEnum(ReceptionReason)

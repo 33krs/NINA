@@ -185,25 +185,28 @@ The balances are worked out back from the stock of today, so they agree with `GE
 
 ## Orders
 
-Pharmacy asks the central warehouse (RAYEN's "Bodega Central") for articles. An order moves no stock; its dispatch and reception are not built yet.
+Pharmacy asks the central warehouse (RAYEN's "Bodega Central") for articles. The central warehouse, played by an `INSTRUCTOR` or `ADMIN` and holding no stock of its own, dispatches or rejects it. Stock goes up only when pharmacy receives what was dispatched.
 
-| Method and path               | Roles               | Does                                                                                           |
-| ----------------------------- | ------------------- | ---------------------------------------------------------------------------------------------- |
-| `POST /orders`                | every clinical role | Creates a new order (201)                                                                      |
-| `GET /orders`                 | every clinical role | The orders newest first, 20 per page, filtered by `status`, `reason`, `from`, `to`             |
-| `GET /orders/:id`             | every clinical role | One order with its lines, its warehouse and who created, sent and annulled it                  |
-| `PUT /orders/:id`             | every clinical role | Replaces the content of a new order                                                            |
-| `POST /orders/:id/submission` | every clinical role | Sends a new order: it then waits for its dispatch (201)                                        |
-| `POST /orders/:id/annulment`  | every clinical role | Annuls a new or waiting order: `{version, reason, note?}` (201). The annulment is not reverted |
+| Method and path               | Roles                 | Does                                                                                           |
+| ----------------------------- | --------------------- | ---------------------------------------------------------------------------------------------- |
+| `POST /orders`                | every clinical role   | Creates a new order (201)                                                                      |
+| `GET /orders`                 | every clinical role   | The orders newest first, 20 per page, filtered by `status`, `reason`, `from`, `to`             |
+| `GET /orders/:id`             | every clinical role   | One order with its lines, its warehouse and who created, sent and annulled it                  |
+| `PUT /orders/:id`             | every clinical role   | Replaces the content of a new order                                                            |
+| `POST /orders/:id/submission` | every clinical role   | Sends a new order: it then waits for its dispatch (201)                                        |
+| `POST /orders/:id/annulment`  | every clinical role   | Annuls a new or waiting order: `{version, reason, note?}` (201). The annulment is not reverted |
+| `POST /orders/:id/dispatch`   | `ADMIN`, `INSTRUCTOR` | Records what is sent for a waiting order: `{version, lines}` (201)                             |
+| `POST /orders/:id/rejection`  | `ADMIN`, `INSTRUCTOR` | Refuses a waiting order: `{version, reason}`, a reason of 1 to 500 characters (201)            |
+| `POST /orders/:id/reception`  | every clinical role   | Receives a dispatched order: `{version, documentType, documentNumber?, reason}` (201)          |
 
 The content of an order is `{reason, warehouseId, articleKind, priority, note?, lines}`, and each line `{medicationId, quantity}`: 1 to 200 articles, each once, with 1 to 1,000,000 units. The warehouse must be active, and every article an active one of `articleKind`. `POST` also takes an `eventId` (a uuid).
 
-| Field               | Values                                                                                                                              |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `reason`            | `MONTHLY` (Pedido mensual), `OVER_CONSUMPTION` (Sobre consumo), `OTHER`                                                             |
-| `priority`          | `NORMAL`, `URGENT`                                                                                                                  |
-| `status`            | `NEW` (Nueva), `AWAITING_DISPATCH` (En espera despacho), `ANNULLED` (Anulada)                                                       |
-| reason of annulment | `STAFF_DECISION`, `WITHDRAWN_BY_MINISTRY`, `ARTICLE_REPLACED`, `CONVERSION_FACTOR_CHANGED`, `TYPING_ERROR`, `ORDER_CLOSED`, `OTHER` |
+| Field               | Values                                                                                                                                                                                                                            |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reason`            | `MONTHLY` (Pedido mensual), `OVER_CONSUMPTION` (Sobre consumo), `OTHER`                                                                                                                                                           |
+| `priority`          | `NORMAL`, `URGENT`                                                                                                                                                                                                                |
+| `status`            | `NEW` (Nueva), `AWAITING_DISPATCH` (En espera despacho), `ANNULLED` (Anulada), `DISPATCHED` (Despacho completado), `PARTIALLY_DISPATCHED` (Despacho parcial), `REJECTED` (Solicitud rechazada), `RECEIVED` (Recepción completada) |
+| reason of annulment | `STAFF_DECISION`, `WITHDRAWN_BY_MINISTRY`, `ARTICLE_REPLACED`, `CONVERSION_FACTOR_CHANGED`, `TYPING_ERROR`, `ORDER_CLOSED`, `OTHER`                                                                                               |
 
 ### Changing an order
 
@@ -211,8 +214,16 @@ Every change names the `version` of the order it was made over. The change raise
 
 - Sending the same change again answers the order as it left it, and changes nothing.
 - A change over an older version is refused with `ORDER_CHANGED` (409).
-- A change the state does not allow is refused with `ORDER_NOT_EDITABLE` (409): only a new order is replaced or sent, and an annulled one takes no change.
+- A change the state does not allow is refused with `ORDER_NOT_EDITABLE` (409): only a new order is replaced or sent, only a waiting one is dispatched or rejected, only a dispatched one is received, and a rejected, received or annulled one takes no change.
 - `POST /orders` with an `eventId` already used creates nothing. It answers that order while the order still holds what is sent, and is otherwise refused with `ORDER_EVENT_MISMATCH` (409), also when someone edited it since.
+
+### Dispatch and reception
+
+A dispatch has 1 to 400 lines `{medicationId, lotNumber, expirationDate, quantity, unitPrice}`, limited as in a reception, never repeating an article, lot and expiry. Each names an article the order asks for and an unexpired lot; the quantity may be below or above the one asked. An order is dispatched once, and is `PARTIALLY_DISPATCHED` when an article gets fewer units than asked, or none.
+
+While the warehouse or any article of an order is inactive it is neither sent nor dispatched (`409 ORDER_INACTIVE_CONTENT`); it can still be annulled or rejected.
+
+A reception of an order takes its lines from the dispatch, into the order's warehouse, with `originType` `INSTITUTION` and `originName` "Bodega Central". It is a reception like any other, listed under `/receptions` and in the article history. What was dispatched is received even if the warehouse or an article was deactivated since, or a lot expired on the way; expired units are never delivered. It can still be refused with `RECEPTION_STOCK_LIMIT`.
 
 ### Obtaining an order
 

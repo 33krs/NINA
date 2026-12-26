@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, type StockOrderStatus } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import {
   ApiErrorCode,
   apiError,
@@ -13,19 +14,29 @@ import {
 import { chileDayStart } from '../../common/calendar-day';
 import { paginated } from '../../common/paginated';
 import { PrismaService } from '../../prisma/prisma.service';
+import { isBatchExpired } from '../pharmacy/batch-expiry';
 import { advisoryLock } from '../pharmacy/lots';
+import { storeReception } from '../receptions/receptions.service';
 import type { ListOrdersQueryDto } from './list-orders-query.dto';
 import type {
   AnnulOrderDto,
   CreateOrderDto,
+  DispatchOrderDto,
   OrderContentDto,
   OrderVersionDto,
+  ReceiveOrderDto,
+  RejectOrderDto,
   ReplaceOrderDto,
 } from './order.dto';
 
 export const ORDERS_PAGE_SIZE = 20;
+/** The origin of what a dispatch brings. */
+export const SUPPLIER_NAME = 'Bodega Central';
 
 const ACCOUNT = { select: { id: true, username: true } } as const;
+const ARTICLE = {
+  select: { id: true, code: true, name: true, kind: true },
+} as const;
 
 const HEADER = {
   id: true,
@@ -50,13 +61,31 @@ const DETAIL = {
   annulledBy: ACCOUNT,
   annulmentReason: true,
   annulmentNote: true,
-  lines: {
+  dispatchedAt: true,
+  dispatchedBy: ACCOUNT,
+  rejectedAt: true,
+  rejectedBy: ACCOUNT,
+  rejectionReason: true,
+  reception: {
     select: {
       id: true,
+      number: true,
+      createdAt: true,
+      receivedBy: ACCOUNT,
+      documentType: true,
+      documentNumber: true,
+      reason: true,
+    },
+  },
+  lines: { select: { id: true, quantity: true, medication: ARTICLE } },
+  dispatchLines: {
+    select: {
+      id: true,
+      lotNumber: true,
+      expirationDate: true,
       quantity: true,
-      medication: {
-        select: { id: true, code: true, name: true, kind: true },
-      },
+      unitPrice: true,
+      medication: ARTICLE,
     },
   },
 } satisfies Prisma.StockOrderSelect;
@@ -142,16 +171,97 @@ async function checkContent(tx: Prisma.TransactionClient, content: Content) {
 const totalQuantity = (lines: readonly { quantity: number }[]) =>
   lines.reduce((sum, line) => sum + line.quantity, 0);
 
-function toView({ lines, ...header }: Stored) {
+const byArticle = (
+  a: { medication: { name: string; code: string } },
+  b: { medication: { name: string; code: string } },
+) =>
+  a.medication.name.localeCompare(b.medication.name, 'es') ||
+  a.medication.code.localeCompare(b.medication.code);
+
+const day = (date: Date) => date.toISOString().slice(0, 10);
+
+function toView({ lines, dispatchLines, ...header }: Stored) {
   return {
     ...header,
     totalQuantity: totalQuantity(lines),
-    lines: [...lines].sort(
-      (a, b) =>
-        a.medication.name.localeCompare(b.medication.name, 'es') ||
-        a.medication.code.localeCompare(b.medication.code),
-    ),
+    lines: [...lines].sort(byArticle),
+    dispatchLines: dispatchLines
+      .map(({ expirationDate, ...line }) => ({
+        ...line,
+        expirationDate: day(expirationDate),
+      }))
+      .sort(
+        (a, b) =>
+          byArticle(a, b) ||
+          a.lotNumber.localeCompare(b.lotNumber) ||
+          a.expirationDate.localeCompare(b.expirationDate),
+      ),
   };
+}
+
+type Lot = DispatchOrderDto['lines'][number];
+
+/** What identifies a dispatched lot and everything said about it. */
+const lotKeys = (lots: readonly Lot[]) =>
+  lots
+    .map((lot) =>
+      [
+        lot.medicationId,
+        lot.lotNumber,
+        lot.expirationDate,
+        lot.quantity,
+        lot.unitPrice,
+      ].join('|'),
+    )
+    .sort()
+    .join();
+
+/** Whether a stored order was dispatched with these lots. */
+const sameLots = (stored: Stored, lots: readonly Lot[]) =>
+  lotKeys(
+    stored.dispatchLines.map(({ medication, expirationDate, ...line }) => ({
+      ...line,
+      medicationId: medication.id,
+      expirationDate: day(expirationDate),
+    })),
+  ) === lotKeys(lots);
+
+/** Only articles the order asks for, in lots that have not expired. */
+function checkLots(
+  asked: ReadonlySet<string>,
+  lots: readonly Lot[],
+  now: Date,
+) {
+  lots.forEach((lot, index) => {
+    if (!asked.has(lot.medicationId))
+      refuse(
+        `lines.${index}.medicationId`,
+        'lines has an article the order does not ask for',
+      );
+    if (isBatchExpired(lot.expirationDate, now))
+      refuse(
+        `lines.${index}.expirationDate`,
+        'expirationDate has already passed',
+      );
+  });
+}
+
+/** Nothing is sent or dispatched while something of the order is inactive. */
+async function checkActive(tx: Prisma.TransactionClient, id: string) {
+  const inactive = await tx.stockOrder.count({
+    where: {
+      id,
+      OR: [
+        { warehouse: { isActive: false } },
+        { lines: { some: { medication: { isActive: false } } } },
+      ],
+    },
+  });
+  if (inactive)
+    throw conflict(
+      ApiErrorCode.ORDER_INACTIVE_CONTENT,
+      'The warehouse or an article of the order is not active',
+    );
 }
 
 /** A change an order takes only while it is in one of the `from` states. */
@@ -233,12 +343,145 @@ export class OrdersService {
     return this.change(id, {
       version,
       from: ['NEW'],
+      apply: async (tx) => {
+        await checkActive(tx, id);
+        await tx.stockOrder.update({
+          where: { id },
+          data: { status: 'AWAITING_DISPATCH', sentById, sentAt: new Date() },
+        });
+      },
+      made: (stored) => stored.status === 'AWAITING_DISPATCH',
+    });
+  }
+
+  /**
+   * Records what the central warehouse sends, by lot. It moves no stock: that
+   * happens at the reception.
+   */
+  dispatch(
+    id: string,
+    { version, lines }: DispatchOrderDto,
+    dispatchedById: string,
+  ) {
+    const lots = lines.map((line) => ({
+      medicationId: line.medicationId,
+      lotNumber: line.lotNumber.trim(),
+      expirationDate: line.expirationDate,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+    }));
+    return this.change(id, {
+      version,
+      from: ['AWAITING_DISPATCH'],
+      apply: async (tx) => {
+        await checkActive(tx, id);
+        const asked = await tx.stockOrderLine.findMany({
+          where: { orderId: id },
+          select: { medicationId: true, quantity: true },
+        });
+        checkLots(
+          new Set(asked.map((line) => line.medicationId)),
+          lots,
+          new Date(),
+        );
+        const short = asked.some(
+          ({ medicationId, quantity }) =>
+            totalQuantity(
+              lots.filter((lot) => lot.medicationId === medicationId),
+            ) < quantity,
+        );
+        await tx.stockOrder.update({
+          where: { id },
+          data: {
+            status: short ? 'PARTIALLY_DISPATCHED' : 'DISPATCHED',
+            dispatchedById,
+            dispatchedAt: new Date(),
+            dispatchLines: {
+              create: lots.map((lot) => ({
+                ...lot,
+                expirationDate: new Date(`${lot.expirationDate}T00:00:00.000Z`),
+              })),
+            },
+          },
+        });
+      },
+      made: (stored) =>
+        (stored.status === 'DISPATCHED' ||
+          stored.status === 'PARTIALLY_DISPATCHED') &&
+        sameLots(stored, lots),
+    });
+  }
+
+  /** The central warehouse refuses a request, for good. */
+  reject(id: string, dto: RejectOrderDto, rejectedById: string) {
+    const rejectionReason = dto.reason.trim();
+    return this.change(id, {
+      version: dto.version,
+      from: ['AWAITING_DISPATCH'],
       apply: (tx) =>
         tx.stockOrder.update({
           where: { id },
-          data: { status: 'AWAITING_DISPATCH', sentById, sentAt: new Date() },
+          data: {
+            status: 'REJECTED',
+            rejectedById,
+            rejectedAt: new Date(),
+            rejectionReason,
+          },
         }),
-      made: (stored) => stored.status === 'AWAITING_DISPATCH',
+      made: (stored) =>
+        stored.status === 'REJECTED' &&
+        stored.rejectionReason === rejectionReason,
+    });
+  }
+
+  /**
+   * Receives what was dispatched into the warehouse of the order. It is received
+   * as sent, whatever became inactive or expired on the way.
+   */
+  receive(id: string, dto: ReceiveOrderDto, receivedById: string) {
+    const document = {
+      documentType: dto.documentType,
+      documentNumber: dto.documentNumber?.trim() ?? null,
+      reason: dto.reason,
+    };
+    return this.change(id, {
+      version: dto.version,
+      from: ['DISPATCHED', 'PARTIALLY_DISPATCHED'],
+      apply: async (tx) => {
+        const order = await tx.stockOrder.findUniqueOrThrow({
+          where: { id },
+          select: { warehouseId: true, dispatchLines: true },
+        });
+        const reception = await storeReception(
+          tx,
+          {
+            ...document,
+            eventId: randomUUID(),
+            warehouseId: order.warehouseId,
+            originType: 'INSTITUTION',
+            originName: SUPPLIER_NAME,
+            originRut: null,
+            lines: order.dispatchLines.map((line) => ({
+              medicationId: line.medicationId,
+              lotNumber: line.lotNumber,
+              expirationDate: day(line.expirationDate),
+              quantity: line.quantity,
+              unitPrice: line.unitPrice,
+            })),
+          },
+          receivedById,
+          { activeWarehouseOnly: false },
+        );
+        await tx.stockOrder.update({
+          where: { id },
+          data: { status: 'RECEIVED', receptionId: reception.id },
+        });
+      },
+      made: (stored) =>
+        stored.status === 'RECEIVED' &&
+        stored.reception?.documentType === document.documentType &&
+        stored.reception.documentNumber === document.documentNumber &&
+        stored.reception.reason === document.reason,
     });
   }
 

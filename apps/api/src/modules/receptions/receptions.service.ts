@@ -68,8 +68,8 @@ const SUMMARY = {
 
 type Stored = Prisma.StockReceptionGetPayload<{ select: typeof DETAIL }>;
 
-/** The request with its text trimmed and its absent fields made null. */
-interface Request {
+/** A reception with its text trimmed and its absent fields made null. */
+export interface ReceptionRequest {
   readonly eventId: string;
   readonly warehouseId: string;
   readonly originType: CreateReceptionDto['originType'];
@@ -87,7 +87,7 @@ interface Request {
   }[];
 }
 
-function normalize(dto: CreateReceptionDto): Request {
+function normalize(dto: CreateReceptionDto): ReceptionRequest {
   return {
     // A uuid column compares equal whatever the case; this is how it is shown.
     eventId: dto.eventId.toLowerCase(),
@@ -134,7 +134,7 @@ const lineKey = (line: {
   ].join('|');
 
 /** Whether a stored reception is what this request asks for. */
-function sameContent(stored: Stored, request: Request): boolean {
+function sameContent(stored: Stored, request: ReceptionRequest): boolean {
   const header =
     stored.warehouse.id === request.warehouseId &&
     stored.originType === request.originType &&
@@ -197,6 +197,80 @@ function toView(stored: Stored) {
 }
 
 export type ReceptionView = ReturnType<typeof toView>;
+
+/**
+ * Adds the lines to the lots of the warehouse and records the reception, in the
+ * caller's transaction. It locks the articles, then their batches, then the
+ * warehouse shared, as `receive` documents; the caller has checked the lines.
+ */
+export async function storeReception(
+  tx: Prisma.TransactionClient,
+  request: ReceptionRequest,
+  receivedById: string,
+  { activeWarehouseOnly }: { activeWarehouseOnly: boolean },
+) {
+  const medicationIds = [
+    ...new Set(request.lines.map((line) => line.medicationId)),
+  ];
+  await lockArticles(tx, medicationIds);
+  const existing = await tx.$queryRaw<Lot[]>`
+    SELECT "id", "medicationId", "lotNumber", "expirationDate", "stock"
+    FROM "Batch"
+    WHERE "warehouseId" = ${request.warehouseId}
+      AND "medicationId" IN (${Prisma.join(medicationIds)})
+    ORDER BY "id" FOR UPDATE
+  `;
+  const [warehouse] = await tx.$queryRaw<
+    { id: string; isActive: boolean }[]
+  >`SELECT "id", "isActive" FROM "Warehouse"
+    WHERE "id" = ${request.warehouseId} FOR SHARE`;
+  if (!warehouse) refuse('warehouseId', 'warehouseId does not exist');
+  if (activeWarehouseOnly && !warehouse.isActive)
+    refuse('warehouseId', 'warehouseId is not active');
+
+  const lines: { batchId: string; quantity: number; unitPrice: number }[] = [];
+  const ordered = [...request.lines].sort(
+    (a, b) =>
+      a.medicationId.localeCompare(b.medicationId) ||
+      a.lotNumber.localeCompare(b.lotNumber) ||
+      a.expirationDate.localeCompare(b.expirationDate),
+  );
+  for (const line of ordered) {
+    const batchId = await addToLot(tx, existing, request.warehouseId, {
+      medicationId: line.medicationId,
+      lotNumber: line.lotNumber,
+      expirationDate: new Date(`${line.expirationDate}T00:00:00.000Z`),
+      stock: line.quantity,
+    });
+    if (!batchId)
+      throw new ConflictException(
+        apiError(
+          ApiErrorCode.RECEPTION_STOCK_LIMIT,
+          `A batch cannot hold more than ${MAX_BATCH_STOCK} units`,
+        ),
+      );
+    lines.push({
+      batchId,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+    });
+  }
+  return tx.stockReception.create({
+    data: {
+      eventId: request.eventId,
+      warehouseId: request.warehouseId,
+      originType: request.originType,
+      originName: request.originName,
+      originRut: request.originRut,
+      documentType: request.documentType,
+      documentNumber: request.documentNumber,
+      reason: request.reason,
+      receivedById,
+      lines: { create: lines },
+    },
+    select: DETAIL,
+  });
+}
 
 /**
  * Receptions of stock into a warehouse (docs/pharmacy-inventory.md). A
@@ -272,67 +346,8 @@ export class ReceptionsService {
             );
         });
 
-        await lockArticles(tx, medicationIds);
-        const existing = await tx.$queryRaw<Lot[]>`
-          SELECT "id", "medicationId", "lotNumber", "expirationDate", "stock"
-          FROM "Batch"
-          WHERE "warehouseId" = ${request.warehouseId}
-            AND "medicationId" IN (${Prisma.join(medicationIds)})
-          ORDER BY "id" FOR UPDATE
-        `;
-        const [warehouse] = await tx.$queryRaw<
-          { id: string; isActive: boolean }[]
-        >`SELECT "id", "isActive" FROM "Warehouse"
-          WHERE "id" = ${request.warehouseId} FOR SHARE`;
-        if (!warehouse) refuse('warehouseId', 'warehouseId does not exist');
-        if (!warehouse.isActive)
-          refuse('warehouseId', 'warehouseId is not active');
-
-        const lines: {
-          batchId: string;
-          quantity: number;
-          unitPrice: number;
-        }[] = [];
-        const ordered = [...request.lines].sort(
-          (a, b) =>
-            a.medicationId.localeCompare(b.medicationId) ||
-            a.lotNumber.localeCompare(b.lotNumber) ||
-            a.expirationDate.localeCompare(b.expirationDate),
-        );
-        for (const line of ordered) {
-          const batchId = await addToLot(tx, existing, request.warehouseId, {
-            medicationId: line.medicationId,
-            lotNumber: line.lotNumber,
-            expirationDate: new Date(`${line.expirationDate}T00:00:00.000Z`),
-            stock: line.quantity,
-          });
-          if (!batchId)
-            throw new ConflictException(
-              apiError(
-                ApiErrorCode.RECEPTION_STOCK_LIMIT,
-                `A batch cannot hold more than ${MAX_BATCH_STOCK} units`,
-              ),
-            );
-          lines.push({
-            batchId,
-            quantity: line.quantity,
-            unitPrice: line.unitPrice,
-          });
-        }
-        return tx.stockReception.create({
-          data: {
-            eventId: request.eventId,
-            warehouseId: request.warehouseId,
-            originType: request.originType,
-            originName: request.originName,
-            originRut: request.originRut,
-            documentType: request.documentType,
-            documentNumber: request.documentNumber,
-            reason: request.reason,
-            receivedById,
-            lines: { create: lines },
-          },
-          select: DETAIL,
+        return storeReception(tx, request, receivedById, {
+          activeWarehouseOnly: true,
         });
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
