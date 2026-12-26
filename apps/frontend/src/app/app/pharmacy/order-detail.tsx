@@ -255,31 +255,33 @@ function Annulment({
       className="flex flex-col gap-2"
     >
       <p>La anulación no se puede deshacer.</p>
-      <FilterSelect
-        label="Motivo de la anulación"
-        name="annulmentReason"
-        value={reason}
-        all="Elige un motivo"
-        options={ORDER_ANNULMENT_REASONS}
-        onChange={(value) => {
-          changed();
-          setReason(value as OrderAnnulmentReason | '');
-        }}
-      />
-      <label className="flex flex-col gap-1">
-        Observación (opcional)
-        <input
-          name="annulmentNote"
-          value={note}
-          maxLength={500}
-          readOnly={annul.isPending}
-          onChange={(event) => {
+      <fieldset disabled={annul.isPending} className="flex flex-col gap-2">
+        <legend className="sr-only">Motivo y observación</legend>
+        <FilterSelect
+          label="Motivo de la anulación"
+          name="annulmentReason"
+          value={reason}
+          all="Elige un motivo"
+          options={ORDER_ANNULMENT_REASONS}
+          onChange={(value) => {
             changed();
-            setNote(event.target.value);
+            setReason(value as OrderAnnulmentReason | '');
           }}
-          className="rounded border px-2 py-1"
         />
-      </label>
+        <label className="flex flex-col gap-1">
+          Observación (opcional)
+          <input
+            name="annulmentNote"
+            value={note}
+            maxLength={500}
+            onChange={(event) => {
+              changed();
+              setNote(event.target.value);
+            }}
+            className="rounded border px-2 py-1"
+          />
+        </label>
+      </fieldset>
       {(invalid || annul.isError) && (
         <p role="alert" className="text-red-700">
           {invalid || orderFailureMessage(annul.error)}

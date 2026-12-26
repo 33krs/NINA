@@ -44,6 +44,15 @@ export function OrderProposal({
     <section
       aria-label="Pedido preliminar"
       className="flex flex-col gap-2 rounded border p-3"
+      // This sits inside the order form: Enter in one of its fields would save
+      // the order without what is still being picked.
+      onKeyDown={(event) => {
+        if (
+          event.key === 'Enter' &&
+          event.target instanceof globalThis.HTMLInputElement
+        )
+          event.preventDefault();
+      }}
     >
       <h4 className="font-medium">Pedido preliminar</h4>
       {stock.isError && (

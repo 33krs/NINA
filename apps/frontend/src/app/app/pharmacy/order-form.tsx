@@ -134,148 +134,154 @@ export function OrderForm({
       <h3 className="font-medium">
         {order ? `Editar el pedido N.º ${order.number}` : 'Solicitar pedido'}
       </h3>
-      <div className="flex flex-wrap gap-3">
-        <Choice
-          label="Razón pedido"
-          name="reason"
-          value={draft.reason}
-          options={ORDER_REASONS}
-          onChange={(reason: OrderReason) => set({ reason })}
-        />
-        <Choice
-          label="Bodega"
-          name="warehouseId"
-          value={draft.warehouseId}
-          options={[
-            ['', 'Elige una bodega'],
-            ...warehouses.data
-              .filter((item) => item.isActive || item.id === draft.warehouseId)
-              .map((item) => [item.id, item.name] as const),
-          ]}
-          onChange={(warehouseId) => set({ warehouseId })}
-        />
-        <Choice
-          label="Tipo de artículo"
-          name="articleKind"
-          value={draft.articleKind}
-          options={ARTICLE_KINDS}
-          onChange={(kind: ArticleKind) =>
-            change((current) => withArticleKind(current, kind))
-          }
-        />
-        <Choice
-          label="Prioridad"
-          name="priority"
-          value={draft.priority}
-          options={ORDER_PRIORITIES}
-          onChange={(priority: OrderPriority) => set({ priority })}
-        />
-        <label className="flex flex-col gap-1">
-          Observación (opcional)
-          <input
-            name="note"
-            value={draft.note}
-            onChange={(event) => set({ note: event.target.value })}
-            className={field}
-          />
-        </label>
-      </div>
-
-      <h3 className="font-medium">Artículos</h3>
-      {proposing ? (
-        <OrderProposal
-          kind={draft.articleKind}
-          onAdd={(proposed) => {
-            change((current) => ({
-              ...current,
-              lines: addProposed(current.lines, proposed),
-            }));
-            setProposing(false);
-          }}
-          onClose={() => setProposing(false)}
-        />
-      ) : (
-        <button
-          type="button"
-          onClick={() => setProposing(true)}
-          className="self-start rounded border px-3 py-1"
-        >
-          Obtener pedido
-        </button>
-      )}
-      {draft.lines.map((line, index) => (
-        <fieldset key={index} className="flex flex-wrap items-end gap-3">
-          <legend className="sr-only">Artículo {index + 1}</legend>
+      {/* Nothing changes while saving: what is typed then would be lost. */}
+      <fieldset disabled={save.isPending} className="flex flex-col gap-3">
+        <legend className="sr-only">Datos del pedido</legend>
+        <div className="flex flex-wrap gap-3">
           <Choice
-            label={`Artículo ${index + 1}`}
-            name={`medicationId-${index}`}
-            value={line.medicationId}
+            label="Razón pedido"
+            name="reason"
+            value={draft.reason}
+            options={ORDER_REASONS}
+            onChange={(reason: OrderReason) => set({ reason })}
+          />
+          <Choice
+            label="Bodega"
+            name="warehouseId"
+            value={draft.warehouseId}
             options={[
-              ['', 'Elige un artículo'],
-              ...offeredArticles(line.medicationId).map(
-                (article) =>
-                  [article.id, `${article.name} (${article.code})`] as const,
-              ),
+              ['', 'Elige una bodega'],
+              ...warehouses.data
+                .filter(
+                  (item) => item.isActive || item.id === draft.warehouseId,
+                )
+                .map((item) => [item.id, item.name] as const),
             ]}
-            onChange={(medicationId) => changeLine(index, { medicationId })}
+            onChange={(warehouseId) => set({ warehouseId })}
+          />
+          <Choice
+            label="Tipo de artículo"
+            name="articleKind"
+            value={draft.articleKind}
+            options={ARTICLE_KINDS}
+            onChange={(kind: ArticleKind) =>
+              change((current) => withArticleKind(current, kind))
+            }
+          />
+          <Choice
+            label="Prioridad"
+            name="priority"
+            value={draft.priority}
+            options={ORDER_PRIORITIES}
+            onChange={(priority: OrderPriority) => set({ priority })}
           />
           <label className="flex flex-col gap-1">
-            Cantidad
+            Observación (opcional)
             <input
-              name={`quantity-${index}`}
-              inputMode="numeric"
-              value={line.quantity}
-              onChange={(event) =>
-                changeLine(index, { quantity: event.target.value })
-              }
-              className={`${field} w-28`}
+              name="note"
+              value={draft.note}
+              onChange={(event) => set({ note: event.target.value })}
+              className={field}
             />
           </label>
-          {draft.lines.length > 1 && (
-            <button
-              type="button"
-              aria-label={`Quitar el artículo ${index + 1}`}
-              onClick={() =>
-                set({ lines: draft.lines.filter((_line, at) => at !== index) })
-              }
-              className="rounded border px-3 py-1"
-            >
-              Quitar
-            </button>
-          )}
-        </fieldset>
-      ))}
-      {draft.lines.length < MAX_ORDER_LINES && (
-        <button
-          type="button"
-          onClick={() => set({ lines: [...draft.lines, emptyOrderLine()] })}
-          className="self-start rounded border px-3 py-1"
-        >
-          Agregar artículo
-        </button>
-      )}
-      {(invalid || save.isError) && (
-        <p role="alert" className="text-red-700">
-          {invalid || orderFailureMessage(save.error)}
-        </p>
-      )}
-      <div className="flex gap-2">
-        <button
-          type="submit"
-          disabled={save.isPending}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
-        >
-          {save.isPending ? 'Guardando…' : 'Guardar pedido'}
-        </button>
-        <button
-          type="button"
-          disabled={save.isPending}
-          onClick={onClose}
-          className="rounded border px-3 py-2 disabled:opacity-60"
-        >
-          Cancelar
-        </button>
-      </div>
+        </div>
+
+        <h3 className="font-medium">Artículos</h3>
+        {proposing ? (
+          <OrderProposal
+            kind={draft.articleKind}
+            onAdd={(proposed) => {
+              change((current) => ({
+                ...current,
+                lines: addProposed(current.lines, proposed),
+              }));
+              setProposing(false);
+            }}
+            onClose={() => setProposing(false)}
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setProposing(true)}
+            className="self-start rounded border px-3 py-1"
+          >
+            Obtener pedido
+          </button>
+        )}
+        {draft.lines.map((line, index) => (
+          <fieldset key={index} className="flex flex-wrap items-end gap-3">
+            <legend className="sr-only">Artículo {index + 1}</legend>
+            <Choice
+              label={`Artículo ${index + 1}`}
+              name={`medicationId-${index}`}
+              value={line.medicationId}
+              options={[
+                ['', 'Elige un artículo'],
+                ...offeredArticles(line.medicationId).map(
+                  (article) =>
+                    [article.id, `${article.name} (${article.code})`] as const,
+                ),
+              ]}
+              onChange={(medicationId) => changeLine(index, { medicationId })}
+            />
+            <label className="flex flex-col gap-1">
+              Cantidad
+              <input
+                name={`quantity-${index}`}
+                inputMode="numeric"
+                value={line.quantity}
+                onChange={(event) =>
+                  changeLine(index, { quantity: event.target.value })
+                }
+                className={`${field} w-28`}
+              />
+            </label>
+            {draft.lines.length > 1 && (
+              <button
+                type="button"
+                aria-label={`Quitar el artículo ${index + 1}`}
+                onClick={() =>
+                  set({
+                    lines: draft.lines.filter((_line, at) => at !== index),
+                  })
+                }
+                className="rounded border px-3 py-1"
+              >
+                Quitar
+              </button>
+            )}
+          </fieldset>
+        ))}
+        {draft.lines.length < MAX_ORDER_LINES && (
+          <button
+            type="button"
+            onClick={() => set({ lines: [...draft.lines, emptyOrderLine()] })}
+            className="self-start rounded border px-3 py-1"
+          >
+            Agregar artículo
+          </button>
+        )}
+        {(invalid || save.isError) && (
+          <p role="alert" className="text-red-700">
+            {invalid || orderFailureMessage(save.error)}
+          </p>
+        )}
+        <div className="flex gap-2">
+          <button
+            type="submit"
+            className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+          >
+            {save.isPending ? 'Guardando…' : 'Guardar pedido'}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded border px-3 py-2 disabled:opacity-60"
+          >
+            Cancelar
+          </button>
+        </div>
+      </fieldset>
     </form>
   );
 }
