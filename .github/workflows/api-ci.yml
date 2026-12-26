@@ -19,6 +19,30 @@ jobs:
     name: API checks and isolated PostgreSQL 15
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # Throwaway servers for the *.db.spec.ts files; they live only as long as the job.
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: nina
+          POSTGRES_PASSWORD: nina
+          POSTGRES_DB: nina_db_specs
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U nina -d nina_db_specs"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,6 +63,18 @@ jobs:
 
       - name: Run non-live API tests
         run: npm --workspace @nina/api test -- --runInBand --testPathIgnorePatterns='\.live\.spec\.ts$'
+
+      - name: Run database specs against PostgreSQL 15 and Redis
+        env:
+          DATABASE_URL: postgresql://nina:nina@127.0.0.1:5432/nina_db_specs?schema=public
+          REDIS_URL: redis://127.0.0.1:6379
+          NINA_APPOINTMENTS_LIVE_TESTS: '1'
+          NINA_APPOINTMENTS_TEST_DATABASE_URL: postgresql://nina:nina@127.0.0.1:5432/nina_db_specs?schema=public
+        run: |
+          npm --workspace @nina/api exec -- prisma migrate deploy --schema prisma/schema.prisma
+          npm --workspace @nina/api test -- --runInBand --json --outputFile="$RUNNER_TEMP/db-specs.json" '\.db\.spec\.ts$'
+          # A skipped database spec must fail the job instead of passing unnoticed.
+          node -e 'const r = require(process.argv[1]); console.log(`Database specs: ${r.numPassedTests} passed, ${r.numPendingTests} skipped`); if (!r.numPassedTests || r.numPendingTests) process.exit(1);' "$RUNNER_TEMP/db-specs.json"
 
       - name: Lint API
         run: npm --workspace @nina/api run lint
