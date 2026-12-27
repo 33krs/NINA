@@ -34,8 +34,10 @@ export interface Patient {
   identificationType: IdentificationType;
   /** Only a RUN patient has one. */
   rut: string | null;
-  /** The mother of a newborn without RUN. */
+  /** The mother of a newborn without RUN, linked or written by hand. */
   motherId: string | null;
+  motherName: string | null;
+  motherRut: string | null;
   foreignDocumentNumber: string | null;
   foreignDocumentCountry: string | null;
   /** Null for patients created before the sex was recorded. */
@@ -209,6 +211,10 @@ export interface PatientFormValues {
   identificationType: IdentificationType;
   rut: string;
   motherId: string;
+  /** The mother is not a patient: her name and RUT are sent instead. */
+  motherByHand: boolean;
+  motherName: string;
+  motherRut: string;
   foreignDocumentNumber: string;
   foreignDocumentCountry: string;
   firstName: string;
@@ -230,6 +236,9 @@ export const EMPTY_PATIENT_FORM: PatientFormValues = {
   identificationType: 'RUN',
   rut: '',
   motherId: '',
+  motherByHand: false,
+  motherName: '',
+  motherRut: '',
   foreignDocumentNumber: '',
   foreignDocumentCountry: '',
   firstName: '',
@@ -261,6 +270,11 @@ export type CreatePatientInput = PersonInput &
   (
     | { rut: string }
     | { identificationType: 'NEWBORN_NO_RUN'; motherId: string }
+    | {
+        identificationType: 'NEWBORN_NO_RUN';
+        motherName: string;
+        motherRut: string;
+      }
     | {
         identificationType: 'FOREIGN_NO_RUN';
         foreignDocumentNumber: string;
@@ -296,6 +310,55 @@ function isCalendarDate(text: string): boolean {
   return day <= DAYS_IN_MONTH[month - 1] + (leap && month === 2 ? 1 : 0);
 }
 
+/** Birth data is asked for until this age, in whole years. */
+export const BIRTH_DATA_UNTIL_YEARS = 2;
+
+/**
+ * Whether the day of birth is that of a small child: a real day, not after
+ * today, and less than two years ago. Both are YYYY-MM-DD.
+ */
+export function asksBirthData(dateOfBirth: string, today: string): boolean {
+  if (!isCalendarDate(dateOfBirth) || dateOfBirth > today) return false;
+  const limit = `${Number(dateOfBirth.slice(0, 4)) + BIRTH_DATA_UNTIL_YEARS}${dateOfBirth.slice(4)}`;
+  return today < limit;
+}
+
+/**
+ * The form with another day of birth. One that is not a small child's drops
+ * what only a baby has, so nothing hidden is ever sent.
+ */
+export function withDateOfBirth(
+  values: PatientFormValues,
+  dateOfBirth: string,
+  today: string,
+): PatientFormValues {
+  if (asksBirthData(dateOfBirth, today)) return { ...values, dateOfBirth };
+  const {
+    motherId,
+    motherByHand,
+    motherName,
+    motherRut,
+    gestationalWeeksAtBirth,
+    gestationalDaysAtBirth,
+    birthWeightGrams,
+  } = EMPTY_PATIENT_FORM;
+  return {
+    ...values,
+    dateOfBirth,
+    identificationType:
+      values.identificationType === 'NEWBORN_NO_RUN'
+        ? 'RUN'
+        : values.identificationType,
+    motherId,
+    motherByHand,
+    motherName,
+    motherRut,
+    gestationalWeeksAtBirth,
+    gestationalDaysAtBirth,
+    birthWeightGrams,
+  };
+}
+
 /**
  * Checks the create form the way CreatePatientDto does (a RUT, names and an
  * ISO date) and a little more: a text of spaces counts as blank, and the date
@@ -311,6 +374,16 @@ export function validatePatientForm(
   if (type === 'RUN') {
     identification = { rut: values.rut.trim() };
     if (!identification.rut) errors.rut = 'Ingresa el RUT.';
+  } else if (type === 'NEWBORN_NO_RUN' && values.motherByHand) {
+    identification = {
+      identificationType: type,
+      motherName: values.motherName.trim(),
+      motherRut: values.motherRut.trim(),
+    };
+    if (!identification.motherName)
+      errors.motherName = 'Ingresa el nombre de la madre.';
+    if (!identification.motherRut)
+      errors.motherRut = 'Ingresa el RUT de la madre.';
   } else if (type === 'NEWBORN_NO_RUN') {
     identification = { identificationType: type, motherId: values.motherId };
     if (!values.motherId) errors.motherId = 'Elige a la madre.';

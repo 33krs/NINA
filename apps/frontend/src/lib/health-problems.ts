@@ -153,15 +153,15 @@ export function saveHealthProblemFailureMessage(error: unknown): string {
   if (isPassiveRefusal(error)) return PASSIVE_REFUSAL_MESSAGE;
   if (error instanceof ApiError) {
     if (error.code === 'PROBLEM_ALREADY_ACTIVE')
-      return 'Este problema ya está activo en el paciente.';
+      return 'Esta patología ya está activa en el paciente.';
     if (error.code === 'PATIENT_NOT_FOUND')
       return 'No se encontró el paciente.';
     if (error.status === 400)
       return 'Revisa el diagnóstico y la fecha e inténtalo de nuevo.';
   }
   if (error instanceof SubmissionUnconfirmedError)
-    return 'No se pudo confirmar si el problema quedó guardado. Revisa la lista antes de intentarlo de nuevo.';
-  return 'No se pudo guardar el problema. Inténtalo de nuevo.';
+    return 'No se pudo confirmar si la patología quedó guardada. Revisa la lista antes de intentarlo de nuevo.';
+  return 'No se pudo guardar la patología. Inténtalo de nuevo.';
 }
 
 /** What to tell the user when resolving a problem fails. */
@@ -169,15 +169,15 @@ export function resolveHealthProblemFailureMessage(error: unknown): string {
   if (isPassiveRefusal(error)) return PASSIVE_REFUSAL_MESSAGE;
   if (error instanceof ApiError) {
     if (error.code === 'PROBLEM_ALREADY_RESOLVED')
-      return 'Este problema ya estaba resuelto. Actualiza la lista.';
+      return 'Esta patología ya estaba resuelta. Actualiza la lista.';
     if (error.code === 'PROBLEM_NOT_FOUND')
-      return 'No se encontró el problema.';
+      return 'No se encontró la patología.';
     if (error.code === 'PATIENT_NOT_FOUND')
       return 'No se encontró el paciente.';
     if (error.status === 400)
       return 'Revisa la fecha de resolución e inténtalo de nuevo.';
   }
   if (error instanceof SubmissionUnconfirmedError)
-    return 'No se pudo confirmar si el problema quedó resuelto. Revisa la lista antes de intentarlo de nuevo.';
-  return 'No se pudo resolver el problema. Inténtalo de nuevo.';
+    return 'No se pudo confirmar si la patología quedó resuelta. Revisa la lista antes de intentarlo de nuevo.';
+  return 'No se pudo resolver la patología. Inténtalo de nuevo.';
 }

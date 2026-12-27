@@ -52,11 +52,11 @@ export function HealthProblemsList({
       {ges.isError && <p className="text-red-700">{gesFailureMessage()}</p>}
       {active.length === 0 ? (
         showsNoActiveNotice(page, active.length) && (
-          <p>Sin problemas activos.</p>
+          <p>Sin patologías activas.</p>
         )
       ) : (
         <ul
-          aria-label="Problemas activos"
+          aria-label="Patologías activas"
           className="flex flex-col divide-y rounded border"
         >
           {active.map((problem) => (
@@ -72,9 +72,9 @@ export function HealthProblemsList({
       )}
       {resolved.length > 0 && (
         <section className="flex flex-col gap-1">
-          <h3 className="font-medium">Resueltos</h3>
+          <h3 className="font-medium">Resueltas</h3>
           <ul
-            aria-label="Problemas resueltos"
+            aria-label="Patologías resueltas"
             className="flex flex-col divide-y rounded border"
           >
             {resolved.map((problem) => (

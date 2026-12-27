@@ -11,6 +11,7 @@ import {
   patientsPath,
   type Patient,
 } from '@/lib/patients';
+import { LIVE_SEARCH_MIN_LENGTH, liveQuery } from '@/lib/live-search';
 import { patientSheetHref } from '@/lib/patient-record';
 import {
   DEFAULT_PATIENT_LIST_STATUS,
@@ -19,52 +20,91 @@ import {
   type PatientListStatus,
 } from '@/lib/patient-status';
 import { queryKeys } from '@/lib/query-keys';
+import { useLiveSearch } from '@/lib/use-live-search';
 import { usePatientStore } from '@/stores/patient-store';
 import { PatientCreateForm } from './patient-create-form';
 import { Pager } from './pager';
 import { useKeptPage } from './use-kept-page';
 
-/** Searches the simulated patients, picks the active one and registers new ones. */
+const VIEWS = [
+  { id: 'add', label: 'Agregar paciente' },
+  { id: 'find', label: 'Buscar paciente' },
+] as const;
+
+/**
+ * Two tasks, one at a time: register a patient, which comes first, and find one.
+ * The hidden one stays as it was left, so nothing typed is lost.
+ */
 export function PatientsScreen() {
-  const [text, setText] = useState('');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const [status, setStatus] = useState<PatientListStatus>(
-    DEFAULT_PATIENT_LIST_STATUS,
-  );
+  const [view, setView] = useState<(typeof VIEWS)[number]['id']>('add');
   const activePatientId = usePatientStore((state) => state.activePatientId);
-  const selectPatient = usePatientStore((state) => state.selectPatient);
-
-  const params = patientListParams(search, page, status);
-  const list = useQuery({
-    queryKey: queryKeys.patients.list(params),
-    queryFn: () => getApiClient().getPage<Patient>(patientsPath(params)),
-    placeholderData: keepPreviousData,
-  });
-  // The scope is the first page of this search and status, so the patients
-  // found by another search are never shown under this one.
-  const shown = useKeptPage(
-    list.data,
-    list.isPlaceholderData,
-    JSON.stringify(
-      queryKeys.patients.list(patientListParams(search, 1, status)),
-    ),
-  );
-  const summary = shown ? pageSummary(shown.meta, shown.items.length) : null;
-
   return (
     <section className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold">Pacientes</h1>
       <ActivePatient id={activePatientId} />
+      <div className="flex flex-wrap gap-2">
+        {VIEWS.map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={view === id}
+            onClick={() => setView(id)}
+            className="btn-secondary"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div hidden={view !== 'add'}>
+        <PatientCreateForm />
+      </div>
+      <div hidden={view !== 'find'}>
+        <PatientSearch activePatientId={activePatientId} />
+      </div>
+    </section>
+  );
+}
 
+/**
+ * Finds patients while a RUT or a name is typed, and picks the active one. It
+ * never lists them all: with nothing typed there is nothing to show.
+ */
+function PatientSearch({
+  activePatientId,
+}: Readonly<{ activePatientId: string | null }>) {
+  const [text, setText] = useState('');
+  const [page, setPage] = useState(1);
+  const [status, setStatus] = useState<PatientListStatus>(
+    DEFAULT_PATIENT_LIST_STATUS,
+  );
+  const search = useLiveSearch(text);
+  const selectPatient = usePatientStore((state) => state.selectPatient);
+
+  const params = patientListParams(search ?? '', page, status);
+  const list = useQuery({
+    queryKey: queryKeys.patients.list(params),
+    queryFn: () => getApiClient().getPage<Patient>(patientsPath(params)),
+    enabled: search !== null,
+    placeholderData: keepPreviousData,
+  });
+  // The scope is the first page of this search and status, so the patients
+  // found by another search are never shown under this one.
+  const kept = useKeptPage(
+    search === null ? undefined : list.data,
+    list.isPlaceholderData,
+    JSON.stringify(
+      queryKeys.patients.list(patientListParams(search ?? '', 1, status)),
+    ),
+  );
+  const shown = search === null ? null : kept;
+  const summary = shown ? pageSummary(shown.meta, shown.items.length) : null;
+
+  return (
+    <div className="flex flex-col gap-4">
       <form
         role="search"
         className="flex flex-wrap items-end gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setSearch(text);
-          setPage(1);
-        }}
+        onSubmit={(event) => event.preventDefault()}
       >
         <label className="flex flex-col gap-1">
           Buscar por RUT o nombre
@@ -73,7 +113,10 @@ export function PatientsScreen() {
             name="search"
             value={text}
             maxLength={PATIENT_SEARCH_MAX_LENGTH}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => {
+              setText(event.target.value);
+              setPage(1);
+            }}
             className="rounded border px-3 py-2"
           />
         </label>
@@ -95,13 +138,15 @@ export function PatientsScreen() {
             ))}
           </select>
         </label>
-        <button type="submit" className="btn-primary">
-          Buscar
-        </button>
       </form>
 
-      {list.isPending && !shown && <p>Cargando pacientes…</p>}
-      {list.isError && !list.data && (
+      {liveQuery(text) === null && (
+        <p>Escribe al menos {LIVE_SEARCH_MIN_LENGTH} letras o números.</p>
+      )}
+      {liveQuery(text) !== null && !shown && !list.isError && (
+        <p>Buscando pacientes…</p>
+      )}
+      {search !== null && list.isError && !list.data && (
         <div role="alert" className="flex flex-col items-start gap-2">
           <p className="text-red-700">No se pudieron cargar los pacientes.</p>
           <button
@@ -174,9 +219,7 @@ export function PatientsScreen() {
           />
         </div>
       )}
-
-      <PatientCreateForm />
-    </section>
+    </div>
   );
 }
 

@@ -50,10 +50,10 @@ The checks are pinned against a real PostgreSQL 15 by `health-problem.db.spec.ts
 
 ## In the app
 
-The patient sheet has a **Problemas de salud** block after the immunizations: the active problems (code, name, "Desde dd-mm-aaaa") and, under "Resueltos", the history ("Desde … · resuelto el …"). The text is in Spanish.
+The patient sheet has a **Patologías** block after the background: the active problems (code, name, "Desde dd-mm-aaaa") and, under "Resueltas", the history ("Desde … · resuelto el …"). The text is in Spanish.
 
-- **Agregar problema de salud** opens a form: a search of the diagnosis catalog (the same search as the encounter form: by code or name, accents ignored, with the matches listed while it is typed), and an optional start day (a date field limited to today and the day of birth; empty means today). The form asks for a diagnosis before sending and says why a day is refused.
-- **Resolver** on an active problem opens a small form with an optional resolution day (empty means today, never before the start); **Confirmar resolución** sends it. The problem moves to "Resueltos".
+- **Agregar patología** opens a form: a search of the diagnosis catalog (the same search as the encounter form: by code or name, accents ignored, with the matches listed while it is typed), and an optional start day (a date field limited to today and the day of birth; empty means today). The form asks for a diagnosis before sending and says why a day is refused.
+- **Resolver** on an active problem opens a small form with an optional resolution day (empty means today, never before the start); **Confirmar resolución** sends it. The problem moves to "Resueltas".
 - A failed write says why: the patient is passive, the problem is already active or already resolved, or nothing could be confirmed (look at the list before trying again).
 - Above the list, one line shows the **risk** ([Risk](#risk)): `Riesgo G0 · Sin condiciones crónicas activas`, or the level, how many active chronic conditions it comes from and their names (`Riesgo G2 · 2 condiciones crónicas activas: …`; from three it says `3 o más`). It is shown for a passive patient too, and it refreshes by itself when a problem is added or resolved. A failed read shows `No se pudo cargar el riesgo.`
 - A **passive** patient shows the block read-only: no button to add or resolve. The sheet already says so at the top.

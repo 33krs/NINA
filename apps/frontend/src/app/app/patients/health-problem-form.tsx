@@ -67,7 +67,7 @@ export function HealthProblemForm({
   return (
     <form
       noValidate
-      aria-label="Agregar problema de salud"
+      aria-label="Agregar patología"
       onSubmit={(event) => {
         event.preventDefault();
         const found = healthProblemFormErrors(values, { today, born });
@@ -78,13 +78,13 @@ export function HealthProblemForm({
       className="flex flex-col gap-3 rounded border p-3"
     >
       <fieldset className="flex flex-col gap-2">
-        <legend>Diagnóstico del problema</legend>
+        <legend>Patología</legend>
         {values.diagnosis ? (
           <p>
             Elegido: <strong>{diagnosisLabel(values.diagnosis)}</strong>
           </p>
         ) : (
-          <p className="text-gray-600">Sin diagnóstico elegido.</p>
+          <p className="text-gray-600">Sin patología elegida.</p>
         )}
         <DiagnosisSearch
           disabled={save.isPending}
@@ -125,7 +125,7 @@ export function HealthProblemForm({
       )}
       <div className="flex gap-2">
         <button type="submit" disabled={save.isPending} className="btn-primary">
-          {save.isPending ? 'Guardando…' : 'Agregar problema'}
+          {save.isPending ? 'Guardando…' : 'Guardar patología'}
         </button>
         <button
           type="button"

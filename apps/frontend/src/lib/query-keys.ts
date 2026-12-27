@@ -137,6 +137,8 @@ export const queryKeys = {
     available: (patientId: string) =>
       [...patientDetail(patientId), 'health-controls-available'] as const,
   },
+  background: (patientId: string) =>
+    [...patientDetail(patientId), 'background'] as const,
   healthProblems: {
     /** Every page of a patient's problems: what adding or resolving one refreshes. */
     all: (patientId: string) =>

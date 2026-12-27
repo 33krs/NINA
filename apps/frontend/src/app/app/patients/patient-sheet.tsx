@@ -36,7 +36,9 @@ import {
 import { birthWeightLabel } from '@/lib/patient-birth-weight';
 import { correctedAgeLabel, gestationLabel } from '@/lib/patient-gestation';
 import { insuranceLabel } from '@/lib/patient-insurance';
+import { chileDay } from '@/lib/agenda';
 import {
+  asksBirthData,
   pageSummary,
   patientIdentification,
   sexLabel,
@@ -65,6 +67,7 @@ import {
   readingSummary,
   type VitalSignsReading,
 } from '@/lib/vital-signs';
+import { BackgroundBlock } from './background-block';
 import { EncounterForm } from './encounter-form';
 import { PrescriptionForm } from './prescription-form';
 import { PrescriptionsList } from './prescriptions-list';
@@ -150,9 +153,15 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
             ['Fecha de nacimiento', formatDay(patient.data.dateOfBirth)],
             ['Sexo', sexLabel(patient.data.sex)],
             ['Previsión', insuranceLabel(patient.data)],
-            ['Edad gestacional', gestationLabel(patient.data)],
-            ...correctedAgeRows(patient.data),
-            ['Peso al nacer', birthWeightLabel(patient.data)],
+            ...birthRows(patient.data),
+            ...(patient.data.motherName
+              ? [
+                  [
+                    'Madre',
+                    `${patient.data.motherName} · RUT ${patient.data.motherRut}`,
+                  ] as const,
+                ]
+              : []),
             [
               'Estado',
               passive && patient.data.statusChangedAt
@@ -172,52 +181,14 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
         )}
       </Block>
 
-      <Block title="Familia">
-        {family ? (
-          <Fields
-            rows={[
-              ['Código', family.code],
-              ['Dirección', family.address],
-              ['Riesgo social', String(family.socialRiskLevel)],
-            ]}
-          />
-        ) : (
-          <p>Sin familia asignada.</p>
-        )}
+      <Block title="Antecedentes">
+        <BackgroundBlock patientId={id} passive={passive} />
       </Block>
 
-      <PagedBlock<Immunization>
-        title="Inmunizaciones"
-        empty="Sin inmunizaciones registradas."
-        failure="No se pudieron cargar las inmunizaciones."
-        queryKey={(params) => queryKeys.immunizations.forPatient(id, params)}
-        path={(params) => patientImmunizationsPath(id, params)}
-      >
-        {(items) => (
-          <ul className="flex flex-col divide-y rounded border">
-            {items.map((record) => (
-              <li
-                key={record.id}
-                className="flex justify-between gap-3 px-3 py-2"
-              >
-                <span>{record.vaccineCode}</span>
-                <span className="text-gray-600">
-                  {formatDay(record.dateAdministered)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </PagedBlock>
-
-      <VaccinationScheduleBlock patientId={id} />
-
-      <SupervisionCalendarBlock patientId={id} passive={passive} />
-
       <PagedBlock<HealthProblem>
-        title="Problemas de salud"
-        empty="Sin problemas de salud registrados."
-        failure="No se pudieron cargar los problemas de salud."
+        title="Patologías"
+        empty="Sin patologías registradas."
+        failure="No se pudieron cargar las patologías."
         queryKey={(params) => queryKeys.healthProblems.forPatient(id, params)}
         path={(params) => patientHealthProblemsPath(id, params)}
         actions={
@@ -235,7 +206,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
                 onClick={() => setAddingProblem(true)}
                 className="btn-secondary self-start px-3 py-1"
               >
-                Agregar problema de salud
+                Agregar patología
               </button>
             )}
           </>
@@ -249,58 +220,6 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
             passive={passive}
           />
         )}
-      </PagedBlock>
-
-      <PagedBlock<VitalSignsReading>
-        title="Signos vitales"
-        empty="Sin signos vitales registrados."
-        failure="No se pudieron cargar los signos vitales."
-        queryKey={(params) => queryKeys.vitalSigns.forPatient(id, params)}
-        path={(params) => patientVitalSignsPath(id, params)}
-        actions={
-          passive ? undefined : recordingVitals ? (
-            <VitalSignsForm
-              patientId={id}
-              onDone={() => setRecordingVitals(false)}
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setRecordingVitals(true)}
-              className="btn-secondary self-start px-3 py-1"
-            >
-              Registrar signos vitales
-            </button>
-          )
-        }
-      >
-        {(items) => <VitalSignsList items={items} />}
-      </PagedBlock>
-
-      <PagedBlock<HealthControlRecord>
-        title="Controles de salud"
-        empty="Sin controles de salud registrados."
-        failure="No se pudieron cargar los controles de salud."
-        queryKey={(params) => queryKeys.healthControls.forPatient(id, params)}
-        path={(params) => patientHealthControlsPath(id, params)}
-        actions={
-          passive ? undefined : recordingControl ? (
-            <HealthControlRecorder
-              patientId={id}
-              onDone={() => setRecordingControl(false)}
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setRecordingControl(true)}
-              className="btn-secondary self-start px-3 py-1"
-            >
-              Registrar control de salud
-            </button>
-          )
-        }
-      >
-        {(items) => <HealthControlRecords patientId={id} items={items} />}
       </PagedBlock>
 
       <PagedBlock<Appointment>
@@ -351,23 +270,6 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
               );
             })}
           </ul>
-        )}
-      </PagedBlock>
-
-      <PagedBlock<Prescription>
-        title="Recetas"
-        empty="Sin recetas registradas."
-        failure="No se pudieron cargar las recetas."
-        queryKey={(params) => queryKeys.prescriptions.forPatient(id, params)}
-        path={(params) => patientPrescriptionsPath(id, params)}
-      >
-        {(items) => (
-          <PrescriptionsList
-            patientId={id}
-            patient={patient.data}
-            items={items}
-            passive={passive}
-          />
         )}
       </PagedBlock>
 
@@ -448,6 +350,117 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
           </ol>
         )}
       </PagedBlock>
+
+      <PagedBlock<VitalSignsReading>
+        title="Signos vitales"
+        empty="Sin signos vitales registrados."
+        failure="No se pudieron cargar los signos vitales."
+        queryKey={(params) => queryKeys.vitalSigns.forPatient(id, params)}
+        path={(params) => patientVitalSignsPath(id, params)}
+        actions={
+          passive ? undefined : recordingVitals ? (
+            <VitalSignsForm
+              patientId={id}
+              onDone={() => setRecordingVitals(false)}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setRecordingVitals(true)}
+              className="btn-secondary self-start px-3 py-1"
+            >
+              Registrar signos vitales
+            </button>
+          )
+        }
+      >
+        {(items) => <VitalSignsList items={items} />}
+      </PagedBlock>
+
+      <PagedBlock<HealthControlRecord>
+        title="Controles de salud"
+        empty="Sin controles de salud registrados."
+        failure="No se pudieron cargar los controles de salud."
+        queryKey={(params) => queryKeys.healthControls.forPatient(id, params)}
+        path={(params) => patientHealthControlsPath(id, params)}
+        actions={
+          passive ? undefined : recordingControl ? (
+            <HealthControlRecorder
+              patientId={id}
+              onDone={() => setRecordingControl(false)}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setRecordingControl(true)}
+              className="btn-secondary self-start px-3 py-1"
+            >
+              Registrar control de salud
+            </button>
+          )
+        }
+      >
+        {(items) => <HealthControlRecords patientId={id} items={items} />}
+      </PagedBlock>
+
+      <PagedBlock<Prescription>
+        title="Recetas"
+        empty="Sin recetas registradas."
+        failure="No se pudieron cargar las recetas."
+        queryKey={(params) => queryKeys.prescriptions.forPatient(id, params)}
+        path={(params) => patientPrescriptionsPath(id, params)}
+      >
+        {(items) => (
+          <PrescriptionsList
+            patientId={id}
+            patient={patient.data}
+            items={items}
+            passive={passive}
+          />
+        )}
+      </PagedBlock>
+
+      <PagedBlock<Immunization>
+        title="Inmunizaciones"
+        empty="Sin inmunizaciones registradas."
+        failure="No se pudieron cargar las inmunizaciones."
+        queryKey={(params) => queryKeys.immunizations.forPatient(id, params)}
+        path={(params) => patientImmunizationsPath(id, params)}
+      >
+        {(items) => (
+          <ul className="flex flex-col divide-y rounded border">
+            {items.map((record) => (
+              <li
+                key={record.id}
+                className="flex justify-between gap-3 px-3 py-2"
+              >
+                <span>{record.vaccineCode}</span>
+                <span className="text-gray-600">
+                  {formatDay(record.dateAdministered)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </PagedBlock>
+
+      <VaccinationScheduleBlock patientId={id} />
+
+      <SupervisionCalendarBlock patientId={id} passive={passive} />
+
+      <Block title="Familia">
+        {family ? (
+          <Fields
+            rows={[
+              ['Código', family.code],
+              ['Dirección', family.address],
+              ['Riesgo social', String(family.socialRiskLevel)],
+            ]}
+          />
+        ) : (
+          <p>Sin familia asignada.</p>
+        )}
+      </Block>
     </section>
   );
 }
@@ -538,6 +551,23 @@ function Block({
       {children}
     </section>
   );
+}
+
+/** The birth data: always for a small child, later only what was recorded. */
+function birthRows(patient: Patient): ReadonlyArray<readonly [string, string]> {
+  const small = asksBirthData(
+    patient.dateOfBirth.slice(0, 10),
+    chileDay(new Date()),
+  );
+  return [
+    ...(small || patient.gestationalWeeksAtBirth !== null
+      ? [['Edad gestacional', gestationLabel(patient)] as const]
+      : []),
+    ...correctedAgeRows(patient),
+    ...(small || patient.birthWeightGrams !== null
+      ? [['Peso al nacer', birthWeightLabel(patient)] as const]
+      : []),
+  ];
 }
 
 /**

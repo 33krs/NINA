@@ -8,12 +8,14 @@ import {
   patientListParams,
   patientsPath,
   EMPTY_PATIENT_FORM,
+  asksBirthData,
   IDENTIFICATION_OPTIONS,
   patientLabel,
   patientIdentification,
   SEX_OPTIONS,
   sexLabel,
   validatePatientForm,
+  withDateOfBirth,
 } from '../src/lib/patients.ts';
 import {
   ApiError,
@@ -307,6 +309,9 @@ test('the form starts as a RUN patient with every field empty', () => {
     identificationType: 'RUN',
     rut: '',
     motherId: '',
+    motherByHand: false,
+    motherName: '',
+    motherRut: '',
     foreignDocumentNumber: '',
     foreignDocumentCountry: '',
     firstName: '',
@@ -352,6 +357,85 @@ test('a newborn without RUN sends the type and the mother, and no RUT', () => {
     ok: true,
     input: { identificationType: 'NEWBORN_NO_RUN', motherId: MOTHER, ...names },
   });
+});
+
+test('a mother written by hand sends her name and RUT instead of a patient', () => {
+  const base = {
+    ...EMPTY_PATIENT_FORM,
+    ...names,
+    identificationType: 'NEWBORN_NO_RUN',
+    motherByHand: true,
+    motherId: MOTHER,
+  };
+  assert.deepEqual(
+    validatePatientForm({
+      ...base,
+      motherName: ' Rosa Quispe ',
+      motherRut: ' 22.222.222-2 ',
+    }),
+    {
+      ok: true,
+      input: {
+        identificationType: 'NEWBORN_NO_RUN',
+        motherName: 'Rosa Quispe',
+        motherRut: '22.222.222-2',
+        ...names,
+      },
+    },
+  );
+  assert.deepEqual(validatePatientForm(base).errors, {
+    motherName: 'Ingresa el nombre de la madre.',
+    motherRut: 'Ingresa el RUT de la madre.',
+  });
+});
+
+test('birth data is asked for until the second birthday', () => {
+  const today = '2026-12-27';
+  for (const [born, asked] of [
+    ['2026-12-27', true],
+    ['2024-12-28', true],
+    ['2024-12-27', false],
+    ['1990-01-01', false],
+    ['2026-12-28', false],
+    ['', false],
+    ['2026-02-30', false],
+  ])
+    assert.equal(asksBirthData(born, today), asked, born);
+  assert.equal(asksBirthData('2024-02-29', '2026-02-28'), true);
+  assert.equal(asksBirthData('2024-02-29', '2026-03-01'), false);
+});
+
+test("a day of birth that is not a small child's drops the birth data", () => {
+  const baby = {
+    ...EMPTY_PATIENT_FORM,
+    firstName: 'Ana',
+    dateOfBirth: '2026-12-01',
+    identificationType: 'NEWBORN_NO_RUN',
+    motherByHand: true,
+    motherName: 'Rosa',
+    motherRut: '1-9',
+    gestationalWeeksAtBirth: '38',
+    gestationalDaysAtBirth: '0',
+    birthWeightGrams: '3000',
+  };
+  assert.deepEqual(withDateOfBirth(baby, '2026-12-02', '2026-12-27'), {
+    ...baby,
+    dateOfBirth: '2026-12-02',
+  });
+  assert.deepEqual(withDateOfBirth(baby, '1990-01-01', '2026-12-27'), {
+    ...EMPTY_PATIENT_FORM,
+    firstName: 'Ana',
+    dateOfBirth: '1990-01-01',
+  });
+  // A foreigner stays one at any age.
+  assert.equal(
+    withDateOfBirth(
+      { ...EMPTY_PATIENT_FORM, identificationType: 'FOREIGN_NO_RUN' },
+      '1990-01-01',
+      '2026-12-27',
+    ).identificationType,
+    'FOREIGN_NO_RUN',
+  );
 });
 
 test('a newborn without a chosen mother is refused', () => {

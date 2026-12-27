@@ -180,7 +180,7 @@ test('a failed add says why, in Spanish', () => {
   );
   assert.equal(
     saveHealthProblemFailureMessage(apiError(409, 'PROBLEM_ALREADY_ACTIVE')),
-    'Este problema ya está activo en el paciente.',
+    'Esta patología ya está activa en el paciente.',
   );
   assert.equal(
     saveHealthProblemFailureMessage(apiError(404, 'PATIENT_NOT_FOUND')),
@@ -192,11 +192,11 @@ test('a failed add says why, in Spanish', () => {
   );
   assert.equal(
     saveHealthProblemFailureMessage(new SubmissionUnconfirmedError()),
-    'No se pudo confirmar si el problema quedó guardado. Revisa la lista antes de intentarlo de nuevo.',
+    'No se pudo confirmar si la patología quedó guardada. Revisa la lista antes de intentarlo de nuevo.',
   );
   assert.equal(
     saveHealthProblemFailureMessage(new Error('boom')),
-    'No se pudo guardar el problema. Inténtalo de nuevo.',
+    'No se pudo guardar la patología. Inténtalo de nuevo.',
   );
 });
 
@@ -209,11 +209,11 @@ test('a failed resolution says why, in Spanish', () => {
     resolveHealthProblemFailureMessage(
       apiError(409, 'PROBLEM_ALREADY_RESOLVED'),
     ),
-    'Este problema ya estaba resuelto. Actualiza la lista.',
+    'Esta patología ya estaba resuelta. Actualiza la lista.',
   );
   assert.equal(
     resolveHealthProblemFailureMessage(apiError(404, 'PROBLEM_NOT_FOUND')),
-    'No se encontró el problema.',
+    'No se encontró la patología.',
   );
   assert.equal(
     resolveHealthProblemFailureMessage(apiError(404, 'PATIENT_NOT_FOUND')),
@@ -225,10 +225,10 @@ test('a failed resolution says why, in Spanish', () => {
   );
   assert.equal(
     resolveHealthProblemFailureMessage(new SubmissionUnconfirmedError()),
-    'No se pudo confirmar si el problema quedó resuelto. Revisa la lista antes de intentarlo de nuevo.',
+    'No se pudo confirmar si la patología quedó resuelta. Revisa la lista antes de intentarlo de nuevo.',
   );
   assert.equal(
     resolveHealthProblemFailureMessage(new Error('boom')),
-    'No se pudo resolver el problema. Inténtalo de nuevo.',
+    'No se pudo resolver la patología. Inténtalo de nuevo.',
   );
 });

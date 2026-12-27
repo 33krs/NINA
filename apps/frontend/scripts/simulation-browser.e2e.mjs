@@ -447,9 +447,10 @@ try {
     await dev.call('Emulation.clearDeviceMetricsOverride', {}, id);
     return result;
   };
+  // The first enabled one: a page has several lists, each with its own pager.
   const click = (text) =>
     evalInPage(
-      `([...document.querySelectorAll('button')].find(x => x.textContent.trim() === ${JSON.stringify(text)}) || {}).click?.()`,
+      `([...document.querySelectorAll('button')].find(x => !x.disabled && x.textContent.trim() === ${JSON.stringify(text)}) || {}).click?.()`,
     );
   const fill = (name, value) =>
     evalInPage(
@@ -577,7 +578,7 @@ try {
     for (const [label, path, content] of [
       ['Agenda', '/app/agenda', 'Semana siguiente'],
       ['Farmacia', '/app/pharmacy', 'Ibuprofeno agotado (práctica)'],
-      ['Pacientes', '/app/patients', 'Nuevo paciente'],
+      ['Pacientes', '/app/patients', 'Crear ficha'],
     ]) {
       await clickLink(label);
       await until(
@@ -691,11 +692,17 @@ try {
         }),
         label,
       );
-    // The list of patients has 21 simulated patients (the fixture one and twenty
-    // seeded after it by surname), so it has a second page. When that page cannot
-    // be read, the page already read must stay on screen with its pager, and the
-    // page must be asked for again from the pager or the retry button.
+    // The page never lists every patient: with nothing typed it shows none. "et"
+    // matches the 21 simulated ones (the fixture one and twenty seeded after it by
+    // surname), so that search has a second page. When it cannot be read, the page
+    // already read must stay on screen with its pager, and the page must be asked
+    // for again from the pager or the retry button.
     const failedRequests = () => evalInPage('window.__failedPageRequests ?? 0');
+    await click('Buscar paciente');
+    await seen('the empty search', 'Escribe al menos 2 letras o números.');
+    if (await text('Patient, Synthetic'))
+      throw new Error('Patients are listed before anything is searched');
+    await fill('search', 'et');
     await seen(
       'the first page of patients',
       'Patient, Synthetic',
@@ -711,7 +718,7 @@ try {
         throw new Error(`The failed page replaced the patients read ${when}`);
     };
     await evalInPage(
-      "window.__failedPageRequests = 0; window.__failPage = '/patients?page=2'",
+      "window.__failedPageRequests = 0; window.__failPage = '/patients?search=et&page=2'",
     );
     await click('Siguiente');
     await until(
@@ -749,9 +756,8 @@ try {
     );
     // A search that fails must not show the patients found by the one before:
     // those rows answer another question.
-    await fill('search', 'Zeta');
     await evalInPage("window.__failPage = '/patients?search=Zeta'");
-    await click('Buscar');
+    await fill('search', 'Zeta');
     await until(
       settled(() => text('No se pudieron cargar los pacientes.')),
       'the failure of the search',
@@ -773,7 +779,6 @@ try {
     // The other scenario that fails a page counts its own requests.
     await evalInPage('window.__failedPageRequests = 0');
     await fill('search', 'Synthetic');
-    await click('Buscar');
     await seen('the search result', 'Patient, Synthetic');
     // A RUT in the list is not cut on a narrow screen. The synthetic patient's
     // identification is far longer than one, so a real length stands in.
@@ -2246,19 +2251,36 @@ try {
         'the FONASA tier field',
       );
       await fill('fonasaTier', 'B');
-      // Optional, and both or neither: a premature patient born long ago.
-      await fill('gestationalWeeksAtBirth', '32');
-      await fill('gestationalDaysAtBirth', '4');
-      // Optional too, and independent of the gestational age.
-      await fill('birthWeightGrams', '1850');
-      await click('Crear paciente');
+      // Birth data and "newborn" are only for a small child.
+      const forBabies = await evalInPage(
+        "Boolean(document.querySelector('[name=gestationalWeeksAtBirth], [name=identificationType] option[value=NEWBORN_NO_RUN]'))",
+      );
+      if (forBabies) throw new Error('An adult was asked for its birth data');
+      // A narrow screen still shows the whole RUT beside the button making one.
+      const rutCut = await atWidth(
+        390,
+        "(() => { const rut = document.querySelector('[name=rut]'); return rut.scrollWidth > rut.clientWidth; })()",
+      );
+      if (rutCut) throw new Error('A narrow screen cuts the RUT');
+      await click('Crear ficha');
     };
     await newPatient();
-    await seen(
+    // The confirmation says who, and offers the sheet or another patient.
+    const createdPanel = (label, ...texts) =>
+      seen(label, 'Ficha creada', 'Ir a la ficha', ...texts);
+    const another = async () => {
+      await click('Agregar otro paciente');
+      await until(
+        settled(() => hasSelector('[name=dateOfBirth]')),
+        'the empty form for another patient',
+      );
+    };
+    await createdPanel(
       'the created patient',
-      'Paciente creado y seleccionado: Lovelace, Ada.',
-      'Seleccionado',
+      'Lovelace, Ada',
+      'Quedó como paciente activo.',
     );
+    await another();
     await newPatient();
     await seen('the taken RUT message', 'Ya existe un paciente con ese RUT.');
     browserStage = 'patient-identification';
@@ -2276,38 +2298,51 @@ try {
       await fill('dateOfBirth', '1985-07-10');
       await fill('sex', 'FEMALE');
       await fill('healthInsurance', 'NONE');
-      // The failed attempt before this one kept what was typed; blank means not recorded.
-      await fill('gestationalWeeksAtBirth', '');
-      await fill('gestationalDaysAtBirth', '');
-      await fill('birthWeightGrams', '');
       await until(
         settled(async () => !(await hasSelector('[name=fonasaTier]'))),
         'no FONASA tier for a patient without previsión',
       );
-      await click('Crear paciente');
     };
     await foreigner();
+    // The primary record goes with the patient: a half filled family row stops
+    // everything, and what is written is stored in one go.
+    await fill('allergies', 'Penicilina');
+    await click('Agregar antecedente familiar');
+    await until(
+      settled(() => hasSelector('[name="familyCondition-0"]')),
+      'the family row',
+    );
+    await fill('familyCondition-0', 'Diabetes');
+    await pick('diagnosisSearch', 'asma', 'J45');
+    await until(
+      settled(() => hasSelector('[name^="problemStartedOn-J45"]')),
+      'the pathology added to the new patient',
+    );
+    await click('Crear ficha');
     await seen(
+      'the half filled family row refused',
+      'Elige el parentesco.',
+      'Revisa los campos marcados en rojo.',
+    );
+    await fill('familyRelationship-0', 'MOTHER');
+    await click('Crear ficha');
+    await createdPanel(
       'the created foreigner',
-      'Paciente creado y seleccionado: Quispe, Rosa.',
+      'Quispe, Rosa',
       'Extranjero sin RUN · documento AB123456 (PE)',
     );
+    const rosaHref = await evalInPage(
+      "[...document.querySelectorAll('a')].find((x) => x.textContent.trim() === 'Ir a la ficha')?.getAttribute('href') ?? ''",
+    );
+    await another();
     await foreigner();
+    await click('Crear ficha');
     await seen(
       'the taken foreign document message',
       'Ya existe un paciente con ese documento extranjero.',
     );
     // A newborn without RUN, identified by the mother found in the search.
-    await fill('identificationType', 'NEWBORN_NO_RUN');
-    await until(
-      settled(() => hasSelector('[name=motherSearch]')),
-      'the mother search',
-    );
-    await click('Crear paciente');
-    await seen('the missing mother message', 'Elige a la madre.');
-    await pick('motherSearch', 'Lovelace', 'Lovelace, Ada');
-    await fill('firstName', 'Bebé');
-    await fill('lastName', 'Lovelace');
+    // It is offered once the day of birth is that of a small child.
     // Born 100 days ago, so the corrected age applies whatever the date, the
     // 7 days of the hepatitis B at birth have passed, and the three doses of 2
     // months are overdue on any day (a month and a half is at most 92 days).
@@ -2315,16 +2350,115 @@ try {
       'dateOfBirth',
       new Date(Date.now() - 100 * 864e5).toISOString().slice(0, 10),
     );
+    await until(
+      settled(() => hasSelector('[name=gestationalWeeksAtBirth]')),
+      'the birth data of a small child',
+    );
+    await fill('identificationType', 'NEWBORN_NO_RUN');
+    await until(
+      settled(() => hasSelector('[name=motherSearch]')),
+      'the mother search',
+    );
+    await click('Crear ficha');
+    await seen('the missing mother message', 'Elige a la madre.');
+    await pick('motherSearch', 'Lovelace', 'Lovelace, Ada');
+    await fill('firstName', 'Bebé');
+    await fill('lastName', 'Lovelace');
     await fill('sex', 'INDETERMINATE');
     await fill('healthInsurance', 'ISAPRE');
     await fill('gestationalWeeksAtBirth', '30');
     await fill('gestationalDaysAtBirth', '2');
     await fill('birthWeightGrams', '1400');
-    await click('Crear paciente');
-    await seen(
+    await click('Crear ficha');
+    await createdPanel(
       'the created newborn',
-      'Paciente creado y seleccionado: Lovelace, Bebé.',
+      'Lovelace, Bebé',
       'Recién nacido sin RUN',
+    );
+    // Another newborn, whose mother is not a patient: her data is written.
+    await another();
+    await fill(
+      'dateOfBirth',
+      new Date(Date.now() - 10 * 864e5).toISOString().slice(0, 10),
+    );
+    await until(
+      settled(() =>
+        hasSelector('[name=identificationType] option[value=NEWBORN_NO_RUN]'),
+      ),
+      'the newborn offered again',
+    );
+    await fill('identificationType', 'NEWBORN_NO_RUN');
+    await until(
+      settled(() => hasSelector('[name=motherByHand]')),
+      'the mother section',
+    );
+    await evalInPage("document.querySelector('[name=motherByHand]').click()");
+    await until(
+      settled(() => hasSelector('[name=motherName]')),
+      'the fields of the mother',
+    );
+    await fill('motherName', 'Marta Sintética');
+    await fill('motherRut', '30.111.222-3');
+    await fill('firstName', 'Nieve');
+    await fill('lastName', 'Sintética');
+    await fill('sex', 'FEMALE');
+    await fill('healthInsurance', 'NONE');
+    await click('Crear ficha');
+    await createdPanel('the second newborn', 'Sintética, Nieve');
+    // From the confirmation to the sheet, which names the mother.
+    await clickLink('Ir a la ficha');
+    await seen(
+      'the sheet of the second newborn',
+      'Datos personales',
+      'Marta Sintética · RUT 30.111.222-3',
+      'Alergias',
+      'Sin patologías registradas.',
+    );
+    // The background of the other patient, edited: a save over a newer version
+    // is refused and keeps what was typed.
+    await dev.call('Page.navigate', { url: `${origin}${rosaHref}` }, id);
+    await seen(
+      'the primary record on the sheet',
+      'Quispe, Rosa',
+      'Penicilina',
+      'Diabetes (madre)',
+      'J45',
+      `Última edición: ${username}`,
+    );
+    await click('Editar antecedentes');
+    await until(
+      settled(() => hasSelector('[name=habits]')),
+      'the background form',
+    );
+    await fill('habits', 'No fuma');
+    await evalInPage(`(async () => {
+      const path = '/patients/' + new URLSearchParams(location.search).get('id') + '/background';
+      await fetch(path, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' }, body: JSON.stringify({ version: 1, allergies: 'Penicilina y látex', familyHistory: [{ condition: 'Diabetes', relationship: 'MOTHER' }] }) });
+    })()`);
+    await click('Guardar antecedentes');
+    await seen(
+      'the late save refused',
+      'Otra persona cambió los antecedentes mientras los editabas.',
+    );
+    if (
+      (await evalInPage("document.querySelector('[name=habits]').value")) !==
+      'No fuma'
+    )
+      throw new Error('A refused save lost what was typed');
+    await click('Cancelar');
+    await seen('the newer background', 'Penicilina y látex');
+    await click('Editar antecedentes');
+    await until(
+      settled(() => hasSelector('[name=habits]')),
+      'the background form again',
+    );
+    await fill('habits', 'No fuma');
+    await click('Guardar antecedentes');
+    await seen(
+      'the saved background',
+      'Editar antecedentes',
+      'No fuma',
+      'Penicilina y látex',
     );
     browserStage = 'patients';
     // Another patient's sheet must not show the rows of the previous one. Nothing
@@ -2355,14 +2489,11 @@ try {
       'Lovelace, Ada',
       'Sin inmunizaciones registradas.',
       'FONASA tramo B',
-      '32+4 semanas, prematuro',
-      '1850 g, bajo peso',
     );
-    // Born in 1990: premature, but far past the 24 months of corrected age.
-    if (await text('Edad corregida'))
-      throw new Error('An adult showed a corrected age');
+    if ((await text('Edad corregida')) || (await text('Peso al nacer')))
+      throw new Error('An adult showed birth data');
     // The vaccination calendar stops applying at 6 years: the API says so and the
-    // sheet of an adult shows no block, however premature the adult was.
+    // sheet of an adult shows no block.
     const adultSchedule = await evalInPage(
       `fetch(${JSON.stringify(`/patients/${lovelaceId}/vaccination-schedule`)}, { credentials: 'include' }).then((response) => response.json())`,
     );
@@ -2637,8 +2768,8 @@ try {
       evalInPage(
         `[...document.querySelectorAll('main ul li')].some((row) => row.innerText.includes(${JSON.stringify(name)}))`,
       );
+    await click('Buscar paciente');
     await fill('search', 'Lovelace');
-    await click('Buscar');
     await until(
       settled(() => inList('Lovelace, Bebé')),
       'the active Lovelace left',
@@ -2721,11 +2852,9 @@ try {
       "new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date())",
     );
     const openProblemForm = async () => {
-      await click('Agregar problema de salud');
+      await click('Agregar patología');
       await until(
-        settled(() =>
-          hasSelector('form[aria-label="Agregar problema de salud"]'),
-        ),
+        settled(() => hasSelector('form[aria-label="Agregar patología"]')),
         'the health problem form',
       );
     };
@@ -2737,15 +2866,15 @@ try {
     await seen(
       'the sheet without problems',
       'Lovelace, Ada',
-      'Problemas de salud',
-      'Sin problemas de salud registrados.',
-      'Agregar problema de salud',
+      'Patologías',
+      'Sin patologías registradas.',
+      'Agregar patología',
       RISK_G0,
     );
     if (await text('Garantía GES'))
       throw new Error('A patient with no problems shows a GES guarantee');
     await openProblemForm();
-    await click('Agregar problema');
+    await click('Guardar patología');
     await seen(
       'the form asking for a diagnosis',
       'Elige un diagnóstico del catálogo.',
@@ -2759,13 +2888,13 @@ try {
       ['1980-01-01', 'La fecha de inicio no puede ser anterior al nacimiento.'],
     ]) {
       await fill('startedOn', day);
-      await click('Agregar problema');
+      await click('Guardar patología');
       await seen(`the start day ${day} refused`, message);
     }
     if ((await problemsOf()).length !== 0)
       throw new Error('A refused health problem form stored a problem');
     await fill('startedOn', '2024-03-01');
-    await click('Agregar problema');
+    await click('Guardar patología');
     await seen(
       'the problem added',
       PROBLEM_I10,
@@ -2791,10 +2920,10 @@ try {
     // The same code again, while it is active, is refused and stores nothing.
     await openProblemForm();
     await chooseProblem('hipertension', PROBLEM_I10);
-    await click('Agregar problema');
+    await click('Guardar patología');
     await seen(
       'the active code refused',
-      'Este problema ya está activo en el paciente.',
+      'Esta patología ya está activa en el paciente.',
     );
     if ((await problemsOf()).length !== 1)
       throw new Error('An active code was stored twice');
@@ -2802,13 +2931,13 @@ try {
     // Another problem with no day starts today on a Chile clock.
     await openProblemForm();
     await chooseProblem('diabetes', PROBLEM_E11);
-    await click('Agregar problema');
+    await click('Guardar patología');
     // The search result shows the name before the save ends: the form closing
     // is what says the problem was stored.
     await until(
       settled(
         async () =>
-          !(await hasSelector('form[aria-label="Agregar problema de salud"]')),
+          !(await hasSelector('form[aria-label="Agregar patología"]')),
       ),
       'the form closed after the second problem',
     );
@@ -2845,7 +2974,7 @@ try {
     await click('Confirmar resolución');
     await seen(
       'the problem resolved',
-      'Resueltos',
+      'Resueltas',
       'resuelto el',
       RISK_G1_DIABETES,
     );
@@ -2888,7 +3017,7 @@ try {
       throw new Error(
         `The patient was not passivated: ${JSON.stringify(passivatedForProblems)}`,
       );
-    await click('Agregar problema');
+    await click('Guardar patología');
     await seen(
       'the problem refused for a passive patient',
       'El paciente está pasivo. Reactívalo para registrar datos nuevos.',
@@ -2904,7 +3033,7 @@ try {
       'the passive sheet with its problems',
       passiveNotice,
       PROBLEM_E11,
-      'Resueltos',
+      'Resueltas',
       PROBLEM_I10,
       RISK_G1_DIABETES,
       GES_DIABETES,
@@ -2916,7 +3045,7 @@ try {
     if (
       (await hasSelector('button[aria-label^="Resolver "]')) ||
       (await evalInPage(
-        "[...document.querySelectorAll('button')].some((button) => button.textContent.trim() === 'Agregar problema de salud')",
+        "[...document.querySelectorAll('button')].some((button) => button.textContent.trim() === 'Agregar patología')",
       ))
     )
       throw new Error('A passive patient still offers to add or resolve');
@@ -2925,7 +3054,7 @@ try {
     await seen(
       'the reactivated sheet with its problems',
       'Pasivar paciente',
-      'Agregar problema de salud',
+      'Agregar patología',
       RISK_G1_DIABETES,
     );
     await until(
@@ -3080,8 +3209,8 @@ try {
       settled(() => hasSelector('main [name=search]')),
       'the patients page to select one',
     );
+    await click('Buscar paciente');
     await fill('search', 'Synthetic');
-    await click('Buscar');
     await until(
       settled(() =>
         evalInPage(
