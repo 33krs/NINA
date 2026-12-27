@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { AppointmentStatus } from '@prisma/client';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -202,6 +206,20 @@ describe('AppointmentsService', () => {
       prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
 
       await expect(service.cancel('appointment-1')).resolves.toEqual(cancelled);
+      expect(prisma.appointment.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses to cancel an appointment with an encounter, without writing', async () => {
+      prisma.appointment.findUnique.mockResolvedValue(appointment);
+      prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
+      prisma.encounter.findFirst.mockResolvedValue({ id: 'encounter-1' });
+
+      const failure = service.cancel('appointment-1');
+
+      await expect(failure).rejects.toBeInstanceOf(ConflictException);
+      await expect(failure).rejects.toMatchObject({
+        response: { code: 'ENCOUNTER_ALREADY_RECORDED' },
+      });
       expect(prisma.appointment.update).not.toHaveBeenCalled();
     });
 
