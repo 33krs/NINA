@@ -5,6 +5,7 @@ import { URL } from 'node:url';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CredentialAuthenticationService } from '../auth/credential-authentication.service';
 import { RefreshRotationService } from '../auth/refresh-rotation.service';
+import { RefreshSessionRevocationService } from '../auth/refresh-session-revocation.service';
 import { SessionCreationService } from '../auth/session-creation.service';
 import { canonicalizeUsername } from '../auth/username';
 import { AccountsService } from './accounts.service';
@@ -78,38 +79,30 @@ suite('accounts under repeated and concurrent requests', () => {
     expect(await stored([...new Set([...left, ...right])])).toBe(2);
   });
 
-  it('signs in a whole course at the same moment', async () => {
+  // What a class does together: each step overlaps sixty transactions.
+  it('signs a whole course in, renews it and signs it out at the same moment', async () => {
     const usernames = Array.from({ length: 60 }, () => unique('cla'));
     await accounts.createCourse({ usernames, password: '123456' });
     const sessions = new SessionCreationService(
       prisma,
       new CredentialAuthenticationService(prisma),
     );
-
     const opened = await Promise.all(
       usernames.map((username) => sessions.create(username, '123456', null)),
     );
-
     expect(opened.filter((session) => !session)).toHaveLength(0);
-  }, 60_000);
 
-  it('renews the sessions of a whole course at the same moment', async () => {
-    const usernames = Array.from({ length: 60 }, () => unique('ren'));
-    await accounts.createCourse({ usernames, password: '123456' });
-    const sessions = new SessionCreationService(
-      prisma,
-      new CredentialAuthenticationService(prisma),
-    );
-    const opened = await Promise.all(
-      usernames.map((username) => sessions.create(username, '123456', null)),
-    );
     const rotation = new RefreshRotationService(prisma);
-
     const renewed = await Promise.all(
       opened.map((session) => rotation.rotate(session!.refreshToken)),
     );
-
     expect(renewed.filter((session) => !session)).toHaveLength(0);
+
+    const revocation = new RefreshSessionRevocationService(prisma);
+    const closed = await Promise.all(
+      renewed.map((session) => revocation.revoke(session!.refreshToken)),
+    );
+    expect(closed.filter((done) => !done)).toHaveLength(0);
   }, 60_000);
 
   it('refuses to renew a session opened before the password was changed', async () => {

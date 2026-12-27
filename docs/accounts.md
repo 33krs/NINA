@@ -56,7 +56,7 @@ changed from the app.
 
 ## Signing in together
 
-A whole course can sign in, and stay signed in, at the same moment: sessions
+A whole course can sign in, stay signed in and sign out at the same moment: sessions
 renew every few minutes and may do so together. Passwords are checked two at a
 time and the rest wait their turn, so the last ones take some seconds. Should
 the server have more waiting than it takes, the screen says it is busy and asks

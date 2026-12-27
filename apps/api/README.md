@@ -1249,7 +1249,7 @@ as its lowercase SHA-256 digest; raw refresh material and a minimal current
 account identity are returned only after successful commit and a final expiry
 check. PostgreSQL aborts one of two overlapping serializable transactions, even
 for different accounts; that write conflict (`P2034`) saved nothing, so the
-transaction runs again after a random pause, up to ten times in all. Any other rejection or caught
+transaction runs again after a random pause, up to twenty times in all. Any other rejection or caught
 dependency/transaction/commit failure returns `null` without retry or exposing
 details. A failure response does not prove no row was committed, including when
 expiration passes during commit. A full hashing queue is thrown to the caller
@@ -1339,7 +1339,9 @@ owner/version state resist caller/double mutation across awaits. The clock must
 remain finite, Date-representable and nondecreasing during the operation. True is
 returned only after transaction settlement and a final time/expiry check. False
 or a caught dependency/serialization/commit failure does not establish rollback
-or whether revocation took effect; no retry is attempted. A failed post-settlement
+or whether revocation took effect. Only a write conflict (`P2034`), which revoked
+nothing, runs the transaction again after a random pause, up to twenty times in
+all; no other retry is attempted. A failed post-settlement
 time check cannot undo an already committed operation.
 
 No successor, random credential, rotation, issuance, account-version write,
@@ -1409,7 +1411,7 @@ if Date objects have mutated; null survives clock advancement. Initial issuance
 is handled separately by the credential-backed creation service, not rotation.
 
 A write conflict (`P2034`), as when many sessions renew at once, consumed
-nothing, so rotation runs the transaction again after a random pause, up to ten
+nothing, so rotation runs the transaction again after a random pause, up to twenty
 times in all; a repeated token is then read as consumed and denied.
 
 For controlled nonpublic testers, consumed-token reuse **denies without automatic

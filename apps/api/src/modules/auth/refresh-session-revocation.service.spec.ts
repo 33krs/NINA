@@ -414,6 +414,26 @@ describe('internal refresh-authenticated current-session revocation', () => {
     },
   );
 
+  // PostgreSQL aborts one of two overlapping serializable transactions.
+  const writeConflict = () =>
+    new Prisma.PrismaClientKnownRequestError('synthetic write conflict', {
+      code: 'P2034',
+      clientVersion: 'synthetic',
+    });
+
+  it('runs the transaction again after a write conflict, which revoked nothing', async () => {
+    prisma.$transaction.mockRejectedValueOnce(writeConflict());
+    await expect(service.revoke(raw)).resolves.toBe(true);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+  });
+
+  it('claims no success when every attempt meets a write conflict', async () => {
+    jest.spyOn(Math, 'random').mockReturnValue(0); // no pauses
+    prisma.$transaction.mockRejectedValue(writeConflict());
+    await expect(service.revoke(raw)).resolves.toBe(false);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(20);
+  });
+
   it('denies an unknown digest without writes', async () => {
     tx.refreshToken.findUnique.mockResolvedValueOnce(null);
     expect(await service.revoke(raw)).toBe(false);

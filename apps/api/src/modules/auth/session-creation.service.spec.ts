@@ -125,9 +125,10 @@ describe('unregistered internal session creation', () => {
   });
 
   it('gives up when every attempt meets a write conflict', async () => {
+    jest.spyOn(Math, 'random').mockReturnValue(0); // no pauses
     prisma.$transaction.mockRejectedValue(writeConflict());
     await expect(create()).resolves.toBeNull();
-    expect(prisma.$transaction).toHaveBeenCalledTimes(10);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(20);
   });
 
   it('composes credentials and atomically stores only a digest with explicit shared expiry', async () => {

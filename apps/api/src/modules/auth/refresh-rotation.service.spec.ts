@@ -217,8 +217,6 @@ describe('unregistered internal refresh rotation without automatic revocation', 
     });
 
   it('runs the transaction again after a write conflict, which consumed nothing', async () => {
-    jest.useRealTimers();
-    jest.useFakeTimers({ doNotFake: ['setTimeout'] }).setSystemTime(now);
     prisma.$transaction.mockRejectedValueOnce(writeConflict());
     await expect(service.rotate(raw)).resolves.toMatchObject({
       refreshToken: successor,
@@ -228,13 +226,12 @@ describe('unregistered internal refresh rotation without automatic revocation', 
   });
 
   it('gives up when every attempt meets a write conflict', async () => {
-    jest.useRealTimers();
-    jest.useFakeTimers({ doNotFake: ['setTimeout'] }).setSystemTime(now);
+    jest.spyOn(Math, 'random').mockReturnValue(0); // no pauses
     prisma.$transaction.mockRejectedValue(writeConflict());
     await expect(service.rotate(raw)).resolves.toBeNull();
-    expect(prisma.$transaction.mock.calls.length).toBeGreaterThan(1);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(20);
     expect(tx.refreshToken.updateMany).not.toHaveBeenCalled();
-  }, 30_000);
+  });
 
   it('rotates paired explicit null expiries without introducing a deadline', async () => {
     const row = persisted();
