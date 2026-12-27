@@ -3,7 +3,11 @@ import { randomBytes } from 'node:crypto';
 import * as crypto from 'node:crypto';
 import { setImmediate as scheduleImmediate } from 'node:timers';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
-import { hashPassword, verifyPassword } from './password-hash';
+import {
+  PasswordCapacityError,
+  hashPassword,
+  verifyPassword,
+} from './password-hash';
 
 jest.mock('node:crypto', () => {
   const nodeCrypto =
@@ -135,7 +139,7 @@ describe('password hash foundation', () => {
     expect(scrypt).not.toHaveBeenCalled();
   });
 
-  it('bounds active and queued KDF operations and releases permits after callback failures', async () => {
+  it('lets a whole course in at once, bounds the queue and releases permits after callback failures', async () => {
     const callbacks: Array<(error: Error | null, key: Buffer) => void> = [];
     scrypt.mockClear();
     const controlledScrypt = (...args: unknown[]): void => {
@@ -148,11 +152,10 @@ describe('password hash foundation', () => {
       controlledScrypt as unknown as typeof crypto.scrypt,
     );
     const input = createSyntheticInput();
-    const requests = Array.from({ length: 19 }, () => hashPassword(input));
+    // 2 running and 64 waiting: a course of 60 fits, the 67th does not.
+    const requests = Array.from({ length: 67 }, () => hashPassword(input));
 
-    await expect(requests[18]).rejects.toThrow(
-      'Password hashing capacity exceeded',
-    );
+    await expect(requests[66]).rejects.toThrow(PasswordCapacityError);
     expect(scrypt).toHaveBeenCalledTimes(2);
 
     callbacks.shift()?.(
@@ -166,7 +169,7 @@ describe('password hash foundation', () => {
     expect(scrypt).toHaveBeenCalledTimes(4);
 
     let completed = 2;
-    while (completed < 18) {
+    while (completed < 66) {
       const activeCallbacks = callbacks.splice(0);
       expect(activeCallbacks).toHaveLength(2);
       for (const callback of activeCallbacks)
@@ -174,7 +177,7 @@ describe('password hash foundation', () => {
       completed += activeCallbacks.length;
       await new Promise<void>((resolve) => scheduleImmediate(resolve));
     }
-    await expect(Promise.all(requests.slice(2, 18))).resolves.toHaveLength(16);
-    expect(scrypt).toHaveBeenCalledTimes(18);
+    await expect(Promise.all(requests.slice(2, 66))).resolves.toHaveLength(64);
+    expect(scrypt).toHaveBeenCalledTimes(66);
   });
 });

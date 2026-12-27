@@ -9,6 +9,7 @@ import {
   it,
   jest,
 } from '@jest/globals';
+import { PasswordCapacityError } from './password-hash';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type {
   AuthenticatedAccount,
@@ -102,6 +103,32 @@ describe('unregistered internal session creation', () => {
     );
   });
   afterEach(() => jest.useRealTimers());
+
+  it('passes on a full hashing queue without opening a transaction', async () => {
+    credentials.authenticate.mockRejectedValue(new PasswordCapacityError());
+    await expect(create()).rejects.toThrow(PasswordCapacityError);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  // PostgreSQL aborts one of two overlapping serializable transactions.
+  const writeConflict = () =>
+    new Prisma.PrismaClientKnownRequestError('synthetic write conflict', {
+      code: 'P2034',
+      clientVersion: 'synthetic',
+    });
+
+  it('runs the transaction again after a write conflict, which saved nothing', async () => {
+    prisma.$transaction.mockRejectedValueOnce(writeConflict());
+    await expect(create()).resolves.not.toBeNull();
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(credentials.authenticate).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up when every attempt meets a write conflict', async () => {
+    prisma.$transaction.mockRejectedValue(writeConflict());
+    await expect(create()).resolves.toBeNull();
+    expect(prisma.$transaction).toHaveBeenCalledTimes(5);
+  });
 
   it('composes credentials and atomically stores only a digest with explicit shared expiry', async () => {
     const raw = Buffer.alloc(32, 7).toString('base64url');

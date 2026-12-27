@@ -53,6 +53,13 @@ which is how a forgotten one is replaced. It ends every session of that account,
 so whoever had it open signs in again. An administrator's password cannot be
 changed from the app.
 
+## Signing in together
+
+A whole course can sign in at the same moment: passwords are checked two at a
+time and the rest wait their turn, so the last ones take some seconds. Should
+the server have more waiting than it takes, the screen says it is busy and asks
+to try again; it never says the password is wrong.
+
 ## Routes
 
 | Route                            | What it does                                             |

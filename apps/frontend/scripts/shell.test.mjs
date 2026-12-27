@@ -13,6 +13,7 @@ import {
 import { createAuthStore } from '../src/stores/auth-store.ts';
 import {
   AccessDeniedError,
+  LoginBusyError,
   LoginRateLimitedError,
   LoginRejectedError,
   SessionRequiredError,
@@ -211,8 +212,12 @@ test('signing in sends the credentials and answers nothing to say on success', a
   assert.equal(store.getState().status, 'signed-in');
 });
 
-test('a rejected or rate-limited login answers its message and signs nobody in', async () => {
+test('a refused login answers its message and signs nobody in', async () => {
   for (const [error, message] of [
+    [
+      new LoginBusyError(),
+      'El servidor está ocupado. Espera unos segundos y vuelve a intentarlo.',
+    ],
     [new LoginRejectedError(), 'Usuario o contraseña incorrectos.'],
     [
       new LoginRateLimitedError(),

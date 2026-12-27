@@ -11,12 +11,11 @@ import {
   type SimulatedPatient,
 } from '../../lib/simulation-data';
 import {
-  LoginRateLimitedError,
-  LoginRejectedError,
   SESSION_PATH,
   SessionRequiredError,
   SimulationSessionClient,
 } from '../../lib/simulation-session';
+import { loginMessage } from '../../lib/session-shell';
 import styles from './practice.module.css';
 
 type Phase =
@@ -106,13 +105,7 @@ export function PracticeApp() {
         await loadPatients(client.current, current);
     } catch (error) {
       if (generation.current !== current) return;
-      setMessage(
-        error instanceof LoginRejectedError
-          ? 'Usuario o contraseña incorrectos.'
-          : error instanceof LoginRateLimitedError
-            ? 'Demasiados intentos. Espera antes de volver a intentarlo.'
-            : 'No se pudo iniciar sesión. Revisa la conexión.',
-      );
+      setMessage(loginMessage(error));
     } finally {
       if (generation.current === current) setBusy(false);
     }

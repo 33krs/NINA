@@ -1143,9 +1143,10 @@ Hashes use a versioned canonical format with a random 16-byte salt and Node's
 asynchronous scrypt implementation fixed at N=131,072, r=8, p=1, a 64-byte key,
 and an explicit 192 MiB memory limit. The parser rejects unknown versions,
 parameters, noncanonical base64url, oversized values, and malformed fields
-before running scrypt. At most two derivations run concurrently, with up to 16
-queued; additional work is rejected with a generic capacity error. Plaintext
-passwords and stored hashes must not be logged.
+before running scrypt. At most two derivations run concurrently, with up to 64
+queued, enough for a course of 60 signing in at once; additional work is
+rejected with a capacity error, which sign-in answers as busy (`503`) and never
+as a wrong password. Plaintext passwords and stored hashes must not be logged.
 
 This uses OWASP's documented scrypt alternative; OWASP prefers Argon2id for new
 systems. See the [Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
@@ -1171,7 +1172,8 @@ clinical identity, and resource permissions are never returned or inferred.
 
 All rejected credentials, missing/inactive accounts, and caught database or
 verifier errors return `null`; supplied material and underlying errors are not
-logged or propagated. Inactive accounts still use their stored password hash.
+logged or propagated. The one exception is a full hashing queue, which throws,
+for a known and an unknown name alike. Inactive accounts still use their stored password hash.
 Missing accounts use a lazy per-service random nonaccount hash through the same
 bounded helpers, shared across concurrent preparations and retried on a later
 call if preparation fails. Even a dummy match cannot authenticate a missing
@@ -1245,9 +1247,13 @@ with shared creation timestamps and identical null or cloned finite expiry.
 `CreatedSession.expiresAt` returns `Date | null`. A fresh 32-byte CSPRNG credential is persisted only
 as its lowercase SHA-256 digest; raw refresh material and a minimal current
 account identity are returned only after successful commit and a final expiry
-check. Rejection or caught dependency/transaction/commit failure returns `null`
-without retry or exposing details. A failure response does not prove no row was
-committed, including when expiration passes during commit.
+check. PostgreSQL aborts one of two overlapping serializable transactions, even
+for different accounts; that write conflict (`P2034`) saved nothing, so the
+transaction runs again, up to five times in all. Any other rejection or caught
+dependency/transaction/commit failure returns `null` without retry or exposing
+details. A failure response does not prove no row was committed, including when
+expiration passes during commit. A full hashing queue is thrown to the caller
+before any write.
 
 Transaction wait/execution bounds are infrastructure limits, not session lifetime
 policy. Explicit-null issuance implements the selected no-time-expiry practice

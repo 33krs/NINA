@@ -2,7 +2,11 @@ import { randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { UserRole } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { hashPassword, verifyPassword } from './password-hash';
+import {
+  PasswordCapacityError,
+  hashPassword,
+  verifyPassword,
+} from './password-hash';
 import { canonicalizeUsername } from './username';
 
 export interface AuthenticatedAccount {
@@ -50,8 +54,10 @@ export class CredentialAuthenticationService {
         role: account.role,
         authVersion: account.authVersion,
       };
-    } catch {
-      // Do not expose database, hashing-capacity, or supplied-input details.
+    } catch (error) {
+      // A full queue says nothing about the account, and is not a refusal.
+      if (error instanceof PasswordCapacityError) throw error;
+      // Do not expose database or supplied-input details.
       return null;
     }
   }
@@ -60,8 +66,9 @@ export class CredentialAuthenticationService {
     // Per-instance, lazy and single-flight. This random material is never
     // stored as an account credential or sufficient to authenticate a row.
     this.dummyHash ??= hashPassword(randomBytes(32).toString('hex')).catch(
-      () => {
+      (error: unknown) => {
         this.dummyHash = undefined;
+        if (error instanceof PasswordCapacityError) throw error;
         throw new Error('Credential verification unavailable');
       },
     );

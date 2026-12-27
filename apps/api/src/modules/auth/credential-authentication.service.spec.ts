@@ -3,9 +3,14 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { UserRole, type User } from '@prisma/client';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { CredentialAuthenticationService } from './credential-authentication.service';
-import { hashPassword, verifyPassword } from './password-hash';
+import {
+  PasswordCapacityError,
+  hashPassword,
+  verifyPassword,
+} from './password-hash';
 
 jest.mock('./password-hash', () => ({
+  ...jest.requireActual<typeof import('./password-hash')>('./password-hash'),
   hashPassword: jest.fn(),
   verifyPassword: jest.fn(),
 }));
@@ -181,7 +186,27 @@ describe('internal credential authentication', () => {
     expect(hash).not.toHaveBeenCalled();
   });
 
-  it('contains verifier failures, including bounded-capacity rejection', async () => {
+  // Busy is not wrong: a known and an unknown name answer it alike.
+  it.each(['a stored account', 'an unknown account'])(
+    'reports a full hashing queue instead of refusing the password of %s',
+    async (which) => {
+      if (which === 'an unknown account') findUnique.mockResolvedValue(null);
+      verify.mockRejectedValue(new PasswordCapacityError());
+      await expect(
+        service.authenticate(account.username, password),
+      ).rejects.toThrow(PasswordCapacityError);
+    },
+  );
+
+  it('reports a queue too full to prepare the nonaccount hash', async () => {
+    findUnique.mockResolvedValue(null);
+    hash.mockRejectedValueOnce(new PasswordCapacityError());
+    await expect(
+      service.authenticate(account.username, password),
+    ).rejects.toThrow(PasswordCapacityError);
+  });
+
+  it('contains verifier failures', async () => {
     verify.mockRejectedValue(new Error(password));
     await expect(
       service.authenticate(account.username, password),
