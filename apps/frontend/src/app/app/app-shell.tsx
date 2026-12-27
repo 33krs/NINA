@@ -8,6 +8,9 @@ import { LOGOUT_UNCONFIRMED_MESSAGE, shellView } from '@/lib/session-shell';
 import { useAuthStore } from '@/stores/auth-store';
 import { LoginScreen } from './login-screen';
 
+/** The one centred column that the menu and every screen share. */
+const COLUMN = 'mx-auto w-full max-w-6xl px-6';
+
 /**
  * Asks the API who is signed in, then shows the login screen or the
  * application. Navigation links are plain anchors on purpose: the API serves
@@ -82,47 +85,51 @@ function SignedInShell({ children }: Readonly<{ children: ReactNode }>) {
 
   return (
     <div className="min-h-screen">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b px-6 py-3">
-        <div className="flex flex-wrap items-center gap-6">
-          <strong>NINA</strong>
-          <nav aria-label="Principal">
-            <ul className="flex gap-4">
-              {visibleNavItems(account?.role).map((item) => (
-                <li key={item.href}>
-                  <a
-                    href={item.href}
-                    aria-current={pathname === item.href ? 'page' : undefined}
-                    className={pathname === item.href ? 'font-semibold' : ''}
-                  >
-                    {item.label}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        </div>
-        <div className="flex items-center gap-4">
-          {account && (
-            <span>
-              {account.username} · {ROLE_LABELS[account.role]}
-            </span>
-          )}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void signOut()}
-            className="rounded border px-3 py-1 disabled:opacity-60"
-          >
-            Cerrar sesión
-          </button>
+      <header className="border-b">
+        <div
+          className={`${COLUMN} flex flex-wrap items-center justify-between gap-4 py-3`}
+        >
+          <div className="flex flex-wrap items-center gap-6">
+            <strong>NINA</strong>
+            <nav aria-label="Principal">
+              <ul className="flex gap-4">
+                {visibleNavItems(account?.role).map((item) => (
+                  <li key={item.href}>
+                    <a
+                      href={item.href}
+                      aria-current={pathname === item.href ? 'page' : undefined}
+                      className={pathname === item.href ? 'font-semibold' : ''}
+                    >
+                      {item.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          </div>
+          <div className="flex items-center gap-4">
+            {account && (
+              <span>
+                {account.username} · {ROLE_LABELS[account.role]}
+              </span>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void signOut()}
+              className="rounded border px-3 py-1 disabled:opacity-60"
+            >
+              Cerrar sesión
+            </button>
+          </div>
         </div>
       </header>
       {message && (
-        <p role="alert" className="px-6 py-2 text-red-700">
+        <p role="alert" className={`${COLUMN} py-2 text-red-700`}>
           {message}
         </p>
       )}
-      <main className="p-6">{children}</main>
+      <main className={`${COLUMN} py-6`}>{children}</main>
     </div>
   );
 }

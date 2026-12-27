@@ -250,7 +250,7 @@ export function CourseForm({ onCreated }: Readonly<{ onCreated: () => void }>) {
       ) : (
         <form
           noValidate
-          className="flex w-full max-w-md flex-col gap-3"
+          className="flex flex-col gap-3"
           onSubmit={(event) => {
             event.preventDefault();
             if (propose.isPending) return;

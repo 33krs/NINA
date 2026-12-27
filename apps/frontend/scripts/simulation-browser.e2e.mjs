@@ -4819,7 +4819,29 @@ try {
       await fill('accountPassword', secret);
       await click('Crear cuenta');
     };
+    // One centred column on every screen, the menu aligned with it, and narrow
+    // forms centred inside it. Each gap is in pixels at a desktop width.
+    const gaps = (expression) =>
+      atWidth(
+        1440,
+        `(() => { const box = (selector) => document.querySelector(selector).getBoundingClientRect(); const page = document.documentElement.clientWidth; const offCentre = (selector) => Math.round(box(selector).left - (page - box(selector).right)); return ${expression}; })()`,
+      );
+    await clickLink('Farmacia');
+    await until(
+      settled(() => hasSelector('nav[aria-label=Farmacia]')),
+      'the pharmacy page',
+    );
+    const [margin, offColumn, offMenu] = await gaps(
+      "[Math.round(box('main').left), offCentre('main'), Math.round(box('main h1').left - box('header strong').left)]",
+    );
+    if (margin <= 0 || offColumn !== 0 || offMenu !== 0)
+      throw new Error(
+        `Pharmacy is not in the centred column: ${margin} ${offColumn} ${offMenu}`,
+      );
     await openAccounts();
+    const offForm = await gaps("offCentre('main form')");
+    if (Math.abs(offForm) > 1)
+      throw new Error(`The account form is off centre by ${offForm}`);
     await createAccount('12345');
     await seen(
       'the short password told',

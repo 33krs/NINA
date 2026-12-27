@@ -25,7 +25,7 @@ export function AccountsScreen() {
   const role = useAuthStore((state) => state.account?.role);
   const [page, setPage] = useState(1);
   return (
-    <section className="flex flex-col gap-6">
+    <section className="mx-auto flex w-full max-w-xl flex-col gap-6">
       <h1 className="text-2xl font-semibold">Cuentas</h1>
       {managesAccounts(role) ? (
         <>
