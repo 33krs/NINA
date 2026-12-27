@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { chileDay } from '@/lib/agenda';
 import { getApiClient } from '@/lib/api';
-import { diagnosisLabel } from '@/lib/diagnoses';
+import { diagnosisKey, diagnosisLabel } from '@/lib/diagnoses';
 import {
   asksBirthData,
   createPatientFailureMessage,
@@ -116,8 +116,10 @@ function FirstProblems({
       <legend className="px-1 font-medium">Patologías (opcional)</legend>
       <DiagnosisSearch
         disabled={disabled}
-        isChosen={({ code }) =>
-          value.some(({ diagnosis }) => diagnosis.code === code)
+        isChosen={(found) =>
+          value.some(
+            ({ diagnosis }) => diagnosisKey(diagnosis) === diagnosisKey(found),
+          )
         }
         isBlocked={full}
         notice={
@@ -132,9 +134,9 @@ function FirstProblems({
       {value.length > 0 && (
         <ul className="flex flex-col divide-y rounded border">
           {value.map(({ diagnosis, startedOn }) => {
-            const { code } = diagnosis;
+            const key = diagnosisKey(diagnosis);
             return (
-              <li key={code} className="flex flex-col gap-2 px-3 py-2">
+              <li key={key} className="flex flex-col gap-2 px-3 py-2">
                 <strong>{diagnosisLabel(diagnosis)}</strong>
                 <div className="flex flex-wrap items-end gap-3">
                   <button
@@ -143,7 +145,9 @@ function FirstProblems({
                     aria-label={`Quitar ${diagnosisLabel(diagnosis)}`}
                     onClick={() =>
                       onChange(
-                        value.filter((other) => other.diagnosis.code !== code),
+                        value.filter(
+                          (other) => diagnosisKey(other.diagnosis) !== key,
+                        ),
                       )
                     }
                     className="btn-secondary"
@@ -154,7 +158,7 @@ function FirstProblems({
                     Desde (opcional, por defecto hoy)
                     <input
                       type="date"
-                      name={`problemStartedOn-${code}`}
+                      name={`problemStartedOn-${key}`}
                       value={startedOn}
                       min={born || undefined}
                       max={today}
@@ -162,7 +166,7 @@ function FirstProblems({
                       onChange={(event) =>
                         onChange(
                           value.map((other) =>
-                            other.diagnosis.code === code
+                            diagnosisKey(other.diagnosis) === key
                               ? { ...other, startedOn: event.target.value }
                               : other,
                           ),
@@ -172,9 +176,9 @@ function FirstProblems({
                     />
                   </label>
                 </div>
-                {errors[code] && (
+                {errors[key] && (
                   <span role="alert" className="text-sm text-red-700">
-                    {errors[code]}
+                    {errors[key]}
                   </span>
                 )}
               </li>

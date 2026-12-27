@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { chileDay } from '@/lib/agenda';
 import { getApiClient } from '@/lib/api';
-import { diagnosisLabel } from '@/lib/diagnoses';
+import { diagnosisKey, diagnosisLabel } from '@/lib/diagnoses';
 import {
   createHealthProblemInput,
   healthProblemFormErrors,
@@ -50,7 +50,7 @@ export function HealthProblemForm({
   const today = chileDay(new Date());
 
   const save = useMutation({
-    mutationFn: (input: { code: string; startedOn?: string }) =>
+    mutationFn: (input: ReturnType<typeof createHealthProblemInput>) =>
       getApiClient().post<HealthProblem>(
         patientHealthProblemsPath(patientId, {}),
         input,
@@ -88,7 +88,10 @@ export function HealthProblemForm({
         )}
         <DiagnosisSearch
           disabled={save.isPending}
-          isChosen={({ code }) => values.diagnosis?.code === code}
+          isChosen={(found) =>
+            values.diagnosis !== null &&
+            diagnosisKey(values.diagnosis) === diagnosisKey(found)
+          }
           onChoose={(diagnosis) => setValues({ ...values, diagnosis })}
         />
         {errors.diagnosis && (

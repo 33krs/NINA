@@ -1,5 +1,5 @@
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
-import { diagnosisLabel, type Diagnosis } from './diagnoses.ts';
+import { diagnosisLabel, diagnosisRef, type Diagnosis } from './diagnoses.ts';
 import { formatDay, patientDetailPath } from './patient-record.ts';
 import { isPassiveRefusal, PASSIVE_REFUSAL_MESSAGE } from './patient-status.ts';
 import type { PageParams } from './query-keys.ts';
@@ -26,7 +26,7 @@ export const resolveHealthProblemPath = (
 ) =>
   `${patientDetailPath(patientId)}/problems/${encodeURIComponent(problemId)}/resolve`;
 
-/** What the add form holds: the diagnosis chosen from the catalog and an optional start day. */
+/** What the add form holds: the diagnosis, chosen or written, and an optional start day. */
 export interface HealthProblemFormValues {
   diagnosis: Diagnosis | null;
   startedOn: string;
@@ -63,8 +63,7 @@ export function healthProblemFormErrors(
   { today, born }: Readonly<{ today: string; born?: string }>,
 ): HealthProblemFormErrors {
   const errors: HealthProblemFormErrors = {};
-  if (!values.diagnosis)
-    errors.diagnosis = 'Elige un diagnóstico del catálogo.';
+  if (!values.diagnosis) errors.diagnosis = 'Elige un diagnóstico.';
   const day = values.startedOn.trim();
   if (day !== '') {
     if (!isRealDay(day)) errors.startedOn = INVALID_DAY;
@@ -78,13 +77,10 @@ export function healthProblemFormErrors(
 }
 
 /** The body of POST /patients/:id/problems: the day only when the user gave one. */
-export function createHealthProblemInput(values: HealthProblemFormValues): {
-  code: string;
-  startedOn?: string;
-} {
+export function createHealthProblemInput(values: HealthProblemFormValues) {
   const day = values.startedOn.trim();
   return {
-    code: values.diagnosis?.code ?? '',
+    ...(values.diagnosis ? diagnosisRef(values.diagnosis) : { code: '' }),
     ...(day === '' ? {} : { startedOn: day }),
   };
 }

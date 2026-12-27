@@ -47,7 +47,9 @@ export const emptyPaperFields = (today: string): PaperFields => ({
 
 export type PaperPrescriptionInput = Omit<PrescriptionInput, 'encounterId'> & {
   date: string;
-  diagnosisCode: string;
+  /** One of the two. */
+  diagnosisCode?: string;
+  diagnosisText?: string;
   encounterId?: string;
   origin?: string;
 };
@@ -100,7 +102,9 @@ export function paperPrescriptionInput(
       date,
       type,
       validUntil,
-      diagnosisCode: diagnosis.code,
+      ...(diagnosis.code === null
+        ? { diagnosisText: diagnosis.name }
+        : { diagnosisCode: diagnosis.code }),
       ...(hasEncounter ? { encounterId } : { origin: text }),
       ...(renalImpairment ? { renalImpairment } : {}),
       items: said.items,

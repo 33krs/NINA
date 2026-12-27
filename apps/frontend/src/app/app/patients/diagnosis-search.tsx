@@ -4,9 +4,11 @@ import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
-  DIAGNOSIS_SEARCH_MAX_LENGTH,
+  MAX_WRITTEN_DIAGNOSIS,
   diagnosesPath,
+  diagnosisKey,
   diagnosisLabel,
+  writtenDiagnosis,
   type Diagnosis,
 } from '@/lib/diagnoses';
 import { queryKeys } from '@/lib/query-keys';
@@ -14,8 +16,8 @@ import { useLiveSearch } from '@/lib/use-live-search';
 import { SearchCombobox } from '../search-combobox';
 
 /**
- * Finds a diagnosis of the catalog by its code or its name while it is typed.
- * What choosing means (add to a list, pick the only one) is the caller's: it
+ * Finds a diagnosis of the catalog by its code or its name while it is typed,
+ * and offers what was typed as one written by hand. What choosing means (add to a list, pick the only one) is the caller's: it
  * says which ones are already chosen and when none can be.
  */
 export function DiagnosisSearch({
@@ -41,6 +43,13 @@ export function DiagnosisSearch({
     enabled: search !== null,
   });
   const matches = search === null ? undefined : found.data;
+  const written =
+    search === null || !matches ? null : writtenDiagnosis(search, matches);
+  const offered = matches && written ? [...matches, written] : matches;
+  const optionLabel = (diagnosis: Diagnosis) =>
+    diagnosis === written
+      ? `Agregar «${diagnosis.name}» tal como está escrito`
+      : diagnosisLabel(diagnosis);
 
   return (
     <>
@@ -48,13 +57,13 @@ export function DiagnosisSearch({
         label="Buscar diagnóstico por código o nombre"
         name="diagnosisSearch"
         text={text}
-        maxLength={DIAGNOSIS_SEARCH_MAX_LENGTH}
+        maxLength={MAX_WRITTEN_DIAGNOSIS}
         disabled={disabled || isBlocked}
-        options={matches?.map((diagnosis) => {
+        options={offered?.map((diagnosis) => {
           const chosen = isChosen(diagnosis);
           return {
-            key: diagnosis.code,
-            label: `${diagnosisLabel(diagnosis)}${chosen ? ' (ya elegido)' : ''}`,
+            key: diagnosisKey(diagnosis),
+            label: `${optionLabel(diagnosis)}${chosen ? ' (ya elegido)' : ''}`,
             disabled: chosen,
           };
         })}
@@ -62,9 +71,14 @@ export function DiagnosisSearch({
         failed={search !== null && found.isError}
         onRetry={() => void found.refetch()}
         empty="No hay diagnósticos que coincidan con la búsqueda."
+        more={
+          written && matches?.length === 0
+            ? 'No hay diagnósticos que coincidan con la búsqueda.'
+            : undefined
+        }
         onText={setText}
-        onChoose={(code) => {
-          const diagnosis = matches?.find((item) => item.code === code);
+        onChoose={(key) => {
+          const diagnosis = offered?.find((item) => diagnosisKey(item) === key);
           if (!diagnosis) return;
           setText('');
           onChoose(diagnosis);

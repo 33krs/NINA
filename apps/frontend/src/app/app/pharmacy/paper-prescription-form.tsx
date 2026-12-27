@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { addDays, chileDay } from '@/lib/agenda';
 import { getApiClient } from '@/lib/api';
 import { SubmissionUnconfirmedError } from '@/lib/api-client';
-import { diagnosisLabel } from '@/lib/diagnoses';
+import { diagnosisKey, diagnosisLabel } from '@/lib/diagnoses';
 import type { PrescriptionDetail } from '@/lib/dispatch';
 import {
   MAX_ORIGIN,
@@ -196,7 +196,10 @@ export function PaperPrescriptionForm({
         </p>
         <DiagnosisSearch
           disabled={disabled}
-          isChosen={({ code }) => code === fields.diagnosis?.code}
+          isChosen={(found) =>
+            !!fields.diagnosis &&
+            diagnosisKey(fields.diagnosis) === diagnosisKey(found)
+          }
           onChoose={(diagnosis) => set({ diagnosis })}
         />
       </fieldset>

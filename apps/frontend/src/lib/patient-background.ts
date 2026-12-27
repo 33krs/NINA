@@ -1,5 +1,5 @@
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
-import type { Diagnosis } from './diagnoses.ts';
+import { diagnosisKey, diagnosisRef, type Diagnosis } from './diagnoses.ts';
 import {
   healthProblemFormErrors,
   type HealthProblemFormErrors,
@@ -136,7 +136,7 @@ export interface FirstProblem {
   startedOn: string;
 }
 
-/** What is wrong with the start day of each pathology, by its code. */
+/** What is wrong with the start day of each pathology, by its diagnosis. */
 export function firstProblemErrors(
   problems: readonly FirstProblem[],
   limits: { today: string; born?: string },
@@ -147,7 +147,7 @@ export function firstProblemErrors(
         problem,
         limits,
       );
-      return startedOn ? [[problem.diagnosis.code, startedOn]] : [];
+      return startedOn ? [[diagnosisKey(problem.diagnosis), startedOn]] : [];
     }),
   );
 }
@@ -165,7 +165,7 @@ export function primaryRecordInput(
     ...(problems.length > 0
       ? {
           problems: problems.map(({ diagnosis, startedOn }) => ({
-            code: diagnosis.code,
+            ...diagnosisRef(diagnosis),
             ...(startedOn ? { startedOn } : {}),
           })),
         }

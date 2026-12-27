@@ -1,6 +1,9 @@
-/** One entry of the catalog, as GET /diagnoses answers it (docs/encounter-diagnosis.md). */
+/**
+ * One entry of the catalog, as GET /diagnoses answers it, or one written by
+ * hand, with no code and its text as name (docs/encounter-diagnosis.md).
+ */
 export interface Diagnosis {
-  code: string;
+  code: string | null;
   name: string;
 }
 
@@ -15,6 +18,46 @@ export const MAX_ENCOUNTER_DIAGNOSES = 10;
 /** The API refuses a longer search with a 400. */
 export const DIAGNOSIS_SEARCH_MAX_LENGTH = 100;
 
+/** The API refuses a longer written diagnosis. */
+export const MAX_WRITTEN_DIAGNOSIS = 200;
+
+/** As the API keeps a written one: no spaces around it nor doubled. */
+const writtenText = (text: string) => text.trim().replace(/\s+/g, ' ');
+
+/** Lowercase and without accents, as the search compares. */
+const plain = (text: string) =>
+  text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** What tells two diagnoses apart: the code, or the text whatever its case. */
+export const diagnosisKey = ({ code, name }: Diagnosis): string =>
+  code ?? `~${writtenText(name).toLowerCase()}`;
+
+/**
+ * The diagnosis to offer as written for what was typed, or null: it takes two
+ * letters, and one the matches have by code or name is chosen from them.
+ */
+export function writtenDiagnosis(
+  text: string,
+  matches: readonly Diagnosis[],
+): Diagnosis | null {
+  const name = writtenText(text);
+  if (name.length < 2 || name.length > MAX_WRITTEN_DIAGNOSIS) return null;
+  const sought = plain(name);
+  return matches.some(
+    (match) =>
+      plain(match.code ?? '') === sought || plain(match.name) === sought,
+  )
+    ? null
+    : { code: null, name };
+}
+
+/** How a write names a diagnosis: its code, or what was written. */
+export const diagnosisRef = ({
+  code,
+  name,
+}: Diagnosis): { code: string } | { text: string } =>
+  code === null ? { text: name } : { code };
+
 /** The path of GET /diagnoses for this search: a blank one asks for the first entries. */
 export function diagnosesPath(search: string): string {
   const text = search.trim().slice(0, DIAGNOSIS_SEARCH_MAX_LENGTH).trim();
@@ -24,8 +67,12 @@ export function diagnosesPath(search: string): string {
   return `/diagnoses?${query.toString()}`;
 }
 
-/** How a diagnosis is offered and listed: its code and its name; only the code when it has no name. */
+/**
+ * How a diagnosis is offered and listed: its code and its name; only one of
+ * them when it lacks the other.
+ */
 export function diagnosisLabel({ code, name }: Diagnosis): string {
+  if (code === null) return name;
   return name === '' ? code : `${code} · ${name}`;
 }
 
@@ -40,7 +87,7 @@ export function addDiagnosis(
 ): EncounterDiagnosis[] {
   if (
     list.length >= MAX_ENCOUNTER_DIAGNOSES ||
-    list.some(({ code }) => code === diagnosis.code)
+    list.some((other) => diagnosisKey(other) === diagnosisKey(diagnosis))
   )
     return [...list];
   return [
@@ -60,20 +107,21 @@ export function addDiagnosis(
  */
 export function removeDiagnosis(
   list: readonly EncounterDiagnosis[],
-  code: string,
+  key: string,
 ): EncounterDiagnosis[] {
-  return list.filter((diagnosis) => diagnosis.code !== code);
+  return list.filter((diagnosis) => diagnosisKey(diagnosis) !== key);
 }
 
 /** The list with this diagnosis as the only principal. */
 export function makePrincipal(
   list: readonly EncounterDiagnosis[],
-  code: string,
+  key: string,
 ): EncounterDiagnosis[] {
-  if (!list.some((diagnosis) => diagnosis.code === code)) return [...list];
+  if (!list.some((diagnosis) => diagnosisKey(diagnosis) === key))
+    return [...list];
   return list.map((diagnosis) => ({
     ...diagnosis,
-    isPrincipal: diagnosis.code === code,
+    isPrincipal: diagnosisKey(diagnosis) === key,
   }));
 }
 
@@ -87,7 +135,7 @@ export function diagnosesProblem(
   if (list.length === 0) return null;
   if (list.length > MAX_ENCOUNTER_DIAGNOSES)
     return `Un encuentro admite hasta ${MAX_ENCOUNTER_DIAGNOSES} diagnósticos.`;
-  if (new Set(list.map(({ code }) => code)).size !== list.length)
+  if (new Set(list.map(diagnosisKey)).size !== list.length)
     return 'Un diagnóstico no puede repetirse.';
   const principals = list.filter(({ isPrincipal }) => isPrincipal).length;
   if (principals === 0) return 'Marca cuál es el diagnóstico principal.';
@@ -95,19 +143,23 @@ export function diagnosesProblem(
   return null;
 }
 
-/** What a write sends: the code and whether it is the principal. The name is the catalog's. */
-export function diagnosisInputs(
-  list: readonly EncounterDiagnosis[],
-): { code: string; isPrincipal: boolean }[] {
-  return list.map(({ code, isPrincipal }) => ({ code, isPrincipal }));
+/**
+ * What a write sends: the code, or the written text, and whether it is the
+ * principal. The name of a code is the catalog's.
+ */
+export function diagnosisInputs(list: readonly EncounterDiagnosis[]) {
+  return list.map((diagnosis) => ({
+    ...diagnosisRef(diagnosis),
+    isPrincipal: diagnosis.isPrincipal,
+  }));
 }
 
 const keyed = (list: readonly EncounterDiagnosis[]) =>
   list
-    .map(({ code, isPrincipal }) => `${code}:${isPrincipal}`)
+    .map((diagnosis) => `${diagnosisKey(diagnosis)}:${diagnosis.isPrincipal}`)
     .sort((a, b) => a.localeCompare(b));
 
-/** Whether two lists hold the same codes with the same principal, in any order. */
+/** Whether two lists hold the same diagnoses with the same principal, in any order. */
 export function sameDiagnoses(
   a: readonly EncounterDiagnosis[],
   b: readonly EncounterDiagnosis[],

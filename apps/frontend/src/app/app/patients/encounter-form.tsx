@@ -6,6 +6,7 @@ import { getApiClient } from '@/lib/api';
 import {
   MAX_ENCOUNTER_DIAGNOSES,
   addDiagnosis,
+  diagnosisKey,
   diagnosisLabel,
   makePrincipal,
   removeDiagnosis,
@@ -72,18 +73,18 @@ function DiagnosisPicker({
         <ul className="flex flex-col gap-1">
           {value.map((diagnosis) => (
             <li
-              key={diagnosis.code}
+              key={diagnosisKey(diagnosis)}
               className="flex flex-wrap items-center gap-3"
             >
               <label className="flex items-center gap-2">
                 <input
                   type="radio"
                   name="principalDiagnosis"
-                  value={diagnosis.code}
+                  value={diagnosisKey(diagnosis)}
                   checked={diagnosis.isPrincipal}
                   disabled={disabled}
                   onChange={() =>
-                    onChange(makePrincipal(value, diagnosis.code))
+                    onChange(makePrincipal(value, diagnosisKey(diagnosis)))
                   }
                 />
                 {diagnosisLabel(diagnosis)}
@@ -93,7 +94,9 @@ function DiagnosisPicker({
                 type="button"
                 disabled={disabled}
                 aria-label={`Quitar ${diagnosisLabel(diagnosis)}`}
-                onClick={() => onChange(removeDiagnosis(value, diagnosis.code))}
+                onClick={() =>
+                  onChange(removeDiagnosis(value, diagnosisKey(diagnosis)))
+                }
                 className="btn-secondary px-3 py-1"
               >
                 Quitar
@@ -104,8 +107,10 @@ function DiagnosisPicker({
       )}
       <DiagnosisSearch
         disabled={disabled}
-        isChosen={({ code }) =>
-          value.some((diagnosis) => diagnosis.code === code)
+        isChosen={(found) =>
+          value.some(
+            (diagnosis) => diagnosisKey(diagnosis) === diagnosisKey(found),
+          )
         }
         isBlocked={full}
         notice={

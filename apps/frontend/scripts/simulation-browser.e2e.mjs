@@ -1005,6 +1005,13 @@ try {
     )
       throw new Error('The API should hold the diagnoses chosen in the form');
     await clickLabel(`Quitar ${I10}`);
+    // What the catalog does not have is written by hand, beside the coded one.
+    const WRITTEN = 'Dolor de mochila';
+    await pick('diagnosisSearch', WRITTEN, 'tal como está escrito');
+    await until(
+      settled(() => hasSelector(`button[aria-label="Quitar ${WRITTEN}"]`)),
+      'the written diagnosis in the form',
+    );
     await fill('status', 'COMPLETED');
     await fill('soapPlan', 'Control en 7 días');
     await click('Guardar encuentro');
@@ -1015,6 +1022,7 @@ try {
       'Solo lectura',
       'Diagnósticos',
       `${E11} (principal)`,
+      WRITTEN,
     );
     if (await text(I10))
       throw new Error('The removed diagnosis is still shown on the sheet');
@@ -1026,6 +1034,7 @@ try {
           name: 'Diabetes mellitus tipo 2, sin complicaciones',
           isPrincipal: true,
         },
+        { code: null, name: WRITTEN, isPrincipal: false },
       ])
     )
       throw new Error('The API should hold the list that was saved');
@@ -2404,6 +2413,17 @@ try {
       settled(() => hasSelector('[name^="problemStartedOn-J45"]')),
       'the pathology added to the new patient',
     );
+    await pick(
+      'diagnosisSearch',
+      'Mareo al levantarse',
+      'tal como está escrito',
+    );
+    await until(
+      settled(() =>
+        hasSelector('[name="problemStartedOn-~mareo al levantarse"]'),
+      ),
+      'the written pathology added to the new patient',
+    );
     await click('Crear ficha');
     await seen(
       'the half filled family row refused',
@@ -2509,6 +2529,7 @@ try {
       'Penicilina',
       'Diabetes (madre)',
       'J45',
+      'Mareo al levantarse',
       `Última edición: ${username}`,
     );
     await click('Editar antecedentes');
@@ -2961,10 +2982,7 @@ try {
       throw new Error('A patient with no problems shows a GES guarantee');
     await openProblemForm();
     await click('Guardar patología');
-    await seen(
-      'the form asking for a diagnosis',
-      'Elige un diagnóstico del catálogo.',
-    );
+    await seen('the form asking for a diagnosis', 'Elige un diagnóstico.');
     await chooseProblem('hipertension', PROBLEM_I10);
     const futureDay = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
       .toISOString()

@@ -64,7 +64,7 @@ test('a diagnosis of the catalog is all a form needs', () => {
 test('a form without a diagnosis asks for one', () => {
   assert.deepEqual(
     healthProblemFormErrors(newHealthProblemForm(), { today: TODAY }),
-    { diagnosis: 'Elige un diagnóstico del catálogo.' },
+    { diagnosis: 'Elige un diagnóstico.' },
   );
 });
 
