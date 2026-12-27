@@ -1,8 +1,12 @@
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsDateString,
   IsIn,
   IsInt,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -10,6 +14,7 @@ import {
   Max,
   Min,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 import {
   IDENTIFICATION_TYPES,
@@ -26,12 +31,16 @@ import {
   BIRTH_WEIGHT_GRAMS_MAX,
   BIRTH_WEIGHT_GRAMS_MIN,
 } from '../patient-birth-weight';
+import { CreateHealthProblemDto } from '../../modules/health-problems/create-health-problem.dto';
+import { PatientBackgroundDto } from './patient-background.dto';
 import {
   FONASA_TIERS,
   HEALTH_INSURANCES,
   type FonasaTierValue,
   type HealthInsuranceValue,
 } from '../patient-insurance';
+
+export const PROBLEMS_AT_CREATION_MAX = 20;
 
 /**
  * Each field on its own. Which identifier a type requires, and which it
@@ -61,6 +70,15 @@ export class CreatePatientDto {
   @ValidateIf(given('motherId'))
   @IsUUID()
   motherId?: string;
+
+  /** A mother who is not a patient, instead of `motherId`; both together. */
+  @ValidateIf(given('motherName'))
+  @IsString()
+  motherName?: string;
+
+  @ValidateIf(given('motherRut'))
+  @IsString()
+  motherRut?: string;
 
   /** Trimmed by the service, then 1 to 30 characters. */
   @ValidateIf(given('foreignDocumentNumber'))
@@ -117,4 +135,18 @@ export class CreatePatientDto {
   @IsOptional()
   @IsUUID()
   familyId?: string;
+
+  /** The background and the active problems, stored with the patient or not at all. */
+  @ValidateIf(given('background'))
+  @IsObject()
+  @ValidateNested()
+  @Type(() => PatientBackgroundDto)
+  background?: PatientBackgroundDto;
+
+  @ValidateIf(given('problems'))
+  @IsArray()
+  @ArrayMaxSize(PROBLEMS_AT_CREATION_MAX)
+  @ValidateNested({ each: true })
+  @Type(() => CreateHealthProblemDto)
+  problems?: CreateHealthProblemDto[];
 }

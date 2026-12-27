@@ -86,6 +86,7 @@ export class SimulatedImmunizationPostgresRepository implements SimulatedImmuniz
       const [patient] = await tx.queryPayloadPatient(Prisma.sql`
         SELECT "id", "rut", "firstName", "lastName", "dateOfBirth",
           "identificationType"::text AS "identificationType", "motherId",
+          "motherName", "motherRut",
           "foreignDocumentNumber", "foreignDocumentCountry",
           "status"::text AS "status"
         FROM "Patient" WHERE "id" = ${input.patientId} AND "isSimulated" = true

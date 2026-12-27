@@ -18,11 +18,16 @@ export const SEXES = ['FEMALE', 'MALE', 'INDETERMINATE'] as const;
 export type SexValue = (typeof SEXES)[number];
 
 export const FOREIGN_DOCUMENT_MAX_LENGTH = 30;
+export const MOTHER_NAME_MAX_LENGTH = 200;
+export const MOTHER_RUT_MAX_LENGTH = 20;
 
 export interface IdentificationInput {
   identificationType: IdentificationTypeValue;
   rut?: string;
   motherId?: string;
+  /** A mother who is not a patient, by name and RUT together. */
+  motherName?: string;
+  motherRut?: string;
   foreignDocumentNumber?: string;
   foreignDocumentCountry?: string;
 }
@@ -30,34 +35,53 @@ export interface IdentificationInput {
 const FIELDS = [
   'rut',
   'motherId',
+  'motherName',
+  'motherRut',
   'foreignDocumentNumber',
   'foreignDocumentCountry',
 ] as const;
 
-/** The identifier fields each type requires; every other one it forbids. */
-const REQUIRED: Record<IdentificationTypeValue, readonly string[]> = {
-  RUN: ['rut'],
-  NEWBORN_NO_RUN: ['motherId'],
-  FOREIGN_NO_RUN: ['foreignDocumentNumber', 'foreignDocumentCountry'],
+/**
+ * The identifier fields a patient requires; every other one it forbids. A
+ * newborn has its mother linked, or written by hand when she is not a patient.
+ */
+function requiredFields(input: IdentificationInput): readonly string[] {
+  if (input.identificationType === 'RUN') return ['rut'];
+  if (input.identificationType === 'FOREIGN_NO_RUN')
+    return ['foreignDocumentNumber', 'foreignDocumentCountry'];
+  return input.motherId === undefined &&
+    (input.motherName !== undefined || input.motherRut !== undefined)
+    ? ['motherName', 'motherRut']
+    : ['motherId'];
+}
+
+const LENGTHS: Partial<Record<(typeof FIELDS)[number], number>> = {
+  motherName: MOTHER_NAME_MAX_LENGTH,
+  motherRut: MOTHER_RUT_MAX_LENGTH,
+  foreignDocumentNumber: FOREIGN_DOCUMENT_MAX_LENGTH,
 };
 
-/** Trims the foreign document, so what is checked is what is stored. */
+/** Trims the texts, so what is checked is what is stored. */
 export function normalizeIdentification<T extends IdentificationInput>(
   input: T,
 ): T {
-  return input.foreignDocumentNumber === undefined
-    ? input
-    : { ...input, foreignDocumentNumber: input.foreignDocumentNumber.trim() };
+  const trimmed = { ...input };
+  for (const field of Object.keys(LENGTHS) as (keyof typeof LENGTHS)[])
+    if (input[field] !== undefined)
+      Object.assign(trimmed, { [field]: input[field].trim() });
+  return trimmed;
 }
 
 /** Each identifier field that is missing for the type, present against it, or malformed. */
 export function identificationViolations(
   input: IdentificationInput,
 ): ValidationDetail[] {
-  const required = REQUIRED[input.identificationType];
+  const required = requiredFields(input);
   const violations: ValidationDetail[] = [];
   for (const field of FIELDS) {
-    const present = input[field] !== undefined;
+    const value = input[field];
+    const present = value !== undefined;
+    const longest = LENGTHS[field];
     if (required.includes(field) && !present)
       violations.push({
         field,
@@ -69,15 +93,13 @@ export function identificationViolations(
         message: `${field} must be absent for a ${input.identificationType} patient`,
       });
     else if (
-      field === 'foreignDocumentNumber' &&
+      longest !== undefined &&
       present &&
-      (input.foreignDocumentNumber === '' ||
-        (input.foreignDocumentNumber as string).length >
-          FOREIGN_DOCUMENT_MAX_LENGTH)
+      (value === '' || value.length > longest)
     )
       violations.push({
         field,
-        message: `foreignDocumentNumber must have 1 to ${FOREIGN_DOCUMENT_MAX_LENGTH} characters`,
+        message: `${field} must have 1 to ${longest} characters`,
       });
   }
   return violations;

@@ -28,6 +28,7 @@ model User {
   healthControlRecords   HealthControlRecord[]
   recordedHealthProblems HealthProblem[]          @relation("HealthProblemRecordedBy")
   resolvedHealthProblems HealthProblem[]          @relation("HealthProblemResolvedBy")
+  updatedBackgrounds     PatientBackground[]      @relation("PatientBackgroundUpdatedBy")
   prescriptions          Prescription[]
   stockReceptions        StockReception[]
   stockMovements         StockMovement[]
@@ -128,6 +129,9 @@ model Patient {
   motherId                String?
   mother                  Patient?                @relation("PatientMother", fields: [motherId, isSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
   children                Patient[]               @relation("PatientMother")
+  /// Only for NEWBORN_NO_RUN without motherId, both together: a mother who is not a patient.
+  motherName              String?
+  motherRut               String?
   /// Only for FOREIGN_NO_RUN, both together.
   foreignDocumentNumber   String?
   /// ISO 3166-1 alpha-2.
@@ -162,6 +166,7 @@ model Patient {
   vitalSignsReadings      VitalSignsReading[]
   healthControlRecords    HealthControlRecord[]
   healthProblems          HealthProblem[]
+  background              PatientBackground?
   waitlistEntries         WaitlistEntry[]
   createdAt               DateTime                @default(now())
   updatedAt               DateTime                @updatedAt
@@ -169,6 +174,50 @@ model Patient {
   @@unique([id, isSimulated])
   @@unique([foreignDocumentCountry, foreignDocumentNumber])
   @@index([motherId])
+}
+
+/// What a patient brings to every encounter (docs/patient-background.md): one
+/// per patient, shared by whoever attends. No row is the same as nothing recorded.
+model PatientBackground {
+  patientId          String               @id
+  /// Always true: with the composite relation, only a simulated patient can own it.
+  patientSimulated   Boolean              @default(true)
+  patient            Patient              @relation(fields: [patientId, patientSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
+  surgeries          String?
+  allergies          String?
+  regularMedications String?
+  habits             String?
+  other              String?
+  /// Grows by one with every save; a save names the one it read.
+  version            Int                  @default(1)
+  updatedById        String               @db.Uuid
+  updatedBy          User                 @relation("PatientBackgroundUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updatedAt          DateTime             @default(now()) @db.Timestamptz(3)
+  familyHistory      FamilyHistoryEntry[]
+
+  @@unique([patientId, patientSimulated])
+  @@index([updatedById])
+}
+
+enum FamilyRelationship {
+  MOTHER
+  FATHER
+  SIBLING
+  CHILD
+  GRANDPARENT
+  UNCLE_AUNT
+  OTHER
+}
+
+/// A condition of a relative, in the order it was written.
+model FamilyHistoryEntry {
+  patientId    String
+  background   PatientBackground  @relation(fields: [patientId], references: [patientId], onDelete: Cascade)
+  position     Int
+  condition    String
+  relationship FamilyRelationship
+
+  @@id([patientId, position])
 }
 
 model Family {
@@ -446,32 +495,32 @@ model Batch {
 }
 
 model Prescription {
-  id           String                   @id @default(uuid())
+  id               String                   @id @default(uuid())
   /// Correlative: increasing, and a prescription that rolled back leaves a gap.
-  number       Int                      @unique @default(autoincrement())
-  patientId    String
-  patient      Patient                  @relation(fields: [patientId], references: [id])
-  date         DateTime                 @default(now())
-  items        PrescriptionItem[]
-  status       PrescriptionStatus
-  dispensings  PrescriptionDispensing[]
+  number           Int                      @unique @default(autoincrement())
+  patientId        String
+  patient          Patient                  @relation(fields: [patientId], references: [id])
+  date             DateTime                 @default(now())
+  items            PrescriptionItem[]
+  status           PrescriptionStatus
+  dispensings      PrescriptionDispensing[]
   /// Bought outside: written in an encounter, it holds no stock and is never
   /// dispatched (database CHECK).
-  isExternal   Boolean                  @default(false)
+  isExternal       Boolean                  @default(false)
   /// "Con problemas renales": it warns of the marked medications, no more.
-  renalImpairment Boolean                  @default(false)
+  renalImpairment  Boolean                  @default(false)
   /// Null, with validUntil, for one written before types: it never expires (database CHECK).
-  type         PrescriptionType?
+  type             PrescriptionType?
   /// The last day, on the Chile clock, it can be dispensed.
-  validUntil   DateTime?                @db.Date
+  validUntil       DateTime?                @db.Date
   /// From this day the next delivery of a split one can be made; null until its
   /// first dispatch.
-  nextDispatchDate DateTime?            @db.Date
+  nextDispatchDate DateTime?                @db.Date
   /// Null for a prescription written before prescribing from an encounter.
-  encounterId  String?
-  encounter    Encounter?               @relation(fields: [encounterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  recordedById String?                  @db.Uuid
-  recordedBy   User?                    @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  encounterId      String?
+  encounter        Encounter?               @relation(fields: [encounterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recordedById     String?                  @db.Uuid
+  recordedBy       User?                    @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   /// Set when pharmacy registered it from paper; `date` is then the day written
   /// on it, and it says its diagnosis and either an encounter or an origin

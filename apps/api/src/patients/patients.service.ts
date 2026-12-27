@@ -11,11 +11,19 @@ import { UpdatePatientDto } from './dto/update-patient.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiErrorCode, apiError } from '../common/api-error';
 import { paginated } from '../common/paginated';
+import { chileDay } from '../common/calendar-day';
 import type { ValidationDetail } from '../common/validation-exception';
 import {
   identificationViolations,
   normalizeIdentification,
 } from './patient-identification';
+import { firstProblemsViolations } from '../modules/health-problems/health-problems';
+import {
+  backgroundContent,
+  familyHistoryRows,
+  isEmptyBackground,
+  type BackgroundInput,
+} from './patient-background';
 import { gestationEdit, gestationViolations } from './patient-gestation';
 import { insuranceEdit, insuranceViolations } from './patient-insurance';
 import type { PatientListStatus } from './patient-status';
@@ -79,6 +87,40 @@ function refuse(violations: ValidationDetail[]): never {
   });
 }
 
+/** The background and the problems a patient is created with, as nested writes. */
+function primaryRecord(
+  background: BackgroundInput | undefined,
+  problems: { code: string; startedOn?: string }[],
+  today: string,
+  recordedById: string | undefined,
+) {
+  const { familyHistory, ...texts } = backgroundContent(background ?? {});
+  const recorded = !isEmptyBackground({ familyHistory, ...texts });
+  if (!recorded && problems.length === 0) return {};
+  if (recordedById === undefined)
+    throw new Error('A primary record needs the account that wrote it');
+  return {
+    ...(recorded && {
+      background: {
+        create: {
+          ...texts,
+          updatedById: recordedById,
+          familyHistory: { create: familyHistoryRows(familyHistory) },
+        },
+      },
+    }),
+    ...(problems.length > 0 && {
+      healthProblems: {
+        create: problems.map(({ code, startedOn }) => ({
+          code,
+          startedOn: new Date(`${startedOn ?? today}T00:00:00.000Z`),
+          recordedById,
+        })),
+      },
+    }),
+  };
+}
+
 @Injectable()
 export class PatientsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -118,15 +160,32 @@ export class PatientsService {
       );
   }
 
-  async create(input: CreatePatientDto) {
-    const { dateOfBirth, ...rest } = normalizeIdentification({
+  /**
+   * Stores a patient, with its background and active problems when they are
+   * given: one statement of Prisma, so either everything is stored or nothing.
+   * `recordedById` is who wrote them, and only they need it.
+   */
+  async create(input: CreatePatientDto, recordedById?: string) {
+    const {
+      dateOfBirth,
+      background,
+      problems = [],
+      ...rest
+    } = normalizeIdentification({
       ...input,
       identificationType: input.identificationType ?? 'RUN',
     });
+    const born = new Date(dateOfBirth);
+    const today = chileDay(new Date());
     const violations = [
       ...identificationViolations(rest),
       ...insuranceViolations(rest),
       ...gestationViolations(rest),
+      ...firstProblemsViolations(
+        problems,
+        born.toISOString().slice(0, 10),
+        today,
+      ),
     ];
     if (violations.length) refuse(violations);
     if (rest.motherId !== undefined)
@@ -138,8 +197,9 @@ export class PatientsService {
       this.prisma.patient.create({
         data: {
           ...patientData,
-          dateOfBirth: new Date(dateOfBirth),
+          dateOfBirth: born,
           ...SIMULATED,
+          ...primaryRecord(background, problems, today, recordedById),
         },
       }),
     );
@@ -317,6 +377,8 @@ export class PatientsService {
               ? {
                   identificationType: 'RUN' as const,
                   motherId: null,
+                  motherName: null,
+                  motherRut: null,
                   foreignDocumentNumber: null,
                   foreignDocumentCountry: null,
                 }

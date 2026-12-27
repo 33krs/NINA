@@ -61,6 +61,32 @@ export function addProblemViolations(
   return violations;
 }
 
+/**
+ * What is wrong with the problems a patient is created with, each named by its
+ * place in the list: the rules of a new problem, none before the birth and no
+ * code twice.
+ */
+export function firstProblemsViolations(
+  problems: { code: string; startedOn?: string }[],
+  born: string,
+  today: string,
+): ValidationDetail[] {
+  return problems.flatMap((problem, index) => {
+    const violations = addProblemViolations(problem, today);
+    if (!violations.length && (problem.startedOn ?? today) < born)
+      violations.push({
+        field: 'startedOn',
+        message: 'startedOn must not be before the patient was born',
+      });
+    if (problems.findIndex(({ code }) => code === problem.code) !== index)
+      violations.push({ field: 'code', message: 'code must not be repeated' });
+    return violations.map(({ field, message }) => ({
+      field: `problems.${index}.${field}`,
+      message: `problems.${index}.${message}`,
+    }));
+  });
+}
+
 /** What is wrong with the day a problem is resolved: not a real day, or in the future. */
 export function resolveProblemViolations(
   input: { resolvedOn?: string },

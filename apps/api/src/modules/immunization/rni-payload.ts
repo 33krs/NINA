@@ -17,6 +17,8 @@ export interface RniPatientSource {
   dateOfBirth: Date;
   identificationType: 'RUN' | 'NEWBORN_NO_RUN' | 'FOREIGN_NO_RUN';
   motherId: string | null;
+  motherName: string | null;
+  motherRut: string | null;
   foreignDocumentNumber: string | null;
   foreignDocumentCountry: string | null;
 }
@@ -37,6 +39,7 @@ export interface RniPayload {
 
 export type RniIdentification =
   | { type: 'NEWBORN_NO_RUN'; motherId: string }
+  | { type: 'NEWBORN_NO_RUN'; motherName: string; motherRut: string }
   | { type: 'FOREIGN_NO_RUN'; documentNumber: string; documentCountry: string };
 
 export interface RniPayloadV2 {
@@ -49,6 +52,16 @@ export interface RniPayloadV2 {
 function identificationOf(patient: RniPatientSource): RniIdentification {
   if (patient.identificationType === 'NEWBORN_NO_RUN' && patient.motherId)
     return { type: 'NEWBORN_NO_RUN', motherId: patient.motherId };
+  if (
+    patient.identificationType === 'NEWBORN_NO_RUN' &&
+    patient.motherName &&
+    patient.motherRut
+  )
+    return {
+      type: 'NEWBORN_NO_RUN',
+      motherName: patient.motherName,
+      motherRut: patient.motherRut,
+    };
   if (
     patient.identificationType === 'FOREIGN_NO_RUN' &&
     patient.foreignDocumentNumber &&
