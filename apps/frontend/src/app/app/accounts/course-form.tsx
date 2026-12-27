@@ -178,7 +178,10 @@ export function CourseForm({ onCreated }: Readonly<{ onCreated: () => void }>) {
             {rows.map((row) => (
               <li key={row.id} className="flex flex-col gap-1 px-3 py-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 flex-1 break-words">{row.name}</span>
+                  {/* Wraps to its own line where the fields leave it no room. */}
+                  <span className="min-w-0 grow basis-40 break-words">
+                    {row.name}
+                  </span>
                   <input
                     name="courseUsername"
                     aria-label={`Usuario de ${row.name}`}

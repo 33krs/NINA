@@ -4876,6 +4876,13 @@ try {
       ),
       'the proposed user names',
     );
+    // On a phone each name keeps room to be read, above its user name.
+    const narrowest = await atWidth(
+      390,
+      "Math.min(...[...document.querySelectorAll('[name=courseUsername]')].map((input) => input.parentElement.firstElementChild.getBoundingClientRect().width))",
+    );
+    if (narrowest < 150)
+      throw new Error(`A name is squeezed to ${narrowest} pixels on a phone`);
     await evalInPage(
       `document.querySelector('button[aria-label="Quitar a Eva Díaz"]').click()`,
     );
