@@ -207,6 +207,7 @@ suite('encounter diagnoses over HTTP against a real database', () => {
         'id',
         'patientId',
         'professionalId',
+        'recordedById',
         'soapAssessment',
         'soapObjective',
         'soapPlan',

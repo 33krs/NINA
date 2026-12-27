@@ -6,7 +6,7 @@ Patients waiting for a free slot of a professional (`RAYEN_AUTONOMOUS_PLAN.md`, 
 
 All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`).
 
-A professional is an account: `professionalId` is its id.
+`professionalId` names a [professional](professionals.md), not an account.
 
 | Route                           | Result                                                                                                    |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -18,7 +18,7 @@ A professional is an account: `professionalId` is its id.
 | ----------------------------------------------- | ------------------------------ |
 | A missing or real patient                       | 404 `PATIENT_NOT_FOUND`        |
 | A passive patient                               | 409 `PATIENT_PASSIVE`          |
-| A missing or inactive professional account      | 404 `PROFESSIONAL_NOT_FOUND`   |
+| A missing or inactive professional              | 404 `PROFESSIONAL_NOT_FOUND`   |
 | The patient already waits for that professional | 409 `WAITLIST_ENTRY_EXISTS`    |
 | Removing an entry that does not exist           | 404 `WAITLIST_ENTRY_NOT_FOUND` |
 
@@ -26,7 +26,7 @@ A patient who becomes passive stays on the list and can be removed from it.
 
 ## In the app
 
-The agenda shows "Lista de espera" with the waiting patients of the signed-in professional, "Agregar paciente" and "Quitar". After a cancellation it says which slot was freed and who is waiting for it, leaving out passive patients, until another slot is chosen or the week changes. The list is read again on each cancellation, and a failed "Quitar" can be dismissed ("Entendido").
+With one professional chosen, the agenda shows "Lista de espera" with who waits for them, "Agregar paciente" and "Quitar". After a cancellation it says which slot was freed and who is waiting for it, leaving out passive patients, until another slot is chosen or the week changes. In the agenda of everyone a cancellation says which slot was freed and offers "Ver su lista de espera". The list is read again on each cancellation, and a failed "Quitar" can be dismissed ("Entendido").
 
 ## What happens on a cancellation
 

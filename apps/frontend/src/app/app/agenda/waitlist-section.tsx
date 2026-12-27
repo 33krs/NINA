@@ -21,9 +21,12 @@ import { PatientPicker } from './patient-picker';
  */
 export function WaitlistSection({
   professionalId,
+  canAdd,
   freed,
 }: Readonly<{
   professionalId: string;
+  /** Whether the professional takes new patients. */
+  canAdd: boolean;
   /** When the slot just cancelled started, or null. */
   freed: string | null;
 }>) {
@@ -160,13 +163,15 @@ export function WaitlistSection({
           </PatientPicker>
         </div>
       ) : (
-        <button
-          type="button"
-          onClick={() => setAdding(true)}
-          className="btn-secondary"
-        >
-          Agregar paciente
-        </button>
+        canAdd && (
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className="btn-secondary"
+          >
+            Agregar paciente
+          </button>
+        )
       )}
     </section>
   );

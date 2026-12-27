@@ -323,6 +323,6 @@ test('says why a deactivated professional takes no encounter', () => {
         message: 'x',
       }),
     ),
-    'La cuenta del profesional de la cita no está activa: no admite un encuentro.',
+    'El profesional de la cita está inactivo: no admite un encuentro.',
   );
 });

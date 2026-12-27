@@ -6,6 +6,10 @@ import type {
 import { createRandom } from './prng';
 import { formatPracticeRut } from './practice-rut';
 import { seedIds } from './seed-ids';
+import {
+  SEED_PROFESSIONALS,
+  type SeedProfessional,
+} from './seed-professionals';
 import type { SeedOptions } from './seed-options';
 import {
   CASES,
@@ -121,8 +125,7 @@ const BIRTH_WEIGHT_CYCLE: ReadonlyArray<number | null> = [
 export interface PlannedAppointment {
   readonly id: string;
   readonly patientId: string;
-  /** Username of the account that attends it; the writer resolves its id. */
-  readonly professional: string;
+  readonly professionalId: string;
   readonly startTime: Date;
   readonly endTime: Date;
   readonly status: 'PENDING' | 'CONFIRMED' | 'CANCELLED';
@@ -132,7 +135,7 @@ export interface PlannedEncounter {
   readonly id: string;
   readonly appointmentId: string;
   readonly patientId: string;
-  readonly professional: string;
+  readonly professionalId: string;
   readonly date: Date;
   readonly status: 'COMPLETED';
   readonly soapSubjective: string;
@@ -191,8 +194,8 @@ export interface PlannedDispense {
 }
 
 export interface SeedPlan {
-  /** Usernames of the accounts that attend the appointments. */
-  readonly professionals: readonly string[];
+  /** Who attends the appointments; the same ones in every dataset. */
+  readonly professionals: readonly SeedProfessional[];
   readonly families: readonly PlannedFamily[];
   readonly patients: readonly PlannedPatient[];
   readonly appointments: readonly PlannedAppointment[];
@@ -259,7 +262,7 @@ function diagnosesOf(
 export function buildSeedPlan(options: SeedOptions): SeedPlan {
   const id = seedIds({
     version: 1,
-    professionals: options.professionals,
+    professionals: SEED_PROFESSIONALS.map((professional) => professional.id),
     families: options.families,
     patients: options.patients,
     seed: options.seed,
@@ -316,7 +319,7 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
   for (let week = -WEEKS_BEFORE; week < WEEKS_FROM; week++)
     for (let day = 0; day < 5; day++)
       days.push(addDays(options.anchor, week * 7 + day));
-  const professionals = options.professionals;
+  const professionals = SEED_PROFESSIONALS;
   const capacity = professionals.length * days.length * SLOTS_PER_DAY;
   const booked = new Set<number>();
   const appointments: PlannedAppointment[] = [];
@@ -330,7 +333,7 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
     let slot = random.int(0, capacity - 1);
     while (booked.has(slot)) slot = (slot + 1) % capacity;
     booked.add(slot);
-    const professional = professionals[slot % professionals.length];
+    const professionalId = professionals[slot % professionals.length].id;
     const daySlot = Math.floor(slot / professionals.length);
     const startTime = chileInstant(
       days[Math.floor(daySlot / SLOTS_PER_DAY)],
@@ -340,7 +343,7 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
     appointments.push({
       id: id('appointment', index),
       patientId: patient.id,
-      professional,
+      professionalId,
       startTime,
       endTime: new Date(startTime.getTime() + SLOT_MINUTES * 60 * 1000),
       status: random.chance(past ? 0.1 : 0.05)
@@ -383,7 +386,7 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
       id: encounterId,
       appointmentId: appointment.id,
       patientId: appointment.patientId,
-      professional: appointment.professional,
+      professionalId: appointment.professionalId,
       date: appointment.startTime,
       status: 'COMPLETED',
       soapSubjective: chosen.subjective,
@@ -455,7 +458,7 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
   );
 
   return {
-    professionals: [...options.professionals],
+    professionals,
     families,
     patients,
     appointments,

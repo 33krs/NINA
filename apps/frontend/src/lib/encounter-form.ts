@@ -249,7 +249,7 @@ export function saveEncounterFailureMessage(error: unknown): string {
       return 'No se encontró la cita.';
     if (error.code === 'APPOINTMENT_CANCELLED') return CANCELLED_APPOINTMENT;
     if (error.code === 'PROFESSIONAL_NOT_FOUND')
-      return 'La cuenta del profesional de la cita no está activa: no admite un encuentro.';
+      return 'El profesional de la cita está inactivo: no admite un encuentro.';
     if (error.code === 'ENCOUNTER_ALREADY_RECORDED')
       return RECORDED_APPOINTMENT;
     if (error.status === 400)

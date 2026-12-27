@@ -32,10 +32,10 @@ describe('training account schema foundation', () => {
     // The only named relations are who last saved a patient background, the two
     // of a health problem (who recorded
     // it and who resolved it), who cancelled a prescription, and the two of a
-    // waitlist, apart from the professional of an appointment and an encounter;
+    // waitlist;
     // the User model never holds a foreign key.
     expect(userModel).not.toMatch(
-      /@relation\((?!"(HealthProblem(Recorded|Resolved)By|PatientBackgroundUpdatedBy|PrescriptionCanceller|PrescriptionCloser|(Waitlist|Appointment|Encounter)Professional|WaitlistCreatedBy|PrescriptionDispenser|StockOrder(Creator|Sender|Annuller|Dispatcher|Rejecter)|CalendarBlock(er|Remover))"\))/,
+      /@relation\((?!"(HealthProblem(Recorded|Resolved)By|PatientBackgroundUpdatedBy|PrescriptionCanceller|PrescriptionCloser|WaitlistCreatedBy|PrescriptionDispenser|StockOrder(Creator|Sender|Annuller|Dispatcher|Rejecter)|CalendarBlock(er|Remover))"\))/,
     );
     // Exact fields prevent another implicit relation from bypassing this guard.
     expect(
@@ -78,10 +78,8 @@ describe('training account schema foundation', () => {
       'dispensings',
       // Who added each patient to a waitlist (WaitlistEntry.createdById, RESTRICT).
       'waitlistEntries',
-      // The account as a professional (professionalId, RESTRICT).
-      'waitingFor',
-      'appointments',
-      'encounters',
+      // Who recorded each encounter (Encounter.recordedById, RESTRICT).
+      'recordedEncounters',
       // Who blocked and who unblocked each day (CalendarBlock, RESTRICT).
       'calendarBlocks',
       'removedCalendarBlocks',

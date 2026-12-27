@@ -23,21 +23,13 @@ const frontendRut = jest.requireActual<FrontendPracticeRut>(
 );
 
 describe('parseSeedArgs', () => {
-  it('takes the professionals and falls back to the fixed defaults', () => {
-    expect(parseSeedArgs(['--professional', 'ana'])).toEqual({
-      professionals: ['ana'],
-      ...SEED_DEFAULTS,
-    });
+  it('falls back to the fixed defaults', () => {
+    expect(parseSeedArgs([])).toEqual(SEED_DEFAULTS);
   });
 
-  it('reads every option, in both spellings, and drops repeated professionals', () => {
+  it('reads every option, in both spellings', () => {
     expect(
       parseSeedArgs([
-        '--professional=ana',
-        '--professional',
-        'bruno',
-        '--professional',
-        'ana',
         '--families',
         '3',
         '--patients=12',
@@ -46,7 +38,6 @@ describe('parseSeedArgs', () => {
         '--anchor=2026-07-06',
       ]),
     ).toEqual({
-      professionals: ['ana', 'bruno'],
       families: 3,
       patients: 12,
       seed: 7,
@@ -55,47 +46,29 @@ describe('parseSeedArgs', () => {
   });
 
   it.each([
-    [[], 'At least one --professional <username> is required'],
-    [['--professional'], 'Option --professional needs a value'],
+    // The seed brings its own professionals.
+    [['--professional', 'ana'], 'Unknown option --professional'],
+    [['--families', '--patients', '5'], 'Option --families needs a value'],
+    [['--families', '0'], '--families must be a whole number from 1 to 10000'],
     [
-      ['--professional', '--patients=12'],
-      'Option --professional needs a value',
-    ],
-    [
-      ['--professional', 'ana', '--families', '--patients', '5'],
-      'Option --families needs a value',
-    ],
-    [['--professional', ''], 'A professional username has 1 to 32 characters'],
-    [
-      ['--professional', 'x'.repeat(33)],
-      'A professional username has 1 to 32 characters',
-    ],
-    [
-      ['--professional', 'ana', '--families', '0'],
+      ['--families', '1.5'],
       '--families must be a whole number from 1 to 10000',
     ],
     [
-      ['--professional', 'ana', '--families', '1.5'],
-      '--families must be a whole number from 1 to 10000',
-    ],
-    [
-      ['--professional', 'ana', '--patients', '50001'],
+      ['--patients', '50001'],
       '--patients must be a whole number from 1 to 50000',
     ],
+    [['--seed', '-1'], '--seed must be a whole number from 0 to 4294967295'],
     [
-      ['--professional', 'ana', '--seed', '-1'],
-      '--seed must be a whole number from 0 to 4294967295',
-    ],
-    [
-      ['--professional', 'ana', '--anchor', '2026-12-15'],
+      ['--anchor', '2026-12-15'],
       '--anchor must be a Monday written YYYY-MM-DD',
     ],
     [
-      ['--professional', 'ana', '--anchor', '2026-02-30'],
+      ['--anchor', '2026-02-30'],
       '--anchor must be a Monday written YYYY-MM-DD',
     ],
-    [['--professional', 'ana', '--weeks', '3'], 'Unknown option --weeks'],
-    [['--professional', 'ana', 'extra'], 'Unknown option extra'],
+    [['--weeks', '3'], 'Unknown option --weeks'],
+    [['extra'], 'Unknown option extra'],
   ])('refuses %j', (args, message) => {
     expect(() => parseSeedArgs(args)).toThrow(new SeedUsageError(message));
   });

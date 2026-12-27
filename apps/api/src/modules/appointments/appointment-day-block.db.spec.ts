@@ -11,7 +11,10 @@ import { env } from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { URL } from 'node:url';
 import { PrismaService } from '../../prisma/prisma.service';
-import { seedProfessional } from '../../testing/professional.fixture';
+import {
+  seedAccount,
+  seedProfessional,
+} from '../../testing/professional.fixture';
 import { InstitutionalCalendarService } from '../institutional-calendar/institutional-calendar.service';
 import { AppointmentsService } from './appointments.service';
 
@@ -55,7 +58,7 @@ suite('the agenda on the days of the institutional calendar', () => {
     prisma = new PrismaService({ datasourceUrl: url });
     await prisma.$connect();
     professionalId = await seedProfessional(prisma, randomUUID());
-    adminId = await seedProfessional(prisma, randomUUID());
+    adminId = await seedAccount(prisma, randomUUID());
     await prisma.patient.create({
       data: {
         id: patientId,

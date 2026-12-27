@@ -22,7 +22,7 @@ const unlocked = {
 
 /**
  * Fills a local database with a synthetic population dataset:
- * `node dist/seed/seed --professional <username> [--families N]
+ * `node dist/seed/seed [--families N]
  * [--patients N] [--seed N] [--anchor YYYY-MM-DD]`. See the API README.
  */
 async function main(): Promise<void> {

@@ -16,7 +16,7 @@ describe('professionalId in the request DTOs', () => {
     ListAppointmentsQueryDto,
     ListWaitlistQueryDto,
     AddWaitlistEntryDto,
-  ])('%p refuses a value that is not a UUID', (dto) => {
+  ] as (new () => object)[])('%p refuses a value that is not a UUID', (dto) => {
     const invalid = (professionalId: string) =>
       validateSync(plainToInstance(dto, { professionalId })).some(
         (error) => error.property === 'professionalId',
@@ -31,25 +31,27 @@ const url = env.NINA_APPOINTMENTS_TEST_DATABASE_URL;
 const suite =
   env.NINA_APPOINTMENTS_LIVE_TESTS === '1' ? describe : describe.skip;
 
-suite('the professional is an account', () => {
+suite('the professional of an appointment and a waitlist', () => {
   const run = randomUUID().slice(0, 8);
   let prisma: PrismaService;
   let reservations: AppointmentsService;
   let waitlist: WaitlistService;
   let users = 0;
 
-  const account = async (
-    role: 'ADMIN' | 'INSTRUCTOR' | 'STUDENT' = 'STUDENT',
-    isActive = true,
-  ) => {
+  const professional = async (isActive = true) =>
+    (
+      await prisma.professional.create({
+        data: { name: `Synthetic ${run}`, profession: 'NURSE', isActive },
+      })
+    ).id;
+  const account = async () => {
     users += 1;
     return (
       await prisma.user.create({
         data: {
           username: `pa${run}${users}`,
           passwordHash: 'not-a-real-hash',
-          role,
-          isActive,
+          role: 'STUDENT',
         },
       })
     ).id;
@@ -93,26 +95,51 @@ suite('the professional is an account', () => {
     await prisma?.$disconnect();
   });
 
-  it.each(['ADMIN', 'INSTRUCTOR', 'STUDENT'] as const)(
-    'accepts an active %s account',
-    async (role) => {
-      const professionalId = await account(role);
-      const patientId = await patient();
+  it('accepts an active professional', async () => {
+    const professionalId = await professional();
+    const patientId = await patient();
 
-      await reserve(patientId, professionalId);
-      await waitlist.add({ patientId, professionalId }, professionalId);
+    await reserve(patientId, professionalId);
+    await waitlist.add({ patientId, professionalId }, await account());
 
-      expect(await stored(patientId)).toBe(2);
-    },
-  );
+    expect(await stored(patientId)).toBe(2);
+  });
 
-  it('refuses a missing or inactive account and stores nothing', async () => {
+  it('books two professionals in the same slot, and lists one or both with names', async () => {
+    const patientId = await patient();
+    const ids = [await professional(), await professional()];
+    for (const id of ids) await reserve(patientId, id);
+    await expect(reserve(patientId, ids[0])).rejects.toMatchObject({
+      response: { code: 'APPOINTMENT_SLOT_TAKEN' },
+    });
+    const window = {
+      from: '2027-03-01T03:00:00Z',
+      to: '2027-03-02T03:00:00Z',
+    };
+    const listed = async (professionalId?: string) =>
+      (await reservations.list({ ...window, professionalId })).filter(
+        (row) => row.patientId === patientId,
+      );
+
+    expect((await listed()).map((row) => row.professional.id).sort()).toEqual(
+      [...ids].sort(),
+    );
+    expect(await listed(ids[1])).toMatchObject([
+      {
+        professional: { name: `Synthetic ${run}`, profession: 'NURSE' },
+        patient: { firstName: 'Synthetic', lastName: 'Professional' },
+      },
+    ]);
+  });
+
+  it('refuses a missing or inactive professional, or an account, and stores nothing', async () => {
     const actorId = await account();
     const patientId = await patient();
 
     for (const professionalId of [
       randomUUID(),
-      await account('STUDENT', false),
+      await professional(false),
+      actorId,
     ]) {
       await expect(reserve(patientId, professionalId)).rejects.toMatchObject(
         refusal,
@@ -124,7 +151,7 @@ suite('the professional is an account', () => {
     expect(await stored(patientId)).toBe(0);
   });
 
-  it('keeps every professionalId pointing to an account in the database', async () => {
+  it('keeps every professionalId pointing to a professional in the database', async () => {
     const patientId = await patient();
     const professionalId = randomUUID();
     const createdById = await account();

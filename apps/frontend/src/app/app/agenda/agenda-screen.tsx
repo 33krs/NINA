@@ -6,13 +6,10 @@ import { getApiClient } from '@/lib/api';
 import { SessionUnavailableError } from '@/lib/api-client';
 import {
   addDays,
-  appointmentIn,
   appointmentsPath,
   chileDay,
-  dayLabel,
-  daySlots,
-  slotLabel,
-  weekDays,
+  dayRange,
+  longDayLabel,
   weekLabel,
   weekRange,
   weekStartOf,
@@ -26,40 +23,55 @@ import {
   type InstitutionalCalendar,
 } from '@/lib/institutional-calendar';
 import { formatDateTime } from '@/lib/patient-record';
+import {
+  PROFESSIONALS_PATH,
+  professionalLabel,
+  type Professional,
+} from '@/lib/professionals';
 import { queryKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/stores/auth-store';
+import { LoadError } from '../pharmacy/load-error';
 import { CancelConfirm } from './cancel-confirm';
-import { PatientName } from './patient-name';
+import { DayTable } from './day-table';
+import { ProfessionalsAdmin } from './professionals-admin';
 import { ReserveForm } from './reserve-form';
 import { WaitlistSection } from './waitlist-section';
+import { WeekTable } from './week-table';
 
-/** What the user is doing on the week: reserving a free slot or confirming a cancellation. */
+/** What the user is doing: reserving a slot or confirming a cancellation. */
 type Action =
   | Readonly<{ kind: 'reserve'; day: string; slot: Slot }>
   | Readonly<{ kind: 'cancel'; appointment: AgendaAppointment }>
   | null;
 
-/** The weekly calendar of the signed-in professional. */
+/**
+ * The agenda of the center: one day with everyone's appointments, or the week
+ * of the professional chosen.
+ */
 export function AgendaScreen() {
-  const account = useAuthStore((state) => state.account);
-  if (account === null) return <p>Cargando agenda…</p>;
-  return <Agenda professionalId={account.id} username={account.username} />;
-}
-
-function Agenda({
-  professionalId,
-  username,
-}: Readonly<{ professionalId: string; username: string }>) {
-  const [start, setStart] = useState(() => weekStartOf(chileDay(new Date())));
+  const role = useAuthStore((state) => state.account?.role);
+  const [day, setDay] = useState(() => chileDay(new Date()));
+  // Empty is every professional.
+  const [professionalId, setProfessionalId] = useState('');
   const [action, setAction] = useState<Action>(null);
-  // The start of the appointment cancelled last, until something else is done.
-  const [freed, setFreed] = useState<string | null>(null);
+  // The appointment cancelled last, until something else is done.
+  const [freed, setFreed] = useState<AgendaAppointment | null>(null);
 
-  const days = weekDays(start);
-  const params = { professionalId, ...weekRange(start) };
-  // No placeholder data: the key names the week, so the appointments of
-  // another week are never shown under this one while it loads.
-  const week = useQuery({
+  const professionals = useQuery({
+    queryKey: queryKeys.professionals.all,
+    queryFn: () => getApiClient().get<Professional[]>(PROFESSIONALS_PATH),
+  });
+  const active = (professionals.data ?? []).filter(({ isActive }) => isActive);
+  const chosen = professionals.data?.find(({ id }) => id === professionalId);
+
+  const start = weekStartOf(day);
+  const everyone = professionalId === '';
+  const params = everyone
+    ? dayRange(day)
+    : { professionalId, ...weekRange(start) };
+  // No placeholder data: the key names the range and the professional, so the
+  // appointments of another one are never shown under this one while it loads.
+  const agenda = useQuery({
     queryKey: queryKeys.appointments.range(params),
     queryFn: async () => {
       const rows = await getApiClient().get<unknown>(appointmentsPath(params));
@@ -76,45 +88,84 @@ function Agenda({
       getApiClient().get<InstitutionalCalendar>(weekCalendarPath(start)),
   });
   const closed = agendaBlocks(calendar.data?.blocks ?? []);
+  const dayBlock = closed.get(day);
 
-  const goTo = (target: string) => {
-    setStart(target);
-    setAction(null);
+  const act = (next: Action) => {
     setFreed(null);
+    setAction(next);
   };
-  const slotsOfDay = days.map(daySlots);
+  const goTo = (target: string) => {
+    setDay(target);
+    act(null);
+  };
+  const reserve = (on: string, slot: Slot) =>
+    act({ kind: 'reserve', day: on, slot });
+  const cancel = (appointment: AgendaAppointment) =>
+    act({ kind: 'cancel', appointment });
+  const step = everyone ? 1 : 7;
 
   return (
     <section className="flex flex-col gap-4">
       <h1 className="text-2xl font-semibold">Agenda</h1>
-      <p>
-        Profesional: <strong>{username}</strong>
-      </p>
+
+      {professionals.isError && !professionals.data && (
+        <LoadError
+          message="No se pudieron cargar los profesionales."
+          onRetry={() => void professionals.refetch()}
+        />
+      )}
+      <label className="flex max-w-md flex-col gap-1 font-medium">
+        Profesional
+        <select
+          name="agendaProfessional"
+          value={professionalId}
+          onChange={(event) => {
+            setProfessionalId(event.target.value);
+            act(null);
+          }}
+          className="rounded border px-2 py-2 font-normal"
+        >
+          <option value="">Todos los profesionales</option>
+          {professionals.data?.map((professional) => (
+            <option key={professional.id} value={professional.id}>
+              {professionalLabel(professional)}
+              {professional.isActive ? '' : ' (inactivo)'}
+            </option>
+          ))}
+        </select>
+      </label>
+      {professionals.data && active.length === 0 && (
+        <p>
+          Todavía no hay profesionales que atiendan: un administrador o un
+          instructor puede agregarlos aquí.
+        </p>
+      )}
+      <ProfessionalsAdmin role={role} professionals={professionals.data} />
 
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={() => goTo(addDays(start, -7))}
+          onClick={() => goTo(addDays(day, -step))}
           className="btn-secondary px-3 py-1"
         >
-          Semana anterior
+          {everyone ? 'Día anterior' : 'Semana anterior'}
         </button>
         <button
           type="button"
-          onClick={() => goTo(weekStartOf(chileDay(new Date())))}
+          onClick={() => goTo(chileDay(new Date()))}
           className="btn-secondary px-3 py-1"
         >
           Hoy
         </button>
         <button
           type="button"
-          onClick={() => goTo(addDays(start, 7))}
+          onClick={() => goTo(addDays(day, step))}
           className="btn-secondary px-3 py-1"
         >
-          Semana siguiente
+          {everyone ? 'Día siguiente' : 'Semana siguiente'}
         </button>
         <span aria-live="polite" className="font-medium">
-          {weekLabel(start)}
+          {everyone ? longDayLabel(day) : weekLabel(start)}
         </span>
       </div>
 
@@ -124,102 +175,45 @@ function Agenda({
           los días cerrados.
         </p>
       )}
-      {week.isPending && <p>Cargando agenda…</p>}
-      {week.isError && !week.data && (
-        <div role="alert" className="flex flex-col items-start gap-2">
-          <p className="text-red-700">No se pudo cargar la agenda.</p>
-          <button
-            type="button"
-            onClick={() => void week.refetch()}
-            className="btn-secondary"
-          >
-            Reintentar
-          </button>
-        </div>
+      {everyone && dayBlock && (
+        <p className="text-red-800">🔒 {agendaClosedText(dayBlock)}</p>
       )}
-      {week.data && (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
-            <caption className="sr-only">{weekLabel(start)}</caption>
-            <thead>
-              <tr>
-                <th scope="col" className="border px-2 py-1">
-                  Hora
-                </th>
-                {days.map((day) => {
-                  const block = closed.get(day);
-                  return (
-                    <th key={day} scope="col" className="border px-2 py-1">
-                      {dayLabel(day)}
-                      {block && (
-                        <span className="block text-xs font-normal text-red-800">
-                          🔒 {agendaClosedText(block)}
-                        </span>
-                      )}
-                    </th>
-                  );
-                })}
-              </tr>
-            </thead>
-            <tbody>
-              {slotsOfDay[0].map((first, row) => (
-                <tr key={first.start}>
-                  <th scope="row" className="border px-2 py-1">
-                    {slotLabel(first)}
-                  </th>
-                  {days.map((day, column) => {
-                    const slot = slotsOfDay[column][row];
-                    const appointment = appointmentIn(week.data, slot);
-                    const label = `${dayLabel(day)} ${slotLabel(slot)}`;
-                    return (
-                      <td key={day} className="border px-2 py-1">
-                        {appointment ? (
-                          <div className="flex flex-col items-start gap-1">
-                            <PatientName id={appointment.patientId} />
-                            <button
-                              type="button"
-                              aria-label={`Cancelar cita ${label}`}
-                              onClick={() => {
-                                setFreed(null);
-                                setAction({ kind: 'cancel', appointment });
-                              }}
-                              className="btn-secondary px-2 py-0.5"
-                            >
-                              Cancelar
-                            </button>
-                          </div>
-                        ) : closed.has(day) ? (
-                          <span className="text-gray-600">Cerrado</span>
-                        ) : (
-                          <button
-                            type="button"
-                            aria-label={`Reservar ${label}`}
-                            onClick={() => {
-                              setFreed(null);
-                              setAction({ kind: 'reserve', day, slot });
-                            }}
-                            className="btn-secondary px-2 py-0.5"
-                          >
-                            Reservar
-                          </button>
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {chosen && !chosen.isActive && (
+        <p>Este profesional está inactivo: no toma citas nuevas.</p>
       )}
+      {agenda.isPending && <p>Cargando agenda…</p>}
+      {agenda.isError && !agenda.data && (
+        <LoadError
+          message="No se pudo cargar la agenda."
+          onRetry={() => void agenda.refetch()}
+        />
+      )}
+      {agenda.data &&
+        (everyone ? (
+          <DayTable
+            day={day}
+            appointments={agenda.data}
+            bookable={active.length > 0 && !dayBlock}
+            onReserve={reserve}
+            onCancel={cancel}
+          />
+        ) : (
+          <WeekTable
+            start={start}
+            appointments={agenda.data}
+            closed={closed}
+            bookable={chosen?.isActive === true}
+            onReserve={reserve}
+            onCancel={cancel}
+          />
+        ))}
 
       {action?.kind === 'reserve' && (
         <ReserveForm
           key={action.slot.start}
-          professionalId={professionalId}
+          professionals={everyone ? active : active.filter((p) => p === chosen)}
           day={action.day}
           slot={action.slot}
-          taken={appointmentIn(week.data ?? [], action.slot) !== null}
           closed={closed.has(action.day)}
           onDone={() => setAction(null)}
         />
@@ -228,13 +222,38 @@ function Agenda({
         <CancelConfirm
           key={action.appointment.id}
           appointment={action.appointment}
-          onCancelled={() =>
-            setFreed(formatDateTime(action.appointment.startTime))
-          }
+          onCancelled={() => setFreed(action.appointment)}
           onDone={() => setAction(null)}
         />
       )}
-      <WaitlistSection professionalId={professionalId} freed={freed} />
+      {everyone
+        ? freed && (
+            <p
+              role="status"
+              className="flex flex-wrap items-center gap-2 rounded border border-blue-700 p-2"
+            >
+              Se liberó el horario del {formatDateTime(freed.startTime)} con{' '}
+              {freed.professional.name}.
+              <button
+                type="button"
+                onClick={() => {
+                  setAction(null);
+                  setProfessionalId(freed.professional.id);
+                }}
+                className="btn-secondary px-2 py-0.5"
+              >
+                Ver su lista de espera
+              </button>
+            </p>
+          )
+        : chosen && (
+            <WaitlistSection
+              key={professionalId}
+              professionalId={professionalId}
+              canAdd={chosen.isActive}
+              freed={freed && formatDateTime(freed.startTime)}
+            />
+          )}
     </section>
   );
 }

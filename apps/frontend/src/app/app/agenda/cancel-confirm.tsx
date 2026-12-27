@@ -3,11 +3,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { getApiClient } from '@/lib/api';
-import { cancelFailureMessage, type AgendaAppointment } from '@/lib/agenda';
+import {
+  appointmentPatient,
+  cancelFailureMessage,
+  type AgendaAppointment,
+} from '@/lib/agenda';
 import { formatDateTime } from '@/lib/patient-record';
 import { queryKeys } from '@/lib/query-keys';
 import { useRevealed } from '@/lib/use-revealed';
-import { PatientName } from './patient-name';
 
 /** Asks before cancelling an appointment, and cancels it when the user confirms. */
 export function CancelConfirm({
@@ -67,7 +70,8 @@ export function CancelConfirm({
       className="flex flex-col gap-3 rounded border p-3"
     >
       <p>
-        ¿Cancelar la cita de <PatientName id={appointment.patientId} /> del{' '}
+        ¿Cancelar la cita de <strong>{appointmentPatient(appointment)}</strong>{' '}
+        con {appointment.professional.name} del{' '}
         {formatDateTime(appointment.startTime)}?
       </p>
       {cancel.isError && (

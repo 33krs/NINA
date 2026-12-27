@@ -576,7 +576,7 @@ try {
     if (!(await text(username)) || !(await text('Estudiante')))
       throw new Error('The signed-in account is not shown');
     for (const [label, path, content] of [
-      ['Agenda', '/app/agenda', 'Semana siguiente'],
+      ['Agenda', '/app/agenda', 'Día siguiente'],
       ['Farmacia', '/app/pharmacy', 'Ibuprofeno agotado (práctica)'],
       ['Pacientes', '/app/patients', 'Crear ficha'],
     ]) {
@@ -3051,7 +3051,77 @@ try {
     // this week's appointments.
     browserStage = 'agenda';
     await clickLink('Agenda');
-    await seen('the agenda', 'Semana siguiente', `Profesional: ${username}`);
+    const chooseOption = async (name, label) => {
+      const value = await evalInPage(
+        `[...(document.querySelector('[name="${name}"]')?.options ?? [])].find((option) => option.textContent.includes(${JSON.stringify(label)}))?.value ?? ''`,
+      );
+      return value !== '' && fill(name, value);
+    };
+    // The agenda opens on the day of the whole center. Two professionals see
+    // patients at the same time; the same patient twice is told, not refused.
+    await seen('the agenda of everyone', 'Día siguiente', 'Agregar cita');
+    const labelsOf = (prefix) =>
+      evalInPage(
+        `JSON.stringify([...document.querySelectorAll('button[aria-label^="${prefix} "]')].map((button) => button.getAttribute('aria-label')))`,
+      ).then(JSON.parse);
+    const addAt = async (professional, ...told) => {
+      await evalInPage(
+        'document.querySelector(\'button[aria-label^="Agregar cita "]\').click()',
+      );
+      await until(
+        settled(() => chooseOption('reserveProfessional', professional)),
+        `the choice of ${professional}`,
+      );
+      await pick('patientSearch', 'Synthetic', 'Patient, Synthetic');
+      await seen(`the reservation with ${professional}`, ...told);
+      await click('Confirmar reserva');
+      await until(
+        settled(
+          async () =>
+            !(await text('Confirmar reserva')) &&
+            (await labelsOf('Cancelar cita')).some((label) =>
+              label.endsWith(`de Patient, Synthetic con ${professional}`),
+            ),
+        ),
+        `the appointment with ${professional}`,
+      );
+    };
+    await addAt('Práctica, Profesional', 'Confirmar reserva');
+    await addAt(
+      'Práctica, Segunda',
+      'El paciente ya tiene una cita a esa hora con Práctica, Profesional.',
+    );
+    const together = await labelsOf('Cancelar cita');
+    if (
+      together.length !== 2 ||
+      new Set(together.map((label) => label.split(' de ')[0])).size !== 1
+    )
+      throw new Error(`Not two appointments in a slot: ${together}`);
+    const dayWidth = await atWidth(390, 'document.documentElement.scrollWidth');
+    if (dayWidth > 390)
+      throw new Error(`The agenda of the day is ${dayWidth} wide`);
+    for (const label of together) {
+      await evalInPage(
+        `document.querySelector(${JSON.stringify(`button[aria-label="${label}"]`)}).click()`,
+      );
+      await seen('the question about one of two', '¿Cancelar la cita de');
+      await click('Sí, cancelar la cita');
+      await until(
+        settled(async () => !(await labelsOf('Cancelar cita')).includes(label)),
+        'one appointment less in the slot',
+      );
+    }
+    await seen('the freed slot of everyone', 'Se liberó el horario del');
+    await click('Ver su lista de espera');
+    await seen(
+      'the professional of the freed slot',
+      'Práctica, Segunda',
+      'Lista de espera',
+    );
+    if (await text('Administrar profesionales'))
+      throw new Error('A student was offered to change the professionals');
+    await chooseOption('agendaProfessional', 'Práctica, Profesional');
+    await seen('the agenda', 'Semana siguiente', 'Lista de espera');
     const freeSlots = () =>
       evalInPage(
         'document.querySelectorAll(\'button[aria-label^="Reservar "]\').length',
@@ -3203,7 +3273,9 @@ try {
     await click('Seleccionar');
     await seen('the active patient', 'Paciente activo: Patient, Synthetic');
     await clickLink('Agenda');
-    await seen('the agenda of the active patient', 'Semana siguiente');
+    await seen('the agenda of the active patient', 'Día siguiente');
+    await chooseOption('agendaProfessional', 'Práctica, Profesional');
+    await seen('the week of the active patient', 'Semana siguiente');
     const offeredActive = async (label) => {
       await seen(
         label,
@@ -3227,6 +3299,12 @@ try {
     await click('Cerrar');
     await dev.call('Page.navigate', { url: `${origin}/app/agenda` }, id);
     await until(
+      settled(() =>
+        chooseOption('agendaProfessional', 'Práctica, Profesional'),
+      ),
+      'the professionals after reloading the agenda',
+    );
+    await until(
       settled(
         async () =>
           (await text('Patient, Synthetic')) &&
@@ -3237,12 +3315,6 @@ try {
     // The pharmacy: a student receives stock, loses the answer, sends it again
     // without receiving twice, and finds the lot in the stock.
     browserStage = 'pharmacy';
-    const chooseOption = async (name, label) => {
-      const value = await evalInPage(
-        `[...(document.querySelector('[name="${name}"]')?.options ?? [])].find((option) => option.textContent.includes(${JSON.stringify(label)}))?.value ?? ''`,
-      );
-      return value !== '' && fill(name, value);
-    };
     // A long article name must not push a form past the edge of a phone.
     const fitsPhone = async (name, form) => {
       const chosen = await evalInPage(
@@ -4660,7 +4732,33 @@ try {
     if (calendarWidth > 360)
       throw new Error(`The calendar stretches the page to ${calendarWidth}px`);
     await clickLink('Agenda');
-    await seen('the agenda of the instructor', 'Semana siguiente');
+    await seen('the agenda of the instructor', 'Día siguiente');
+    // An instructor adds who attends, and changes them.
+    await click('Administrar profesionales');
+    await click('Nuevo profesional');
+    await click('Guardar');
+    await seen('a professional without a name', 'Escribe el nombre.');
+    await fill('professionalName', 'Nueva Práctica');
+    await fill('profession', 'MIDWIFE');
+    await click('Guardar');
+    await seen('the new professional', 'Nueva Práctica · Matronería');
+    await evalInPage(
+      'document.querySelector(\'button[aria-label="Editar Nueva Práctica"]\').click()',
+    );
+    await fill('specialty', 'Control prenatal');
+    await toggle('professionalActive');
+    await click('Guardar');
+    await seen(
+      'the professional who left',
+      'Nueva Práctica · Control prenatal (inactivo)',
+    );
+    await click('Cerrar administración');
+    await chooseOption('agendaProfessional', 'Nueva Práctica');
+    await seen('an inactive professional', 'no toma citas nuevas');
+    if (await hasSelector('button[aria-label^="Reservar "]'))
+      throw new Error('An inactive professional was offered');
+    await chooseOption('agendaProfessional', 'Práctica, Profesional');
+    await seen('the week of the instructor', 'Semana siguiente');
     await click('Semana siguiente');
     // Twenty slots a day: the blocked Monday offers none.
     await until(

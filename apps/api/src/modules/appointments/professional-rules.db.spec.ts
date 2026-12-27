@@ -19,7 +19,7 @@ const url = env.NINA_APPOINTMENTS_TEST_DATABASE_URL;
 const suite =
   env.NINA_APPOINTMENTS_LIVE_TESTS === '1' ? describe : describe.skip;
 
-suite('the professional account rules over HTTP and in the migration', () => {
+suite('the professional rules over HTTP and in the migration', () => {
   const run = randomUUID().slice(0, 8);
   const actorId = randomUUID();
   let prisma: PrismaService;
@@ -27,15 +27,10 @@ suite('the professional account rules over HTTP and in the migration', () => {
   let base: string;
   let n = 0;
 
-  const account = async (isActive = true) =>
+  const professional = async (isActive = true) =>
     (
-      await prisma.user.create({
-        data: {
-          username: `par${run}${(n += 1)}`,
-          passwordHash: 'not-a-real-hash',
-          role: 'STUDENT',
-          isActive,
-        },
+      await prisma.professional.create({
+        data: { name: `Rules ${run}`, profession: 'PHYSICIAN', isActive },
       })
     ).id;
   const patient = async () =>
@@ -122,9 +117,9 @@ suite('the professional account rules over HTTP and in the migration', () => {
     status: 'PENDING',
   });
 
-  it('S3: 404 for a missing or inactive account, 400 for a non-UUID', async () => {
+  it('S3: 404 for a missing or inactive professional, 400 for a non-UUID', async () => {
     const patientId = await patient();
-    for (const professionalId of [randomUUID(), await account(false)]) {
+    for (const professionalId of [randomUUID(), await professional(false)]) {
       const notFound = { status: 404, code: 'PROFESSIONAL_NOT_FOUND' };
       expect(
         await call('POST', '/appointments', booking(patientId, professionalId)),
@@ -153,14 +148,14 @@ suite('the professional account rules over HTTP and in the migration', () => {
   });
 
   it('S3: a write waits for a deactivation in flight and is then refused', async () => {
-    const professionalId = await account();
+    const professionalId = await professional();
     const patientId = await patient();
     const other = new PrismaService({ datasourceUrl: url });
     let status: number | undefined;
     let attempt: Promise<void> = Promise.resolve();
     try {
       await other.$transaction(async (tx) => {
-        await tx.user.update({
+        await tx.professional.update({
           where: { id: professionalId },
           data: { isActive: false },
         });
@@ -181,15 +176,15 @@ suite('the professional account rules over HTTP and in the migration', () => {
     expect(status).toBe(404);
   });
 
-  it('keeps what a deactivated account booked: listed and cancellable', async () => {
-    const professionalId = await account();
+  it('keeps what a deactivated professional booked: listed and cancellable', async () => {
+    const professionalId = await professional();
     const patientId = await patient();
     await call(
       'POST',
       '/appointments',
       booking(patientId, professionalId.toUpperCase()),
     );
-    await prisma.user.update({
+    await prisma.professional.update({
       where: { id: professionalId },
       data: { isActive: false },
     });
@@ -207,7 +202,7 @@ suite('the professional account rules over HTTP and in the migration', () => {
       await call('PATCH', `/appointments/${stored.id}/cancel`, {}),
     ).toEqual({ status: 200, code: undefined });
     await expect(
-      prisma.user.delete({ where: { id: professionalId } }),
+      prisma.professional.delete({ where: { id: professionalId } }),
     ).rejects.toMatchObject({ code: 'P2003' });
   });
 
@@ -272,5 +267,74 @@ suite('the professional account rules over HTTP and in the migration', () => {
     await expect(migrate((known) => [known, 'dr-house'])).rejects.toThrow(
       'professionalId of 1 row(s) in Appointment, Encounter or WaitlistEntry is not an account id',
     );
+  });
+
+  // Runs the migration of the table of professionals on minimal tables of the
+  // previous shape, in a schema of its own that is always rolled back.
+  it('turns every referenced account into a professional with its id', async () => {
+    const statements = readFileSync(
+      join(
+        __dirname,
+        '../../../prisma/migrations/20261231220000_professionals/migration.sql',
+      ),
+      'utf8',
+    )
+      .replace(/^--.*$/gm, '')
+      .split(';')
+      .map((statement) => statement.trim())
+      .filter(Boolean);
+    const [booked, waiting, writer, unused] = Array.from({ length: 4 }, () =>
+      randomUUID(),
+    );
+    const done = new Error('rollback');
+    let professionals: object[] = [];
+    let recorders: object[] = [];
+    try {
+      await prisma.$transaction(async (tx) => {
+        const run = (sql: string) => tx.$executeRawUnsafe(sql);
+        const schema = `mig_${randomUUID().slice(0, 8)}`;
+        await run(`CREATE SCHEMA ${schema}`);
+        await run(`SET LOCAL search_path TO ${schema}`);
+        await run(
+          `CREATE TABLE "User" ("id" UUID PRIMARY KEY, "username" TEXT, "isActive" BOOLEAN)`,
+        );
+        for (const [id, name, active] of [
+          [booked, 'ana', true],
+          [waiting, 'bruno', false],
+          [writer, 'carla', true],
+          [unused, 'dora', true],
+        ])
+          await run(
+            `INSERT INTO "User" VALUES ('${id}', '${name}', ${active})`,
+          );
+        for (const [table, id] of [
+          ['Appointment', booked],
+          ['Encounter', writer],
+          ['WaitlistEntry', waiting],
+        ]) {
+          await run(
+            `CREATE TABLE "${table}" ("professionalId" UUID NOT NULL, CONSTRAINT "${table}_professionalId_fkey" FOREIGN KEY ("professionalId") REFERENCES "User"("id"))`,
+          );
+          await run(`INSERT INTO "${table}" VALUES ('${id}')`);
+        }
+        for (const statement of statements) await run(statement);
+        professionals = await tx.$queryRawUnsafe(
+          `SELECT "id"::text, "name", "profession"::text, "isActive" FROM "Professional" ORDER BY "name"`,
+        );
+        recorders = await tx.$queryRawUnsafe(
+          `SELECT "recordedById" FROM "Encounter"`,
+        );
+        throw done;
+      });
+    } catch (error) {
+      if (error !== done) throw error;
+    }
+    expect(professionals).toEqual([
+      { id: booked, name: 'ana', profession: 'OTHER', isActive: true },
+      { id: waiting, name: 'bruno', profession: 'OTHER', isActive: false },
+      { id: writer, name: 'carla', profession: 'OTHER', isActive: true },
+    ]);
+    // Who wrote an old encounter is not known, and is not made up.
+    expect(recorders).toEqual([{ recordedById: null }]);
   });
 });

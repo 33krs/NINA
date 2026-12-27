@@ -11,6 +11,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 
 const TABLES = [
+  'Professional',
   'Family',
   'Patient',
   'Appointment',
@@ -25,8 +26,6 @@ const TABLES = [
   'PrescriptionDispensedOutbox',
 ];
 const VOLUME = ['--families', '6', '--patients', '30'];
-const ACTIVE = 'seed_pro_active';
-const INACTIVE = 'seed_pro_inactive';
 
 /** Row counts of every seeded table, the stock left and the delivered prescriptions. */
 async function snapshot(psql) {
@@ -57,11 +56,6 @@ async function refused(runSeed, args, env, message) {
 }
 
 async function verifySeed({ psql, runSeed, apiRoot }) {
-  // The seed never creates accounts: the professionals already exist. Their
-  // password hash is unusable on purpose; the seed only reads the username.
-  await psql(
-    `INSERT INTO "User" ("id","username","passwordHash","role","isActive","updatedAt") VALUES (gen_random_uuid(),'${ACTIVE}','!','INSTRUCTOR',true,now()),(gen_random_uuid(),'${INACTIVE}','!','INSTRUCTOR',false,now())`,
-  );
   const empty = await snapshot(psql);
   assert.ok(
     Object.values(empty).every((value) => value === 0),
@@ -72,17 +66,11 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
     runSeed,
     ['--professional', 'nobody', ...VOLUME],
     {},
-    /not found or inactive: nobody/,
+    /Unknown option --professional/,
   );
   await refused(
     runSeed,
-    ['--professional', INACTIVE, ...VOLUME],
-    {},
-    /not found or inactive: seed_pro_inactive/,
-  );
-  await refused(
-    runSeed,
-    ['--professional', ACTIVE, ...VOLUME],
+    [...VOLUME],
     { DATABASE_URL: 'postgresql://nina@db.example.com:5432/nina' },
     /only runs against a database on this machine/,
   );
@@ -99,7 +87,7 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
   const { parseSeedArgs } = require(
     path.join(apiRoot, 'dist/seed/seed-options.js'),
   );
-  const args = ['--professional', ACTIVE, ...VOLUME];
+  const args = [...VOLUME];
   const plan = buildSeedPlan(parseSeedArgs(args));
   const counts = planCounts(plan);
   const completed = `SEED_COMPLETED ${Object.entries(counts)
@@ -121,6 +109,7 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
     .flatMap((dispense) => dispense.items)
     .filter((item) => item.reason).length;
   assert.deepEqual(first, {
+    Professional: plan.professionals.length,
     Family: counts.families,
     Patient: counts.patients,
     Appointment: counts.appointments,
@@ -144,7 +133,7 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
     await psql(`SELECT
       (SELECT bool_and("isSimulated") FROM "Patient")
       AND (SELECT bool_and("isSimulated") FROM "Family")
-      AND (SELECT count(*) FROM "Appointment" a JOIN "User" u ON u."id" = a."professionalId" WHERE u."username" = '${ACTIVE}') = (SELECT count(*) FROM "Appointment")
+      AND (SELECT count(*) FROM "User") = 0
       AND NOT EXISTS (SELECT 1 FROM "Encounter" e JOIN "Appointment" a ON a."id" = e."appointmentId" WHERE a."status" = 'CANCELLED' OR a."professionalId" <> e."professionalId" OR a."patientId" <> e."patientId" OR a."startTime" <> e."date")
       AND NOT EXISTS (SELECT 1 FROM "PrescriptionItem" i JOIN (SELECT "prescriptionItemId", sum("quantity") AS delivered FROM "PrescriptionDispensingAllocation" GROUP BY 1) d ON d."prescriptionItemId" = i."id" WHERE d.delivered <> i."quantity")
       AND (SELECT min("stock") FROM "Batch") >= 0
@@ -169,7 +158,7 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
       AND NOT EXISTS (SELECT 1 FROM "Encounter" e JOIN "EncounterDiagnosis" d ON d."encounterId" = e."id" AND d."isPrincipal" GROUP BY e."soapAssessment" HAVING count(DISTINCT d."code") > 1)
       AND (SELECT count(DISTINCT d."code") FROM "EncounterDiagnosis" d WHERE d."isPrincipal") = ${principalCodes}`),
     't',
-    'every patient and family simulated, appointments of the named account, encounters matching their live appointment, items delivered whole or left with a reason, every dispatch from a warehouse, no negative stock, every patient with a previsión and all five present, a gestational age on some (premature and term) and both numbers or neither, a birth weight on some (low, usual and macrosomia, none for others, every premature one under 2500 g), every encounter with exactly one principal diagnosis (the same code for the same assessment, as many codes as the plan has) and some with a secondary, none without its encounter',
+    'every patient and family simulated, no account created, encounters matching their live appointment, items delivered whole or left with a reason, every dispatch from a warehouse, no negative stock, every patient with a previsión and all five present, a gestational age on some (premature and term) and both numbers or neither, a birth weight on some (low, usual and macrosomia, none for others, every premature one under 2500 g), every encounter with exactly one principal diagnosis (the same code for the same assessment, as many codes as the plan has) and some with a secondary, none without its encounter',
   );
 
   assert.equal(
@@ -185,7 +174,7 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
 
   await refused(
     runSeed,
-    ['--professional', ACTIVE, ...VOLUME, '--seed', '1'],
+    [...VOLUME, '--seed', '1'],
     {},
     /overlaps this dataset: .*medication codes/,
   );
@@ -195,7 +184,7 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
     'a refused run must write nothing',
   );
 
-  return `SEED_SUITE_PASSED families=${first.Family} patients=${first.Patient} appointments=${first.Appointment} encounters=${first.Encounter} diagnoses=${first.EncounterDiagnosis} prescriptions=${first.Prescription} dispensings=${first.PrescriptionDispensing} runs=2 refusals=4`;
+  return `SEED_SUITE_PASSED families=${first.Family} patients=${first.Patient} appointments=${first.Appointment} encounters=${first.Encounter} diagnoses=${first.EncounterDiagnosis} prescriptions=${first.Prescription} dispensings=${first.PrescriptionDispensing} runs=2 refusals=3`;
 }
 
 module.exports = { verifySeed };

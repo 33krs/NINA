@@ -11,15 +11,11 @@ import { SeedRefusedError, writeSeed } from './seed-writer';
 
 const plan = buildSeedPlan({
   ...SEED_DEFAULTS,
-  professionals: ['ana', 'bruno'],
   families: 4,
   patients: 15,
 });
-const ACCOUNTS = [
-  { id: 'id-ana', username: 'ana', isActive: true },
-  { id: 'id-bruno', username: 'bruno', isActive: true },
-];
 const TABLES = [
+  'professional',
   'family',
   'patient',
   'appointment',
@@ -36,7 +32,6 @@ type Existing = Partial<Record<(typeof TABLES)[number], object[]>>;
 type Row = Record<string, unknown> & { id: string };
 interface Args {
   where: {
-    username: { in: string[] };
     id: { in: string[] };
     medicationId?: string;
   };
@@ -51,23 +46,13 @@ interface Call {
 
 /** A stand-in for the Prisma client that records every call it receives. */
 function fakeDatabase(
-  accounts = ACCOUNTS,
   existing: Existing = {},
   delivered: ReadonlySet<string> = new Set(),
 ) {
   const calls: Call[] = [];
   const written = new Map<string, Set<string>>();
   const batches: Row[] = [];
-  const db: Record<string, unknown> = {
-    user: {
-      findMany: async (args: Args) => {
-        calls.push({ table: 'user', method: 'findMany', args });
-        return accounts.filter((a) =>
-          args.where.username.in.includes(a.username),
-        );
-      },
-    },
-  };
+  const db: Record<string, unknown> = {};
   // Which of the items asked for already have units delivered.
   db.prescriptionDispensingAllocation = {
     findMany: async (args: {
@@ -121,44 +106,9 @@ const creates = (calls: Call[]) =>
   calls.filter((call) => call.method === 'createMany');
 
 describe('writeSeed', () => {
-  it('refuses professionals that are not existing active accounts, writing nothing', async () => {
-    const { db, calls } = fakeDatabase([
-      { id: 'id-ana', username: 'ana', isActive: true },
-      { id: 'id-bruno', username: 'bruno', isActive: false },
-    ]);
-    const { service, requests } = fakeDispatches();
-    await expect(writeSeed(db, service, plan)).rejects.toEqual(
-      new SeedRefusedError(
-        'Every --professional must be an existing, active account; not found or inactive: bruno',
-      ),
-    );
-    expect(creates(calls)).toEqual([]);
-    expect(requests).toEqual([]);
-  });
-
-  it('refuses a named professional even when the plan gives them no appointment', async () => {
-    const small = buildSeedPlan({
-      ...SEED_DEFAULTS,
-      professionals: ['ana', 'bruno', 'carla', 'dora'],
-      families: 1,
-      patients: 1,
-    });
-    expect(
-      new Set(small.appointments.map((a) => a.professional)).size,
-    ).toBeLessThan(4);
-    const { db, calls } = fakeDatabase();
-    const { service } = fakeDispatches();
-    await expect(writeSeed(db, service, small)).rejects.toEqual(
-      new SeedRefusedError(
-        'Every --professional must be an existing, active account; not found or inactive: carla, dora',
-      ),
-    );
-    expect(creates(calls)).toEqual([]);
-  });
-
   it('refuses a database whose data overlaps the dataset, saying what overlaps, writing nothing', async () => {
     const live = plan.appointments.find((a) => a.status !== 'CANCELLED')!;
-    const { db, calls } = fakeDatabase(ACCOUNTS, {
+    const { db, calls } = fakeDatabase({
       family: [{ id: 'another', code: plan.families[0].code }],
       patient: [
         { id: 'another-1', rut: plan.patients[0].rut },
@@ -170,7 +120,7 @@ describe('writeSeed', () => {
       appointment: [
         {
           id: 'another',
-          professionalId: live.professional === 'ana' ? 'id-ana' : 'id-bruno',
+          professionalId: live.professionalId,
           startTime: live.startTime,
         },
       ],
@@ -190,6 +140,7 @@ describe('writeSeed', () => {
     const { service } = fakeDispatches(written);
     await writeSeed(db, service, plan);
     expect(creates(calls).map((call) => call.table)).toEqual([
+      'professional',
       'family',
       'patient',
       'appointment',
@@ -215,7 +166,7 @@ describe('writeSeed', () => {
     );
   });
 
-  it('gives appointments and encounters the id of the account named as professional', async () => {
+  it('writes its professionals and names them in appointments and encounters', async () => {
     const { db, calls, written } = fakeDatabase();
     const { service } = fakeDispatches(written);
     await writeSeed(db, service, plan);
@@ -223,12 +174,10 @@ describe('writeSeed', () => {
       creates(calls)
         .filter((call) => call.table === table)
         .flatMap((call) => call.args.data);
-    expect(rows('appointment').map((row) => row.professionalId)).toEqual(
-      plan.appointments.map((a) => `id-${a.professional}`),
-    );
-    expect(rows('encounter').map((row) => row.professionalId)).toEqual(
-      plan.encounters.map((e) => `id-${e.professional}`),
-    );
+    const professionals = rows('professional').map((row) => row.id);
+    expect(rows('professional')).toEqual(plan.professionals);
+    for (const row of [...rows('appointment'), ...rows('encounter')])
+      expect(professionals).toContain(row.professionalId);
   });
 
   it('writes the planned diagnoses of the encounters, with their planned ids', async () => {
@@ -277,7 +226,7 @@ describe('writeSeed', () => {
 
   /** Runs the seed over a database that already holds every planned event. */
   async function rerun(seeded: typeof plan, delivered: ReadonlySet<string>) {
-    const { db, written } = fakeDatabase(ACCOUNTS, {}, delivered);
+    const { db, written } = fakeDatabase({}, delivered);
     for (const { eventId } of seeded.dispenses)
       written.get('prescriptionDispensing')!.add(eventId);
     const { service, requests } = fakeDispatches(written);
@@ -292,10 +241,7 @@ describe('writeSeed', () => {
 
   it('leaves a dispatch that is already stored as it is', async () => {
     // The default size: it has dispatches that leave items pending.
-    const full = buildSeedPlan({
-      ...SEED_DEFAULTS,
-      professionals: ['ana', 'bruno'],
-    });
+    const full = buildSeedPlan(SEED_DEFAULTS);
     expect(
       full.dispenses.some(({ items }) => items.some((item) => item.reason)),
     ).toBe(true);

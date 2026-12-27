@@ -117,10 +117,11 @@ Open <https://localhost:3001/app/patients> and sign in. The other screens are
 ## Demonstration data
 
 Optional. It fills an empty database with families, patients, appointments,
-encounters, medications and prescriptions, with `admin` as the professional:
+encounters, medications and prescriptions, and with the fictitious professionals
+that attend them:
 
 ```sh
-npm --workspace @nina/api run seed -- --professional admin \
+npm --workspace @nina/api run seed -- \
   --anchor "$(date -d 'next monday -7 days' +%F)"
 ```
 

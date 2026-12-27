@@ -12,7 +12,6 @@ import { SEED_DEFAULTS, type SeedOptions } from './seed-options';
 
 const options: SeedOptions = {
   ...SEED_DEFAULTS,
-  professionals: ['ana', 'bruno'],
   families: 12,
   patients: 40,
 };
@@ -49,11 +48,16 @@ describe('buildSeedPlan', () => {
     for (const changed of [
       { ...options, seed: options.seed + 1 },
       { ...options, anchor: '2026-12-21' },
-      { ...options, professionals: ['ana'] },
     ]) {
       const other = buildSeedPlan(changed);
       expect(ids(other).some((id) => ids(plan).includes(id))).toBe(false);
     }
+  });
+
+  it('names the same professionals in every dataset, so one agenda holds them all', () => {
+    const other = buildSeedPlan({ ...options, seed: options.seed + 1 });
+    expect(other.professionals).toEqual(plan.professionals);
+    expect(new Set(plan.professionals.map(({ id }) => id)).size).toBe(6);
   });
 
   it('keeps the counts of the completion line as they were before the diagnoses', () => {
@@ -215,7 +219,9 @@ describe('buildSeedPlan', () => {
     const patientIds = new Set(plan.patients.map((patient) => patient.id));
     const taken = new Set<string>();
     for (const appointment of plan.appointments) {
-      expect(options.professionals).toContain(appointment.professional);
+      expect(plan.professionals.map(({ id }) => id)).toContain(
+        appointment.professionalId,
+      );
       expect(patientIds.has(appointment.patientId)).toBe(true);
       const { date, minutes } = chileWallClock(appointment.startTime);
       expect(weekdayOf(date)).toBeGreaterThanOrEqual(1);
@@ -227,7 +233,7 @@ describe('buildSeedPlan', () => {
         appointment.endTime.getTime() - appointment.startTime.getTime(),
       ).toBe(30 * 60 * 1000);
       if (appointment.status === 'CANCELLED') continue;
-      const slot = `${appointment.professional}|${appointment.startTime.toISOString()}`;
+      const slot = `${appointment.professionalId}|${appointment.startTime.toISOString()}`;
       expect(taken.has(slot)).toBe(false);
       taken.add(slot);
     }
@@ -252,7 +258,7 @@ describe('buildSeedPlan', () => {
       )!;
       expect(encounter).toMatchObject({
         patientId: appointment.patientId,
-        professional: appointment.professional,
+        professionalId: appointment.professionalId,
         date: appointment.startTime,
         status: 'COMPLETED',
       });
@@ -302,8 +308,9 @@ describe('buildSeedPlan', () => {
   });
 
   it('draws no random number for the diagnoses: every value after them is unchanged', () => {
-    // Taken from the plan of these options before the diagnoses existed: a draw
-    // in the encounter loop would move every prescription and delivery after it.
+    // The diagnoses are chosen by position: a draw in the encounter loop would
+    // move every prescription and delivery after it. The ids and the slots come
+    // from the six professionals of the seed.
     expect(plan.encounters).toHaveLength(57);
     expect(plan.prescriptions).toHaveLength(32);
     const lines = delivered(plan);
@@ -311,7 +318,7 @@ describe('buildSeedPlan', () => {
     expect(lines.reduce((sum, line) => sum + line.quantity, 0)).toBe(707);
     expect(plan.encounters[0].soapAssessment).toBe('Crisis asmática leve');
     expect(plan.dispenses.at(-1)!.eventId).toBe(
-      '974c6c06-8c58-583b-8387-806d88bbea24',
+      '69b5daa2-e7d9-5cd3-80dd-1305eeac811e',
     );
   });
 
@@ -357,7 +364,7 @@ describe('buildSeedPlan', () => {
 
   it('dispatches whole prescriptions, delivering each item or saying why not', () => {
     // Large enough to hold prescriptions delivered only in part.
-    const large = buildSeedPlan({ ...SEED_DEFAULTS, professionals: ['ana'] });
+    const large = buildSeedPlan(SEED_DEFAULTS);
     const prescriptions = new Map(large.prescriptions.map((p) => [p.id, p]));
     for (const dispense of large.dispenses) {
       const { items } = prescriptions.get(dispense.prescriptionId)!;
@@ -390,12 +397,11 @@ describe('buildSeedPlan', () => {
   it('caps appointments well below the free slots, so a small agenda still fits', () => {
     const crowded = buildSeedPlan({
       ...options,
-      professionals: ['ana'],
       families: 1,
-      patients: 3000,
+      patients: 6000,
     });
-    // One professional has 10 weeks x 5 days x 20 slots = 1000 slots.
-    expect(crowded.appointments.length).toBeLessThanOrEqual(600);
-    expect(crowded.appointments.length).toBeGreaterThan(500);
+    // Six professionals have 10 weeks x 5 days x 20 slots each = 6000 slots.
+    expect(crowded.appointments.length).toBeLessThanOrEqual(3600);
+    expect(crowded.appointments.length).toBeGreaterThan(3000);
   });
 });

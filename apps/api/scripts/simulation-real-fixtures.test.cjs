@@ -34,6 +34,7 @@ test('builds a fixed synthetic fixture insert with validated values', async () =
   const sql = fixtureSql(fixture);
   assert.match(sql, /BEGIN;/);
   assert.match(sql, /INSERT INTO "User"/);
+  assert.match(sql, /INSERT INTO "Professional"/);
   assert.match(sql, /INSERT INTO "Family"/);
   assert.match(sql, /INSERT INTO "Patient"/);
   assert.match(sql, /INSERT INTO "Appointment"/);

@@ -5,6 +5,7 @@ import { URL } from 'node:url';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   professionalIdOf,
+  seedAccount,
   seedProfessional,
 } from '../../testing/professional.fixture';
 import { ArticlesService } from '../articles/articles.service';
@@ -69,7 +70,8 @@ suite('article marks and the renal alert against a real database', () => {
   beforeAll(async () => {
     prisma = new PrismaService({ datasourceUrl: url });
     await prisma.$connect();
-    actorId = await seedProfessional(prisma, `rn-${run}`);
+    await seedProfessional(prisma, `rn-${run}`);
+    actorId = await seedAccount(prisma, `rn-${run}`);
     articles = new ArticlesService(prisma);
     prescriptions = new PrescriptionsService(prisma);
     await prisma.patient.create({

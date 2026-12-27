@@ -10,8 +10,6 @@ export class SeedUsageError extends Error {
 }
 
 export interface SeedOptions {
-  /** Usernames of existing accounts that act as the professionals. */
-  readonly professionals: readonly string[];
   readonly families: number;
   readonly patients: number;
   /** Seed of the pseudo-random generator: the same options give the same data. */
@@ -20,7 +18,7 @@ export interface SeedOptions {
   readonly anchor: string;
 }
 
-/** Fixed defaults, so a run that only names its professionals is deterministic. */
+/** Fixed defaults, so a run without options is deterministic. */
 export const SEED_DEFAULTS = {
   families: 100,
   patients: 400,
@@ -58,18 +56,16 @@ function monday(value: string): string {
   return value;
 }
 
-/** Reads `--name value` or `--name=value`; `--professional` may repeat. */
+/** Reads `--name value` or `--name=value`. */
 export function parseSeedArgs(args: readonly string[]): SeedOptions {
-  const professionals: string[] = [];
   const values: Partial<
     Record<'families' | 'patients' | 'seed' | 'anchor', string>
   > = {};
   for (let index = 0; index < args.length; index++) {
     const argument = args[index];
-    const match =
-      /^--(professional|families|patients|seed|anchor)(?:=(.*))?$/s.exec(
-        argument,
-      );
+    const match = /^--(families|patients|seed|anchor)(?:=(.*))?$/s.exec(
+      argument,
+    );
     if (!match) throw new SeedUsageError(`Unknown option ${argument}`);
     const [, name, inline] = match;
     let value = inline;
@@ -79,20 +75,9 @@ export function parseSeedArgs(args: readonly string[]): SeedOptions {
         throw new SeedUsageError(`Option --${name} needs a value`);
       value = args[++index];
     }
-    if (name === 'professional') {
-      if (value.length < 1 || value.length > 32)
-        throw new SeedUsageError(
-          'A professional username has 1 to 32 characters',
-        );
-      if (!professionals.includes(value)) professionals.push(value);
-    } else values[name as keyof typeof values] = value;
+    values[name as keyof typeof values] = value;
   }
-  if (professionals.length === 0)
-    throw new SeedUsageError(
-      'At least one --professional <username> is required',
-    );
   return {
-    professionals,
     families:
       values.families === undefined
         ? SEED_DEFAULTS.families

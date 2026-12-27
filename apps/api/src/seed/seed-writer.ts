@@ -35,28 +35,6 @@ function chunks<T>(items: readonly T[]): T[][] {
 const plural = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
 
-/** The account id of every professional; refuses unknown or inactive ones. */
-async function resolveProfessionals(
-  db: PrismaClient,
-  usernames: readonly string[],
-): Promise<Map<string, string>> {
-  const accounts = await db.user.findMany({
-    where: { username: { in: [...usernames] } },
-    select: { id: true, username: true, isActive: true },
-  });
-  const active = new Map(
-    accounts
-      .filter((account) => account.isActive)
-      .map((account) => [account.username, account.id]),
-  );
-  const missing = usernames.filter((username) => !active.has(username));
-  if (missing.length > 0)
-    throw new SeedRefusedError(
-      `Every --professional must be an existing, active account; not found or inactive: ${missing.join(', ')}`,
-    );
-  return active;
-}
-
 /**
  * Rows of other data that hold a unique value of this dataset: a family or
  * medication code, a patient RUT, or the slot of a live appointment. Inserts
@@ -66,7 +44,6 @@ async function resolveProfessionals(
 async function findOverlaps(
   db: PrismaClient,
   plan: SeedPlan,
-  professionalIds: Map<string, string>,
 ): Promise<string[]> {
   const others = <Row extends { id: string }>(
     rows: Row[],
@@ -88,10 +65,7 @@ async function findOverlaps(
   const slot = (professionalId: string, startTime: Date) =>
     `${professionalId}|${startTime.toISOString()}`;
   const slots = new Map(
-    live.map((a) => [
-      slot(professionalIds.get(a.professional)!, a.startTime),
-      a.id,
-    ]),
+    live.map((a) => [slot(a.professionalId, a.startTime), a.id]),
   );
 
   const families: { id: string; code: string }[] = [];
@@ -123,7 +97,7 @@ async function findOverlaps(
     appointments.push(
       ...(await db.appointment.findMany({
         where: {
-          professionalId: { in: [...professionalIds.values()] },
+          professionalId: { in: plan.professionals.map((p) => p.id) },
           status: { not: 'CANCELLED' },
           startTime: { in: part.map((a) => a.startTime) },
         },
@@ -159,6 +133,7 @@ async function findOverlaps(
 }
 
 type Table =
+  | 'professional'
   | 'family'
   | 'patient'
   | 'appointment'
@@ -258,7 +233,7 @@ async function withLots(
 }
 
 /**
- * Writes the plan: families, patients, appointments, SOAP encounters and their
+ * Writes the plan: professionals, families, patients, appointments, SOAP encounters and their
  * diagnoses, medications and batches, prescriptions, then deliveries through the
  * dispatch service (so stock, allocations, reasons and the outbox stay
  * consistent). Every row has the id the plan gave it, so running the same plan
@@ -269,13 +244,13 @@ export async function writeSeed(
   dispatches: PharmacyDispatchService,
   plan: SeedPlan,
 ) {
-  const professionalIds = await resolveProfessionals(db, plan.professionals);
-  const overlaps = await findOverlaps(db, plan, professionalIds);
+  const overlaps = await findOverlaps(db, plan);
   if (overlaps.length > 0)
     throw new SeedRefusedError(
       `The database already holds other data that overlaps this dataset: ${overlaps.join(', ')}. Seed an empty database, or repeat the exact options of the dataset it holds.`,
     );
 
+  await insert(db, 'professional', plan.professionals);
   await insert(
     db,
     'family',
@@ -286,22 +261,8 @@ export async function writeSeed(
     'patient',
     plan.patients.map((patient) => ({ ...patient, isSimulated: true })),
   );
-  await insert(
-    db,
-    'appointment',
-    plan.appointments.map(({ professional, ...appointment }) => ({
-      ...appointment,
-      professionalId: professionalIds.get(professional)!,
-    })),
-  );
-  await insert(
-    db,
-    'encounter',
-    plan.encounters.map(({ professional, ...encounter }) => ({
-      ...encounter,
-      professionalId: professionalIds.get(professional)!,
-    })),
-  );
+  await insert(db, 'appointment', plan.appointments);
+  await insert(db, 'encounter', plan.encounters);
   await insert(db, 'encounterDiagnosis', plan.encounterDiagnoses);
   await insert(db, 'medication', plan.medications);
   await insert(db, 'batch', plan.batches);
@@ -344,6 +305,7 @@ export async function writeSeed(
   }
 
   const expected: [Table, readonly string[]][] = [
+    ['professional', plan.professionals.map((row) => row.id)],
     ['family', plan.families.map((row) => row.id)],
     ['patient', plan.patients.map((row) => row.id)],
     ['appointment', plan.appointments.map((row) => row.id)],

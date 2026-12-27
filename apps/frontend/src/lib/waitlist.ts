@@ -49,6 +49,8 @@ export function addWaitlistFailureMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === 'WAITLIST_ENTRY_EXISTS')
       return 'El paciente ya está en la lista de espera.';
+    if (error.code === 'PROFESSIONAL_NOT_FOUND')
+      return 'Ese profesional ya no atiende.';
     if (error.code === 'PATIENT_NOT_FOUND')
       return 'No se encontró el paciente.';
   }

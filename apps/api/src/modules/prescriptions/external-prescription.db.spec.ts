@@ -6,6 +6,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { oneItemDispatches } from '../../testing/one-item-dispatch.fixture';
 import {
   professionalIdOf,
+  seedAccount,
   seedProfessional,
 } from '../../testing/professional.fixture';
 import { PrescriptionsService } from './prescriptions.service';
@@ -70,7 +71,8 @@ suite('external prescriptions against a real database', () => {
   beforeAll(async () => {
     prisma = new PrismaService({ datasourceUrl: url });
     await prisma.$connect();
-    actorId = await seedProfessional(prisma, `ex-${run}`);
+    await seedProfessional(prisma, `ex-${run}`);
+    actorId = await seedAccount(prisma, `ex-${run}`);
     service = new PrescriptionsService(prisma);
     await prisma.patient.create({
       data: {

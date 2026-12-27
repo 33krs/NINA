@@ -13,7 +13,8 @@ export interface PageParams {
 }
 /** Query parameters of GET /appointments. */
 export interface AppointmentRangeParams {
-  professionalId: string;
+  /** Every professional when it is left out. */
+  professionalId?: string;
   from: string;
   to: string;
 }
@@ -151,6 +152,9 @@ export const queryKeys = {
     /** The GES guarantees of the active problems: under `all`, so they refresh with them. */
     ges: (patientId: string) =>
       [...patientDetail(patientId), 'health-problems', 'ges'] as const,
+  },
+  professionals: {
+    all: ['professionals'] as const,
   },
   waitlist: {
     all: ['waitlist'] as const,

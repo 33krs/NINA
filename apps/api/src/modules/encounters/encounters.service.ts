@@ -96,7 +96,7 @@ function appointmentAlreadyRecorded() {
 export class EncountersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(input: CreateEncounterDto) {
+  async create(input: CreateEncounterDto, recordedById: string) {
     checkDiagnoses(input.diagnoses);
     // A completed encounter is frozen: it is born with its diagnosis or not at all.
     refuse(completionViolations(input.status, input.diagnoses));
@@ -162,6 +162,7 @@ export class EncountersService {
             appointmentId: appointment.id,
             patientId: appointment.patientId,
             professionalId: appointment.professionalId,
+            recordedById,
             date: appointment.startTime,
             status: input.status,
             symptoms: input.symptoms,

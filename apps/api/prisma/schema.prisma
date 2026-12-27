@@ -42,9 +42,7 @@ model User {
   closedPrescriptions    Prescription[]           @relation("PrescriptionCloser")
   dispensings            PrescriptionDispensing[] @relation("PrescriptionDispenser")
   waitlistEntries        WaitlistEntry[]          @relation("WaitlistCreatedBy")
-  waitingFor             WaitlistEntry[]          @relation("WaitlistProfessional")
-  appointments           Appointment[]            @relation("AppointmentProfessional")
-  encounters             Encounter[]              @relation("EncounterProfessional")
+  recordedEncounters     Encounter[]
   calendarBlocks         CalendarBlock[]          @relation("CalendarBlocker")
   removedCalendarBlocks  CalendarBlock[]          @relation("CalendarBlockRemover")
 }
@@ -238,7 +236,10 @@ model Encounter {
   appointmentId  String?
   appointment    Appointment?          @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   professionalId String                @db.Uuid
-  professional   User                  @relation("EncounterProfessional", fields: [professionalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  professional   Professional          @relation(fields: [professionalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// The account that recorded it. Null when it was recorded before this was kept.
+  recordedById   String?               @db.Uuid
+  recordedBy     User?                 @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   date           DateTime
   status         EncounterStatus
   /// What the patient reports, before the SOAP note. Free text.
@@ -253,6 +254,7 @@ model Encounter {
   diagnoses      EncounterDiagnosis[]
 
   @@index([appointmentId])
+  @@index([recordedById])
 }
 
 /// A CIE-10 diagnosis of an encounter (docs/encounter-diagnosis.md). One
@@ -404,11 +406,38 @@ model OdontogramRevision {
 // Scheduling Module
 // ==========================================
 
+enum Profession {
+  PHYSICIAN
+  NURSE
+  MIDWIFE
+  DENTIST
+  PSYCHOLOGIST
+  NUTRITIONIST
+  PHYSIOTHERAPIST
+  SOCIAL_WORKER
+  TECHNICIAN
+  OTHER
+}
+
+/// A fictitious professional of the center, apart from the accounts that sign
+/// in (docs/professionals.md). Never deleted: one who leaves is deactivated.
+model Professional {
+  id           String          @id @default(uuid()) @db.Uuid
+  name         String
+  profession   Profession
+  specialty    String?
+  isActive     Boolean         @default(true)
+  createdAt    DateTime        @default(now()) @db.Timestamptz(3)
+  appointments Appointment[]
+  encounters   Encounter[]
+  waitingFor   WaitlistEntry[]
+}
+
 model Appointment {
   id             String            @id @default(uuid())
   patientId      String
   professionalId String            @db.Uuid
-  professional   User              @relation("AppointmentProfessional", fields: [professionalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  professional   Professional      @relation(fields: [professionalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   startTime      DateTime
   endTime        DateTime
   status         AppointmentStatus
@@ -719,16 +748,16 @@ model Immunization {
 
 /// A patient waiting for a free slot of a professional.
 model WaitlistEntry {
-  id               String   @id @default(uuid())
+  id               String       @id @default(uuid())
   patientId        String
   /// Always true: with the composite relation, only a simulated patient can wait.
-  patientSimulated Boolean  @default(true)
-  patient          Patient  @relation(fields: [patientId, patientSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
-  professionalId   String   @db.Uuid
-  professional     User     @relation("WaitlistProfessional", fields: [professionalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  createdById      String   @db.Uuid
-  createdBy        User     @relation("WaitlistCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  patientSimulated Boolean      @default(true)
+  patient          Patient      @relation(fields: [patientId, patientSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
+  professionalId   String       @db.Uuid
+  professional     Professional @relation(fields: [professionalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdById      String       @db.Uuid
+  createdBy        User         @relation("WaitlistCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt        DateTime     @default(now()) @db.Timestamptz(3)
 
   @@unique([professionalId, patientId])
   @@index([patientId])
