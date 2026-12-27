@@ -1128,8 +1128,9 @@ these credential tests.
 
 The auth module provides a reusable password hash/verify foundation and an
 unexposed account-schema foundation; it does not create account-management or
-authentication routes. Accounts are NINA-managed with administrator-only
-creation. The initial release is limited to fictitious patients. Roles are
+authentication routes. Accounts are NINA-managed: the account command
+creates every role, and administrators and instructors also create students in
+the app. The initial release is limited to fictitious patients. Roles are
 explicitly assigned as `ADMIN`, `INSTRUCTOR`, or `STUDENT`; no administrator
 clinical access, instructor-wide case access, or clinical identity linkage is
 implied. Password inputs must contain 6–128 Unicode code points and no more
