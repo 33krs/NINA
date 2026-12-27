@@ -307,6 +307,14 @@ export class PharmacyDispatchService {
             nextDispatchDate: request.nextDispatchDate
               ? storedDay(request.nextDispatchDate)
               : undefined,
+            ...(periodic && {
+              previousNextDispatchDate: prescription.nextDispatchDate,
+              previousReleased: Object.fromEntries(
+                prescription.items.flatMap(({ id, releasedQuantity }) =>
+                  releasedQuantity == null ? [] : [[id, releasedQuantity]],
+                ),
+              ),
+            }),
             allocations: {
               create: plan.lines.map(({ itemId, batchId, quantity }) => ({
                 prescriptionItemId: itemId,

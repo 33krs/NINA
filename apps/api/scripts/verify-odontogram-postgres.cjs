@@ -600,6 +600,8 @@ function copyMigrationStage(
             '20261231130100_periodic_dispatch',
             // Adds another column, and a table that refers to it.
             '20261231235000_dispatch_reversal',
+            // And two more columns.
+            '20261231235500_dispatch_previous_periods',
           ]
         : ['20261010130000_add_odontogram_history'];
     if (

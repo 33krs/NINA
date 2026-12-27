@@ -462,27 +462,28 @@ suite('periodic delivery against a real database', () => {
       ).rejects.toThrow(/PrescriptionItem_releasedQuantity_check/);
   });
 
-  it('makes the same delivery due again when it is undone', async () => {
-    const target = await prescribed();
-    const dto = body(target, 60);
-    await send(target, dto);
-
-    await service.reverse(patientId, {
+  const undo = (target: Target, dto: DispatchDto) =>
+    service.reverse(patientId, {
       prescriptionId: target.id,
       dispensingId: dto.eventId,
       reason: 'Error',
       reversedById: actorId,
     });
 
+  it('gives back the first delivery whole when it is undone', async () => {
+    const target = await prescribed();
+    const dto = body(target, 60);
+    await send(target, dto);
+
+    await undo(target, dto);
+
     const { state, nextDispatchDate, item } = await read(target);
     expect(state).toBe('TO_DISPATCH');
-    // The date and what was released stay, with the units of both held.
-    expect(nextDispatchDate).toBe(daysAhead(30));
-    expect((await stored(target)).releasedQuantity).toBe(60);
+    expect(nextDispatchDate).toBeNull();
     expect(item).toMatchObject({
       deliveredQuantity: 0,
       dueQuantity: 60,
-      reservedQuantity: 120,
+      reservedQuantity: 60,
       unreservedQuantity: 0,
     });
     await dispatch(target, 60);
@@ -490,5 +491,147 @@ suite('periodic delivery against a real database', () => {
       nextDispatchDate: daysAhead(30),
       item: { deliveredQuantity: 60, reservedQuantity: 60, dueQuantity: 0 },
     });
+  });
+
+  it('gives back the period a dispatch started when it is undone', async () => {
+    const target = await prescribed();
+    await dispatch(target, 60);
+    await moveNextDate(target, -1);
+    const dto = body(target, 60);
+    await send(target, dto);
+
+    await undo(target, dto);
+
+    const { nextDispatchDate, item } = await read(target);
+    expect(nextDispatchDate).toBe(daysAhead(-1));
+    expect((await stored(target)).releasedQuantity).toBe(60);
+    expect(item).toMatchObject({
+      deliveredQuantity: 60,
+      dueQuantity: 60,
+      reservedQuantity: 60,
+    });
+    await dispatch(target, 60);
+    expect(await read(target)).toMatchObject({
+      nextDispatchDate: daysAhead(30),
+      item: { deliveredQuantity: 120, reservedQuantity: 60, dueQuantity: 0 },
+    });
+  });
+
+  it('takes back the next date pharmacy chose with an undone dispatch', async () => {
+    const target = await prescribed();
+    await dispatch(target, 40, { reason: 'OUT_OF_STOCK' });
+    const dto = body(target, 20, { nextDispatchDate: daysAhead(45) });
+    await send(target, dto);
+
+    await undo(target, dto);
+
+    const { nextDispatchDate, item } = await read(target);
+    expect(nextDispatchDate).toBe(daysAhead(30));
+    expect(item).toMatchObject({
+      deliveredQuantity: 40,
+      dueQuantity: 20,
+      reservedQuantity: 80,
+    });
+  });
+
+  it('lets go of what was held for a period it gives back', async () => {
+    const medications = await Promise.all(
+      ['a', 'b'].map((letter) => {
+        const code = `per-${run}-${(n += 1)}${letter}`;
+        return prisma.medication.create({
+          data: {
+            code,
+            name: code,
+            activePrinciple: 'Synthetic',
+            batches: {
+              create: {
+                lotNumber: code,
+                expirationDate: new Date('2099-01-01'),
+                stock: 1000,
+                warehouseId: CENTRAL,
+              },
+            },
+          },
+          include: { batches: true },
+        });
+      }),
+    );
+    const written = await prescriptions.prescribe(
+      patientId,
+      {
+        encounterId,
+        type: 'CHRONIC',
+        items: medications.map(({ id }) => ({
+          medicationId: id,
+          posology,
+        })),
+      },
+      actorId,
+    );
+    const items = medications.map(({ code, batches }) => ({
+      itemId: written.items.find((item) => item.medication.code === code)!.id,
+      batchId: batches[0].id,
+    }));
+    const give = (
+      first: number,
+      second: number,
+      short = false,
+    ): DispatchDto => ({
+      eventId: randomUUID(),
+      warehouseId: CENTRAL,
+      items: [first, second].map((units, index) => ({
+        itemId: items[index].itemId,
+        lots: units ? [{ batchId: items[index].batchId, quantity: units }] : [],
+        ...(short ? { reason: 'OUT_OF_STOCK' as const } : {}),
+      })),
+    });
+    const target = { id: written.id } as Target;
+    await send(target, give(60, 60));
+    await moveNextDate(target, 0);
+    // One item short and the other with nothing: both hold more for it.
+    const dto = give(40, 0, true);
+    await send(target, dto);
+
+    await undo(target, dto);
+
+    for (const { itemId } of items)
+      expect(
+        await prisma.prescriptionItem.findUniqueOrThrow({
+          where: { id: itemId },
+        }),
+      ).toMatchObject({ releasedQuantity: 60, reservedQuantity: 60 });
+  });
+
+  it('leaves the periods as they are on a dispatch that kept none', async () => {
+    const target = await prescribed();
+    const id = randomUUID();
+    // As one recorded before what a dispatch found was kept.
+    await prisma.prescriptionDispensing.create({
+      data: {
+        id,
+        prescriptionId: target.id,
+        dispensedById: actorId,
+        warehouseId: CENTRAL,
+        allocations: {
+          create: {
+            prescriptionItemId: target.itemId,
+            batchId: target.batchId,
+            quantity: 60,
+          },
+        },
+      },
+    });
+    await prisma.batch.update({
+      where: { id: target.batchId },
+      data: { stock: { decrement: 60 } },
+    });
+    await moveNextDate(target, 30);
+
+    await undo(target, { eventId: id } as DispatchDto);
+
+    const { nextDispatchDate, item } = await read(target);
+    expect(nextDispatchDate).toBe(daysAhead(30));
+    expect((await stored(target)).releasedQuantity).toBe(60);
+    expect(item).toMatchObject({ dueQuantity: 60, reservedQuantity: 120 });
   });
 });

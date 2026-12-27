@@ -224,9 +224,9 @@ The client chooses `eventId`: sending the same dispatch again, in any letter cas
 `POST /patients/:patientId/prescriptions/:prescriptionId/dispatches/:dispatchId/reversal` with `{ "reason": "..." }` (1 to 500 characters) undoes the latest dispatch that stands, however old, and answers 201 with the prescription as `GET /prescriptions/:id` does. Once it is undone the one before can be undone too. In one transaction, with the locks of a dispatch:
 
 - Its units go back to the same lots, expired or not.
-- They are reserved again for the prescription, up to what it is owed and what is free. An expired prescription reserves nothing.
+- They are reserved again for the prescription, up to what it is owed and what is free. What was held for a delivery period given back is let go. An expired prescription reserves nothing.
 - A `DISPENSED` prescription is `ISSUED` again: to dispatch, pending, or expired if its validity is over.
-- The next date and what periodic deliveries released stay, so the same delivery is due again. One that is undone and not made again stays owed: from the next date it adds to the following one, and both are reserved.
+- The next date and what periodic deliveries released are again those the dispatch found, so a delivery that is undone and not made again does not add to the following one, as a missed month does not. A dispatch made before this was kept leaves both as they are.
 - The pending `PrescriptionDispensed` event is deleted (`docs/prescription-dispensed-events.md`).
 
 The dispatch is never deleted: it stays listed with `reversal` (`reason`, `createdAt`, `reversedBy`; `null` on one that stands), kept in `PrescriptionDispensingReversal`, which only takes new rows. What the prescription delivered, its state, the reports of what was delivered and the right to reject leave it out; the article history and the stock balance report show both the exit and the return. Sending the `eventId` of an undone dispatch again delivers nothing: a new delivery takes a new one.

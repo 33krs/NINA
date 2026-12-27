@@ -619,21 +619,26 @@ model PrescriptionDispensing {
   shortages      PrescriptionDispensingShortage[]
 
   /// Set by a dispatch of the whole prescription, not by a delivery of one item.
-  warehouseId           String?
-  warehouse             Warehouse?                      @relation(fields: [warehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  warehouseId              String?
+  warehouse                Warehouse?                      @relation(fields: [warehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// A third party who received it: all three or none (database CHECK).
-  recipientRut          String?
-  recipientName         String?
-  recipientRelationship String?
+  recipientRut             String?
+  recipientName            String?
+  recipientRelationship    String?
   /// A home delivery: both or neither (database CHECK).
-  homeDeliveryBy        String?
-  homeDeliveryAt        DateTime?
+  homeDeliveryBy           String?
+  homeDeliveryAt           DateTime?
   /// The next date pharmacy chose with this dispatch, if it chose one.
-  nextDispatchDate      DateTime?                       @db.Date
+  nextDispatchDate         DateTime?                       @db.Date
   /// True when the patient took it; null when nobody said who did. Never false,
   /// nor together with a third party or a home delivery (database CHECK).
-  pickedUpByPatient     Boolean?
-  reversal              PrescriptionDispensingReversal?
+  pickedUpByPatient        Boolean?
+  /// What it found of the delivery periods, for its undoing to give back: the
+  /// next date, and the units released by item id. Both empty when nothing is
+  /// delivered by periods, and on a dispatch made before this was kept.
+  previousNextDispatchDate DateTime?                       @db.Date
+  previousReleased         Json?
+  reversal                 PrescriptionDispensingReversal?
 
   @@index([prescriptionId, dispensedAt])
 }

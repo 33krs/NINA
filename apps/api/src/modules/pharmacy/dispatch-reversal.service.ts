@@ -45,8 +45,9 @@ export class DispatchReversalService {
   /**
    * Gives the units back to the lots they left, holds them again for the
    * prescription and opens it if it was complete. The dispatch itself stays:
-   * only its reversal is written. What was released and the next date stay too,
-   * so the same delivery is due again. Locks as a dispatch does.
+   * only its reversal is written. What was released and the next date are again
+   * those it found, so an undone delivery does not add to the following one.
+   * Locks as a dispatch does.
    */
   private write({
     prescriptionId,
@@ -127,17 +128,42 @@ export class DispatchReversalService {
           data: { dispensingId, reason, reversedById },
         });
 
+        // Empty on a dispatch that kept nothing: the periods stay as they are.
+        const previous = dispensing.previousReleased as Record<
+          string,
+          number
+        > | null;
+        const nextDate = previous
+          ? dispensing.previousNextDispatchDate
+          : prescription.nextDispatchDate;
+        const releasedOf = (item: (typeof prescription.items)[number]) =>
+          previous?.[item.id] ?? item.releasedQuantity;
+        if (previous) {
+          await tx.prescription.update({
+            where: { id: prescriptionId },
+            data: { nextDispatchDate: nextDate },
+          });
+          for (const item of prescription.items)
+            if (releasedOf(item) !== item.releasedQuantity)
+              await tx.prescriptionItem.update({
+                where: { id: item.id },
+                data: { releasedQuantity: releasedOf(item) },
+              });
+        }
+
         // Read again with the units back, under the same locks.
         const { stock, now } = await lockMedicationStock(tx, medicationIds);
         const balances = await readBalances(tx, prescription);
         const validUntil = dayOf(prescription.validUntil);
-        const nextDay = dayOf(prescription.nextDispatchDate);
+        const nextDay = dayOf(nextDate);
         // An expired one holds nothing, and never will.
         if (!isExpired(validUntil, now))
           for (const item of prescription.items) {
-            const units = returned.get(item.id);
-            if (!units) continue;
-            const schedule = scheduleOf(item);
+            const units = returned.get(item.id) ?? 0;
+            const schedule = scheduleOf({
+              ...item,
+              releasedQuantity: releasedOf(item),
+            });
             // What is owed and the delivery still to come, as when dispatching.
             const wanted =
               (schedule.released ?? item.quantity) -
@@ -149,10 +175,14 @@ export class DispatchReversalService {
               Math.max(0, wanted - item.reservedQuantity),
               freeStock(stock.get(item.medicationId)!),
             );
-            if (held > 0)
+            // What was held for a period given back is let go.
+            const reserved = previous
+              ? Math.min(item.reservedQuantity + held, Math.max(0, wanted))
+              : item.reservedQuantity + held;
+            if (reserved !== item.reservedQuantity)
               await tx.prescriptionItem.update({
                 where: { id: item.id },
-                data: { reservedQuantity: { increment: held } },
+                data: { reservedQuantity: reserved },
               });
           }
         if (status === PrescriptionStatus.DISPENSED)
