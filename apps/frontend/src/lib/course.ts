@@ -13,11 +13,20 @@ export interface CourseRow {
   username: string;
 }
 
+/**
+ * The number or bullet in front of a listed name. A number counts only when a
+ * name, or nothing, follows it, so an identifier such as a RUT stays.
+ */
+const LIST_MARKER =
+  /^(?:[-*•·] ?|\d{1,3}(?: ?(?:\.-|[.)\-:º°]) ?(?=\p{L}|$)| (?=\p{L})|$))/u;
+
 /** One name per line, as pasted from a list or a column of a spreadsheet. */
 export const courseNames = (text: string): string[] =>
   text
     .split('\n')
-    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .map((line) =>
+      line.replace(/\s+/g, ' ').trim().replace(LIST_MARKER, '').trim(),
+    )
     .filter(Boolean);
 
 export function courseNamesError(names: readonly string[]): string | undefined {

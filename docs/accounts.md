@@ -29,7 +29,8 @@ Instructor and administrator accounts are still created with
 ## Creating a course
 
 "Crear curso" takes a pasted list of names, one per line, and one password for
-all of them, up to 60 at a time.
+all of them, up to 60 at a time. A numbered or bulleted list can be pasted as it
+is: `1.`, `2)`, `3.-` or `-` in front of a name is left out.
 
 1. NINA proposes a user name for each: "Ana Pérez" becomes `ana.perez`, without
    accents, and `ana.perez2` when that one is taken or earlier in the list. A

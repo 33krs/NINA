@@ -28,6 +28,39 @@ test('a pasted list is one name per line, tidied, without the empty ones', () =>
   );
 });
 
+test('a pasted numbered or bulleted list loses its markers', () => {
+  const pasted = [
+    '1. Benjamín Rojas',
+    '2) Catalina Díaz',
+    '3.- Diego Soto',
+    '4 - Elena Vidal',
+    '5.Fabián Mora',
+    '6\tGabriela Ríos',
+    '7º Hugo Peña',
+    '- Inés Lagos',
+    '• Joaquín Vera',
+    '*Karla Núñez',
+    '8.',
+    '9',
+  ].join('\n');
+
+  assert.deepEqual(courseNames(pasted), [
+    'Benjamín Rojas',
+    'Catalina Díaz',
+    'Diego Soto',
+    'Elena Vidal',
+    'Fabián Mora',
+    'Gabriela Ríos',
+    'Hugo Peña',
+    'Inés Lagos',
+    'Joaquín Vera',
+    'Karla Núñez',
+  ]);
+  // A number that does not number the line stays.
+  for (const name of ['12.345.678-9 Luis Paz', 'Luis Paz 2', '3ro Medio'])
+    assert.deepEqual(courseNames(name), [name]);
+});
+
 test('a course takes from one to sixty names of a reasonable length', () => {
   assert.match(courseNamesError([]), /Pega al menos un nombre/);
   assert.match(courseNamesError(Array(61).fill('Ana')), /hasta 60.*61/);
