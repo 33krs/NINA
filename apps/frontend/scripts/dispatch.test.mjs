@@ -394,6 +394,16 @@ test('a dispatch to correct starts from what it delivered', () => {
   );
 });
 
+test('a correction does not keep a next date that passed meanwhile', () => {
+  const nextDispatch = { date: '2027-01-27', from: '2026-12-28', to: null };
+  const passed = made('d1', { nextDispatchDate: '2026-12-27' });
+  // Nothing written: the form offers the calculated one.
+  assert.equal(
+    draftAgain({ ...options, nextDispatch }, passed).nextDispatchDate,
+    null,
+  );
+});
+
 test('an undoing has a reason and says why it was refused', () => {
   assert.equal(reversalReason('  ').ok, false);
   assert.equal(reversalReason('x'.repeat(501)).ok, false);
