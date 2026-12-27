@@ -18,7 +18,7 @@ export interface CourseRow {
  * name, or nothing, follows it, so an identifier such as a RUT stays.
  */
 const LIST_MARKER =
-  /^(?:[-*•·] ?|\d{1,3}(?: ?(?:\.-|[.)\-:º°]) ?(?=\p{L}|$)| (?=\p{L})|$))/u;
+  /^(?:[-*•·] ?|\d{1,3}(?: ?(?:\.?[º°]|\.-|[.)\-:]) ?(?=\p{L}|$)| (?=\p{L})|$))/u;
 
 /** One name per line, as pasted from a list or a column of a spreadsheet. */
 export const courseNames = (text: string): string[] =>
