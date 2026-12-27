@@ -123,4 +123,28 @@ suite('accounts against a real database', () => {
       }),
     ).toEqual({ passwordHash: 'not-a-real-hash', authVersion: 0 });
   });
+
+  it('creates a whole course or none of it', async () => {
+    const [first, second, third] = ['cur', 'cur', 'cur'].map(unique);
+
+    await accounts.createCourse({
+      usernames: [first, second],
+      password: '123456',
+    });
+
+    expect(await signIn(first, '123456')).toMatchObject({ role: 'STUDENT' });
+    expect(await signIn(second, '123456')).toMatchObject({ role: 'STUDENT' });
+    await expect(
+      accounts.createCourse({
+        usernames: [third, second],
+        password: '123456',
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: { details: [{ field: 'usernames.1' }] },
+    });
+    expect(await prisma.user.count({ where: { username: third } })).toBe(0);
+    const [{ username }] = await accounts.proposeCourse([first]);
+    expect(username).toBe(`${first}2`);
+  });
 });

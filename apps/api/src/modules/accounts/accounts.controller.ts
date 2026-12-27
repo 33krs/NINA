@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -12,7 +13,12 @@ import {
 import { PageQueryDto } from '../../common/page-query';
 import type { VerifiedAccessSession } from '../auth/access-credential.service';
 import { CurrentAccount, Roles } from '../auth/access-boundary';
-import { CreateAccountDto, SetPasswordDto } from './account.dto';
+import {
+  CreateAccountDto,
+  CreateCourseDto,
+  ProposeCourseDto,
+  SetPasswordDto,
+} from './account.dto';
 import { AccountsService } from './accounts.service';
 
 @Controller('accounts')
@@ -32,6 +38,17 @@ export class AccountsController {
   @Post()
   create(@Body() dto: CreateAccountDto) {
     return this.accounts.createStudent(dto);
+  }
+
+  @Post('course-proposal')
+  @HttpCode(200)
+  proposeCourse(@Body() dto: ProposeCourseDto) {
+    return this.accounts.proposeCourse(dto.names);
+  }
+
+  @Post('course')
+  createCourse(@Body() dto: CreateCourseDto) {
+    return this.accounts.createCourse(dto);
   }
 
   @Put(':id/password')

@@ -39,6 +39,10 @@ interface Changed {
 
 const PASSWORD = `/accounts/${ID}/password`;
 
+interface Course {
+  data: { username: string; passwordHash: string; role: string }[];
+}
+
 describe('accounts over HTTP (dependency doubles)', () => {
   const prisma = {
     user: {
@@ -46,6 +50,9 @@ describe('accounts over HTTP (dependency doubles)', () => {
       count: jest.fn(async () => 1),
       create: jest.fn<(args: Created) => Promise<typeof ROW>>(async () => ROW),
       update: jest.fn<(args: Changed) => Promise<typeof ROW>>(async () => ROW),
+      createManyAndReturn: jest.fn<(args: Course) => Promise<unknown[]>>(
+        async () => [ROW],
+      ),
     },
     $transaction: jest.fn(
       async (work: Promise<unknown>[]): Promise<unknown[]> => Promise.all(work),
@@ -278,6 +285,88 @@ describe('accounts over HTTP (dependency doubles)', () => {
       404,
       'ACCOUNT_NOT_FOUND',
     ]);
+  });
+
+  const COURSE = '/accounts/course';
+  const PROPOSAL = '/accounts/course-proposal';
+  const course = { usernames: ['Ana.Perez', 'luis.soto'], password: '123456' };
+
+  it('keeps students out of creating a course', async () => {
+    for (const [path, body] of [
+      [COURSE, course],
+      [PROPOSAL, { names: ['Ana Pérez'] }],
+    ] as const)
+      expect((await call('POST', path, body, 'STUDENT')).status).toBe(403);
+    expect(prisma.user.createManyAndReturn).not.toHaveBeenCalled();
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+  });
+
+  it('proposes a user name for each name, without creating anything', async () => {
+    prisma.user.findMany.mockResolvedValueOnce([{ username: 'ana.perez' }]);
+
+    const answer = await call('POST', PROPOSAL, {
+      names: [' Ana Pérez ', 'Luis Soto'],
+    });
+
+    expect(answer).toMatchObject({
+      status: 200,
+      data: [
+        { name: 'Ana Pérez', username: 'ana.perez2' },
+        { name: 'Luis Soto', username: 'luis.soto' },
+      ],
+    });
+    expect(prisma.user.createManyAndReturn).not.toHaveBeenCalled();
+  });
+
+  it('creates the course as students sharing one password', async () => {
+    prisma.user.findMany.mockResolvedValueOnce([]);
+
+    const answer = await call('POST', COURSE, course);
+
+    expect(answer.status).toBe(201);
+    const [{ data }] = prisma.user.createManyAndReturn.mock.lastCall ?? [];
+    expect(data.map(({ username, role }) => [username, role])).toEqual([
+      ['ana.perez', 'STUDENT'],
+      ['luis.soto', 'STUDENT'],
+    ]);
+    for (const { passwordHash } of data)
+      await expect(verifyPassword('123456', passwordHash)).resolves.toBe(true);
+  });
+
+  it('creates none when one is taken or repeated, and tells which', async () => {
+    for (const [existing, usernames, fields] of [
+      [['luis.soto'], course.usernames, ['usernames.1']],
+      [[], ['ana', 'eva', 'ANA'], ['usernames.2']],
+    ] as const) {
+      prisma.user.findMany.mockResolvedValueOnce(
+        existing.map((username) => ({ username })),
+      );
+
+      const answer = await call('POST', COURSE, { ...course, usernames });
+
+      expect(answer.status).toBe(400);
+      expect(answer.error?.code).toBe('VALIDATION_FAILED');
+      expect(answer.error?.details?.map((detail) => detail.field)).toEqual(
+        fields,
+      );
+    }
+    expect(prisma.user.createManyAndReturn).not.toHaveBeenCalled();
+  });
+
+  it('takes from 1 to 60 accounts with a usable name and password', async () => {
+    const many = Array.from({ length: 61 }, (_, index) => `student${index}`);
+    for (const [path, body] of [
+      [COURSE, { ...course, usernames: [] }],
+      [COURSE, { ...course, usernames: many }],
+      [COURSE, { ...course, usernames: ['a b'] }],
+      [COURSE, { ...course, password: '12345' }],
+      [PROPOSAL, { names: [] }],
+      [PROPOSAL, { names: many }],
+      [PROPOSAL, { names: ['   '] }],
+      [PROPOSAL, { names: ['a'.repeat(101)] }],
+    ] as const)
+      expect((await call('POST', path, body)).status).toBe(400);
+    expect(prisma.user.createManyAndReturn).not.toHaveBeenCalled();
   });
 
   it('refuses a write that does not come from the application', async () => {

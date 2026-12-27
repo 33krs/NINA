@@ -17,6 +17,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { Pager } from '../patients/pager';
 import { useKeptPage } from '../patients/use-kept-page';
 import { AccountCreateForm } from './account-create-form';
+import { CourseForm } from './course-form';
 import { PasswordForm } from './password-form';
 
 /** Where administrators and instructors give students their accounts. */
@@ -29,6 +30,7 @@ export function AccountsScreen() {
       {managesAccounts(role) ? (
         <>
           <AccountCreateForm onCreated={() => setPage(1)} />
+          <CourseForm onCreated={() => setPage(1)} />
           <AccountList
             page={page}
             onPage={setPage}

@@ -4837,6 +4837,56 @@ try {
     );
     await createAccount('123456');
     await seen('the taken user name', 'Ese usuario ya existe.');
+    // A class from a pasted list: the user names are proposed, a taken one
+    // creates none of them, and the created list can be copied and printed.
+    await click('Crear curso');
+    await fill('courseNames', 'Ana Pérez\nAna Perez\n\nLuis Soto\nEva Díaz');
+    await fill('coursePassword', '123456');
+    await click('Proponer usuarios');
+    const proposed = () =>
+      evalInPage(
+        "[...document.querySelectorAll('[name=courseUsername]')].map((input) => input.value).join(' ')",
+      );
+    await until(
+      settled(
+        async () =>
+          (await proposed()) === 'ana.perez ana.perez2 luis.soto eva.diaz',
+      ),
+      'the proposed user names',
+    );
+    await evalInPage(
+      `document.querySelector('button[aria-label="Quitar a Eva Díaz"]').click()`,
+    );
+    const rename = (name, username) =>
+      evalInPage(
+        `(() => { const input = document.querySelector(${JSON.stringify(`input[aria-label="Usuario de ${name}"]`)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(username)}); input.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+      );
+    await rename('Luis Soto', student);
+    await click('Crear 3 cuentas');
+    await seen(
+      'no account created with a taken user name',
+      'No se creó ninguna cuenta',
+      'Ese usuario ya existe.',
+    );
+    await rename('Luis Soto', 'luis.soto');
+    await click('Crear 3 cuentas');
+    await seen('the course created', 'Se crearon 3 cuentas.', 'Ana Perez');
+    await evalInPage(
+      "window.print = () => { window.__printed = document.querySelector('.print-sheet').innerText; }; navigator.clipboard.writeText = async (value) => { window.__copied = value; };",
+    );
+    await click('Copiar lista');
+    await seen('the list copied', 'Lista copiada.');
+    const courseCopy = await evalInPage('window.__copied');
+    if (
+      courseCopy !==
+      'Ana Pérez\tana.perez\nAna Perez\tana.perez2\nLuis Soto\tluis.soto'
+    )
+      throw new Error(`The course was copied wrong: ${courseCopy}`);
+    await click('Imprimir');
+    const coursePrint = await evalInPage('window.__printed');
+    if (!coursePrint?.includes('ana.perez2') || coursePrint.includes('123456'))
+      throw new Error('The printed course list is wrong');
+    await click('Listo');
     const signOut = async () => {
       await click('Cerrar sesión');
       await until(
@@ -4892,6 +4942,8 @@ try {
     await click('Ingresar');
     await seen('the old password refused', 'Usuario o contraseña incorrectos.');
     await signInAs(student, 'nueva-clave');
+    await signOut();
+    await signInAs('ana.perez2', '123456');
     await signOut();
     passedReal = true;
   } else {
