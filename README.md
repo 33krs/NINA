@@ -100,7 +100,7 @@ of this machine, and refuses any other:
 npm --workspace @nina/api run account:create -- --username admin --role ADMIN
 ```
 
-It asks for the password twice without showing it (15 to 128 characters). The
+It asks for the password twice without showing it (6 to 128 characters). The
 roles are `ADMIN`, `INSTRUCTOR` and `STUDENT`. Run it again with another name
 for each person; it never changes an account that exists.
 

@@ -16,7 +16,8 @@ const SCRYPT_LIMITS = {
 const SALT_BYTES = 16;
 const KEY_BYTES = 64;
 const MAX_HASH_LENGTH = 256;
-const MIN_PASSWORD_CHARACTERS = 15;
+// Short on purpose: NINA is a training simulation on the machine that runs it.
+const MIN_PASSWORD_CHARACTERS = 6;
 const MAX_PASSWORD_CHARACTERS = 128;
 const MAX_PASSWORD_BYTES = 1024;
 const HASH_PATTERN =

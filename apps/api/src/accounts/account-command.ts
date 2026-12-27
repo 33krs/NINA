@@ -89,7 +89,7 @@ async function hashOf(password: string): Promise<string> {
     return await hashPassword(password);
   } catch (error) {
     if (error instanceof Error && error.message === 'Invalid password input')
-      throw new AccountRefused('The password needs 15 to 128 characters');
+      throw new AccountRefused('The password needs 6 to 128 characters');
     throw error;
   }
 }

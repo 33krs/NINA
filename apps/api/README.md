@@ -1132,7 +1132,7 @@ authentication routes. Accounts are NINA-managed with administrator-only
 creation. The initial release is limited to fictitious patients. Roles are
 explicitly assigned as `ADMIN`, `INSTRUCTOR`, or `STUDENT`; no administrator
 clinical access, instructor-wide case access, or clinical identity linkage is
-implied. Password inputs must contain 15–128 Unicode code points and no more
+implied. Password inputs must contain 6–128 Unicode code points and no more
 than 1,024 UTF-8 bytes. Inputs are used exactly as supplied: whitespace is not
 trimmed and Unicode is not normalized.
 Ill-formed UTF-16 surrogate sequences are rejected; valid paired Unicode is
@@ -1648,7 +1648,7 @@ npm --workspace @nina/api run account:create -- --username <name> --role <role>
 | `--username` | 3 to 32 ASCII letters, digits, `.`, `_` or `-`, starting with a letter or digit. Stored in lower case. |
 | `--role`     | `ADMIN`, `INSTRUCTOR` or `STUDENT`.                                                                    |
 
-The password, 15 to 128 characters, is asked twice on a terminal and never shown;
+The password, 6 to 128 characters, is asked twice on a terminal and never shown;
 when piped, the first line of the input is taken. It is never an argument, which
 the shell history and the process list would keep. Like the seed, it reads
 `DATABASE_URL` and refuses any host other than this machine. It exits with 1 and
