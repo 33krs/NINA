@@ -10,13 +10,14 @@ export interface NavItem {
 /**
  * The pages of the application and the roles that see them. Every role works
  * with simulated patients (decision D1) and the API gives the three the same
- * access, so today every item names every role; a role-specific page names
- * only its roles.
+ * clinical access, so those pages name every role; accounts are managed by
+ * administrators and instructors only.
  */
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: '/app/patients', label: 'Pacientes', roles: ACCOUNT_ROLES },
   { href: '/app/agenda', label: 'Agenda', roles: ACCOUNT_ROLES },
   { href: '/app/pharmacy', label: 'Farmacia', roles: ACCOUNT_ROLES },
+  { href: '/app/accounts', label: 'Cuentas', roles: ['ADMIN', 'INSTRUCTOR'] },
 ];
 
 /** The items the role sees. A missing or unknown role sees none. */

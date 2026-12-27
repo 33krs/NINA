@@ -93,16 +93,17 @@ npm --workspace @nina/frontend run build:static
 
 ### 5. Create the first account
 
-NINA has no screen to create accounts. This command writes one into the database
-of this machine, and refuses any other:
+The first administrator cannot be created from the app. This command writes an
+account into the database of this machine, and refuses any other:
 
 ```sh
 npm --workspace @nina/api run account:create -- --username admin --role ADMIN
 ```
 
-It asks for the password twice without showing it (15 to 128 characters). The
-roles are `ADMIN`, `INSTRUCTOR` and `STUDENT`. Run it again with another name
-for each person; it never changes an account that exists.
+It asks for the password twice without showing it (6 to 128 characters). The
+roles are `ADMIN`, `INSTRUCTOR` and `STUDENT`; it never changes an account that
+exists. Once signed in, students get their accounts from the "Cuentas" page: see
+[accounts](docs/accounts.md). Instructors are created with this command.
 
 ### 6. Start
 
@@ -111,7 +112,7 @@ npm --workspace @nina/api run start:prod
 ```
 
 Open <https://localhost:3001/app/patients> and sign in. The other screens are
-`/app/agenda` and `/app/pharmacy`.
+`/app/agenda`, `/app/pharmacy` and `/app/accounts`.
 
 ## Demonstration data
 

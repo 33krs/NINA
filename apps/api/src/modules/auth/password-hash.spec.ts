@@ -79,9 +79,15 @@ describe('password hash foundation', () => {
     },
   );
 
+  it('takes a password of six characters of any kind', async () => {
+    const hash = await hashPassword('123456');
+
+    await expect(verifyPassword('123456', hash)).resolves.toBe(true);
+  });
+
   it('rejects password lengths outside the documented policy without KDF work', async () => {
     scrypt.mockClear();
-    const tooShort = createSyntheticInput(10);
+    const tooShort = '12345';
     const tooLong = createSyntheticInput(100);
 
     await expect(hashPassword(tooShort)).rejects.toThrow(

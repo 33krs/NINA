@@ -1128,11 +1128,12 @@ these credential tests.
 
 The auth module provides a reusable password hash/verify foundation and an
 unexposed account-schema foundation; it does not create account-management or
-authentication routes. Accounts are NINA-managed with administrator-only
-creation. The initial release is limited to fictitious patients. Roles are
+authentication routes. Accounts are NINA-managed: the account command
+creates every role, and administrators and instructors also create students in
+the app. The initial release is limited to fictitious patients. Roles are
 explicitly assigned as `ADMIN`, `INSTRUCTOR`, or `STUDENT`; no administrator
 clinical access, instructor-wide case access, or clinical identity linkage is
-implied. Password inputs must contain 15–128 Unicode code points and no more
+implied. Password inputs must contain 6–128 Unicode code points and no more
 than 1,024 UTF-8 bytes. Inputs are used exactly as supplied: whitespace is not
 trimmed and Unicode is not normalized.
 Ill-formed UTF-16 surrogate sequences are rejected; valid paired Unicode is
@@ -1648,13 +1649,16 @@ npm --workspace @nina/api run account:create -- --username <name> --role <role>
 | `--username` | 3 to 32 ASCII letters, digits, `.`, `_` or `-`, starting with a letter or digit. Stored in lower case. |
 | `--role`     | `ADMIN`, `INSTRUCTOR` or `STUDENT`.                                                                    |
 
-The password, 15 to 128 characters, is asked twice on a terminal and never shown;
+The password, 6 to 128 characters, is asked twice on a terminal and never shown;
 when piped, the first line of the input is taken. It is never an argument, which
 the shell history and the process list would keep. Like the seed, it reads
 `DATABASE_URL` and refuses any host other than this machine. It exits with 1 and
 writes nothing on a refusal, a username that exists included: it does not change
 passwords, roles or deactivate accounts. On success it prints
 `ACCOUNT_CREATED username=… role=…`.
+
+The app creates students too, for administrators and instructors:
+see [accounts](../../docs/accounts.md).
 
 ## Synthetic population seed
 

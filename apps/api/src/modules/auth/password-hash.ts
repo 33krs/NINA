@@ -16,7 +16,8 @@ const SCRYPT_LIMITS = {
 const SALT_BYTES = 16;
 const KEY_BYTES = 64;
 const MAX_HASH_LENGTH = 256;
-const MIN_PASSWORD_CHARACTERS = 15;
+// Short on purpose: NINA is a training simulation on the machine that runs it.
+const MIN_PASSWORD_CHARACTERS = 6;
 const MAX_PASSWORD_CHARACTERS = 128;
 const MAX_PASSWORD_BYTES = 1024;
 const HASH_PATTERN =
@@ -32,7 +33,8 @@ type Permit = () => void;
 let activeScryptOperations = 0;
 const queuedScryptOperations: Permit[] = [];
 
-function isPasswordInput(value: unknown): value is string {
+/** The rule a password must meet to be stored or checked. */
+export function isPasswordInput(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   if (!isWellFormedUnicode(value)) return false;
   const characters = Array.from(value).length;

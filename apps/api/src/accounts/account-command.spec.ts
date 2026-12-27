@@ -131,7 +131,7 @@ describe('account:create', () => {
       'on this machine',
     ],
     ['no database', ADMIN, { url: undefined }, 'on this machine'],
-    ['a short password', ADMIN, { typed: 'too short\n' }, '15 to 128'],
+    ['a short password', ADMIN, { typed: '12345\n' }, '6 to 128'],
     ['no password', ADMIN, { typed: '' }, 'No password given'],
   ])('refuses %s before connecting', async (_label, args, options, said) => {
     const result = await run(args, options);

@@ -213,7 +213,10 @@ export function OrderForm({
           </button>
         )}
         {draft.lines.map((line, index) => (
-          <fieldset key={index} className="flex flex-wrap items-end gap-3">
+          <fieldset
+            key={index}
+            className="flex min-w-0 flex-wrap items-end gap-3"
+          >
             <legend className="sr-only">Artículo {index + 1}</legend>
             <Choice
               label={`Artículo ${index + 1}`}

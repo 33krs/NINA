@@ -426,6 +426,8 @@ try {
               const data = body.data.filter((medication) => medication.id !== window.__retired);
               return new Response(JSON.stringify({ ...body, data }), { status: response.status, headers: { 'content-type': 'application/json' } });
             });
+          if (window.__holdProposal && method === 'POST' && url.split('?')[0].endsWith('/accounts/course-proposal'))
+            return new Promise((resolve) => setTimeout(resolve, 3000)).then(() => original.call(this, input, init));
           if (window.__holdOrders && method === 'POST' && url.split('?')[0].endsWith('/orders'))
             return new Promise((resolve) => setTimeout(resolve, 3000)).then(() => original.call(this, input, init));
           if (window.__loseAnswer && method === 'POST' && url.split('?')[0].endsWith(window.__loseAnswer)) {
@@ -3336,6 +3338,14 @@ try {
       );
       return value !== '' && fill(name, value);
     };
+    // A long article name must not push a form past the edge of a phone.
+    const fitsPhone = async (name, form) => {
+      const width = await atWidth(
+        390,
+        `(() => { const option = document.querySelector('[name="${name}"]').options[1]; const text = option.text; option.text = 'Nombre de artículo muy largo '.repeat(4); const width = document.documentElement.scrollWidth; option.text = text; return width; })()`,
+      );
+      if (width > 390) throw new Error(`The ${form} form is ${width} wide`);
+    };
     await dev.call('Page.navigate', { url: `${origin}/app/pharmacy` }, id);
     await until(
       settled(
@@ -3360,6 +3370,7 @@ try {
       settled(() => chooseOption('medicationId-0', 'Paracetamol 500 mg')),
       'the articles of the reception form',
     );
+    await fitsPhone('medicationId-0', 'reception');
     await fill('lotNumber-0', 'E2E-RECIBIDO');
     await fill('expirationDate-0', '2099-12-31');
     await fill('quantity-0', '7');
@@ -3461,6 +3472,7 @@ try {
       settled(() => chooseOption('batchId-0', 'E2E-RECIBIDO')),
       'the lots of the origin warehouse',
     );
+    await fitsPhone('batchId-0', 'movement');
     const typed = () =>
       evalInPage(`document.querySelector('[name=movementQuantity-0]').value`);
     await fill('movementQuantity-0', '100');
@@ -4064,6 +4076,7 @@ try {
       settled(() => chooseOption('medicationId-0', levelled)),
       'the article of the second order',
     );
+    await fitsPhone('medicationId-0', 'order');
     await fill('quantity-0', '4');
     const preliminary = `[aria-label="Cantidad a solicitar de ${levelled}"]`;
     await click('Obtener pedido');
@@ -4803,11 +4816,202 @@ try {
       ),
       'the day free again',
     );
-    await click('Cerrar sesión');
+    // Accounts: an instructor gives a student one, and the student signs in
+    // with it but is offered no accounts of their own.
+    browserStage = 'accounts';
+    const student = 'e2e.student';
+    const openAccounts = async () => {
+      await clickLink('Cuentas');
+      await until(
+        settled(() => hasSelector('[name=accountUsername]')),
+        'the accounts page',
+      );
+    };
+    const createAccount = async (secret) => {
+      await fill('accountUsername', 'E2E.Student');
+      await fill('accountPassword', secret);
+      await click('Crear cuenta');
+    };
+    // One centred column on every screen, the menu aligned with it, and narrow
+    // forms centred inside it. Each gap is in pixels at a desktop width.
+    const gaps = (expression) =>
+      atWidth(
+        1440,
+        `(() => { const box = (selector) => document.querySelector(selector).getBoundingClientRect(); const page = document.documentElement.clientWidth; const offCentre = (selector) => Math.round(box(selector).left - (page - box(selector).right)); return ${expression}; })()`,
+      );
+    await clickLink('Farmacia');
     await until(
-      settled(() => hasSelector('[name=username]')),
-      'the sign-in form after the instructor logs out',
+      settled(() => hasSelector('nav[aria-label=Farmacia]')),
+      'the pharmacy page',
     );
+    const [margin, offColumn, offMenu] = await gaps(
+      "[Math.round(box('main').left), offCentre('main'), Math.round(box('main h1').left - box('header strong').left)]",
+    );
+    if (margin <= 0 || offColumn !== 0 || offMenu !== 0)
+      throw new Error(
+        `Pharmacy is not in the centred column: ${margin} ${offColumn} ${offMenu}`,
+      );
+    await openAccounts();
+    const offForm = await gaps("offCentre('main form')");
+    if (Math.abs(offForm) > 1)
+      throw new Error(`The account form is off centre by ${offForm}`);
+    await createAccount('12345');
+    await seen(
+      'the short password told',
+      'La contraseña necesita entre 6 y 128 caracteres.',
+    );
+    await createAccount('123456');
+    await seen('the account created', `Cuenta creada: ${student}.`);
+    await until(
+      settled(() =>
+        evalInPage(
+          `[...document.querySelectorAll('main li')].some((row) => row.innerText.includes(${JSON.stringify(student)}) && row.innerText.includes('Estudiante'))`,
+        ),
+      ),
+      'the student in the list',
+    );
+    await createAccount('123456');
+    await seen('the taken user name', 'Ese usuario ya existe.');
+    // A class from a pasted list: the user names are proposed, a taken one
+    // creates none of them, and the created list can be copied and printed.
+    await click('Crear curso');
+    await fill('courseNames', 'Ana Pérez\nAna Perez\n\nLuis Soto\nEva Díaz');
+    await fill('coursePassword', '123456');
+    // While the names are on their way the form cannot be closed under them.
+    await evalInPage('window.__holdProposal = true');
+    await click('Proponer usuarios');
+    const courseButton = (label) =>
+      `[...document.querySelectorAll('section[aria-label="Crear curso"] button')].find((button) => button.textContent.trim() === ${JSON.stringify(label)})`;
+    await until(
+      () => evalInPage(`${courseButton('Proponer usuarios')}.disabled`),
+      'the proposal on its way',
+    );
+    if (!(await evalInPage(`${courseButton('Cancelar')}.disabled`)))
+      throw new Error('A proposal on its way can still be cancelled');
+    await evalInPage('window.__holdProposal = false');
+    const proposed = () =>
+      evalInPage(
+        "[...document.querySelectorAll('[name=courseUsername]')].map((input) => input.value).join(' ')",
+      );
+    await until(
+      settled(
+        async () =>
+          (await proposed()) === 'ana.perez ana.perez2 luis.soto eva.diaz',
+      ),
+      'the proposed user names',
+    );
+    // On a phone each name keeps room to be read, above its user name.
+    const narrowest = await atWidth(
+      390,
+      "Math.min(...[...document.querySelectorAll('[name=courseUsername]')].map((input) => input.parentElement.firstElementChild.getBoundingClientRect().width))",
+    );
+    if (narrowest < 150)
+      throw new Error(`A name is squeezed to ${narrowest} pixels on a phone`);
+    await evalInPage(
+      `document.querySelector('button[aria-label="Quitar a Eva Díaz"]').click()`,
+    );
+    const rename = (name, username) =>
+      evalInPage(
+        `(() => { const input = document.querySelector(${JSON.stringify(`input[aria-label="Usuario de ${name}"]`)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(username)}); input.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+      );
+    await rename('Luis Soto', student);
+    await click('Crear 3 cuentas');
+    await seen(
+      'no account created with a taken user name',
+      'No se creó ninguna cuenta',
+      'Ese usuario ya existe.',
+    );
+    await rename('Luis Soto', 'luis.soto');
+    // The course is saved and the answer lost: pressing again shows it.
+    await evalInPage("window.__loseAnswer = '/accounts/course'");
+    await click('Crear 3 cuentas');
+    await seen(
+      'the unconfirmed course',
+      'No se pudo confirmar si el curso quedó creado.',
+    );
+    await until(
+      () =>
+        evalInPage(
+          "[...document.querySelectorAll('button')].some((button) => button.textContent.trim() === 'Crear 3 cuentas' && !button.disabled)",
+        ),
+      'the course ready to be sent again',
+    );
+    await click('Crear 3 cuentas');
+    await seen('the course created', 'Se crearon 3 cuentas.', 'Ana Perez');
+    await evalInPage(
+      "window.print = () => { window.__printed = document.querySelector('.print-sheet').innerText; }; navigator.clipboard.writeText = async (value) => { window.__copied = value; };",
+    );
+    await click('Copiar lista');
+    await seen('the list copied', 'Lista copiada.');
+    const courseCopy = await evalInPage('window.__copied');
+    if (
+      courseCopy !==
+      'Ana Pérez\tana.perez\nAna Perez\tana.perez2\nLuis Soto\tluis.soto'
+    )
+      throw new Error(`The course was copied wrong: ${courseCopy}`);
+    await click('Imprimir');
+    const coursePrint = await evalInPage('window.__printed');
+    if (!coursePrint?.includes('ana.perez2') || coursePrint.includes('123456'))
+      throw new Error('The printed course list is wrong');
+    await click('Listo');
+    const signOut = async () => {
+      await click('Cerrar sesión');
+      await until(
+        settled(() => hasSelector('[name=username]')),
+        'the sign-in form',
+      );
+    };
+    const signInAs = async (account, secret) => {
+      await fill('username', account);
+      await fill('password', secret);
+      await click('Ingresar');
+      await until(
+        settled(async () => await text(`${account} · `)),
+        `signed in as ${account}`,
+      );
+    };
+    await signOut();
+    await signInAs(student, '123456');
+    if (
+      await evalInPage(
+        "[...document.querySelectorAll('nav a')].some((link) => link.textContent.trim() === 'Cuentas')",
+      )
+    )
+      throw new Error('A student is offered the accounts');
+    await dev.call('Page.navigate', { url: `${origin}/app/accounts` }, id);
+    await until(
+      settled(() => text('No tienes acceso a esta página.')),
+      'the accounts page refused to a student',
+    );
+    const refused = await evalInPage(
+      "fetch('/accounts', { credentials: 'include' }).then((response) => response.status)",
+    );
+    if (refused !== 403)
+      throw new Error(`The API listed accounts to a student: ${refused}`);
+    // An administrator sets the student a new password; the old one is dead.
+    await signOut();
+    await signInAs(process.env.NINA_SIMULATION_ADMIN_USERNAME, password);
+    await openAccounts();
+    const changePassword = `button[aria-label="Cambiar contraseña de ${student}"]`;
+    await until(
+      settled(() => hasSelector(changePassword)),
+      'the button to change the password of the student',
+    );
+    await evalInPage(
+      `document.querySelector(${JSON.stringify(changePassword)}).click()`,
+    );
+    await fill('newPassword', 'nueva-clave');
+    await click('Guardar contraseña');
+    await seen('the password changed', `Contraseña cambiada para ${student}.`);
+    await signOut();
+    await fill('username', student);
+    await fill('password', '123456');
+    await click('Ingresar');
+    await seen('the old password refused', 'Usuario o contraseña incorrectos.');
+    await signInAs(student, 'nueva-clave');
+    await signOut();
+    await signInAs('ana.perez2', '123456');
+    await signOut();
     passedReal = true;
   } else {
     if (state.registrations !== 1)

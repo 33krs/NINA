@@ -19,6 +19,7 @@ const FRONTEND_PAGES = [
   'app/patients',
   'app/agenda',
   'app/pharmacy',
+  'app/accounts',
 ] as const;
 
 /** Serve only the listed exported pages and files inside the Next static asset tree. */

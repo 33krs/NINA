@@ -465,15 +465,15 @@ function LineFields({
 }>) {
   const chosen = offered.find((lot) => lot.batchId === line.batchId);
   return (
-    <fieldset className="flex flex-wrap items-end gap-3">
+    <fieldset className="flex min-w-0 flex-wrap items-end gap-3">
       <legend className="sr-only">Lote {index + 1}</legend>
-      <label className="flex flex-col gap-1">
+      <label className="flex max-w-full min-w-0 flex-col gap-1">
         Lote {index + 1}
         <select
           name={`batchId-${index}`}
           value={line.batchId}
           onChange={(event) => onChange({ batchId: event.target.value })}
-          className={field}
+          className={`${field} max-w-full`}
         >
           <option value="">Elige un lote</option>
           {offered.map((lot) => (

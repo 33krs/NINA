@@ -24,7 +24,7 @@ export function PharmacyRoute() {
 function Route() {
   const view = pharmacyViewFromSearch(useSearchParams().get('view'));
   return (
-    <section className="flex max-w-4xl flex-col gap-4">
+    <section className="flex flex-col gap-4">
       <h1 className="text-xl font-semibold">Farmacia</h1>
       <nav aria-label="Farmacia">
         <ul className="flex flex-wrap gap-4 border-b pb-2">
