@@ -2794,17 +2794,36 @@ try {
       settled(() => hasSelector('[name=search]')),
       'the patients list',
     );
+    // The selected patient is named above the list, whatever the filter.
+    const inList = (name) =>
+      evalInPage(
+        `[...document.querySelectorAll('main ul li')].some((row) => row.innerText.includes(${JSON.stringify(name)}))`,
+      );
     await fill('search', 'Lovelace');
     await click('Buscar');
-    await seen('the active Lovelace left', 'Lovelace, Bebé');
-    if (await text('Lovelace, Ada'))
+    await until(
+      settled(() => inList('Lovelace, Bebé')),
+      'the active Lovelace left',
+    );
+    if (await inList('Lovelace, Ada'))
       throw new Error('The default search listed a passive patient');
     await fill('status', 'PASSIVE');
-    await seen('the passive patients', 'Lovelace, Ada', 'Pasivo');
-    if (await text('Lovelace, Bebé'))
+    await until(
+      settled(
+        async () => (await inList('Lovelace, Ada')) && (await inList('Pasivo')),
+      ),
+      'the passive patients',
+    );
+    if (await inList('Lovelace, Bebé'))
       throw new Error('The passive filter listed an active patient');
     await fill('status', 'ALL');
-    await seen('every patient', 'Lovelace, Ada', 'Lovelace, Bebé');
+    await until(
+      settled(
+        async () =>
+          (await inList('Lovelace, Ada')) && (await inList('Lovelace, Bebé')),
+      ),
+      'every patient',
+    );
     await fill('status', 'ACTIVE');
     // Reactivating gives the forms back, and the sheet refreshes by itself.
     await openSheet(lovelaceId);
@@ -3242,6 +3261,51 @@ try {
       throw new Error('A past slot was not told');
     await click('Semana siguiente');
     await seen('this week again', 'Patient, Synthetic');
+    // The patient selected on the patients page is offered first, not chosen.
+    await clickLink('Pacientes');
+    await until(
+      settled(() => hasSelector('main [name=search]')),
+      'the patients page to select one',
+    );
+    await fill('search', 'Synthetic');
+    await click('Buscar');
+    await until(
+      settled(() =>
+        evalInPage(
+          "document.querySelectorAll('main ul li').length === 1 && document.querySelector('main ul li').innerText.includes('Patient, Synthetic')",
+        ),
+      ),
+      'the patient to select',
+    );
+    await click('Seleccionar');
+    await seen('the active patient', 'Paciente activo: Patient, Synthetic');
+    await clickLink('Agenda');
+    await seen('the agenda of the active patient', 'Semana siguiente');
+    const offeredFirst = async (name, label) => {
+      await until(
+        settled(() => hasSelector(`input[name=${name}]`)),
+        label,
+      );
+      const first = JSON.parse(
+        await evalInPage(
+          `JSON.stringify([document.querySelector('input[name=${name}]').value, document.querySelectorAll('input[name=${name}]:checked').length])`,
+        ),
+      );
+      if (first[0] !== patientId || first[1] !== 0)
+        throw new Error(`The active patient is not offered first: ${label}`);
+    };
+    await until(
+      settled(() => hasSelector('button[aria-label^="Reservar "]')),
+      'a free slot for the active patient',
+    );
+    await evalInPage(
+      'document.querySelector(\'button[aria-label^="Reservar "]\').click()',
+    );
+    await offeredFirst('patient', 'the reservation');
+    await click('Cerrar');
+    await click('Agregar paciente');
+    await offeredFirst('waitlistPatient', 'the waitlist');
+    await click('Cerrar');
     await dev.call('Page.navigate', { url: `${origin}/app/agenda` }, id);
     await until(
       settled(

@@ -5,17 +5,20 @@ import { useState, type ReactNode } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
   PATIENT_SEARCH_MAX_LENGTH,
+  offeredPatients,
   patientIdentification,
   patientListParams,
   patientsPath,
   type Patient,
 } from '@/lib/patients';
 import { queryKeys } from '@/lib/query-keys';
+import { usePatientStore } from '@/stores/patient-store';
 
 /**
  * Finds a patient by RUT or name and picks one, inside the form that acts on
  * it. Only the first page of a search is offered: a longer list asks for a
- * narrower search. `name` keeps two pickers on one page apart.
+ * narrower search. Until one is made, the active patient comes first, to be
+ * chosen like any other. `name` keeps two pickers on one page apart.
  */
 export function PatientPicker({
   name,
@@ -40,7 +43,20 @@ export function PatientPicker({
     queryKey: queryKeys.patients.list(params),
     queryFn: () => getApiClient().getPage<Patient>(patientsPath(params)),
   });
-  const found = patients.data;
+  const activeId = usePatientStore((state) => state.activePatientId);
+  const active = useQuery({
+    queryKey: queryKeys.patients.detail(activeId ?? ''),
+    queryFn: () => getApiClient().get<Patient>(`/patients/${activeId}`),
+    enabled: activeId !== null,
+  });
+  // Shown once the active patient is known: a row arriving late would move the
+  // others under the pointer. Without it, the search still works.
+  const loading = patients.isPending || active.isLoading;
+  const found = loading ? undefined : patients.data;
+  const offered = offeredPatients(
+    found?.items ?? [],
+    search.trim() === '' ? active.data : undefined,
+  );
 
   return (
     <>
@@ -76,7 +92,7 @@ export function PatientPicker({
           onSubmit();
         }}
       >
-        {patients.isPending && <p>Cargando pacientes…</p>}
+        {loading && <p>Cargando pacientes…</p>}
         {patients.isError && (
           <div role="alert" className="flex flex-col items-start gap-2">
             <p className="text-red-700">No se pudieron cargar los pacientes.</p>
@@ -90,12 +106,12 @@ export function PatientPicker({
           </div>
         )}
         {found &&
-          (found.items.length === 0 ? (
+          (offered.length === 0 ? (
             <p>No hay pacientes que coincidan con la búsqueda.</p>
           ) : (
             <fieldset className="flex flex-col gap-1">
               <legend>Paciente</legend>
-              {found.items.map((patient) => (
+              {offered.map((patient) => (
                 <label key={patient.id} className="flex items-center gap-2">
                   <input
                     type="radio"
