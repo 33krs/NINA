@@ -17,6 +17,7 @@ import {
   BrowserLoginAttempts,
   type BrowserLoginAttemptPolicy,
 } from './browser-login-attempts';
+import { PasswordCapacityError } from './password-hash';
 
 export interface BrowserLoginServices {
   readonly creation: Pick<SessionCreationService, 'create'>;
@@ -108,7 +109,7 @@ export function createBrowserLoginHandler(
       // An attempted write can have an ambiguous outcome even when end throws.
       dispatchAttempted = true;
       response.end();
-    } catch {
+    } catch (error) {
       if (dispatchAttempted || response.headersSent) {
         response.destroy();
         return;
@@ -122,7 +123,7 @@ export function createBrowserLoginHandler(
           /* Do not retry an ambiguous cleanup operation. */
         }
       }
-      deny(response, 500);
+      deny(response, error instanceof PasswordCapacityError ? 503 : 500);
     }
   }
 

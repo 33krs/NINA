@@ -10,7 +10,8 @@ const SCRYPT = {
 
 const SCRYPT_LIMITS = {
   ACTIVE: 2,
-  QUEUED: 16,
+  // A whole course signing in at once: 60 students, and a few others.
+  QUEUED: 64,
 } as const;
 
 const SALT_BYTES = 16;
@@ -29,6 +30,13 @@ interface ParsedHash {
 }
 
 type Permit = () => void;
+
+/** The queue is full: the password was never looked at. */
+export class PasswordCapacityError extends Error {
+  constructor() {
+    super('Password hashing capacity exceeded');
+  }
+}
 
 let activeScryptOperations = 0;
 const queuedScryptOperations: Permit[] = [];
@@ -66,7 +74,7 @@ function acquireScryptPermit(): Promise<void> {
   }
 
   if (queuedScryptOperations.length >= SCRYPT_LIMITS.QUEUED)
-    return Promise.reject(new Error('Password hashing capacity exceeded'));
+    return Promise.reject(new PasswordCapacityError());
 
   return new Promise((resolve) => {
     queuedScryptOperations.push(resolve);

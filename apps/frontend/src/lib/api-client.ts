@@ -16,6 +16,7 @@ export class SubmissionUnconfirmedError extends Error {}
 export class AccessDeniedError extends Error {}
 export class LoginRejectedError extends Error {}
 export class LoginRateLimitedError extends Error {}
+export class LoginBusyError extends Error {}
 
 export interface ApiErrorBody {
   statusCode: number;
@@ -197,6 +198,7 @@ export class ApiClient {
       if (result.status === 204) return;
       if (result.status === 401) throw new LoginRejectedError();
       if (result.status === 429) throw new LoginRateLimitedError();
+      if (result.status === 503) throw new LoginBusyError();
       throw new SessionUnavailableError();
     });
   }

@@ -209,6 +209,30 @@ describe('unregistered internal refresh rotation without automatic revocation', 
     expect(persistedCalls).not.toContain(successor);
   });
 
+  // PostgreSQL aborts one of two overlapping serializable transactions.
+  const writeConflict = () =>
+    new Prisma.PrismaClientKnownRequestError('synthetic write conflict', {
+      code: 'P2034',
+      clientVersion: 'synthetic',
+    });
+
+  it('runs the transaction again after a write conflict, which consumed nothing', async () => {
+    prisma.$transaction.mockRejectedValueOnce(writeConflict());
+    await expect(service.rotate(raw)).resolves.toMatchObject({
+      refreshToken: successor,
+    });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(tx.refreshToken.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up when every attempt meets a write conflict', async () => {
+    jest.spyOn(Math, 'random').mockReturnValue(0); // no pauses
+    prisma.$transaction.mockRejectedValue(writeConflict());
+    await expect(service.rotate(raw)).resolves.toBeNull();
+    expect(prisma.$transaction).toHaveBeenCalledTimes(20);
+    expect(tx.refreshToken.updateMany).not.toHaveBeenCalled();
+  });
+
   it('rotates paired explicit null expiries without introducing a deadline', async () => {
     const row = persisted();
     row.expiresAt = row.session.expiresAt = null;

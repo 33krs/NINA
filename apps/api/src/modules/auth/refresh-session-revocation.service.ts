@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { VerifiedAccessSession } from './access-credential.service';
+import { againOnWriteConflict } from './write-conflict';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TOKEN_SELECTION = {
@@ -96,70 +97,72 @@ export class RefreshSessionRevocationService {
         return false;
       const tokenHash = createHash('sha256').update(refreshToken).digest('hex');
       let capturedExpiry: number | null = null;
-      const result = await this.prisma.$transaction(async (tx) => {
-        const token = await tx.refreshToken.findUnique({
-          where: { tokenHash },
-          select: TOKEN_SELECTION,
-        });
-        if (!token || token.consumedAt !== null) return false;
-        const session = token.session;
-        const account = session.user;
-        const tokenCreatedAt = milliseconds(token.createdAt);
-        const sessionCreatedAt = milliseconds(session.createdAt);
-        const expiresAt =
-          token.expiresAt === null ? null : milliseconds(token.expiresAt);
-        const sessionExpiry =
-          session.expiresAt === null ? null : milliseconds(session.expiresAt);
-        const sessionId = session.id;
-        const ownerId = account.id;
-        const authVersion = session.authVersion;
-        if (
-          !isId(token.id) ||
-          !isId(sessionId) ||
-          !isId(ownerId) ||
-          token.sessionId !== sessionId ||
-          session.userId !== ownerId ||
-          tokenCreatedAt < sessionCreatedAt ||
-          !Number.isFinite(tokenCreatedAt) ||
-          !Number.isFinite(sessionCreatedAt) ||
-          session.revokedAt !== null ||
-          account.isActive !== true ||
-          !isVersion(authVersion) ||
-          authVersion !== account.authVersion ||
-          expiresAt !== sessionExpiry ||
-          (expiresAt !== null && !Number.isFinite(expiresAt)) ||
-          (binding &&
-            (binding.sessionId !== sessionId ||
-              binding.ownerId !== ownerId ||
-              binding.authVersion !== authVersion))
-        )
-          return false;
-        capturedExpiry = expiresAt;
-        checkedAt = this.checkTime(
-          Math.max(checkedAt, tokenCreatedAt),
-          capturedExpiry,
-        );
-        const claimed = await tx.refreshToken.updateMany({
-          where: { id: token.id, sessionId, consumedAt: null },
-          data: { consumedAt: new Date(checkedAt) },
-        });
-        if (claimed.count !== 1)
-          throw new Error('Refresh revocation unavailable');
-        checkedAt = this.checkTime(checkedAt, capturedExpiry);
-        const revoked = await tx.authSession.updateMany({
-          where: {
-            id: sessionId,
-            userId: ownerId,
-            authVersion,
-            revokedAt: null,
-          },
-          data: { revokedAt: new Date(checkedAt) },
-        });
-        if (revoked.count !== 1)
-          throw new Error('Refresh revocation unavailable');
-        checkedAt = this.checkTime(checkedAt, capturedExpiry);
-        return true;
-      }, TRANSACTION_OPTIONS);
+      const result = await againOnWriteConflict(() =>
+        this.prisma.$transaction(async (tx) => {
+          const token = await tx.refreshToken.findUnique({
+            where: { tokenHash },
+            select: TOKEN_SELECTION,
+          });
+          if (!token || token.consumedAt !== null) return false;
+          const session = token.session;
+          const account = session.user;
+          const tokenCreatedAt = milliseconds(token.createdAt);
+          const sessionCreatedAt = milliseconds(session.createdAt);
+          const expiresAt =
+            token.expiresAt === null ? null : milliseconds(token.expiresAt);
+          const sessionExpiry =
+            session.expiresAt === null ? null : milliseconds(session.expiresAt);
+          const sessionId = session.id;
+          const ownerId = account.id;
+          const authVersion = session.authVersion;
+          if (
+            !isId(token.id) ||
+            !isId(sessionId) ||
+            !isId(ownerId) ||
+            token.sessionId !== sessionId ||
+            session.userId !== ownerId ||
+            tokenCreatedAt < sessionCreatedAt ||
+            !Number.isFinite(tokenCreatedAt) ||
+            !Number.isFinite(sessionCreatedAt) ||
+            session.revokedAt !== null ||
+            account.isActive !== true ||
+            !isVersion(authVersion) ||
+            authVersion !== account.authVersion ||
+            expiresAt !== sessionExpiry ||
+            (expiresAt !== null && !Number.isFinite(expiresAt)) ||
+            (binding &&
+              (binding.sessionId !== sessionId ||
+                binding.ownerId !== ownerId ||
+                binding.authVersion !== authVersion))
+          )
+            return false;
+          capturedExpiry = expiresAt;
+          checkedAt = this.checkTime(
+            Math.max(checkedAt, tokenCreatedAt),
+            capturedExpiry,
+          );
+          const claimed = await tx.refreshToken.updateMany({
+            where: { id: token.id, sessionId, consumedAt: null },
+            data: { consumedAt: new Date(checkedAt) },
+          });
+          if (claimed.count !== 1)
+            throw new Error('Refresh revocation unavailable');
+          checkedAt = this.checkTime(checkedAt, capturedExpiry);
+          const revoked = await tx.authSession.updateMany({
+            where: {
+              id: sessionId,
+              userId: ownerId,
+              authVersion,
+              revokedAt: null,
+            },
+            data: { revokedAt: new Date(checkedAt) },
+          });
+          if (revoked.count !== 1)
+            throw new Error('Refresh revocation unavailable');
+          checkedAt = this.checkTime(checkedAt, capturedExpiry);
+          return true;
+        }, TRANSACTION_OPTIONS),
+      );
       if (result !== true) return false;
       this.checkTime(checkedAt, capturedExpiry);
       return true;

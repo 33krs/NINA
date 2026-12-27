@@ -4,6 +4,8 @@ import {
   ApiClient,
   ApiError,
   AccessDeniedError,
+  LoginBusyError,
+  LoginRejectedError,
   SessionRequiredError,
   SessionUnavailableError,
   SubmissionUnconfirmedError,
@@ -356,4 +358,15 @@ test('a write other than DELETE answered 204 stays unconfirmed', async () => {
     client.post('/waitlist', {}),
     SubmissionUnconfirmedError,
   );
+});
+
+test('a sign-in the server is too busy for is not a wrong password', async () => {
+  for (const [status, error] of [
+    [503, LoginBusyError],
+    [401, LoginRejectedError],
+    [500, SessionUnavailableError],
+  ]) {
+    const { client } = recorder(() => json(status, {}));
+    await assert.rejects(client.login('ana.perez', '123456'), error);
+  }
 });

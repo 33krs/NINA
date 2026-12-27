@@ -1143,9 +1143,10 @@ Hashes use a versioned canonical format with a random 16-byte salt and Node's
 asynchronous scrypt implementation fixed at N=131,072, r=8, p=1, a 64-byte key,
 and an explicit 192 MiB memory limit. The parser rejects unknown versions,
 parameters, noncanonical base64url, oversized values, and malformed fields
-before running scrypt. At most two derivations run concurrently, with up to 16
-queued; additional work is rejected with a generic capacity error. Plaintext
-passwords and stored hashes must not be logged.
+before running scrypt. At most two derivations run concurrently, with up to 64
+queued, enough for a course of 60 signing in at once; additional work is
+rejected with a capacity error, which sign-in answers as busy (`503`) and never
+as a wrong password. Plaintext passwords and stored hashes must not be logged.
 
 This uses OWASP's documented scrypt alternative; OWASP prefers Argon2id for new
 systems. See the [Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
@@ -1171,7 +1172,8 @@ clinical identity, and resource permissions are never returned or inferred.
 
 All rejected credentials, missing/inactive accounts, and caught database or
 verifier errors return `null`; supplied material and underlying errors are not
-logged or propagated. Inactive accounts still use their stored password hash.
+logged or propagated. The one exception is a full hashing queue, which throws,
+for a known and an unknown name alike. Inactive accounts still use their stored password hash.
 Missing accounts use a lazy per-service random nonaccount hash through the same
 bounded helpers, shared across concurrent preparations and retried on a later
 call if preparation fails. Even a dummy match cannot authenticate a missing
@@ -1245,9 +1247,13 @@ with shared creation timestamps and identical null or cloned finite expiry.
 `CreatedSession.expiresAt` returns `Date | null`. A fresh 32-byte CSPRNG credential is persisted only
 as its lowercase SHA-256 digest; raw refresh material and a minimal current
 account identity are returned only after successful commit and a final expiry
-check. Rejection or caught dependency/transaction/commit failure returns `null`
-without retry or exposing details. A failure response does not prove no row was
-committed, including when expiration passes during commit.
+check. PostgreSQL aborts one of two overlapping serializable transactions, even
+for different accounts; that write conflict (`P2034`) saved nothing, so the
+transaction runs again after a random pause, up to twenty times in all. Any other rejection or caught
+dependency/transaction/commit failure returns `null` without retry or exposing
+details. A failure response does not prove no row was committed, including when
+expiration passes during commit. A full hashing queue is thrown to the caller
+before any write.
 
 Transaction wait/execution bounds are infrastructure limits, not session lifetime
 policy. Explicit-null issuance implements the selected no-time-expiry practice
@@ -1333,7 +1339,9 @@ owner/version state resist caller/double mutation across awaits. The clock must
 remain finite, Date-representable and nondecreasing during the operation. True is
 returned only after transaction settlement and a final time/expiry check. False
 or a caught dependency/serialization/commit failure does not establish rollback
-or whether revocation took effect; no retry is attempted. A failed post-settlement
+or whether revocation took effect. Only a write conflict (`P2034`), which revoked
+nothing, runs the transaction again after a random pause, up to twenty times in
+all; no other retry is attempted. A failed post-settlement
 time check cannot undo an already committed operation.
 
 No successor, random credential, rotation, issuance, account-version write,
@@ -1402,10 +1410,15 @@ finite instant. After settlement, the captured finite expiry is rechecked even
 if Date objects have mutated; null survives clock advancement. Initial issuance
 is handled separately by the credential-backed creation service, not rotation.
 
+A write conflict (`P2034`), as when many sessions renew at once, consumed
+nothing, so rotation runs the transaction again after a random pause, up to twenty
+times in all; a repeated token is then read as consumed and denied.
+
 For controlled nonpublic testers, consumed-token reuse **denies without automatic
 session, family or account revocation**. Missing/invalid credentials, conditional
-losers, serialization conflicts and caught dependency/commit failures return
-`null`, without diagnostics, grace, stale acceptance or automatic retry. Raw input
+losers, conflicts that outlast those attempts and other caught dependency/commit
+failures return `null`, without diagnostics, grace, stale acceptance or
+automatic retry. Raw input
 and successor material are never persisted or logged. An ambiguous commit or lost
 response may leave the client without its successor even while its session stays
 valid: null does not prove no commit, and lost-response recovery or uninterrupted

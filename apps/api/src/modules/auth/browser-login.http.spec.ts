@@ -20,6 +20,7 @@ import {
   type OutgoingHttpHeaders,
 } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { PasswordCapacityError } from './password-hash';
 import { AccessCredentialService } from './access-credential.service';
 import { BrowserLoginInputReader } from './browser-login-input-reader';
 import { BrowserSessionCookies } from './browser-session-cookies';
@@ -315,6 +316,15 @@ describe('isolated browser login HTTP composition', () => {
     expect(create).toHaveBeenCalledTimes(2);
     expect(issue).toHaveBeenCalledTimes(2);
     expect(validate).toHaveBeenCalledTimes(2);
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
+  it('answers that the server is busy when the hashing queue is full', async () => {
+    create.mockRejectedValue(new PasswordCapacityError());
+    const result = await send();
+    rejected(result, 503);
+    expect(result.body).toBe('{"message":"Authentication failed"}');
+    expect(issue).not.toHaveBeenCalled();
     expect(revoke).not.toHaveBeenCalled();
   });
 

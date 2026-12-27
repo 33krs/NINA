@@ -1,4 +1,8 @@
-import { LoginRateLimitedError, LoginRejectedError } from './api-client.ts';
+import {
+  LoginBusyError,
+  LoginRateLimitedError,
+  LoginRejectedError,
+} from './api-client.ts';
 
 export type ShellView = 'loading' | 'unavailable' | 'login' | 'app';
 
@@ -23,6 +27,8 @@ export function loginMessage(error: unknown): string {
     return 'Usuario o contraseña incorrectos.';
   if (error instanceof LoginRateLimitedError)
     return 'Demasiados intentos. Espera antes de volver a intentarlo.';
+  if (error instanceof LoginBusyError)
+    return 'El servidor está ocupado. Espera unos segundos y vuelve a intentarlo.';
   return 'No se pudo iniciar sesión. Revisa la conexión.';
 }
 
@@ -59,7 +65,8 @@ export async function signIn(
       message: loginMessage(error),
       canRecheck: !(
         error instanceof LoginRejectedError ||
-        error instanceof LoginRateLimitedError
+        error instanceof LoginRateLimitedError ||
+        error instanceof LoginBusyError
       ),
     };
   }

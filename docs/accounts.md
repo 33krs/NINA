@@ -29,7 +29,8 @@ Instructor and administrator accounts are still created with
 ## Creating a course
 
 "Crear curso" takes a pasted list of names, one per line, and one password for
-all of them, up to 60 at a time.
+all of them, up to 60 at a time. A numbered or bulleted list can be pasted as it
+is: `1.`, `2)`, `3.-` or `-` in front of a name is left out.
 
 1. NINA proposes a user name for each: "Ana Pérez" becomes `ana.perez`, without
    accents, and `ana.perez2` when that one is taken or earlier in the list. A
@@ -52,6 +53,14 @@ them a password of their own.
 which is how a forgotten one is replaced. It ends every session of that account,
 so whoever had it open signs in again. An administrator's password cannot be
 changed from the app.
+
+## Signing in together
+
+A whole course can sign in, stay signed in and sign out at the same moment: sessions
+renew every few minutes and may do so together. Passwords are checked two at a
+time and the rest wait their turn, so the last ones take some seconds. Should
+the server have more waiting than it takes, the screen says it is busy and asks
+to try again; it never says the password is wrong.
 
 ## Routes
 
