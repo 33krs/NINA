@@ -231,7 +231,7 @@ The client chooses `eventId`: sending the same dispatch again, in any letter cas
 
 The dispatch is never deleted: it stays listed with `reversal` (`reason`, `createdAt`, `reversedBy`; `null` on one that stands), kept in `PrescriptionDispensingReversal`, which only takes new rows. What the prescription delivered, its state, the reports of what was delivered and the right to reject leave it out; the article history and the stock balance report show both the exit and the return. Sending the `eventId` of an undone dispatch again delivers nothing: a new delivery takes a new one.
 
-"Modificar" on the screen undoes the dispatch and opens the form with its data. They are two steps: leaving in between keeps it undone. It is not offered once the validity is over.
+"Modificar" on the screen undoes the dispatch and opens the form with its data. They are two steps: leaving in between keeps it undone. It is not offered once the validity is over. The form keeps the next date the dispatch had left, so correcting a record does not move the schedule. A date that passed meanwhile is not kept: the calculated one is offered, and pharmacy may choose from tomorrow on.
 
 | Refusal                                                       | Answer                               |
 | ------------------------------------------------------------- | ------------------------------------ |

@@ -358,7 +358,9 @@ try {
   // below). A POST to a prescription's dispatches waits with
   // `__holdDispatch` set, and with `__refuseDispatch` set (once) is refused
   // after a moment without reaching the API. A GET of a patient's appointments
-  // is answered from `__appointmentPages` while it is set. While the session
+  // is answered from `__appointmentPages` while it is set. A prescription read
+  // while `__shownNextDate` names its path comes with that next date (a date
+  // left days ago, which the clock of this run cannot make). While the session
   // keeps `__noNextDate`, dispatch options come with no calculated next date.
   await dev.call(
     'Page.addScriptToEvaluateOnNewDocument',
@@ -386,6 +388,14 @@ try {
           if (window.__appointmentPages && method === 'GET' && url.split('?')[0].endsWith('/appointments') && url.includes('/patients/')) {
             const asked = Number(new URL(url, window.location.origin).searchParams.get('page') || 1);
             return Promise.resolve(new Response(JSON.stringify(window.__appointmentPages[asked - 1]), { status: 200, headers: { 'content-type': 'application/json' } }));
+          }
+          if (window.__shownNextDate && method === 'GET' && url.split('?')[0].endsWith(window.__shownNextDate.path)) {
+            const date = window.__shownNextDate.date;
+            return original.call(this, input, init).then(async (response) => {
+              const body = await response.json();
+              body.data.nextDispatchDate = date;
+              return new Response(JSON.stringify(body), { status: response.status, headers: { 'content-type': 'application/json' } });
+            });
           }
           if (sessionStorage.getItem('__noNextDate') && method === 'GET' && url.split('?')[0].endsWith('/dispatch-options'))
             return original.call(this, input, init).then(async (response) => {
@@ -1834,7 +1844,18 @@ try {
       settled(async () => (await count(delivered)) === 3),
       'the dispatch made again',
     );
-    // To correct it, the form starts from what it delivered.
+    // To correct it, the form starts from what it delivered, and keeps the next
+    // date it had left: correcting a record does not move the schedule.
+    const leftDate = new Date(Date.now() + 20 * 864e5)
+      .toISOString()
+      .slice(0, 10);
+    const leftLine = `Próximo despacho: ${leftDate.split('-').reverse().join('-')}`;
+    await evalInPage(
+      `window.__shownNextDate = { path: '/prescriptions/${toDispatch.id}', date: '${leftDate}' }`,
+    );
+    await evalInPage("window.dispatchEvent(new Event('visibilitychange'))");
+    await seen('the next date it left', leftLine);
+    await evalInPage('window.__shownNextDate = null');
     // Never from the stock read before the undoing, if it cannot be read again.
     await evalInPage("window.__failPage = '/dispatch-options'");
     await undoing('Modificar', 'Deshacer y modificar', 'Era a domicilio');
@@ -1858,6 +1879,11 @@ try {
       ),
       'the data of the undone dispatch',
     );
+    const keptDate = await attribute('[name=next-dispatch]', 'value');
+    if (keptDate !== leftDate)
+      throw new Error(
+        `Correcting should keep the next date ${leftDate}, not ${keptDate}`,
+      );
     await pressElement('[name=taker][value=HOME]');
     await fill('homeResponsible', 'Encargado Sintético');
     await fill('homeAt', '2026-12-26T10:00');
@@ -1941,7 +1967,7 @@ try {
       'Rechazada',
       'Motivo: Receta sintética ilegible',
       '1 por 20 veces',
-      nextLine,
+      leftLine,
       // 25 owed and the 30 to come, of which 15 are held.
       'Paracetamol 500 mg (práctica): 60 unidades (entregadas: 5, sin stock reservado: 40)',
     );

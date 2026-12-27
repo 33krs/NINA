@@ -230,8 +230,14 @@ export function DispatchDetail({
               correctable={canDeliverAgain(prescription, new Date())}
               discards={dispatching}
               onStart={() => setDone('')}
-              onUndone={(toCorrect) => {
-                setAgain(toCorrect ? dispatch : undefined);
+              onUndone={(toCorrect, left) => {
+                // Correcting a record does not move the schedule: the form
+                // keeps the next date it had left, while that can be chosen.
+                setAgain(
+                  toCorrect
+                    ? { ...dispatch, nextDispatchDate: left }
+                    : undefined,
+                );
                 setDone(toCorrect ? '' : 'Despacho deshecho.');
               }}
             />

@@ -32,20 +32,27 @@ export function DispatchReversal({
   /** Whether a form is open that starts over once this is undone. */
   discards: boolean;
   onStart: () => void;
-  onUndone: (toCorrect: boolean) => void;
+  /** `left` is the next date the prescription had before the undoing. */
+  onUndone: (toCorrect: boolean, left: string | null) => void;
 }>) {
   const queryClient = useQueryClient();
   const [correcting, setCorrecting] = useState<boolean>();
   const [text, setText] = useState('');
   const [invalid, setInvalid] = useState('');
   const undo = useMutation({
-    mutationFn: ({ reason }: { reason: string; toCorrect: boolean }) =>
+    mutationFn: ({
+      reason,
+    }: {
+      reason: string;
+      toCorrect: boolean;
+      left: string | null;
+    }) =>
       getApiClient().post<PrescriptionDetail>(
         reversalPath(prescription.patientId, prescription.id, dispatch.id),
         { reason },
       ),
     // Told once what changed is read again: the form starts from it.
-    onSettled: async (_answer, error, { toCorrect }) => {
+    onSettled: async (_answer, error, { toCorrect, left }) => {
       await refreshDispatched(queryClient, prescription.patientId);
       // One whose answer was lost is told by what is read again.
       const read = queryClient.getQueryData<PrescriptionDetail>(
@@ -58,7 +65,7 @@ export function DispatchReversal({
             ({ id, reversal }) => id === dispatch.id && reversal,
           ))
       )
-        onUndone(toCorrect);
+        onUndone(toCorrect, left);
     },
   });
   const choose = (toCorrect?: boolean) => {
@@ -96,7 +103,11 @@ export function DispatchReversal({
     const result = reversalReason(text);
     setInvalid(result.ok ? '' : result.error);
     if (result.ok)
-      undo.mutate({ reason: result.reason, toCorrect: correcting });
+      undo.mutate({
+        reason: result.reason,
+        toCorrect: correcting,
+        left: prescription.nextDispatchDate,
+      });
   };
   const error =
     invalid || (undo.isError ? reversalFailureMessage(undo.error) : '');
