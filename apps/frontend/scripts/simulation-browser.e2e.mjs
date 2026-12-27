@@ -426,6 +426,8 @@ try {
               const data = body.data.filter((medication) => medication.id !== window.__retired);
               return new Response(JSON.stringify({ ...body, data }), { status: response.status, headers: { 'content-type': 'application/json' } });
             });
+          if (window.__holdProposal && method === 'POST' && url.split('?')[0].endsWith('/accounts/course-proposal'))
+            return new Promise((resolve) => setTimeout(resolve, 3000)).then(() => original.call(this, input, init));
           if (window.__holdOrders && method === 'POST' && url.split('?')[0].endsWith('/orders'))
             return new Promise((resolve) => setTimeout(resolve, 3000)).then(() => original.call(this, input, init));
           if (window.__loseAnswer && method === 'POST' && url.split('?')[0].endsWith(window.__loseAnswer)) {
@@ -4875,7 +4877,18 @@ try {
     await click('Crear curso');
     await fill('courseNames', 'Ana Pérez\nAna Perez\n\nLuis Soto\nEva Díaz');
     await fill('coursePassword', '123456');
+    // While the names are on their way the form cannot be closed under them.
+    await evalInPage('window.__holdProposal = true');
     await click('Proponer usuarios');
+    const courseButton = (label) =>
+      `[...document.querySelectorAll('section[aria-label="Crear curso"] button')].find((button) => button.textContent.trim() === ${JSON.stringify(label)})`;
+    await until(
+      () => evalInPage(`${courseButton('Proponer usuarios')}.disabled`),
+      'the proposal on its way',
+    );
+    if (!(await evalInPage(`${courseButton('Cancelar')}.disabled`)))
+      throw new Error('A proposal on its way can still be cancelled');
+    await evalInPage('window.__holdProposal = false');
     const proposed = () =>
       evalInPage(
         "[...document.querySelectorAll('[name=courseUsername]')].map((input) => input.value).join(' ')",

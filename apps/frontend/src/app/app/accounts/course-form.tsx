@@ -312,10 +312,12 @@ export function CourseForm({ onCreated }: Readonly<{ onCreated: () => void }>) {
             >
               Proponer usuarios
             </button>
+            {/* A proposal still on its way would refill the closed form. */}
             <button
               type="button"
+              disabled={propose.isPending}
               onClick={close}
-              className="rounded border px-3 py-2"
+              className="rounded border px-3 py-2 disabled:opacity-60"
             >
               Cancelar
             </button>
