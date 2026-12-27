@@ -157,4 +157,50 @@ suite('prescriptions against a real database', () => {
       });
     }
   });
+
+  it('lists the items by name and then from the lowest strength', async () => {
+    const open = await encounter(patientId, EncounterStatus.IN_PROGRESS);
+    const ids: string[] = [];
+    for (const strength of ['500 mg', '10 mg', '5 mg'])
+      ids.push(
+        (
+          await prisma.medication.create({
+            data: {
+              code: `RX-${run}-${strength}`,
+              name: `Ordered ${run}`,
+              strength,
+              activePrinciple: 'Synthetic',
+              batches: {
+                create: {
+                  lotNumber: `RX-${run}-${strength}`,
+                  expirationDate: new Date('2040-01-01'),
+                  stock: 10,
+                },
+              },
+            },
+          })
+        ).id,
+      );
+    try {
+      const created = await service.prescribe(
+        patientId,
+        {
+          encounterId: open.id,
+          items: ids.map((id) => ({ medicationId: id, quantity: 1 })),
+        },
+        actorId,
+      );
+
+      expect(created.items.map((item) => item.medication.strength)).toEqual([
+        '5 mg',
+        '10 mg',
+        '500 mg',
+      ]);
+    } finally {
+      const medication = { medicationId: { in: ids } };
+      await prisma.prescriptionItem.deleteMany({ where: medication });
+      await prisma.batch.deleteMany({ where: medication });
+      await prisma.medication.deleteMany({ where: { id: { in: ids } } });
+    }
+  });
 });

@@ -156,11 +156,8 @@ const PRESCRIPTION_SELECT = {
       },
       dispensingAllocations: { select: { quantity: true } },
     },
-    orderBy: [
-      { medication: { name: 'asc' } },
-      { medication: { strength: 'asc' } },
-      { id: 'asc' },
-    ],
+    // Put in the order of the catalog once read: a database sorts text.
+    orderBy: { id: 'asc' },
   },
 } satisfies Prisma.PrescriptionSelect;
 
@@ -205,7 +202,11 @@ function toPrescription<T extends StoredPrescription>(
   const today = chileDay(now);
   const nextDay = dayOf(prescription.nextDispatchDate);
   let toCome = false;
-  const answered = items.map(({ dispensingAllocations, ...stored }) => {
+  // Stable: two lines of one article stay by id.
+  const sorted = [...items].sort((x, y) =>
+    compareArticles(x.medication, y.medication),
+  );
+  const answered = sorted.map(({ dispensingAllocations, ...stored }) => {
     const {
       dose,
       every,
