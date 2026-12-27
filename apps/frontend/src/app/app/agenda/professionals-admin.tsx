@@ -101,6 +101,9 @@ function ProfessionalForm({
   onClose,
 }: Readonly<{ professional?: Professional; onClose: () => void }>) {
   const queryClient = useQueryClient();
+  // What the form was opened with: only what was changed here is sent, even if
+  // the list is read again with someone else's changes while it is open.
+  const [opened] = useState(professional);
   const [draft, setDraft] = useState({
     name: professional?.name ?? '',
     profession: professional?.profession ?? '',
@@ -150,7 +153,7 @@ function ProfessionalForm({
       }
       saving={save.isPending}
       onSubmit={() => {
-        const result = professionalInput(draft, professional);
+        const result = professionalInput(draft, opened);
         setInvalid(result.ok ? '' : result.error);
         if (result.ok) save.mutate(result.input);
       }}

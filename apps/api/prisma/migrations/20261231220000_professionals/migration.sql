@@ -8,7 +8,9 @@
 -- Encounter.recordedById stays null for the encounters that exist: their
 -- professionalId says who attends, not which account wrote them.
 --
--- Rollback, only while every professional has an account of the same id:
+-- Rollback, only while every professional has an account of the same id. It
+-- loses which account recorded each encounter and every edit of a
+-- professional: back the database up first.
 --   BEGIN;
 --   ALTER TABLE "Appointment" DROP CONSTRAINT "Appointment_professionalId_fkey", ADD CONSTRAINT "Appointment_professionalId_fkey" FOREIGN KEY ("professionalId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE RESTRICT;
 --   (the same for "Encounter" and "WaitlistEntry")

@@ -3145,6 +3145,17 @@ try {
       evalInPage(
         `(() => { const found = document.querySelector('section[aria-label="${panel}"]'); if (!found || document.activeElement !== found) return false; const { top } = found.getBoundingClientRect(); return top >= 0 && top < window.innerHeight; })()`,
       );
+    // What is booked at that time cannot be read: it is said, not left out.
+    await evalInPage("window.__failPage = '/appointments?'");
+    await press(`Reservar ${slotName}`);
+    await seen(
+      'the check that could not be made',
+      'No se pudo revisar si el paciente ya tiene otra cita a esa hora.',
+    );
+    await evalInPage('window.__failPage = null');
+    await click('Cerrar');
+    // And nothing is confirmed while it is still being read.
+    await evalInPage("window.__holdGet = '/appointments?'");
     await press(`Reservar ${slotName}`);
     await seen(
       'the reservation form',
@@ -3156,6 +3167,14 @@ try {
       'the reservation form in view',
     );
     await pick('patientSearch', 'Synthetic', 'Patient, Synthetic');
+    const confirmable = () =>
+      evalInPage(
+        "[...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Confirmar reserva')?.disabled === false",
+      );
+    if (await confirmable())
+      throw new Error('A reservation was offered before the check was made');
+    await evalInPage('window.__holdGet = null');
+    await until(settled(confirmable), 'the reservation checked');
     // Someone else takes the slot after this page read the week and before the
     // reservation arrives: the database refuses the second one.
     await evalInPage(`window.__rival = ${JSON.stringify(lovelaceId)}`);
@@ -4756,11 +4775,55 @@ try {
       'the professional who left',
       'Nueva Práctica · Control prenatal (inactivo)',
     );
+    // Someone else puts them back on duty under the open form: saving a new
+    // specialty must not take them off again.
+    const editAdded = () =>
+      evalInPage(
+        'document.querySelector(\'button[aria-label="Editar Nueva Práctica"]\').click()',
+      );
+    // Someone else puts the professional on or off duty, and it is read again.
+    const dutyOfAdded = async (isActive) => {
+      await evalInPage(`(async () => {
+        const list = await (await fetch('/professionals', { credentials: 'same-origin' })).json();
+        const found = list.data.find((item) => item.name === 'Nueva Práctica');
+        await fetch('/professionals/' + found.id, {
+          method: 'PATCH',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+          body: JSON.stringify({ isActive: ${isActive} }),
+        });
+      })()`);
+      await evalInPage("window.dispatchEvent(new Event('visibilitychange'))");
+    };
+    await editAdded();
+    await dutyOfAdded(true);
+    await until(
+      settled(async () => !(await text('Control prenatal (inactivo)'))),
+      'the professionals read again under the open form',
+    );
+    await fill('specialty', 'Matrona de urgencia');
+    await click('Guardar');
+    await seen('the new specialty', 'Nueva Práctica · Matrona de urgencia');
+    if (await text('Matrona de urgencia (inactivo)'))
+      throw new Error('Saving undid what someone else changed');
+    await editAdded();
+    await toggle('professionalActive');
+    await click('Guardar');
+    await seen('the professional off duty', 'Matrona de urgencia (inactivo)');
     await click('Cerrar administración');
     await chooseOption('agendaProfessional', 'Nueva Práctica');
     await seen('an inactive professional', 'no toma citas nuevas');
     if (await hasSelector('button[aria-label^="Reservar "]'))
       throw new Error('An inactive professional was offered');
+    // Taken off duty while a patient is being added to its waitlist.
+    await dutyOfAdded(true);
+    await seen('the professional back on duty', 'Agregar paciente');
+    await click('Agregar paciente');
+    await seen('the waitlist form', 'Agregar a la lista');
+    await dutyOfAdded(false);
+    await seen('the professional off duty again', 'no toma citas nuevas');
+    if (await text('Agregar a la lista'))
+      throw new Error('A patient could still be added to an inactive one');
     await chooseOption('agendaProfessional', 'Práctica, Profesional');
     await seen('the week of the instructor', 'Semana siguiente');
     await click('Semana siguiente');

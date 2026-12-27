@@ -48,7 +48,8 @@ export function ReserveForm({
   const professionalId =
     only?.id ?? professionals.find(({ id }) => id === picked)?.id ?? '';
   // Everyone's appointments at this time: who is busy, and whether the patient
-  // already has one. If it cannot be read, the API still refuses a taken slot.
+  // already has one. Nothing is confirmed while it is being read; if it cannot
+  // be, that is said, and the API still refuses a taken slot.
   const range = { from: slot.start, to: slot.end };
   const sameTime = useQuery({
     queryKey: queryKeys.appointments.range(range),
@@ -98,7 +99,11 @@ export function ReserveForm({
   const taken = settled && busy(professionalId);
   const clash = settled ? patientClash(booked, patientId, slot) : undefined;
   const disabled = !settled || closed || taken;
-  const ready = !disabled && patientId !== null && professionalId !== '';
+  const ready =
+    !disabled &&
+    !sameTime.isPending &&
+    patientId !== null &&
+    professionalId !== '';
   // It opens below the week, out of sight.
   const panel = useRevealed();
   // Told, not refused: an attention without an appointment is recorded so.
@@ -159,6 +164,11 @@ export function ReserveForm({
           if (patientId !== null && ready) reserve.mutate(patientId);
         }}
       >
+        {sameTime.isError && settled && (
+          <p className="font-medium text-amber-800">
+            No se pudo revisar si el paciente ya tiene otra cita a esa hora.
+          </p>
+        )}
         {clash && !taken && (
           <p className="font-medium text-amber-800">
             El paciente ya tiene una cita a esa hora con{' '}
