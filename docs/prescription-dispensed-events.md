@@ -2,7 +2,7 @@
 
 When a prescription becomes fully dispensed, the API stores a pending event in the same PostgreSQL transaction. Partial deliveries and exact replays do not create another event. Existing prescriptions are not backfilled.
 
-Undoing the dispatch that completed a prescription (`docs/prescriptions.md`) deletes its event while it is not marked as published. One already published is not withdrawn, and no event says that the dispatch was undone: a consumer that needs to know reads the prescription. Completing it again creates a new event, with its own ID.
+Undoing the dispatch that completed a prescription (`docs/prescriptions.md`) deletes its event while it is not marked as published, waiting first for a publication of it in progress. One already published is not withdrawn, and no event says that the dispatch was undone: a consumer that needs to know reads the prescription. Completing it again creates a new event, with its own ID.
 
 ## Run locally
 

@@ -1098,6 +1098,39 @@ suite('dispatching a whole prescription against a real database', () => {
       expect(await events(target)).toBe(1);
     });
 
+    it('waits for a publication in progress without holding the stock', async () => {
+      const target = await prescribed({ quantity: 1, batches: [[2]] });
+      const [{ medicationId }] = target.items;
+      const id = await sent(target, [take(target, 0, [[0, 1]])]);
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      let held!: () => void;
+      const holding = new Promise<void>((resolve) => (held = resolve));
+      // The publisher holds the event while the broker answers.
+      const publisher = prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT 1 FROM "PrescriptionDispensedOutbox" WHERE "id" = ${id} FOR UPDATE`;
+          held();
+          await released;
+        },
+        { timeout: 20000 },
+      );
+      await holding;
+      const undone = undo(target, id);
+      await delay(500);
+
+      // Another writer of this medication goes on meanwhile.
+      const other = prisma.$queryRaw`SELECT 1 FROM "Batch" WHERE "medicationId" = ${medicationId} FOR UPDATE NOWAIT`;
+      try {
+        await expect(other).resolves.toHaveLength(1);
+      } finally {
+        release();
+        await publisher;
+        await undone;
+      }
+      expect(await events(target)).toBe(0);
+    });
+
     it('is never changed nor removed, and always has a reason', async () => {
       const target = await prescribed({ quantity: 1, batches: [[1]] });
       const id = await sent(target, [take(target, 0, [[0, 1]])]);

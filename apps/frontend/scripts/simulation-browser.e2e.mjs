@@ -1805,17 +1805,29 @@ try {
       if (offered !== 1)
         throw new Error('Only the latest dispatch should be undone');
       await click(action);
+      await seen(
+        'what the undoing discards',
+        'Lo escrito en el formulario de despacho se pierde.',
+      );
       await click(confirm);
       await seen('the reason asked for', 'Escribe el motivo.');
       await fill('reversalReason', reason);
       await click(confirm);
     };
+    // A confirmation of what there was before does not survive the undoing.
+    await fill(await reasonField(), 'OUT_OF_STOCK');
+    await click('Revisar despacho');
+    await seen('the confirmation left open', 'Revisa antes de confirmar');
+    // Its answer is lost: what is read again says that it was undone.
+    await evalInPage("window.__loseAnswer = '/reversal'");
     await undoing('Deshacer', 'Deshacer despacho', 'Cantidad equivocada');
     await seen(
       'the dispatch undone',
       'Despacho deshecho.',
       'Cantidad equivocada',
     );
+    if (await hasSelector('[aria-label="Confirmar despacho"]'))
+      throw new Error('A confirmation survived the undoing');
     await typeSecond();
     await click('Confirmar despacho');
     await until(

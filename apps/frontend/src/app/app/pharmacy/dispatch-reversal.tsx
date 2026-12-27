@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { getApiClient } from '@/lib/api';
+import { SubmissionUnconfirmedError } from '@/lib/api-client';
 import {
   MAX_CLOSURE_REASON,
   reversalFailureMessage,
@@ -11,6 +12,7 @@ import {
   type Dispatch,
   type PrescriptionDetail,
 } from '@/lib/dispatch';
+import { queryKeys } from '@/lib/query-keys';
 import { refreshDispatched } from './refresh-dispatched';
 
 /** Undoes a dispatch, or undoes it to deliver it again corrected. */
@@ -18,6 +20,7 @@ export function DispatchReversal({
   prescription,
   dispatch,
   correctable,
+  discards,
   onStart,
   onUndone,
 }: Readonly<{
@@ -25,6 +28,8 @@ export function DispatchReversal({
   dispatch: Dispatch;
   /** Whether it can be delivered again. */
   correctable: boolean;
+  /** Whether a form is open that starts over once this is undone. */
+  discards: boolean;
   onStart: () => void;
   onUndone: (toCorrect: boolean) => void;
 }>) {
@@ -41,7 +46,18 @@ export function DispatchReversal({
     // Told once what changed is read again: the form starts from it.
     onSettled: async (_answer, error, { toCorrect }) => {
       await refreshDispatched(queryClient, prescription.patientId);
-      if (!error) onUndone(toCorrect);
+      // One whose answer was lost is told by what is read again.
+      const read = queryClient.getQueryData<PrescriptionDetail>(
+        queryKeys.pharmacy.dispatch.detail(prescription.id),
+      );
+      if (
+        !error ||
+        (error instanceof SubmissionUnconfirmedError &&
+          read?.dispatches.some(
+            ({ id, reversal }) => id === dispatch.id && reversal,
+          ))
+      )
+        onUndone(toCorrect);
     },
   });
   const choose = (toCorrect?: boolean) => {
@@ -95,6 +111,7 @@ export function DispatchReversal({
         Las unidades vuelven a sus lotes y la receta queda por despachar.
         {correcting &&
           ' Después se abre el formulario con los datos de este despacho: si lo dejas a medias, el despacho queda deshecho.'}
+        {discards && ' Lo escrito en el formulario de despacho se pierde.'}
       </p>
       <label className="flex flex-col gap-1">
         Motivo

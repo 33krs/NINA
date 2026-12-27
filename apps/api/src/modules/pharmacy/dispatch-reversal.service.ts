@@ -96,6 +96,12 @@ export class DispatchReversalService {
             'Only the latest dispatch can be undone',
           );
 
+        // Its event, unless it already left. It waits for a publication in
+        // progress, so before the stock is locked
+        // (docs/prescription-dispensed-events.md).
+        await tx.prescriptionDispensedOutbox.deleteMany({
+          where: { id: dispensingId, publishedAt: null },
+        });
         const medicationIds = prescription.items.map(
           (item) => item.medicationId,
         );
@@ -154,11 +160,6 @@ export class DispatchReversalService {
             where: { id: prescriptionId },
             data: { status: PrescriptionStatus.ISSUED },
           });
-        // Its event, unless it already left: waits for a publication in
-        // progress (docs/prescription-dispensed-events.md).
-        await tx.prescriptionDispensedOutbox.deleteMany({
-          where: { id: dispensingId, publishedAt: null },
-        });
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );

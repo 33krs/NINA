@@ -301,6 +301,9 @@ export function DispatchForm({
         <p role="status">
           El despacho anterior quedó deshecho. Corrige los datos y vuelve a
           confirmar.
+          {again.recipient &&
+            again.homeDelivery &&
+            ' El anterior anotaba también quién retiraba: ahora se elige una sola opción.'}
         </p>
       )}
       <label className="flex flex-col gap-1">

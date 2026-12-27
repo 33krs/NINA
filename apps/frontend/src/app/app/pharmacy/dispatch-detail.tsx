@@ -191,7 +191,8 @@ export function DispatchDetail({
       {open && !pending && waiting && <p>{waiting}</p>}
       {dispatching && (
         <DispatchForm
-          key={again?.id}
+          // Starts over after an undoing: the lots and what is due changed.
+          key={prescription.dispatches.filter((d) => d.reversal).length}
           again={again}
           prescription={prescription}
           names={names}
@@ -227,6 +228,7 @@ export function DispatchDetail({
               prescription={prescription}
               dispatch={dispatch}
               correctable={canDeliverAgain(prescription, new Date())}
+              discards={dispatching}
               onStart={() => setDone('')}
               onUndone={(toCorrect) => {
                 setAgain(toCorrect ? dispatch : undefined);
