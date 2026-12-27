@@ -216,6 +216,11 @@ export function weekLabel(start: string): string {
   return `Semana del ${formatDay(start)} al ${formatDay(addDays(start, 6))}`;
 }
 
+/** Whether a slot is over. One that is running still takes who walks in. */
+export function slotIsPast(slot: Slot, now: Date): boolean {
+  return new Date(slot.end) <= now;
+}
+
 /** The start of a slot as hour:minute in Chile. */
 export function slotLabel(slot: Slot): string {
   const { hour, minute } = wallClock(new Date(slot.start));

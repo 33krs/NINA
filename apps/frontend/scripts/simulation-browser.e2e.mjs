@@ -3206,12 +3206,31 @@ try {
       'the reservation shown and its form closed',
     );
     await seen('the reserved patient', 'Patient, Synthetic');
+    // A slot that is over says so and can still be reserved; the first slot of
+    // the next week is always to come, and that of the last one always over.
+    const toldPast = async (label) => {
+      await evalInPage(
+        'document.querySelector(\'button[aria-label^="Reservar "]\').click()',
+      );
+      await seen(label, 'Buscar paciente por RUT o nombre');
+      const told = await text('Este horario ya pasó. Puedes reservarlo igual.');
+      await click('Cerrar');
+      return told;
+    };
     await click('Semana siguiente');
     await weekIsFree('the next week without appointments');
     if (await text('Patient, Synthetic'))
       throw new Error("The next week showed this week's appointment");
+    if (await toldPast('the form of a slot to come'))
+      throw new Error('A slot to come was told as past');
     await click('Semana anterior');
     await seen('the first week again', 'Patient, Synthetic');
+    await click('Semana anterior');
+    await weekIsFree('the last week without appointments');
+    if (!(await toldPast('the form of a past slot')))
+      throw new Error('A past slot was not told');
+    await click('Semana siguiente');
+    await seen('this week again', 'Patient, Synthetic');
     await dev.call('Page.navigate', { url: `${origin}/app/agenda` }, id);
     await until(
       settled(

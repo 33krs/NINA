@@ -12,6 +12,7 @@ import {
   instantAt,
   reserveFailureMessage,
   reserveInput,
+  slotIsPast,
   slotLabel,
   weekDays,
   weekLabel,
@@ -121,6 +122,19 @@ test('the labels of a week and of a day read in Spanish, day-month-year', () => 
   assert.equal(weekLabel('2026-12-14'), 'Semana del 14-12-2026 al 20-12-2026');
   assert.equal(dayLabel('2026-12-14'), 'lun 14-12');
   assert.equal(dayLabel('2026-12-20'), 'dom 20-12');
+});
+
+test('a slot has passed once it is over, not while it runs', () => {
+  const slot = {
+    start: '2026-12-21T13:00:00.000Z',
+    end: '2026-12-21T13:30:00.000Z',
+  };
+  const at = (instant) => slotIsPast(slot, new Date(instant));
+
+  assert.equal(at('2026-12-21T12:59:59.999Z'), false);
+  assert.equal(at('2026-12-21T13:29:59.999Z'), false);
+  assert.equal(at('2026-12-21T13:30:00.000Z'), true);
+  assert.equal(at('2026-12-22T13:00:00.000Z'), true);
 });
 
 test('the appointment of a slot is the one that is not cancelled and has the same instants', () => {
