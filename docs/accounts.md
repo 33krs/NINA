@@ -36,6 +36,8 @@ all of them, up to 60 at a time.
    name with no Latin letters gets none, to be typed.
 2. The list is checked on screen: each user name can be changed or removed.
 3. All the accounts are created, or none: when one is taken, its row says so.
+   If the answer is lost, press the button again without changing the list: a
+   course already saved is shown, not created twice.
 4. The created list, with the names, can be copied or printed. The password is
    not on it.
 

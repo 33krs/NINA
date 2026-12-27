@@ -2,11 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   courseDocument,
+  courseKey,
   courseNames,
   courseNamesError,
   courseRowErrors,
   courseText,
   createCourseFailureMessage,
+  createdByLostAttempt,
   takenRows,
 } from '../src/lib/course.ts';
 import { ApiError, SubmissionUnconfirmedError } from '../src/lib/api-client.ts';
@@ -68,11 +70,29 @@ test('a refused course tells why', () => {
   assert.match(createCourseFailureMessage(refusal()), /Revisa los datos/);
   assert.match(
     createCourseFailureMessage(new SubmissionUnconfirmedError()),
-    /Revisa la lista de cuentas/,
+    /otra vez sin cambiar la lista/,
   );
   assert.match(
     createCourseFailureMessage(new Error()),
     /No se pudo crear el curso/,
+  );
+});
+
+test('a retry after a lost answer finds the course already saved', () => {
+  const rows = [{ username: 'ana.perez' }, { username: 'Luis.Soto' }];
+  const allTaken = refusal([
+    { field: 'usernames.0' },
+    { field: 'usernames.1' },
+  ]);
+  const lost = courseKey(rows);
+
+  assert.equal(createdByLostAttempt(allTaken, rows, lost), true);
+  // No answer lost, another list, or only some taken: nothing is assumed.
+  assert.equal(createdByLostAttempt(allTaken, rows, undefined), false);
+  assert.equal(createdByLostAttempt(allTaken, rows.slice(1), lost), false);
+  assert.equal(
+    createdByLostAttempt(refusal([{ field: 'usernames.1' }]), rows, lost),
+    false,
   );
 });
 

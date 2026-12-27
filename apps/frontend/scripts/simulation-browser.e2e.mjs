@@ -4922,6 +4922,20 @@ try {
       'Ese usuario ya existe.',
     );
     await rename('Luis Soto', 'luis.soto');
+    // The course is saved and the answer lost: pressing again shows it.
+    await evalInPage("window.__loseAnswer = '/accounts/course'");
+    await click('Crear 3 cuentas');
+    await seen(
+      'the unconfirmed course',
+      'No se pudo confirmar si el curso quedó creado.',
+    );
+    await until(
+      () =>
+        evalInPage(
+          "[...document.querySelectorAll('button')].some((button) => button.textContent.trim() === 'Crear 3 cuentas' && !button.disabled)",
+        ),
+      'the course ready to be sent again',
+    );
     await click('Crear 3 cuentas');
     await seen('the course created', 'Se crearon 3 cuentas.', 'Ana Perez');
     await evalInPage(

@@ -1,16 +1,19 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { canonicalUsername, passwordError } from '@/lib/accounts';
 import { getApiClient } from '@/lib/api';
+import { SubmissionUnconfirmedError } from '@/lib/api-client';
 import {
   courseDocument,
+  courseKey,
   courseNames,
   courseNamesError,
   courseRowErrors,
   courseText,
   createCourseFailureMessage,
+  createdByLostAttempt,
   takenRows,
   type CourseRow,
 } from '@/lib/course';
@@ -36,6 +39,8 @@ export function CourseForm({ onCreated }: Readonly<{ onCreated: () => void }>) {
   const [errors, setErrors] = useState<Record<number, string>>({});
   const [created, setCreated] = useState<CourseRow[] | null>(null);
   const [copied, setCopied] = useState('');
+  // The list of an attempt whose answer was lost: it may have been saved.
+  const lost = useRef<string>(undefined);
 
   const propose = useMutation({
     mutationFn: (list: string[]) =>
@@ -46,23 +51,29 @@ export function CourseForm({ onCreated }: Readonly<{ onCreated: () => void }>) {
       setRows(proposed.map((row, id) => ({ ...row, id }))),
   });
 
+  const showCreated = (list: Row[]) => {
+    setCreated(
+      list.map(({ name, username }) => ({
+        name,
+        username: canonicalUsername(username),
+      })),
+    );
+    setRows(null);
+    onCreated();
+  };
+
   const create = useMutation({
     mutationFn: (list: Row[]) =>
       getApiClient().post<unknown>('/accounts/course', {
         usernames: list.map((row) => row.username),
         password,
       }),
-    onSuccess: (_accounts, list) => {
-      setCreated(
-        list.map(({ name, username }) => ({
-          name,
-          username: canonicalUsername(username),
-        })),
-      );
-      setRows(null);
-      onCreated();
-    },
-    onError: (error, list) =>
+    onSuccess: (_accounts, list) => showCreated(list),
+    onError: (error, list) => {
+      if (createdByLostAttempt(error, list, lost.current))
+        return showCreated(list);
+      if (error instanceof SubmissionUnconfirmedError)
+        lost.current = courseKey(list);
       setErrors(
         Object.fromEntries(
           takenRows(error).map((index) => [
@@ -70,7 +81,8 @@ export function CourseForm({ onCreated }: Readonly<{ onCreated: () => void }>) {
             'Ese usuario ya existe.',
           ]),
         ),
-      ),
+      );
+    },
     // Read again either way: after an unconfirmed answer they may exist.
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.accounts.lists() }),
@@ -84,6 +96,7 @@ export function CourseForm({ onCreated }: Readonly<{ onCreated: () => void }>) {
     setCreated(null);
     setErrors({});
     setCopied('');
+    lost.current = undefined;
     propose.reset();
     create.reset();
   };

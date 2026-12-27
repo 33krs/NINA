@@ -52,13 +52,28 @@ export function takenRows(error: unknown): number[] {
   });
 }
 
+/** Tells the list of one attempt from that of another. */
+export const courseKey = (rows: readonly Pick<CourseRow, 'username'>[]) =>
+  rows.map((row) => canonicalUsername(row.username)).join(' ');
+
+/**
+ * All of a list taken, after an attempt at that same list whose answer was
+ * lost: that attempt saved it, since a course is created whole or not at all.
+ */
+export const createdByLostAttempt = (
+  error: unknown,
+  rows: readonly Pick<CourseRow, 'username'>[],
+  lostKey: string | undefined,
+): boolean =>
+  lostKey === courseKey(rows) && takenRows(error).length === rows.length;
+
 export function createCourseFailureMessage(error: unknown): string {
   if (takenRows(error).length > 0)
     return 'No se creó ninguna cuenta: hay usuarios que ya existen. Corrígelos o quítalos.';
   if (error instanceof ApiError && error.status === 400)
     return 'Revisa los datos e inténtalo de nuevo.';
   if (error instanceof SubmissionUnconfirmedError)
-    return 'No se pudo confirmar si el curso quedó creado. Revisa la lista de cuentas antes de intentarlo de nuevo.';
+    return 'No se pudo confirmar si el curso quedó creado. Pulsa el botón de crear otra vez sin cambiar la lista: si ya existe, se mostrará sin duplicar cuentas.';
   return 'No se pudo crear el curso. Inténtalo de nuevo.';
 }
 
