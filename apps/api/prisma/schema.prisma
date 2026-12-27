@@ -470,7 +470,12 @@ enum MedicationKind {
 model Medication {
   id                 String                   @id @default(uuid())
   code               String                   @unique
+  /// Without its strength: two strengths of one medication share the name, so
+  /// it is never shown alone (src/common/article-name.ts).
   name               String
+  /// Such as "500 mg", and what it comes as, such as "comprimidos".
+  strength           String?
+  form               String?
   /// Empty only for a supply: the database checks that a medication has one.
   activePrinciple    String?
   kind               MedicationKind           @default(MEDICATION)

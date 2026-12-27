@@ -13,7 +13,12 @@ import {
   type Movement,
 } from '@/lib/movements';
 import { formatDateTime } from '@/lib/patient-record';
-import { calendarDate, canManageCatalog, optionLabel } from '@/lib/pharmacy';
+import {
+  articleLabel,
+  calendarDate,
+  canManageCatalog,
+  optionLabel,
+} from '@/lib/pharmacy';
 import { movementDocument } from '@/lib/printing';
 import { queryKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/stores/auth-store';
@@ -63,7 +68,7 @@ export function MovementDetail({
           <MovementLinesTable
             lines={data.lines.map((line) => ({
               key: line.id,
-              article: line.medication.name,
+              article: articleLabel(line.medication),
               lotNumber: line.lotNumber,
               expiration: calendarDate(line.expirationDate),
               quantity: line.quantity,

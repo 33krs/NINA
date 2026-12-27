@@ -3666,12 +3666,16 @@ try {
       await click('Nuevo artículo');
       await fill('articleCode', 'e2e-guante');
       await fill('articleName', 'Guante de práctica');
+      await fill('articleStrength', 'talla M');
       await fill('articleKind', 'SUPPLY');
       await click('Guardar');
     };
     await newSupply();
     await until(
-      settled(async () => (await rowOf('E2E-GUANTE')).includes('Insumo')),
+      settled(async () => {
+        const row = await rowOf('E2E-GUANTE');
+        return row.includes('Insumo') && row.includes('talla M');
+      }),
       'the new article',
     );
     await newSupply();
@@ -3681,7 +3685,7 @@ try {
     );
     await click('Cancelar');
     await evalInPage(
-      `document.querySelector('button[aria-label="Editar Guante de práctica"]')?.click()`,
+      `document.querySelector('button[aria-label="Editar Guante de práctica talla M"]')?.click()`,
     );
     await toggle('articleActive');
     await click('Guardar');
@@ -3705,7 +3709,7 @@ try {
         return JSON.stringify([name, minimumStock, criticalStock]);
       })()`);
     await evalInPage(
-      `document.querySelector('button[aria-label="Editar Guante de práctica"]')?.click()`,
+      `document.querySelector('button[aria-label="Editar Guante de práctica talla M"]')?.click()`,
     );
     await until(
       settled(() => hasSelector('[name=minimumStock]')),
@@ -4101,7 +4105,7 @@ try {
     // the units count only once they are received.
     const availableUnits = () =>
       evalInPage(
-        `fetch('/stock', { credentials: 'same-origin' }).then((response) => response.json()).then((body) => body.data.find((entry) => entry.article.name === ${JSON.stringify(levelled)}).available)`,
+        `fetch('/stock', { credentials: 'same-origin' }).then((response) => response.json()).then((body) => body.data.find((entry) => entry.article.code === 'E2E-PARACETAMOL').available)`,
       );
     const sendOrder = async (number) => {
       await click('Enviar solicitud');
@@ -4221,7 +4225,7 @@ try {
     const setLevelledActive = (isActive) =>
       evalInPage(`(async () => {
         const articles = (await (await fetch('/articles', { credentials: 'same-origin' })).json()).data;
-        const { id } = articles.find((article) => article.name === ${JSON.stringify(levelled)});
+        const { id } = articles.find((article) => article.code === 'E2E-PARACETAMOL');
         const response = await fetch('/articles/' + id, {
           method: 'PATCH',
           credentials: 'same-origin',

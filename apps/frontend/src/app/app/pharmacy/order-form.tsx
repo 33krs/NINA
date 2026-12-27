@@ -24,6 +24,7 @@ import {
   type OrderReason,
 } from '@/lib/orders';
 import {
+  articleLabel,
   ARTICLES_PATH,
   WAREHOUSES_PATH,
   articleKindLabel,
@@ -225,7 +226,10 @@ export function OrderForm({
               value={line.medicationId}
               options={offeredArticles(line.medicationId).map(
                 (article) =>
-                  [article.id, `${article.name} (${article.code})`] as const,
+                  [
+                    article.id,
+                    `${articleLabel(article)} (${article.code})`,
+                  ] as const,
               )}
               onChange={(medicationId) => changeLine(index, { medicationId })}
             />

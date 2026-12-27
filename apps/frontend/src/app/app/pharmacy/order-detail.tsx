@@ -18,6 +18,7 @@ import {
 } from '@/lib/orders';
 import { formatDateTime } from '@/lib/patient-record';
 import {
+  articleLabel,
   articleKindLabel,
   calendarDate,
   documentText,
@@ -158,7 +159,7 @@ function Lines({ order }: Readonly<{ order: Order }>) {
         <tbody>
           {order.lines.map((line) => (
             <tr key={line.id} className="border-t">
-              <td>{line.medication.name}</td>
+              <td>{articleLabel(line.medication)}</td>
               <td>{line.medication.code}</td>
               <td>{line.quantity}</td>
               {dispatched && <td>{sent(line.medication.id)}</td>}
@@ -189,7 +190,7 @@ function Supply({
               caption="Lotes despachados"
               lines={order.dispatchLines.map((line) => ({
                 key: line.id,
-                article: line.medication.name,
+                article: articleLabel(line.medication),
                 lotNumber: line.lotNumber,
                 expiration: calendarDate(line.expirationDate),
                 quantity: line.quantity,

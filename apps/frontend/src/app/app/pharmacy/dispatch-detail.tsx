@@ -28,6 +28,7 @@ import { PrescriptionPrint } from '../prescription-print';
 import { RenalNotice } from '../renal-notice';
 import { LoadError } from './load-error';
 import { PrescriptionClosure } from './prescription-closure';
+import { articleLabel } from '@/lib/pharmacy';
 
 /** A send the API refused, and the number of its prescription. */
 export interface Refusal {
@@ -92,7 +93,7 @@ export function DispatchDetail({
   const nextLine = nextDispatchLine(prescription);
   const waiting = nothingDue(prescription);
   const names = Object.fromEntries(
-    items.map((item) => [item.id, item.medication.name]),
+    items.map((item) => [item.id, articleLabel(item.medication)]),
   );
 
   return (
@@ -144,7 +145,7 @@ export function DispatchDetail({
           {items.map((item) => (
             <tr key={item.id} className="border-t">
               <td>
-                {item.medication.name}
+                {articleLabel(item.medication)}
                 {posologyLine(item) && (
                   <p className="[overflow-wrap:anywhere]">
                     {posologyLine(item)}

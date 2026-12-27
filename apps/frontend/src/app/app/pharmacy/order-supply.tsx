@@ -14,6 +14,7 @@ import {
   type Order,
 } from '@/lib/orders';
 import {
+  articleLabel,
   calendarDate,
   type ReceptionInput,
   type ReceptionLineDraft,
@@ -40,8 +41,11 @@ export function DispatchOrder({
     getApiClient().post<Order>(orderDispatchPath(order.id), body),
   );
   const articleName = (id: string) =>
-    order.lines.find((line) => line.medication.id === id)?.medication.name ??
-    id;
+    articleLabel(
+      order.lines.find((line) => line.medication.id === id)?.medication ?? {
+        name: id,
+      },
+    );
   const change = (next: ReceptionLineDraft[]) => {
     setInvalid('');
     setRows(next);
@@ -118,7 +122,7 @@ export function DispatchOrder({
       className="flex flex-col gap-3"
     >
       {order.lines.map((line) => {
-        const name = line.medication.name;
+        const name = articleLabel(line.medication);
         const lots = rows.flatMap((row, index) =>
           row.medicationId === line.medication.id ? [{ row, index }] : [],
         );

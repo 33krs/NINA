@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  articleLabel,
+  compareArticles,
   PHARMACY_VIEWS,
   STOCK_PATH,
   articleKindLabel,
@@ -355,6 +357,8 @@ test('only administrators and instructors change the catalog', () => {
 const newArticle = (over = {}) => ({
   code: ' med-10 ',
   name: ' Aspirina ',
+  strength: '',
+  form: '',
   kind: 'MEDICATION',
   activePrinciple: ' Ácido acetilsalicílico ',
   minimumStock: '',
@@ -411,6 +415,8 @@ const stored = {
 };
 const edited = (over = {}) => ({
   name: 'Aspirina',
+  strength: '',
+  form: '',
   kind: 'MEDICATION',
   activePrinciple: 'AAS',
   isActive: true,
@@ -648,4 +654,54 @@ test('the marks of an article are said in words', () => {
     'Precaución renal, Controlado',
   );
   assert.equal(articleMarks(UNMARKED), '');
+});
+
+test('an article is always written with its strength and form', () => {
+  assert.equal(
+    articleLabel({
+      name: 'Paracetamol',
+      strength: '500 mg',
+      form: 'comprimidos',
+    }),
+    'Paracetamol 500 mg comprimidos',
+  );
+  assert.equal(
+    articleLabel({ name: 'Guante', strength: null, form: null }),
+    'Guante',
+  );
+  const losartan = (strength, code) => ({ name: 'Losartán', strength, code });
+  assert.deepEqual(
+    [losartan('100 mg', 'A'), losartan('50 mg', 'C'), losartan('50 mg', 'B')]
+      .sort(compareArticles)
+      .map(({ code }) => code),
+    ['B', 'C', 'A'],
+  );
+});
+
+test('stock is searched by strength too', () => {
+  const entry = (strength) => ({
+    article: { name: 'Losartán', strength, code: 'L' },
+  });
+  assert.deepEqual(
+    filterStock([entry('50 mg'), entry('100 mg')], 'losartan 100'),
+    [entry('100 mg')],
+  );
+});
+
+test('the strength and the form are sent apart and can be removed', () => {
+  const { input } = articleInput(
+    newArticle({ strength: ' 500 mg ', form: 'jarabe' }),
+  );
+  assert.equal(input.strength, '500 mg');
+  assert.equal(input.form, 'jarabe');
+  assert.equal('strength' in articleInput(newArticle()).input, false);
+  const current = { ...stored, strength: '500 mg', form: 'jarabe' };
+  assert.deepEqual(
+    articleChanges(current, edited({ strength: '500 mg', form: ' ' })),
+    { ok: true, input: { form: null } },
+  );
+  assert.equal(
+    articleChanges(current, edited({ strength: 'x'.repeat(121) })).error,
+    'La dosis admite hasta 120 caracteres.',
+  );
 });

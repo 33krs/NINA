@@ -15,6 +15,7 @@ import { ApiErrorCode, apiError } from '../../common/api-error';
 import { addDays, chileDay, chileDayStart } from '../../common/calendar-day';
 import { paginated } from '../../common/paginated';
 import { lockActivePatient } from '../../patients/patient-write-lock';
+import { ARTICLE_NAME, compareArticles } from '../../common/article-name';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   diagnosisByCode,
@@ -151,11 +152,15 @@ const PRESCRIPTION_SELECT = {
       durationUnit: true,
       instructions: true,
       medication: {
-        select: { code: true, name: true, renalPrecaution: true },
+        select: { code: true, ...ARTICLE_NAME, renalPrecaution: true },
       },
       dispensingAllocations: { select: { quantity: true } },
     },
-    orderBy: [{ medication: { name: 'asc' } }, { id: 'asc' }],
+    orderBy: [
+      { medication: { name: 'asc' } },
+      { medication: { strength: 'asc' } },
+      { id: 'asc' },
+    ],
   },
 } satisfies Prisma.PrescriptionSelect;
 
@@ -333,13 +338,12 @@ export class PrescriptionsService {
       select: {
         id: true,
         code: true,
-        name: true,
+        ...ARTICLE_NAME,
         activePrinciple: true,
         renalPrecaution: true,
       },
-      orderBy: [{ name: 'asc' }, { code: 'asc' }],
     });
-    return medications.map(withPrinciple);
+    return medications.sort(compareArticles).map(withPrinciple);
   }
 
   /**
@@ -352,7 +356,7 @@ export class PrescriptionsService {
       select: {
         id: true,
         code: true,
-        name: true,
+        ...ARTICLE_NAME,
         activePrinciple: true,
         // Only a warehouse that dispenses has stock to prescribe from.
         batches: {
@@ -365,7 +369,6 @@ export class PrescriptionsService {
           },
         },
       },
-      orderBy: [{ name: 'asc' }, { code: 'asc' }],
     });
     const now = new Date();
     return medications
@@ -374,8 +377,9 @@ export class PrescriptionsService {
           prepareEligibleBatches(batches.filter(hasCalendarDate), id, now)
             .length === 0,
       )
-      .map(({ id, code, name, activePrinciple }) =>
-        withPrinciple({ id, code, name, activePrinciple }),
+      .sort(compareArticles)
+      .map(({ id, code, name, strength, form, activePrinciple }) =>
+        withPrinciple({ id, code, name, strength, form, activePrinciple }),
       );
   }
 

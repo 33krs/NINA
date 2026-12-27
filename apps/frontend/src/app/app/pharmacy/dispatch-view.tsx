@@ -18,7 +18,7 @@ import {
 } from '@/lib/dispatch';
 import { prescriptionDate } from '@/lib/paper-prescription';
 import { pageSummary } from '@/lib/patients';
-import { ARTICLES_PATH, type Article } from '@/lib/pharmacy';
+import { articleLabel, ARTICLES_PATH, type Article } from '@/lib/pharmacy';
 import {
   isOpenPrescription,
   prescriptionTypeLine,
@@ -258,7 +258,7 @@ function QueueTable({
                 <td>{queueIdentification(patient)}</td>
                 <td>
                   {prescription.items
-                    .map((item) => item.medication.name)
+                    .map((item) => articleLabel(item.medication))
                     .join(', ')}
                 </td>
                 <td className="whitespace-nowrap">
@@ -344,7 +344,7 @@ function Filters({
         value={filters.medicationId}
         options={(articles.data ?? [])
           .filter((article) => article.kind === 'MEDICATION')
-          .map(({ id, name }) => [id, name] as const)}
+          .map((article) => [article.id, articleLabel(article)] as const)}
         onChange={(medicationId) => set({ medicationId })}
       />
       <label className="flex flex-col gap-1">

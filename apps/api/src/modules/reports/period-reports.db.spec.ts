@@ -252,6 +252,8 @@ suite('stock and dispatch reports against a real database', () => {
           id: idle,
           code: `PR-Idle-${run}`,
           name: `Idle ${run}`,
+          strength: null,
+          form: null,
           kind: 'MEDICATION',
         },
         opening: 0,

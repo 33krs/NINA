@@ -20,6 +20,7 @@ import { ignoredDates } from '@/lib/movements';
 import { formatDateTime } from '@/lib/patient-record';
 import { pageSummary } from '@/lib/patients';
 import {
+  articleLabel,
   ARTICLES_PATH,
   WAREHOUSES_PATH,
   calendarDate,
@@ -72,10 +73,10 @@ export function HistoryView() {
           name="historyArticle"
           value={articleId}
           options={(articles.data ?? []).map(
-            ({ id, code, name, isActive }) =>
+            (article) =>
               [
-                id,
-                `${name} (${code})${isActive ? '' : ' · Inactivo'}`,
+                article.id,
+                `${articleLabel(article)} (${article.code})${article.isActive ? '' : ' · Inactivo'}`,
               ] as const,
           )}
           onChange={(id) => {

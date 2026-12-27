@@ -8,6 +8,7 @@ import {
 } from '@/lib/prescriptions';
 import { queryKeys } from '@/lib/query-keys';
 import { LoadError } from './load-error';
+import { articleLabel } from '@/lib/pharmacy';
 
 /** The logistic alert: the medications that take no new prescriptions. */
 export function DepletedAlert() {
@@ -32,7 +33,7 @@ export function DepletedAlert() {
           <p>No admiten nuevas recetas hasta que haya stock vigente.</p>
           <ul className="list-disc pl-5">
             {depleted.data.map((medication) => (
-              <li key={medication.id}>{medication.name}</li>
+              <li key={medication.id}>{articleLabel(medication)}</li>
             ))}
           </ul>
         </>

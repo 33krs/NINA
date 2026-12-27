@@ -155,6 +155,8 @@ export interface PlannedMedication {
   readonly id: string;
   readonly code: string;
   readonly name: string;
+  readonly strength: string;
+  readonly form: string;
   readonly activePrinciple: string;
 }
 
@@ -358,6 +360,8 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
     id: id('medication', medication.key),
     code: `SEED-${medication.key}`,
     name: medication.name,
+    strength: medication.strength,
+    form: medication.form,
     activePrinciple: medication.activePrinciple,
   }));
   const medicationIds = new Map(

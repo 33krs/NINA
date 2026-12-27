@@ -1,3 +1,4 @@
+import { articleLabel } from './pharmacy.ts';
 import { addDays, chileDay } from './agenda.ts';
 import { diagnosisLabel, type Diagnosis } from './diagnoses.ts';
 import type { PrescriptionDetail } from './dispatch.ts';
@@ -162,7 +163,7 @@ export function copiedLines(
   const notes: string[] = [];
   const lines = items.map((item) => {
     const line = copiedLine(item);
-    const { name } = item.medication;
+    const name = articleLabel(item.medication);
     if (!catalog.some(({ id }) => id === item.medicationId)) {
       notes.push(
         `«${name}» ya no se puede recetar: elige otro medicamento o quita la línea.`,

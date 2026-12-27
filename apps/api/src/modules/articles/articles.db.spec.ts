@@ -1,5 +1,8 @@
+/* global __dirname */
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { env } from 'node:process';
 import { URL } from 'node:url';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -267,6 +270,123 @@ suite('the article catalog against a real database', () => {
       const listed = (await articles.list()).filter((row) => row.name === name);
 
       expect(listed.map(({ id }) => id)).toEqual([first.id, second.id]);
+    });
+
+    it('keeps two strengths of one medication apart, the lowest first', async () => {
+      const name = `Strengths ${run}`;
+      const strong = await articles.create({
+        ...medicationData(name),
+        strength: '100 mg',
+        form: 'comprimidos',
+      });
+      const mild = await articles.create({
+        ...medicationData(name),
+        strength: '50 mg',
+      });
+
+      expect(
+        (await articles.list())
+          .filter((row) => row.name === name)
+          .map(({ id, strength, form }) => [id, strength, form]),
+      ).toEqual([
+        [mild.id, '50 mg', null],
+        [strong.id, '100 mg', 'comprimidos'],
+      ]);
+      const offered = (await prescriptions.catalog()).filter(
+        (row) => row.name === name,
+      );
+      expect(offered.map(({ strength }) => strength)).toEqual([
+        '50 mg',
+        '100 mg',
+      ]);
+      expect(await articles.update(strong.id, { form: null })).toMatchObject({
+        name,
+        strength: '100 mg',
+        form: null,
+      });
+    });
+
+    // Runs the migration on a minimal table of the previous version.
+    it('splits only the names that clearly carry a strength', async () => {
+      const sql = readFileSync(
+        path.join(
+          __dirname,
+          '../../../prisma/migrations/20261231230000_medication_strength/migration.sql',
+        ),
+        'utf8',
+      );
+      const cases: [string, string, string | null, string | null, string?][] = [
+        [
+          'Paracetamol 500 mg comprimidos',
+          'Paracetamol',
+          '500 mg',
+          'comprimidos',
+        ],
+        ['Losartán 50 mg', 'Losartán', '50 mg', null],
+        [
+          'Salbutamol 100 mcg/dosis inhalador',
+          'Salbutamol',
+          '100 mcg/dosis',
+          'inhalador',
+        ],
+        [
+          'Amoxicilina 250 mg/5 ml suspensión oral',
+          'Amoxicilina',
+          '250 mg/5 ml',
+          'suspensión oral',
+        ],
+        ['Ácido fólico 0,4 mg', 'Ácido fólico', '0,4 mg', null],
+        // Left whole: not all of the name is understood.
+        ['Paracetamol', 'Paracetamol', null, null],
+        [
+          'Paracetamol 500 mg (práctica)',
+          'Paracetamol 500 mg (práctica)',
+          null,
+          null,
+        ],
+        [
+          'Losartán 50 mg / Hidroclorotiazida 12,5 mg',
+          'Losartán 50 mg / Hidroclorotiazida 12,5 mg',
+          null,
+          null,
+        ],
+        [
+          'Amoxicilina 500 mg + 125 mg comprimidos',
+          'Amoxicilina 500 mg + 125 mg comprimidos',
+          null,
+          null,
+        ],
+        ['Vitamina B12 1 mg', 'Vitamina B12 1 mg', null, null],
+        ['Paracetamol  500 mg', 'Paracetamol  500 mg', null, null],
+        ['Alcohol 70 % gel', 'Alcohol 70 % gel', null, null, 'SUPPLY'],
+      ];
+      const schema = `strength_${run}`;
+      const rows = await prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`);
+        await tx.$executeRawUnsafe(`SET LOCAL search_path TO "${schema}"`);
+        await tx.$executeRawUnsafe(
+          'CREATE TABLE "Medication" ("id" INTEGER, "name" TEXT NOT NULL, "kind" TEXT NOT NULL)',
+        );
+        for (const [index, [whole, , , , kind]] of cases.entries())
+          await tx.$executeRawUnsafe(
+            'INSERT INTO "Medication" VALUES ($1, $2, $3)',
+            index,
+            whole,
+            kind ?? 'MEDICATION',
+          );
+        const split = sql.indexOf('DO $$');
+        await tx.$executeRawUnsafe(sql.slice(0, split));
+        await tx.$executeRawUnsafe(sql.slice(split));
+        const found = await tx.$queryRawUnsafe<
+          { name: string; strength: string | null; form: string | null }[]
+        >('SELECT "name", "strength", "form" FROM "Medication" ORDER BY "id"');
+        await tx.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);
+        return found;
+      });
+
+      expect(rows.map((row) => [row.name, row.strength, row.form])).toEqual(
+        cases.map(([, name, strength, form]) => [name, strength, form]),
+      );
     });
 
     it('still renames and deactivates a medication stored without a readable principle', async () => {

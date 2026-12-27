@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
 import { chileDayStart } from '../../common/calendar-day';
 import { paginated } from '../../common/paginated';
+import { ARTICLE_NAME, compareArticles } from '../../common/article-name';
 import { PrismaService } from '../../prisma/prisma.service';
 import { isBatchExpired } from '../pharmacy/batch-expiry';
 import {
@@ -20,7 +21,7 @@ export const HISTORY_PAGE_SIZE = 20;
 const ARTICLE = {
   id: true,
   code: true,
-  name: true,
+  ...ARTICLE_NAME,
   kind: true,
   isActive: true,
   minimumStock: true,
@@ -123,11 +124,7 @@ export class StockService {
         (entry) =>
           entry.article.isActive || entry.total > 0 || entry.reserved > 0,
       )
-      .sort(
-        (a, b) =>
-          a.article.name.localeCompare(b.article.name, 'es') ||
-          a.article.code.localeCompare(b.article.code),
-      );
+      .sort((a, b) => compareArticles(a.article, b.article));
   }
 
   /**

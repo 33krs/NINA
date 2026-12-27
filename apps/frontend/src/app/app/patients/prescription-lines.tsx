@@ -25,6 +25,7 @@ import {
 } from '@/lib/prescriptions';
 import { queryKeys } from '@/lib/query-keys';
 import { OptionCombobox } from '../option-combobox';
+import { articleLabel } from '@/lib/pharmacy';
 
 /** What to tell the user when saving fails; null when it did not. */
 export function useSaveFailure(
@@ -43,7 +44,7 @@ export function useSaveFailure(
     error,
     (depleted.data ?? [])
       .filter(({ id }) => lines.some((line) => line.medicationId === id))
-      .map(({ name }) => name),
+      .map(articleLabel),
   );
 }
 
@@ -169,7 +170,9 @@ export function PrescriptionLines({
         name={`medication-${index}`}
         value={line.medicationId}
         disabled={disabled}
-        options={medications.map(({ id, name }) => [id, name] as const)}
+        options={medications.map(
+          (medication) => [medication.id, articleLabel(medication)] as const,
+        )}
         // Another article, other units.
         onChange={(medicationId) =>
           changeLine(index, { medicationId, units: null })

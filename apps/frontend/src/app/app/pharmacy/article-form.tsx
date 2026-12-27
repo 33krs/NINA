@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import {
+  articleLabel,
   ARTICLE_MARKS,
   ARTICLES_PATH,
   articleChanges,
@@ -26,6 +27,8 @@ export function ArticleForm({
   const [draft, setDraft] = useState({
     code: article?.code ?? '',
     name: article?.name ?? '',
+    strength: article?.strength ?? '',
+    form: article?.form ?? '',
     kind: article?.kind ?? ('MEDICATION' as ArticleKind),
     activePrinciple: article?.activePrinciple ?? '',
     isActive: article?.isActive ?? true,
@@ -60,7 +63,7 @@ export function ArticleForm({
 
   return (
     <CatalogForm
-      title={article ? `Editar ${article.name}` : 'Nuevo artículo'}
+      title={article ? `Editar ${articleLabel(article)}` : 'Nuevo artículo'}
       error={invalid || (save.isError ? catalogFailureMessage(save.error) : '')}
       saving={save.isPending}
       onSubmit={submit}
@@ -83,6 +86,24 @@ export function ArticleForm({
           name="articleName"
           value={draft.name}
           onChange={(event) => change({ name: event.target.value })}
+          className={field}
+        />
+      </label>
+      <label className="flex flex-col gap-1">
+        Dosis (por ejemplo, 500 mg)
+        <input
+          name="articleStrength"
+          value={draft.strength}
+          onChange={(event) => change({ strength: event.target.value })}
+          className={field}
+        />
+      </label>
+      <label className="flex flex-col gap-1">
+        Presentación (por ejemplo, comprimidos)
+        <input
+          name="articleForm"
+          value={draft.form}
+          onChange={(event) => change({ form: event.target.value })}
           className={field}
         />
       </label>

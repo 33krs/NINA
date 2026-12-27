@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { labelDocuments, voucherDocument } from '@/lib/printing';
 import type { Prescription } from '@/lib/prescriptions';
 import { PrintButton } from './print-button';
+import { articleLabel } from '@/lib/pharmacy';
 
 type Patient = Parameters<typeof voucherDocument>[1];
 
@@ -69,7 +70,7 @@ export function PrescriptionPrint({
                   )
                 }
               />
-              {item.medication.name}
+              {articleLabel(item.medication)}
             </label>
           ))}
           <div className="flex flex-wrap gap-2">

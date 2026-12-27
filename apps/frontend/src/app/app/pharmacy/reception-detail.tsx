@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import { formatDateTime } from '@/lib/patient-record';
 import {
+  articleLabel,
   ORIGIN_TYPES,
   RECEPTION_REASONS,
   calendarDate,
@@ -60,7 +61,7 @@ export function ReceptionDetail({
           <ReceptionLinesTable
             lines={data.lines.map((line) => ({
               key: line.id,
-              article: line.medication.name,
+              article: articleLabel(line.medication),
               lotNumber: line.lotNumber,
               expiration: calendarDate(line.expirationDate),
               quantity: line.quantity,

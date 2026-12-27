@@ -4,6 +4,7 @@ import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
 import { formatDay, patientDetailPath } from './patient-record.ts';
 import { isPassiveRefusal, PASSIVE_REFUSAL_MESSAGE } from './patient-status.ts';
 import type { PageParams } from './query-keys.ts';
+import { articleLabel, type ArticleName } from './pharmacy.ts';
 
 /** The limits of the API (docs/prescriptions.md). */
 export const MAX_PRESCRIPTION_ITEMS = 10;
@@ -163,10 +164,9 @@ export const nextDispatchLine = ({
 export const defaultValidUntil = (type: PrescriptionType, today: string) =>
   addDays(today, groupOf(type).validityDays);
 
-export interface Medication {
+export interface Medication extends ArticleName {
   id: string;
   code: string;
-  name: string;
   activePrinciple: string;
   /** Said by the prescribing catalog, not by the depleted list. */
   renalPrecaution?: boolean;
@@ -229,7 +229,7 @@ export interface Prescription {
     deliveryQuantity: number | null;
     /** What can be delivered today. */
     dueQuantity: number;
-    medication: { code: string; name: string; renalPrecaution: boolean };
+    medication: ArticleName & { code: string; renalPrecaution: boolean };
   }[];
 }
 
@@ -330,11 +330,11 @@ export const hasPendingDelivery = (
  */
 export function renalWarning(
   renalImpairment: boolean,
-  medications: readonly Pick<Medication, 'name' | 'renalPrecaution'>[],
+  medications: readonly (ArticleName & Pick<Medication, 'renalPrecaution'>)[],
 ): string | null {
   const names = medications
     .filter(({ renalPrecaution }) => renalPrecaution)
-    .map(({ name }) => name);
+    .map(articleLabel);
   return renalImpairment && names.length
     ? `Precaución renal: ${names.join(', ')}.`
     : null;
@@ -479,7 +479,7 @@ export function posologyLine({
 
 export const prescriptionItemLine = (item: Prescription['items'][number]) => {
   const units = item.quantity === 1 ? 'unidad' : 'unidades';
-  const line = `${item.medication.name}: ${item.quantity} ${units}`;
+  const line = `${articleLabel(item.medication)}: ${item.quantity} ${units}`;
   const notes = [
     item.deliveredQuantity > 0 && `entregadas: ${item.deliveredQuantity}`,
     item.unreservedQuantity > 0 &&

@@ -22,6 +22,9 @@ import {
 import { prescriptionDate } from './paper-prescription.ts';
 import { formatDateTime } from './patient-record.ts';
 import {
+  articleLabel,
+  compareArticles,
+  type ArticleName,
   articleKindLabel,
   calendarDate,
   optionLabel,
@@ -169,17 +172,11 @@ export const ageDiagnosisPath = (period: Period) =>
 export const pendingPath = (page: number) =>
   `${PRESCRIPTIONS_PATH}?state=PARTIAL&page=${page}`;
 
-interface ReportArticle {
+interface ReportArticle extends ArticleName {
   id: string;
   code: string;
-  name: string;
   kind: ArticleKind;
 }
-
-const byName = (
-  a: { name: string; code: string },
-  b: { name: string; code: string },
-) => a.name.localeCompare(b.name, 'es') || a.code.localeCompare(b.code);
 
 /** The reports that can be of one warehouse. */
 export const isStockReport = (report: ReportId) =>
@@ -226,10 +223,10 @@ export function belowStockTable(
       'Stock crítico',
     ],
     rows: low
-      .toSorted((a, b) => byName(a.article, b.article))
+      .toSorted((a, b) => compareArticles(a.article, b.article))
       .map(({ article, available }) => [
         article.code,
-        article.name,
+        articleLabel(article),
         articleKindLabel(article.kind),
         available,
         article.minimumStock ?? '',
@@ -248,7 +245,7 @@ export const dispatchedTable = (rows: readonly DispatchedArticle[]): Table => ({
   columns: ['Código', 'Artículo', 'Unidades entregadas', 'Recetas'],
   rows: rows.map(({ medication, quantity, prescriptions }) => [
     medication.code,
-    medication.name,
+    articleLabel(medication),
     quantity,
     prescriptions,
   ]),
@@ -294,7 +291,7 @@ export const movementsTable = (
     line.origin,
     line.destination ?? '',
     line.medication.code,
-    line.medication.name,
+    articleLabel(line.medication),
     line.lotNumber,
     calendarDate(line.expirationDate),
     line.quantity,
@@ -313,7 +310,7 @@ export type PendingPrescription = Pick<
   items: (Pick<
     Prescription['items'][number],
     'id' | 'quantity' | 'deliveredQuantity'
-  > & { medication: { name: string } })[];
+  > & { medication: ArticleName })[];
 };
 
 export const pendingTable = (
@@ -339,7 +336,7 @@ export const pendingTable = (
           prescriptionDate(prescription),
           patientName(prescription.patient),
           queueIdentification(prescription.patient),
-          item.medication.name,
+          articleLabel(item.medication),
           item.quantity,
           item.deliveredQuantity,
           item.quantity - item.deliveredQuantity,
@@ -371,12 +368,12 @@ export function consumptionTable(
       ...internal
         .filter(({ annulled }) => !annulled)
         .map(({ medication }) => medication),
-    ].map(({ id, code, name }) => [id, { id, code, name, available: 0 }]),
+    ].map((medication) => [medication.id, { ...medication, available: 0 }]),
   );
   for (const { article, available } of stock) {
-    const { id, code, name, isActive } = article;
+    const { id, isActive } = article;
     if (isActive || articles.has(id))
-      articles.set(id, { id, code, name, available });
+      articles.set(id, { ...article, available });
   }
   return {
     columns: [
@@ -388,11 +385,18 @@ export function consumptionTable(
       'Stock disponible',
     ],
     rows: [...articles.values()]
-      .sort(byName)
-      .map(({ id, code, name, available }) => {
+      .sort(compareArticles)
+      .map(({ id, code, available, ...article }) => {
         const patients = toPatients.get(id) ?? 0;
         const units = toUnits.get(id) ?? 0;
-        return [code, name, patients, units, patients + units, available];
+        return [
+          code,
+          articleLabel(article),
+          patients,
+          units,
+          patients + units,
+          available,
+        ];
       }),
   };
 }
@@ -416,7 +420,7 @@ export const balanceTable = (rows: readonly BalanceRow[]): Table => ({
   ],
   rows: rows.map(({ medication, opening, entries, exits, closing }) => [
     medication.code,
-    medication.name,
+    articleLabel(medication),
     opening,
     entries,
     exits,
@@ -429,7 +433,7 @@ export const monthEndTable = (rows: readonly BalanceRow[]): Table => ({
   columns: ['Código', 'Artículo', 'Saldo'],
   rows: rows.map(({ medication, closing }) => [
     medication.code,
-    medication.name,
+    articleLabel(medication),
     closing,
   ]),
 });
@@ -620,10 +624,9 @@ export const sentinelTable = (rows: readonly SentinelRow[]): Table => ({
 
 export interface MonitoredRow {
   patient: ReportPatient;
-  medication: {
+  medication: ArticleName & {
     id: string;
     code: string;
-    name: string;
     sentinel: boolean;
     controlled: boolean;
   };
@@ -650,7 +653,7 @@ export const monitoredTable = (rows: readonly MonitoredRow[]): Table => ({
   rows: rows.map((row) => [
     patientName(row.patient),
     queueIdentification(row.patient),
-    row.medication.name,
+    articleLabel(row.medication),
     markOf(row.medication),
     row.retrievals,
     row.units,

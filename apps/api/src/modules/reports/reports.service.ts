@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { chileHour } from '../../common/calendar-day';
+import { ARTICLE_NAME, compareArticles } from '../../common/article-name';
 import { PrismaService } from '../../prisma/prisma.service';
 import { namedDiagnosis } from '../encounters/diagnosis-catalog';
 import { prescriptionState } from '../prescriptions/prescription-state';
@@ -20,7 +21,7 @@ import { stockBalance } from './stock-balance';
 const BALANCE_TIMEOUT_MS = 30_000;
 
 const ARTICLE = {
-  select: { id: true, code: true, name: true, kind: true },
+  select: { id: true, code: true, ...ARTICLE_NAME, kind: true },
 } satisfies Prisma.MedicationDefaultArgs;
 
 /** What tells a lot apart; a transfer keeps it in another warehouse. */
@@ -31,12 +32,9 @@ const LOT = {
 const lotKey = (lot: Prisma.BatchGetPayload<typeof LOT>) =>
   `${lot.medicationId} ${lot.lotNumber} ${lot.expirationDate.toISOString()}`;
 
-const byArticle = (
-  a: { medication: { name: string; code: string } },
-  b: { medication: { name: string; code: string } },
-) =>
-  a.medication.name.localeCompare(b.medication.name, 'es') ||
-  a.medication.code.localeCompare(b.medication.code);
+type Named = { medication: Parameters<typeof compareArticles>[0] };
+const byArticle = (a: Named, b: Named) =>
+  compareArticles(a.medication, b.medication);
 
 /**
  * What the pharmacy reports need and no other list answers whole

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
+  articleLabel,
   STOCK_PATH,
   articleKindLabel,
   calendarDate,
@@ -80,7 +81,7 @@ function StockItem({ entry }: Readonly<{ entry: StockEntry }>) {
     .join(' · ');
   return (
     <li className="flex flex-col gap-2 rounded border p-3">
-      <h3 className="font-semibold">{article.name}</h3>
+      <h3 className="font-semibold">{articleLabel(article)}</h3>
       <p className="text-sm">
         {article.code} · {articleKindLabel(article.kind)}
         {!article.isActive && ' · Inactivo'}
@@ -92,7 +93,7 @@ function StockItem({ entry }: Readonly<{ entry: StockEntry }>) {
       {levels && <p className="text-sm">{levels}</p>}
       <a
         href={historyHref(article.id)}
-        aria-label={`Ver el historial de ${article.name}`}
+        aria-label={`Ver el historial de ${articleLabel(article)}`}
         className="link self-start text-sm"
       >
         Ver historial
@@ -103,7 +104,9 @@ function StockItem({ entry }: Readonly<{ entry: StockEntry }>) {
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <caption className="sr-only">Lotes de {article.name}</caption>
+            <caption className="sr-only">
+              Lotes de {articleLabel(article)}
+            </caption>
             <thead>
               <tr>
                 <th scope="col">Bodega</th>

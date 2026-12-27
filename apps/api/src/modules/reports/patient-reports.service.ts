@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { chileDay } from '../../common/calendar-day';
+import {
+  ARTICLE_NAME,
+  articleLabel,
+  compareArticles,
+} from '../../common/article-name';
 import { PrismaService } from '../../prisma/prisma.service';
 import { namedDiagnosis } from '../encounters/diagnosis-catalog';
 import { ageInYears } from '../health-controls/health-control-definitions';
@@ -141,7 +146,7 @@ export class PatientReportsService {
           select: {
             quantity: true,
             batch: {
-              select: { medication: { select: { id: true, name: true } } },
+              select: { medication: { select: { id: true, ...ARTICLE_NAME } } },
             },
           },
         },
@@ -152,8 +157,11 @@ export class PatientReportsService {
       // One line for each medication, whatever lots it came from.
       const taken = new Map<string, { medication: string; units: number }>();
       for (const { quantity, batch } of allocations) {
-        const { id, name } = batch.medication;
-        const line = taken.get(id) ?? { medication: name, units: 0 };
+        const { id } = batch.medication;
+        const line = taken.get(id) ?? {
+          medication: articleLabel(batch.medication),
+          units: 0,
+        };
         line.units += quantity;
         taken.set(id, line);
       }
@@ -196,7 +204,7 @@ export class PatientReportsService {
                 select: {
                   id: true,
                   code: true,
-                  name: true,
+                  ...ARTICLE_NAME,
                   sentinel: true,
                   controlled: true,
                 },
@@ -239,8 +247,7 @@ export class PatientReportsService {
         (a, b) =>
           byName(a.patient, b.patient) ||
           text(a.patientId, b.patientId) ||
-          text(a.medication.name, b.medication.name) ||
-          text(a.medication.code, b.medication.code),
+          compareArticles(a.medication, b.medication),
       )
       .map(({ patient, medication, dispensings, units, lastDispensedAt }) => ({
         patient,

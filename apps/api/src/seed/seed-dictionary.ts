@@ -113,83 +113,115 @@ export const SECTORS = [
 export interface SeedMedication {
   readonly key: string;
   readonly name: string;
+  readonly strength: string;
+  readonly form: string;
   readonly activePrinciple: string;
 }
 
 export const MEDICATIONS: readonly SeedMedication[] = [
   {
     key: 'PARACETAMOL-500',
-    name: 'Paracetamol 500 mg comprimidos',
+    name: 'Paracetamol',
+    strength: '500 mg',
+    form: 'comprimidos',
     activePrinciple: 'Paracetamol',
   },
   {
     key: 'IBUPROFENO-400',
-    name: 'Ibuprofeno 400 mg comprimidos',
+    name: 'Ibuprofeno',
+    strength: '400 mg',
+    form: 'comprimidos',
     activePrinciple: 'Ibuprofeno',
   },
   {
     key: 'AMOXICILINA-500',
-    name: 'Amoxicilina 500 mg cápsulas',
+    name: 'Amoxicilina',
+    strength: '500 mg',
+    form: 'cápsulas',
     activePrinciple: 'Amoxicilina',
   },
   {
     key: 'LOSARTAN-50',
-    name: 'Losartán 50 mg comprimidos',
+    name: 'Losartán',
+    strength: '50 mg',
+    form: 'comprimidos',
     activePrinciple: 'Losartán potásico',
   },
   {
     key: 'ENALAPRIL-10',
-    name: 'Enalapril 10 mg comprimidos',
+    name: 'Enalapril',
+    strength: '10 mg',
+    form: 'comprimidos',
     activePrinciple: 'Enalapril maleato',
   },
   {
     key: 'AMLODIPINO-5',
-    name: 'Amlodipino 5 mg comprimidos',
+    name: 'Amlodipino',
+    strength: '5 mg',
+    form: 'comprimidos',
     activePrinciple: 'Amlodipino',
   },
   {
     key: 'METFORMINA-850',
-    name: 'Metformina 850 mg comprimidos',
+    name: 'Metformina',
+    strength: '850 mg',
+    form: 'comprimidos',
     activePrinciple: 'Metformina clorhidrato',
   },
   {
     key: 'ATORVASTATINA-20',
-    name: 'Atorvastatina 20 mg comprimidos',
+    name: 'Atorvastatina',
+    strength: '20 mg',
+    form: 'comprimidos',
     activePrinciple: 'Atorvastatina',
   },
   {
     key: 'AAS-100',
-    name: 'Ácido acetilsalicílico 100 mg comprimidos',
+    name: 'Ácido acetilsalicílico',
+    strength: '100 mg',
+    form: 'comprimidos',
     activePrinciple: 'Ácido acetilsalicílico',
   },
   {
     key: 'SALBUTAMOL-100',
-    name: 'Salbutamol 100 mcg inhalador',
+    name: 'Salbutamol',
+    strength: '100 mcg',
+    form: 'inhalador',
     activePrinciple: 'Salbutamol',
   },
   {
     key: 'OMEPRAZOL-20',
-    name: 'Omeprazol 20 mg cápsulas',
+    name: 'Omeprazol',
+    strength: '20 mg',
+    form: 'cápsulas',
     activePrinciple: 'Omeprazol',
   },
   {
     key: 'LORATADINA-10',
-    name: 'Loratadina 10 mg comprimidos',
+    name: 'Loratadina',
+    strength: '10 mg',
+    form: 'comprimidos',
     activePrinciple: 'Loratadina',
   },
   {
     key: 'LEVOTIROXINA-100',
-    name: 'Levotiroxina 100 mcg comprimidos',
+    name: 'Levotiroxina',
+    strength: '100 mcg',
+    form: 'comprimidos',
     activePrinciple: 'Levotiroxina sódica',
   },
   {
     key: 'SERTRALINA-50',
-    name: 'Sertralina 50 mg comprimidos',
+    name: 'Sertralina',
+    strength: '50 mg',
+    form: 'comprimidos',
     activePrinciple: 'Sertralina',
   },
   {
     key: 'CLORFENAMINA-4',
-    name: 'Clorfenamina 4 mg comprimidos',
+    name: 'Clorfenamina',
+    strength: '4 mg',
+    form: 'comprimidos',
     activePrinciple: 'Clorfenamina maleato',
   },
 ];

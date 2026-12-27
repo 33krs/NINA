@@ -149,6 +149,8 @@ suite('reports against a real database', () => {
             id: aspirin,
             code: `RP-Aspirin-${run}`,
             name: `Aspirin ${run}`,
+            strength: null,
+            form: null,
             kind: 'MEDICATION',
           },
           quantity: 1,

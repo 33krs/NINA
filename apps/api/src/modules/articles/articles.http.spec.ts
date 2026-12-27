@@ -178,6 +178,9 @@ describe('articles over HTTP (dependency doubles)', () => {
       { ...VALID, activePrinciple: 'x'.repeat(121) },
     ],
     ['an extra field', { ...VALID, isActive: false }],
+    ['a blank strength', { ...VALID, strength: '  ' }],
+    ['a strength as null', { ...VALID, strength: null }],
+    ['a form of 121 characters', { ...VALID, form: 'x'.repeat(121) }],
     ['a mark as text', { ...VALID, renalPrecaution: 'true' }],
     ['a mark as null', { ...VALID, sentinel: null }],
     ['a mark as a number', { ...VALID, controlled: 1 }],
@@ -273,6 +276,8 @@ describe('articles over HTTP (dependency doubles)', () => {
       ID,
       { activePrinciple: 'x'.repeat(121) },
     ],
+    ['a blank strength', ID, { strength: ' ' }],
+    ['a form as a number', ID, { form: 5 }],
     ['a code (it never changes)', ID, { code: 'OTRO' }],
     ['a negative critical stock', ID, { criticalStock: -1 }],
     ['a critical stock as text', ID, { criticalStock: '1' }],
@@ -288,6 +293,8 @@ describe('articles over HTTP (dependency doubles)', () => {
   it.each([
     ['sets', { minimumStock: 20, criticalStock: 0 }],
     ['removes', { minimumStock: null, criticalStock: null }],
+    ['sets the strength beside', { strength: '500 mg', form: 'jarabe' }],
+    ['removes the strength beside', { strength: null, form: null }],
   ])('%s the stock levels of an article', async (_label, levels) => {
     prisma.medication.findUnique.mockResolvedValueOnce(ROW);
     prisma.medication.update.mockClear();

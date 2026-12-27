@@ -11,6 +11,7 @@ import {
   type ReceiptInput,
 } from '@/lib/orders';
 import {
+  articleLabel,
   calendarDate,
   DOCUMENT_TYPES,
   RECEPTION_REASONS,
@@ -74,7 +75,7 @@ export function ReceiveOrder({
         caption="Artículos a recibir"
         lines={order.dispatchLines.map((line) => ({
           key: line.id,
-          article: line.medication.name,
+          article: articleLabel(line.medication),
           lotNumber: line.lotNumber,
           expiration: calendarDate(line.expirationDate),
           quantity: line.quantity,

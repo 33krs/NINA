@@ -16,6 +16,7 @@ import {
 import { formatDateTime } from '@/lib/patient-record';
 import { pageSummary } from '@/lib/patients';
 import {
+  articleLabel,
   ARTICLES_PATH,
   WAREHOUSES_PATH,
   optionLabel,
@@ -243,7 +244,7 @@ function Filters({
         name="filterArticle"
         value={filters.medicationId}
         options={(articles.data ?? []).map(
-          ({ id, name }) => [id, name] as const,
+          (article) => [article.id, articleLabel(article)] as const,
         )}
         onChange={(medicationId) => set({ medicationId })}
       />

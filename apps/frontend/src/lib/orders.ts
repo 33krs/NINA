@@ -3,6 +3,8 @@
 import { ApiError } from './api-client.ts';
 import { searchableDay, submissionOutcome } from './movements.ts';
 import {
+  articleLabel,
+  type ArticleName,
   canManageCatalog,
   documentError,
   lotInput,
@@ -129,10 +131,9 @@ export interface Order extends Omit<OrderSummary, 'lineCount'> {
   }[];
 }
 
-interface OrderArticle {
+interface OrderArticle extends ArticleName {
   id: string;
   code: string;
-  name: string;
   kind: ArticleKind;
 }
 
@@ -215,7 +216,7 @@ export const proposedLines = (
     return [
       {
         medicationId: article.id,
-        name: article.name,
+        name: articleLabel(article),
         minimumStock,
         criticalStock,
         available,

@@ -5,6 +5,7 @@ import { useState, type FormEvent, type RefObject } from 'react';
 import { chileDay } from '@/lib/agenda';
 import { getApiClient } from '@/lib/api';
 import {
+  articleLabel,
   ARTICLES_PATH,
   DOCUMENT_TYPES,
   MAX_RECEPTION_LINES,
@@ -120,7 +121,9 @@ export function ReceptionForm({
 
   if (reviewed) {
     const articleName = (id: string) =>
-      activeArticles.find((article) => article.id === id)?.name ?? id;
+      articleLabel(
+        activeArticles.find((article) => article.id === id) ?? { name: id },
+      );
     return (
       <section
         aria-label="Confirmar recepción"
@@ -282,7 +285,11 @@ export function ReceptionForm({
             name={`medicationId-${index}`}
             value={line.medicationId}
             options={activeArticles.map(
-              ({ id, name, code }) => [id, `${name} (${code})`] as const,
+              (article) =>
+                [
+                  article.id,
+                  `${articleLabel(article)} (${article.code})`,
+                ] as const,
             )}
             onChange={(medicationId) => changeLine(index, { medicationId })}
           />

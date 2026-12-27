@@ -10,6 +10,7 @@ import {
 import { formatDateTime } from '@/lib/patient-record';
 import { queryKeys } from '@/lib/query-keys';
 import { LoadError } from './load-error';
+import { articleLabel } from '@/lib/pharmacy';
 
 const TITLE = 'Recetas del paciente con esa fecha';
 
@@ -50,7 +51,7 @@ export function SameDayPrescriptions({
             <li key={prescription.id}>
               N.º {prescription.number} ·{' '}
               {prescription.items
-                .map((item) => item.medication.name)
+                .map((item) => articleLabel(item.medication))
                 .join(', ')}{' '}
               · registrada el{' '}
               {formatDateTime(

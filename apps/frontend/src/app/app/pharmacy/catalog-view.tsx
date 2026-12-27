@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
+  articleLabel,
   ARTICLES_PATH,
   WAREHOUSES_PATH,
   articleKindLabel,
@@ -78,6 +79,8 @@ function Articles({ canManage }: Readonly<{ canManage: boolean }>) {
               <tr>
                 <th scope="col">Código</th>
                 <th scope="col">Nombre</th>
+                <th scope="col">Dosis</th>
+                <th scope="col">Presentación</th>
                 <th scope="col">Tipo</th>
                 <th scope="col">Principio activo</th>
                 <th scope="col">Marcas</th>
@@ -94,6 +97,8 @@ function Articles({ canManage }: Readonly<{ canManage: boolean }>) {
                 <tr key={article.id} className="border-t">
                   <td>{article.code}</td>
                   <td>{article.name}</td>
+                  <td>{article.strength}</td>
+                  <td>{article.form}</td>
                   <td>{articleKindLabel(article.kind)}</td>
                   <td>{article.activePrinciple}</td>
                   <td>{articleMarks(article)}</td>
@@ -102,7 +107,7 @@ function Articles({ canManage }: Readonly<{ canManage: boolean }>) {
                     <td>
                       <button
                         type="button"
-                        aria-label={`Editar ${article.name}`}
+                        aria-label={`Editar ${articleLabel(article)}`}
                         disabled={editing !== null}
                         onClick={() => setEditing(article.id)}
                         className="btn-secondary px-3 py-1"

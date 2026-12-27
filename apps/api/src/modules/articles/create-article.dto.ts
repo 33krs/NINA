@@ -31,6 +31,22 @@ export class CreateArticleDto {
   @MaxLength(MAX_ARTICLE_TEXT)
   name!: string;
 
+  /** Such as "500 mg"; apart from the name, which never carries it. */
+  @ValidateIf((body: CreateArticleDto) => body.strength !== undefined)
+  @Transform(trimmed)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(MAX_ARTICLE_TEXT)
+  strength?: string;
+
+  /** What it comes as, such as "comprimidos". */
+  @ValidateIf((body: CreateArticleDto) => body.form !== undefined)
+  @Transform(trimmed)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(MAX_ARTICLE_TEXT)
+  form?: string;
+
   @IsEnum(MedicationKind)
   kind!: MedicationKind;
 

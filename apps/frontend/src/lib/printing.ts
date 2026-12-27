@@ -22,6 +22,8 @@ import {
 import { paperLines, prescriptionDate } from './paper-prescription.ts';
 import { formatDateTime } from './patient-record.ts';
 import {
+  articleLabel,
+  type ArticleName,
   articleKindLabel,
   calendarDate,
   formatPesos,
@@ -55,7 +57,7 @@ export interface PrintDocument extends Table {
 const VAT = 0.19;
 
 interface PricedLine {
-  medication: { code: string; name: string };
+  medication: ArticleName & { code: string };
   lotNumber: string;
   expirationDate: string;
   quantity: number;
@@ -81,7 +83,7 @@ function priced(lines: readonly PricedLine[]) {
   return {
     columns: PRICED_COLUMNS,
     rows: lines.map((line) => [
-      line.medication.name,
+      articleLabel(line.medication),
       line.medication.code,
       line.lotNumber,
       calendarDate(line.expirationDate),
@@ -157,7 +159,7 @@ export function movementDocument(movement: Movement): PrintDocument {
     fields,
     columns: ['Artículo', 'Código', 'Lote', 'Vencimiento', 'Cantidad'],
     rows: movement.lines.map((line) => [
-      line.medication.name,
+      articleLabel(line.medication),
       line.medication.code,
       line.lotNumber,
       calendarDate(line.expirationDate),
@@ -203,7 +205,7 @@ export function orderRequestDocument(order: Order): PrintDocument {
     ],
     columns: ['Artículo', 'Código', 'Cantidad solicitada'],
     rows: order.lines.map((line) => [
-      line.medication.name,
+      articleLabel(line.medication),
       line.medication.code,
       String(line.quantity),
     ]),
@@ -266,7 +268,7 @@ export function voucherDocument(
     fields,
     columns: ['Artículo', 'Cantidad', 'Indicación'],
     rows: prescription.items.map((item) => [
-      item.medication.name,
+      articleLabel(item.medication),
       String(item.quantity),
       [posologyLine(item), deliveryLine(item.deliveryQuantity)]
         .filter(Boolean)
@@ -296,7 +298,7 @@ export function labelDocuments(
       const delivery = deliveryLine(item.deliveryQuantity);
       if (delivery) fields.push(['Entrega', delivery]);
       return {
-        title: item.medication.name,
+        title: articleLabel(item.medication),
         ...voided(prescription),
         fields,
         columns: [],
