@@ -173,3 +173,49 @@ describe('the diagnosis a completed encounter needs', () => {
     );
   });
 });
+
+describe('a diagnosis written by hand', () => {
+  const written = (text: string, isPrincipal = true) => ({ text, isPrincipal });
+
+  it('is accepted beside the ones of the catalog', () => {
+    expect(
+      diagnosisViolations([written('Dolor de mochila'), secondary('I10')]),
+    ).toEqual([]);
+  });
+
+  it.each<[string, { code?: string; text?: string }, string]>([
+    ['both a code and a text', { code: 'I10', text: 'x' }, 'diagnoses.0.code'],
+    ['neither', {}, 'diagnoses.0.code'],
+    ['a blank text', { text: '   ' }, 'diagnoses.0.text'],
+    ['a text too long', { text: 'x'.repeat(201) }, 'diagnoses.0.text'],
+  ])('refuses %s', (_case, ref, field) => {
+    expect(
+      diagnosisViolations([{ ...ref, isPrincipal: true }]).map((v) => v.field),
+    ).toEqual([field]);
+  });
+
+  it('is refused twice in a list, whatever its case and spaces', () => {
+    expect(
+      diagnosisViolations([
+        written('Dolor de mochila'),
+        written(' DOLOR  de mochila', false),
+      ]).map((v) => v.field),
+    ).toEqual(['diagnoses.1.text']);
+  });
+
+  it('is answered without a code, named as written, after those with one', () => {
+    expect(
+      diagnosesView([
+        { code: null, text: 'Vértigo', isPrincipal: false },
+        { code: null, text: 'Acné', isPrincipal: false },
+        { code: 'K30', text: null, isPrincipal: false },
+        { code: null, text: 'Mareo', isPrincipal: true },
+      ]),
+    ).toEqual([
+      { code: null, name: 'Mareo', isPrincipal: true },
+      { code: 'K30', name: 'Dispepsia', isPrincipal: false },
+      { code: null, name: 'Acné', isPrincipal: false },
+      { code: null, name: 'Vértigo', isPrincipal: false },
+    ]);
+  });
+});

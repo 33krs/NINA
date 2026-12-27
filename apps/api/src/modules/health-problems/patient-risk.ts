@@ -48,12 +48,13 @@ export function riskLevel(chronicConditions: number): RiskLevel {
  * once, and a code outside the chronic set (or outside the catalog) never.
  */
 export function patientRisk(
-  activeProblems: readonly { code: string }[],
+  activeProblems: readonly { code: string | null }[],
 ): PatientRisk {
   const counted = [
     ...new Set(
       activeProblems
-        .map(({ code }) => code)
+        // One written by hand has no code, and so never counts.
+        .flatMap(({ code }) => code ?? [])
         .filter((code) => CHRONIC_CODES.has(code)),
     ),
   ].sort();

@@ -265,7 +265,10 @@ model EncounterDiagnosis {
   id          String    @id @default(uuid())
   encounterId String
   encounter   Encounter @relation(fields: [encounterId], references: [id], onDelete: Cascade)
-  code        String
+  /// One of the two (database CHECK): a code of the list, or what was written
+  /// of a diagnosis that is not in it.
+  code        String?
+  text        String?
   isPrincipal Boolean
 
   @@unique([encounterId, code])
@@ -287,7 +290,9 @@ model HealthProblem {
   /// Always true: with the composite relation, only a simulated patient can own a problem.
   patientSimulated Boolean             @default(true)
   patient          Patient             @relation(fields: [patientId, patientSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
-  code             String
+  /// As in EncounterDiagnosis: a code or a written text.
+  code             String?
+  text             String?
   status           HealthProblemStatus @default(ACTIVE)
   /// A calendar day, answered as YYYY-MM-DD.
   startedOn        DateTime            @db.Date
@@ -568,6 +573,8 @@ model Prescription {
   paperRegisteredAt DateTime?
   /// A CIE-10 code of the application's catalog.
   diagnosisCode     String?
+  /// Or what was written of one that is not in it.
+  diagnosisText     String?
   /// Where it comes from, when no encounter says so.
   origin            String?
 

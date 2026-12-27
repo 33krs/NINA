@@ -99,7 +99,8 @@ Pharmacy types a prescription written on paper (RAYEN's "Registro de Receta Emit
 | Field           | Takes                                                                                 |
 | --------------- | ------------------------------------------------------------------------------------- |
 | `date`          | The day written on it (`YYYY-MM-DD`), from 365 days ago to today; today when left out |
-| `diagnosisCode` | Required: a CIE-10 code of `GET /diagnoses`                                           |
+| `diagnosisCode` | A CIE-10 code of `GET /diagnoses`, or `diagnosisText`: one of the two                 |
+| `diagnosisText` | What is written of a diagnosis the catalog does not have, 1 to 200 characters         |
 | `encounterId`   | An encounter of the patient, in any state                                             |
 | `origin`        | When there is no encounter, where it comes from, up to 200 characters                 |
 

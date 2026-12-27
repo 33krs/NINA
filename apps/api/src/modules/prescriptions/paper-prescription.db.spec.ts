@@ -134,6 +134,18 @@ suite('paper prescriptions in the database', () => {
     expect(chileDay(written.paperRegisteredAt!)).toBe(today);
   });
 
+  it('keeps a diagnosis written by hand, without a code', async () => {
+    const written = await register({
+      diagnosisCode: undefined,
+      diagnosisText: ' Dolor  de mochila ',
+    });
+
+    expect((await service.get(written.id)).diagnosis).toEqual({
+      code: null,
+      name: 'Dolor de mochila',
+    });
+  });
+
   it('keeps the text it comes from, dated today unless said', async () => {
     const before = Date.now();
 
@@ -232,6 +244,21 @@ suite('paper prescriptions in the database', () => {
       'a diagnosis outside the catalog',
       () => ({ diagnosisCode: 'Z99.9' }),
       'diagnosisCode',
+    ],
+    [
+      'a diagnosis both coded and written',
+      () => ({ diagnosisText: 'Mareo' }),
+      'diagnosisCode',
+    ],
+    [
+      'no diagnosis at all',
+      () => ({ diagnosisCode: undefined }),
+      'diagnosisCode',
+    ],
+    [
+      'a blank written diagnosis',
+      () => ({ diagnosisCode: undefined, diagnosisText: ' ' }),
+      'diagnosisText',
     ],
     ['both an encounter and a text', () => ({ encounterId }), 'origin'],
     [

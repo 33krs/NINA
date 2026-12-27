@@ -163,6 +163,17 @@ suite('patient background over HTTP against a real database', () => {
     );
   });
 
+  it('takes a problem written by hand with the new patient', async () => {
+    const id = await patient({ problems: [{ text: ' Dolor  de mochila ' }] });
+
+    expect(
+      await prisma.healthProblem.findMany({
+        where: { patientId: id },
+        select: { code: true, text: true, status: true },
+      }),
+    ).toEqual([{ code: null, text: 'Dolor de mochila', status: 'ACTIVE' }]);
+  });
+
   it('stores nothing for an empty background', async () => {
     const id = await patient({ background: { habits: '' }, problems: [] });
 

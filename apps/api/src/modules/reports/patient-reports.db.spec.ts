@@ -409,6 +409,43 @@ suite('patient reports against a real database', () => {
       });
     });
 
+    it('counts what was written by hand as one, whatever its case', async () => {
+      const medication = await article('Written');
+      const elder = await patient('Gil', `${year - 65}-01-01`);
+      await prescription(elder, [medication], {
+        date: new Date(`${year}-08-12T14:00:00Z`),
+        paperRegisteredAt: new Date(`${year}-08-12T15:00:00Z`),
+        diagnosisText: 'Dolor de mochila',
+        origin: 'Hospital base',
+      });
+      const encounter = await prisma.encounter.create({
+        data: {
+          patientId: elder,
+          professionalId: userId,
+          date: new Date(`${year}-08-13T13:00:00Z`),
+          status: 'COMPLETED',
+          diagnoses: {
+            create: [{ text: 'DOLOR DE MOCHILA', isPrincipal: true }],
+          },
+        },
+      });
+      await prescription(elder, [medication], {
+        date: new Date(`${year}-08-13T14:00:00Z`),
+        encounterId: encounter.id,
+      });
+
+      const rows = await reports.ageDiagnosis({
+        from: `${year}-08-01`,
+        to: `${year}-08-31`,
+      });
+
+      expect(rows).toMatchObject([
+        { fromAge: 65, prescriptions: 2, patients: 1 },
+      ]);
+      expect(rows[0].diagnosis).toMatchObject({ code: null });
+      expect(rows[0].diagnosis?.name).toMatch(/^dolor de mochila$/i);
+    });
+
     it('counts them by the age at their date and what they were for', async () => {
       const rows = await reports.ageDiagnosis({
         from: `${year}-06-01`,

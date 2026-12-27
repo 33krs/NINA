@@ -320,6 +320,7 @@ export class ReportsService {
         validUntil: true,
         origin: true,
         diagnosisCode: true,
+        diagnosisText: true,
         patient: PATIENT,
         recordedBy: { select: { username: true } },
         encounter: { select: { date: true } },
@@ -341,6 +342,7 @@ export class ReportsService {
         isExternal,
         validUntil,
         diagnosisCode,
+        diagnosisText,
         encounter,
         recordedBy,
         items,
@@ -348,7 +350,7 @@ export class ReportsService {
       }) => ({
         ...prescription,
         encounterDate: encounter?.date ?? null,
-        diagnosis: namedDiagnosis(diagnosisCode),
+        diagnosis: namedDiagnosis({ code: diagnosisCode, text: diagnosisText }),
         recordedBy: recordedBy?.username ?? null,
         state: prescriptionState(
           { status, isExternal },

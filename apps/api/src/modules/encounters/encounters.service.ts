@@ -20,6 +20,7 @@ import {
   diagnosisViolations,
   type DiagnosisInput,
 } from './encounter-diagnoses';
+import { storedDiagnosis } from './diagnosis-catalog';
 
 export const ENCOUNTERS_PAGE_SIZE = 20;
 
@@ -173,9 +174,9 @@ export class EncountersService {
             ...(input.diagnoses?.length
               ? {
                   diagnoses: {
-                    create: input.diagnoses.map(({ code, isPrincipal }) => ({
-                      code,
-                      isPrincipal,
+                    create: input.diagnoses.map((diagnosis) => ({
+                      ...storedDiagnosis(diagnosis),
+                      isPrincipal: diagnosis.isPrincipal,
                     })),
                   },
                 }
@@ -274,10 +275,10 @@ export class EncountersService {
         await tx.encounterDiagnosis.deleteMany({ where: { encounterId: id } });
         if (diagnoses.length)
           await tx.encounterDiagnosis.createMany({
-            data: diagnoses.map(({ code, isPrincipal }) => ({
+            data: diagnoses.map((diagnosis) => ({
               encounterId: id,
-              code,
-              isPrincipal,
+              ...storedDiagnosis(diagnosis),
+              isPrincipal: diagnosis.isPrincipal,
             })),
           });
         return withDiagnoses({

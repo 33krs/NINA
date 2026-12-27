@@ -195,6 +195,57 @@ suite('encounter diagnoses over HTTP against a real database', () => {
     ]);
   });
 
+  it('keeps one written by hand without a code, through a create and an edit', async () => {
+    const created = await encounter([
+      { text: '  Dolor   de mochila ', isPrincipal: true },
+      secondary('I10'),
+    ]);
+
+    expect(created.diagnoses).toEqual([
+      { code: null, name: 'Dolor de mochila', isPrincipal: true },
+      {
+        code: 'I10',
+        name: 'Hipertensión esencial (primaria)',
+        isPrincipal: false,
+      },
+    ]);
+
+    const edited = await edit(created.id, {
+      diagnoses: [{ text: 'Mareo al levantarse', isPrincipal: true }],
+      status: 'COMPLETED',
+    });
+
+    expect(edited.status).toBe(200);
+    expect(edited.body.data?.diagnoses).toEqual([
+      { code: null, name: 'Mareo al levantarse', isPrincipal: true },
+    ]);
+    expect(
+      await prisma.encounterDiagnosis.findMany({
+        where: { encounterId: created.id },
+        select: { code: true, text: true },
+      }),
+    ).toEqual([{ code: null, text: 'Mareo al levantarse' }]);
+  });
+
+  it('holds in the database one code or one text, and a text once', async () => {
+    const { id } = await encounter([{ text: 'Mareo', isPrincipal: true }]);
+    const add = (data: { code?: string; text?: string }) =>
+      prisma.encounterDiagnosis.create({
+        data: { encounterId: id, isPrincipal: false, ...data },
+      });
+
+    await expect(add({ code: 'I10', text: 'x' })).rejects.toThrow(
+      /EncounterDiagnosis_written_check/,
+    );
+    await expect(add({})).rejects.toThrow(/EncounterDiagnosis_written_check/);
+    await expect(add({ text: ' ' })).rejects.toThrow(
+      /EncounterDiagnosis_written_check/,
+    );
+    await expect(add({ text: 'MAREO' })).rejects.toMatchObject({
+      code: 'P2002',
+    });
+  });
+
   it('answers an empty list for an encounter created without diagnoses, and nothing else of the answer changes', async () => {
     const created = await encounter();
 

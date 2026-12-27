@@ -17,6 +17,7 @@ import {
   identificationViolations,
   normalizeIdentification,
 } from './patient-identification';
+import { storedDiagnosis } from '../modules/encounters/diagnosis-catalog';
 import { firstProblemsViolations } from '../modules/health-problems/health-problems';
 import {
   backgroundContent,
@@ -90,7 +91,7 @@ function refuse(violations: ValidationDetail[]): never {
 /** The background and the problems a patient is created with, as nested writes. */
 function primaryRecord(
   background: BackgroundInput | undefined,
-  problems: { code: string; startedOn?: string }[],
+  problems: { code?: string; text?: string; startedOn?: string }[],
   today: string,
   recordedById: string | undefined,
 ) {
@@ -111,8 +112,8 @@ function primaryRecord(
     }),
     ...(problems.length > 0 && {
       healthProblems: {
-        create: problems.map(({ code, startedOn }) => ({
-          code,
+        create: problems.map(({ startedOn, ...diagnosis }) => ({
+          ...storedDiagnosis(diagnosis),
           startedOn: new Date(`${startedOn ?? today}T00:00:00.000Z`),
           recordedById,
         })),

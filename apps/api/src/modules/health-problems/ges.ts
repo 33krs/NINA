@@ -75,10 +75,11 @@ export function gesProblemFor(code: string, ageYears: number): string | null {
  * problems, ordered by code. A code counts once.
  */
 export function gesGuarantees(
-  activeProblems: readonly { code: string }[],
+  activeProblems: readonly { code: string | null }[],
   ageYears: number,
 ): GesGuarantee[] {
-  return [...new Set(activeProblems.map(({ code }) => code))]
+  // One written by hand has no code, and so no guarantee.
+  return [...new Set(activeProblems.flatMap(({ code }) => code ?? []))]
     .sort()
     .flatMap((code) => {
       const gesProblem = gesProblemFor(code, ageYears);

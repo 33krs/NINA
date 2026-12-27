@@ -3,6 +3,7 @@ import { DIAGNOSIS_CATALOG } from '../encounters/diagnosis-catalog';
 import {
   HEALTH_PROBLEMS_PAGE_SIZE,
   addProblemViolations,
+  firstProblemsViolations,
   healthProblemView,
   resolveProblemViolations,
 } from './health-problems';
@@ -147,5 +148,34 @@ describe('the page of the list', () => {
     expect(DIAGNOSIS_CATALOG.length).toBeLessThanOrEqual(
       HEALTH_PROBLEMS_PAGE_SIZE,
     );
+  });
+});
+
+describe('a problem written by hand', () => {
+  it('is accepted, and refused blank, too long or beside a code', () => {
+    expect(addProblemViolations({ text: 'Dolor de mochila' }, TODAY)).toEqual(
+      [],
+    );
+    expect(fields(addProblemViolations({ text: ' ' }, TODAY))).toEqual([
+      'text',
+    ]);
+    expect(
+      fields(addProblemViolations({ text: 'x'.repeat(201) }, TODAY)),
+    ).toEqual(['text']);
+    expect(
+      fields(addProblemViolations({ code: 'I10', text: 'x' }, TODAY)),
+    ).toEqual(['code']);
+  });
+
+  it('is refused twice among those a patient is created with', () => {
+    expect(
+      fields(
+        firstProblemsViolations(
+          [{ text: 'Mareo' }, { code: 'I10' }, { text: ' MAREO ' }],
+          '1990-01-01',
+          TODAY,
+        ),
+      ),
+    ).toEqual(['problems.2.text']);
   });
 });

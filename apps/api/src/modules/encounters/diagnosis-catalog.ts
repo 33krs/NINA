@@ -1,3 +1,5 @@
+import type { ValidationDetail } from '../../common/validation-exception';
+
 /**
  * The diagnoses an encounter can carry (docs/encounter-diagnosis.md).
  *
@@ -91,9 +93,65 @@ export function diagnosisByCode(code: string): Diagnosis | undefined {
   return BY_CODE.get(code);
 }
 
-/** A stored code as it is answered, with its name of the catalog. */
-export const namedDiagnosis = (code: string | null | undefined) =>
-  code ? { code, name: diagnosisByCode(code)?.name ?? '' } : null;
+/** The most a diagnosis written by hand takes, as the database checks it. */
+export const MAX_WRITTEN_DIAGNOSIS = 200;
+
+/** A diagnosis as sent or stored: a code of the list, or a written text. */
+export interface DiagnosisRef {
+  code?: string | null;
+  text?: string | null;
+}
+
+/** A written diagnosis as it is kept: no spaces around it nor doubled. */
+export const writtenText = (text: string) => text.trim().replace(/\s+/g, ' ');
+
+/** What tells two diagnoses apart: the code, or the text whatever its case. */
+export const diagnosisKey = ({ code, text }: DiagnosisRef) =>
+  code ?? `~${writtenText(text ?? '').toLowerCase()}`;
+
+/** What to store of a diagnosis: its code, or what was written. */
+export const storedDiagnosis = ({
+  code,
+  text,
+}: DiagnosisRef): { code?: string; text?: string } =>
+  code ? { code } : { text: writtenText(text ?? '') };
+
+/** A stored diagnosis as it is answered: its name of the list, or as written. */
+export const namedDiagnosis = (stored: DiagnosisRef | null | undefined) => {
+  const { code = null, text = null } = stored ?? {};
+  if (code) return { code, name: diagnosisByCode(code)?.name ?? '' };
+  return text ? { code: null, name: text } : null;
+};
+
+/**
+ * What is wrong with the diagnosis a client names by `codeField` or
+ * `textField`, or null: one of the two, a code of the list or a short text.
+ */
+export function diagnosisRefViolation(
+  { code, text }: DiagnosisRef,
+  codeField: string,
+  textField: string,
+): ValidationDetail | null {
+  if ((code == null) === (text == null))
+    return {
+      field: codeField,
+      message: `${codeField} or ${textField} must be sent, one of the two`,
+    };
+  if (code != null)
+    return diagnosisByCode(code)
+      ? null
+      : {
+          field: codeField,
+          message: `${codeField} must be a diagnosis of the catalog`,
+        };
+  const { length } = writtenText(text!);
+  return length > 0 && length <= MAX_WRITTEN_DIAGNOSIS
+    ? null
+    : {
+        field: textField,
+        message: `${textField} must have 1 to ${MAX_WRITTEN_DIAGNOSIS} characters`,
+      };
+}
 
 /** Lowercase and without accents, so "HIPERTENSIÓN" finds "Hipertensión". */
 const plain = (text: string) =>

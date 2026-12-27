@@ -18,8 +18,9 @@ import { lockActivePatient } from '../../patients/patient-write-lock';
 import { ARTICLE_NAME, compareArticles } from '../../common/article-name';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
-  diagnosisByCode,
+  diagnosisRefViolation,
   namedDiagnosis,
+  storedDiagnosis,
 } from '../encounters/diagnosis-catalog';
 import { closedDays } from '../pharmacy/closed-days';
 import {
@@ -91,7 +92,12 @@ const encounterNotFound = () =>
 /** What only the way a prescription was written knows about it. */
 type PrescriptionSource = Pick<
   Prisma.PrescriptionUncheckedCreateInput,
-  'encounterId' | 'date' | 'diagnosisCode' | 'origin' | 'paperRegisteredAt'
+  | 'encounterId'
+  | 'date'
+  | 'diagnosisCode'
+  | 'diagnosisText'
+  | 'origin'
+  | 'paperRegisteredAt'
 >;
 
 /** An item as it is stored: with the units it asks for. */
@@ -133,6 +139,7 @@ const PRESCRIPTION_SELECT = {
   nextDispatchDate: true,
   paperRegisteredAt: true,
   diagnosisCode: true,
+  diagnosisText: true,
   origin: true,
   cancelledAt: true,
   cancelledById: true,
@@ -192,7 +199,7 @@ type StoredPrescription = Prisma.PrescriptionGetPayload<{
  * and what it lacks reserved. An expired one holds nothing.
  */
 function toPrescription<T extends StoredPrescription>(
-  { items, diagnosisCode, isExternal, ...prescription }: T,
+  { items, diagnosisCode, diagnosisText, isExternal, ...prescription }: T,
   now: Date,
 ) {
   const validUntil = dayOf(prescription.validUntil);
@@ -260,7 +267,7 @@ function toPrescription<T extends StoredPrescription>(
     ...prescription,
     external: isExternal,
     // Only one typed from paper says its own.
-    diagnosis: namedDiagnosis(diagnosisCode),
+    diagnosis: namedDiagnosis({ code: diagnosisCode, text: diagnosisText }),
     validUntil,
     // Only while a delivery is still to come.
     nextDispatchDate:
@@ -425,6 +432,7 @@ export class PrescriptionsService {
     {
       date,
       diagnosisCode,
+      diagnosisText,
       encounterId,
       origin,
       ...content
@@ -443,11 +451,13 @@ export class PrescriptionsService {
         'date',
         `date must be from ${MAX_PAPER_AGE_DAYS} days ago to today`,
       );
-    if (!diagnosisByCode(diagnosisCode))
-      refuse(
-        'diagnosisCode',
-        'diagnosisCode must be a diagnosis of the catalog',
-      );
+    const diagnosis = { code: diagnosisCode, text: diagnosisText };
+    const wrong = diagnosisRefViolation(
+      diagnosis,
+      'diagnosisCode',
+      'diagnosisText',
+    );
+    if (wrong) refuse(wrong.field, wrong.message);
     if ((encounterId === undefined) === (origin === undefined))
       refuse(
         'origin',
@@ -471,7 +481,8 @@ export class PrescriptionsService {
         return {
           encounterId,
           origin,
-          diagnosisCode,
+          diagnosisCode: storedDiagnosis(diagnosis).code,
+          diagnosisText: storedDiagnosis(diagnosis).text,
           date: writtenAt,
           paperRegisteredAt: now,
         };
@@ -801,7 +812,7 @@ export class PrescriptionsService {
                 date: true,
                 diagnoses: {
                   where: { isPrincipal: true },
-                  select: { code: true },
+                  select: { code: true, text: true },
                 },
               },
             },
@@ -822,7 +833,7 @@ export class PrescriptionsService {
             ? {
                 id: encounter.id,
                 date: encounter.date,
-                diagnosis: namedDiagnosis(encounter.diagnoses[0]?.code),
+                diagnosis: namedDiagnosis(encounter.diagnoses[0]),
               }
             : null,
           dispatches: await dispatchesOf(tx, id),

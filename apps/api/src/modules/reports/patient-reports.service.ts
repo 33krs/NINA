@@ -8,7 +8,11 @@ import {
 } from '../../common/article-name';
 import { LIVE_DISPENSING } from '../pharmacy/dispensing-history';
 import { PrismaService } from '../../prisma/prisma.service';
-import { namedDiagnosis } from '../encounters/diagnosis-catalog';
+import {
+  diagnosisKey,
+  namedDiagnosis,
+  type DiagnosisRef,
+} from '../encounters/diagnosis-catalog';
 import { ageInYears } from '../health-controls/health-control-definitions';
 import { CHRONIC_GES_CODES, gesProblemFor } from '../health-problems/ges';
 import type { ReportPeriodDto } from './report-query.dto';
@@ -21,9 +25,13 @@ const ageAt = (dateOfBirth: Date, instant: Date) =>
 /** What says what a prescription was for. */
 const PURPOSE = {
   diagnosisCode: true,
+  diagnosisText: true,
   encounter: {
     select: {
-      diagnoses: { where: { isPrincipal: true }, select: { code: true } },
+      diagnoses: {
+        where: { isPrincipal: true },
+        select: { code: true, text: true },
+      },
     },
   },
 } satisfies Prisma.PrescriptionSelect;
@@ -31,9 +39,14 @@ const PURPOSE = {
 /** Typed from paper it says its own; else it is that of its encounter. */
 const purposeOf = ({
   diagnosisCode,
+  diagnosisText,
   encounter,
-}: Prisma.PrescriptionGetPayload<{ select: typeof PURPOSE }>) =>
-  diagnosisCode ?? encounter?.diagnoses[0]?.code ?? null;
+}: Prisma.PrescriptionGetPayload<{
+  select: typeof PURPOSE;
+}>): DiagnosisRef | null =>
+  diagnosisCode || diagnosisText
+    ? { code: diagnosisCode, text: diagnosisText }
+    : (encounter?.diagnoses[0] ?? null);
 
 const AGE_GROUPS: readonly { fromAge: number; toAge: number | null }[] = [
   { fromAge: 0, toAge: 9 },
@@ -105,7 +118,7 @@ export class PatientReportsService {
         // A code counts once, from the earliest of its problems.
         const since = new Map<string, Date>();
         for (const { code, startedOn } of healthProblems)
-          if (!since.has(code)) since.set(code, startedOn);
+          if (code && !since.has(code)) since.set(code, startedOn);
         return [...since]
           .sort(([a], [b]) => text(a, b))
           .flatMap(([code, startedOn]) => {
@@ -286,7 +299,7 @@ export class PatientReportsService {
       {
         fromAge: number;
         toAge: number | null;
-        code: string | null;
+        purpose: DiagnosisRef | null;
         prescriptions: number;
         patients: Set<string>;
       }
@@ -297,12 +310,12 @@ export class PatientReportsService {
       // The first group also takes one dated before the birth.
       const group = [...AGE_GROUPS].reverse().find((g) => age >= g.fromAge);
       const { fromAge, toAge } = group ?? AGE_GROUPS[0];
-      const code = purposeOf(prescription);
-      const key = `${fromAge} ${code}`;
+      const purpose = purposeOf(prescription);
+      const key = `${fromAge} ${purpose ? diagnosisKey(purpose) : ''}`;
       const row = rows.get(key) ?? {
         fromAge,
         toAge,
-        code,
+        purpose,
         prescriptions: 0,
         patients: new Set<string>(),
       };
@@ -310,21 +323,24 @@ export class PatientReportsService {
       row.patients.add(patientId);
       rows.set(key, row);
     }
-    return (
-      [...rows.values()]
-        // Those that say nothing of what they were for are last of their group.
-        .sort(
-          (a, b) =>
-            a.fromAge - b.fromAge ||
-            Number(a.code === null) - Number(b.code === null) ||
-            text(a.code ?? '', b.code ?? ''),
-        )
-        .map(({ code, patients, prescriptions, ...group }) => ({
-          ...group,
-          diagnosis: namedDiagnosis(code),
-          prescriptions,
-          patients: patients.size,
-        }))
-    );
+    // By code, then the written ones; those that say nothing of what they were
+    // for are last of their group.
+    const rank = ({ purpose }: { purpose: DiagnosisRef | null }) =>
+      purpose ? Number(!purpose.code) : 2;
+    const label = ({ purpose }: { purpose: DiagnosisRef | null }) =>
+      purpose?.code ?? purpose?.text ?? '';
+    return [...rows.values()]
+      .sort(
+        (a, b) =>
+          a.fromAge - b.fromAge ||
+          rank(a) - rank(b) ||
+          text(label(a), label(b)),
+      )
+      .map(({ purpose, patients, prescriptions, ...group }) => ({
+        ...group,
+        diagnosis: namedDiagnosis(purpose),
+        prescriptions,
+        patients: patients.size,
+      }));
   }
 }

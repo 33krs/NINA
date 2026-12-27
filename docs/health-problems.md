@@ -23,7 +23,7 @@ The checks are pinned against a real PostgreSQL 15 by `health-problem.db.spec.ts
 
 ## Adding a problem
 
-`POST /patients/:patientId/problems` takes `{ "code": "E11.9", "startedOn": "2026-03-01" }` and answers 201 with the problem.
+`POST /patients/:patientId/problems` takes `{ "code": "E11.9", "startedOn": "2026-03-01" }`, or a `text` in place of the `code` for a diagnosis the catalog does not have (`docs/encounter-diagnosis.md`), and answers 201 with the problem. The same holds for the `problems` a patient is created with. A written one has `code: null`, is unique among the active ones by its text in any case (`HealthProblem_one_active_written_key`), and counts for neither GES nor the risk.
 
 - `code` must be in the catalog (the same one as the encounter diagnoses, case and spelling exact). `startedOn` is optional: a real `YYYY-MM-DD` day, today on a Chile clock (America/Santiago) when it is left out, **not in the future** and **not before the day the patient was born** (an assumption). `null`, a number, a day with a time or an impossible day (`2026-02-30`) is a 400.
 - Every wrong field is named in one 400 `VALIDATION_FAILED` (`code`, `startedOn`), before anything is read or written. Any other key (`status`, `recordedById`) is a 400 too: the author is always the account of the session.
