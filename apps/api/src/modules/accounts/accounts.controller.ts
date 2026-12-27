@@ -1,8 +1,18 @@
-import { Body, Controller, Get, Header, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { PageQueryDto } from '../../common/page-query';
 import type { VerifiedAccessSession } from '../auth/access-credential.service';
 import { CurrentAccount, Roles } from '../auth/access-boundary';
-import { CreateAccountDto } from './account.dto';
+import { CreateAccountDto, SetPasswordDto } from './account.dto';
 import { AccountsService } from './accounts.service';
 
 @Controller('accounts')
@@ -22,5 +32,14 @@ export class AccountsController {
   @Post()
   create(@Body() dto: CreateAccountDto) {
     return this.accounts.createStudent(dto);
+  }
+
+  @Put(':id/password')
+  @Roles('ADMIN')
+  setPassword(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetPasswordDto,
+  ) {
+    return this.accounts.setPassword(id, dto.password);
   }
 }

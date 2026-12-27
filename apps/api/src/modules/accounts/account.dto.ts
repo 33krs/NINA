@@ -25,7 +25,7 @@ const Username = () => (target: object, property: string) => {
 };
 
 /** The message never repeats what was typed. */
-export const Password = () =>
+const Password = () =>
   ValidateBy({
     name: 'isPassword',
     validator: {
@@ -38,6 +38,11 @@ export class CreateAccountDto {
   @Username()
   username!: string;
 
+  @Password()
+  password!: string;
+}
+
+export class SetPasswordDto {
   @Password()
   password!: string;
 }

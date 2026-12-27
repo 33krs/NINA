@@ -32,12 +32,20 @@ interface Created {
   data: { username: string; passwordHash: string; role: string };
 }
 
+interface Changed {
+  where: object;
+  data: { passwordHash: string; authVersion: object };
+}
+
+const PASSWORD = `/accounts/${ID}/password`;
+
 describe('accounts over HTTP (dependency doubles)', () => {
   const prisma = {
     user: {
       findMany: jest.fn(async (): Promise<unknown[]> => [ROW]),
       count: jest.fn(async () => 1),
       create: jest.fn<(args: Created) => Promise<typeof ROW>>(async () => ROW),
+      update: jest.fn<(args: Changed) => Promise<typeof ROW>>(async () => ROW),
     },
     $transaction: jest.fn(
       async (work: Promise<unknown>[]): Promise<unknown[]> => Promise.all(work),
@@ -203,6 +211,73 @@ describe('accounts over HTTP (dependency doubles)', () => {
 
     expect(answer.status).toBe(409);
     expect(answer.error?.code).toBe('ACCOUNT_USERNAME_TAKEN');
+  });
+
+  it('lets only an administrator set a password', async () => {
+    for (const [role, status] of [
+      ['INSTRUCTOR', 403],
+      ['STUDENT', 403],
+      [null, 401],
+    ] as const)
+      expect(
+        (await call('PUT', PASSWORD, { password: '123456' }, role)).status,
+      ).toBe(status);
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('sets the password of a student or instructor and closes their sessions', async () => {
+    const answer = await call(
+      'PUT',
+      PASSWORD,
+      { password: 'nueva-clave' },
+      'ADMIN',
+    );
+
+    expect(answer).toMatchObject({ status: 200, data: VIEW });
+    const [{ where, data }] = prisma.user.update.mock.lastCall ?? [];
+    expect(where).toEqual({
+      id: ID,
+      role: { in: ['STUDENT', 'INSTRUCTOR'] },
+    });
+    expect(data.authVersion).toEqual({ increment: 1 });
+    await expect(
+      verifyPassword('nueva-clave', data.passwordHash),
+    ).resolves.toBe(true);
+  });
+
+  it('refuses a short password, an unknown account and an id that is none', async () => {
+    const short = await call('PUT', PASSWORD, { password: '12345' }, 'ADMIN');
+    expect(short.error?.details?.map((detail) => detail.field)).toEqual([
+      'password',
+    ]);
+    expect(
+      (
+        await call(
+          'PUT',
+          '/accounts/nobody/password',
+          { password: '123456' },
+          'ADMIN',
+        )
+      ).status,
+    ).toBe(400);
+    expect(prisma.user.update).not.toHaveBeenCalled();
+
+    prisma.user.update.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('none', {
+        code: 'P2025',
+        clientVersion: '6',
+      }),
+    );
+    const unknown = await call(
+      'PUT',
+      PASSWORD,
+      { password: '123456' },
+      'ADMIN',
+    );
+    expect([unknown.status, unknown.error?.code]).toEqual([
+      404,
+      'ACCOUNT_NOT_FOUND',
+    ]);
   });
 
   it('refuses a write that does not come from the application', async () => {

@@ -4,6 +4,8 @@ import { env } from 'node:process';
 import { URL } from 'node:url';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CredentialAuthenticationService } from '../auth/credential-authentication.service';
+import { SessionCreationService } from '../auth/session-creation.service';
+import { SessionService } from '../auth/session.service';
 import { AccountsService } from './accounts.service';
 
 // Opt-in like the other database specs.
@@ -77,5 +79,48 @@ suite('accounts against a real database', () => {
     expect(seenByInstructor).not.toContain(instructor);
     expect(seenByAdmin.slice(0, 2)).toEqual([student, instructor]);
     expect(seenByAdmin).not.toContain(admin);
+  });
+
+  it('changes a password, closing the sessions opened with the old one', async () => {
+    const username = unique('stu');
+    const { id } = await accounts.createStudent({
+      username,
+      password: '123456',
+    });
+    const session = await new SessionCreationService(
+      prisma,
+      new CredentialAuthenticationService(prisma),
+    ).create(username, '123456', null);
+    const open = () =>
+      new SessionService(prisma).validate(
+        session?.id,
+        id,
+        session?.account.authVersion,
+      );
+    expect(await open()).not.toBeNull();
+
+    await accounts.setPassword(id, 'nueva-clave');
+
+    expect(await open()).toBeNull();
+    expect(await signIn(username, '123456')).toBeNull();
+    expect(await signIn(username, 'nueva-clave')).not.toBeNull();
+  });
+
+  it('leaves the password of an administrator alone', async () => {
+    const username = unique('adm');
+    const { id } = await prisma.user.create({
+      data: { username, role: 'ADMIN', passwordHash: 'not-a-real-hash' },
+    });
+
+    await expect(accounts.setPassword(id, '123456')).rejects.toMatchObject({
+      status: 404,
+      response: { code: 'ACCOUNT_NOT_FOUND' },
+    });
+    expect(
+      await prisma.user.findUnique({
+        where: { id },
+        select: { passwordHash: true, authVersion: true },
+      }),
+    ).toEqual({ passwordHash: 'not-a-real-hash', authVersion: 0 });
   });
 });

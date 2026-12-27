@@ -4871,11 +4871,28 @@ try {
     );
     if (refused !== 403)
       throw new Error(`The API listed accounts to a student: ${refused}`);
-    await click('Cerrar sesión');
+    // An administrator sets the student a new password; the old one is dead.
+    await signOut();
+    await signInAs(process.env.NINA_SIMULATION_ADMIN_USERNAME, password);
+    await openAccounts();
+    const changePassword = `button[aria-label="Cambiar contraseña de ${student}"]`;
     await until(
-      settled(() => hasSelector('[name=username]')),
-      'the sign-in form after the student logs out',
+      settled(() => hasSelector(changePassword)),
+      'the button to change the password of the student',
     );
+    await evalInPage(
+      `document.querySelector(${JSON.stringify(changePassword)}).click()`,
+    );
+    await fill('newPassword', 'nueva-clave');
+    await click('Guardar contraseña');
+    await seen('the password changed', `Contraseña cambiada para ${student}.`);
+    await signOut();
+    await fill('username', student);
+    await fill('password', '123456');
+    await click('Ingresar');
+    await seen('the old password refused', 'Usuario o contraseña incorrectos.');
+    await signInAs(student, 'nueva-clave');
+    await signOut();
     passedReal = true;
   } else {
     if (state.registrations !== 1)

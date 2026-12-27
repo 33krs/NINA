@@ -1,4 +1,8 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma, type UserRole } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
 import { paginated } from '../../common/paginated';
@@ -22,6 +26,9 @@ const MANAGED_ROLES: Record<UserRole, UserRole[]> = {
   INSTRUCTOR: ['STUDENT'],
   STUDENT: [],
 };
+
+const failedWith = (error: unknown, code: string) =>
+  error instanceof Prisma.PrismaClientKnownRequestError && error.code === code;
 
 @Injectable()
 export class AccountsService {
@@ -56,15 +63,33 @@ export class AccountsService {
         select: ACCOUNT_VIEW,
       });
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002'
-      )
+      if (failedWith(error, 'P2002'))
         throw new ConflictException(
           apiError(
             ApiErrorCode.ACCOUNT_USERNAME_TAKEN,
             'That user name is taken',
           ),
+        );
+      throw error;
+    }
+  }
+
+  /**
+   * Only an administrator reaches this. A new `authVersion` ends every session
+   * of the account; an administrator's own kind cannot be changed here.
+   */
+  async setPassword(id: string, password: string) {
+    const passwordHash = await hashPassword(password);
+    try {
+      return await this.prisma.user.update({
+        where: { id, role: { in: MANAGED_ROLES.ADMIN } },
+        data: { passwordHash, authVersion: { increment: 1 } },
+        select: ACCOUNT_VIEW,
+      });
+    } catch (error) {
+      if (failedWith(error, 'P2025'))
+        throw new NotFoundException(
+          apiError(ApiErrorCode.ACCOUNT_NOT_FOUND, 'Account not found'),
         );
       throw error;
     }

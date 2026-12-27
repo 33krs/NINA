@@ -70,3 +70,20 @@ export function createAccountFailureMessage(error: unknown): string {
     return 'No se pudo confirmar si la cuenta quedó creada. Revisa la lista antes de intentarlo de nuevo.';
   return 'No se pudo crear la cuenta. Inténtalo de nuevo.';
 }
+
+/** Only an administrator, and only for the accounts the list shows them. */
+export const setsPasswords = (role: string | undefined): boolean =>
+  role === 'ADMIN';
+
+export const accountPasswordPath = (id: string): string =>
+  `/accounts/${encodeURIComponent(id)}/password`;
+
+export function setPasswordFailureMessage(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'ACCOUNT_NOT_FOUND')
+    return 'Esta cuenta ya no se puede cambiar. Actualiza la página.';
+  if (error instanceof ApiError && error.status === 400)
+    return 'Revisa los datos e inténtalo de nuevo.';
+  if (error instanceof SubmissionUnconfirmedError)
+    return 'No se pudo confirmar el cambio de contraseña. Inténtalo de nuevo.';
+  return 'No se pudo cambiar la contraseña. Inténtalo de nuevo.';
+}

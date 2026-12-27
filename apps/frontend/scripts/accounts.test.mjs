@@ -1,9 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  accountPasswordPath,
   accountsPath,
   createAccountFailureMessage,
   managesAccounts,
+  setPasswordFailureMessage,
+  setsPasswords,
   validateAccountForm,
 } from '../src/lib/accounts.ts';
 import { ApiError, SubmissionUnconfirmedError } from '../src/lib/api-client.ts';
@@ -58,4 +61,30 @@ test('a refused account tells why', () => {
     /Revisa la lista/,
   );
   assert.match(createAccountFailureMessage(new Error()), /No se pudo crear/);
+});
+
+test('only an administrator sets passwords, one account at a time', () => {
+  assert.deepEqual(
+    ['ADMIN', 'INSTRUCTOR', 'STUDENT', undefined].map(setsPasswords),
+    [true, false, false, false],
+  );
+  assert.equal(accountPasswordPath('a b'), '/accounts/a%20b/password');
+});
+
+test('a refused password change tells why', () => {
+  const api = (code, statusCode) =>
+    new ApiError({ code, statusCode, message: 'x' });
+  assert.match(
+    setPasswordFailureMessage(api('ACCOUNT_NOT_FOUND', 404)),
+    /ya no se puede cambiar/,
+  );
+  assert.match(
+    setPasswordFailureMessage(api('VALIDATION_FAILED', 400)),
+    /Revisa los datos/,
+  );
+  assert.match(
+    setPasswordFailureMessage(new SubmissionUnconfirmedError()),
+    /No se pudo confirmar/,
+  );
+  assert.match(setPasswordFailureMessage(new Error()), /No se pudo cambiar/);
 });

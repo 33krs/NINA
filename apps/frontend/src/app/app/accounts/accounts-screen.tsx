@@ -6,6 +6,7 @@ import {
   ROLE_LABELS,
   accountsPath,
   managesAccounts,
+  setsPasswords,
   type Account,
 } from '@/lib/accounts';
 import { getApiClient } from '@/lib/api';
@@ -16,6 +17,7 @@ import { useAuthStore } from '@/stores/auth-store';
 import { Pager } from '../patients/pager';
 import { useKeptPage } from '../patients/use-kept-page';
 import { AccountCreateForm } from './account-create-form';
+import { PasswordForm } from './password-form';
 
 /** Where administrators and instructors give students their accounts. */
 export function AccountsScreen() {
@@ -27,7 +29,11 @@ export function AccountsScreen() {
       {managesAccounts(role) ? (
         <>
           <AccountCreateForm onCreated={() => setPage(1)} />
-          <AccountList page={page} onPage={setPage} />
+          <AccountList
+            page={page}
+            onPage={setPage}
+            changesPasswords={setsPasswords(role)}
+          />
         </>
       ) : (
         <p>No tienes acceso a esta página.</p>
@@ -39,7 +45,15 @@ export function AccountsScreen() {
 function AccountList({
   page,
   onPage,
-}: Readonly<{ page: number; onPage: (page: number) => void }>) {
+  changesPasswords,
+}: Readonly<{
+  page: number;
+  onPage: (page: number) => void;
+  changesPasswords: boolean;
+}>) {
+  // The account whose password is being set, and the one just set.
+  const [changing, setChanging] = useState<string | null>(null);
+  const [changed, setChanged] = useState<string | null>(null);
   const list = useQuery({
     queryKey: queryKeys.accounts.list(page),
     queryFn: () => getApiClient().getPage<Account>(accountsPath(page)),
@@ -50,6 +64,10 @@ function AccountList({
   return (
     <section aria-label="Cuentas creadas" className="flex flex-col gap-3">
       <h2 className="text-lg font-medium">Cuentas creadas</h2>
+      <p role="status" className="text-green-800">
+        {changed &&
+          `Contraseña cambiada para ${changed}. Sus sesiones abiertas se cerraron.`}
+      </p>
       {list.isPending && !shown && <p>Cargando cuentas…</p>}
       {list.isError && (
         <div role="alert" className="flex flex-col items-start gap-2">
@@ -83,6 +101,29 @@ function AccountList({
                       {formatDateTime(account.createdAt)}
                     </span>
                   </span>
+                  {changesPasswords && changing !== account.id && (
+                    <button
+                      type="button"
+                      aria-label={`Cambiar contraseña de ${account.username}`}
+                      onClick={() => {
+                        setChanging(account.id);
+                        setChanged(null);
+                      }}
+                      className="rounded border px-3 py-1"
+                    >
+                      Cambiar contraseña
+                    </button>
+                  )}
+                  {changing === account.id && (
+                    <PasswordForm
+                      account={account}
+                      onDone={() => {
+                        setChanging(null);
+                        setChanged(account.username);
+                      }}
+                      onCancel={() => setChanging(null)}
+                    />
+                  )}
                 </li>
               ))}
             </ul>
