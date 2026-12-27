@@ -3097,11 +3097,20 @@ try {
         `document.querySelector('input[name=patient][value="${patient}"]').click()`,
       );
     };
+    // Both panels open below the week: each must be brought into view and focus.
+    const inFocus = (panel) =>
+      evalInPage(
+        `(() => { const found = document.querySelector('section[aria-label="${panel}"]'); if (!found || document.activeElement !== found) return false; const { top } = found.getBoundingClientRect(); return top >= 0 && top < window.innerHeight; })()`,
+      );
     await press(`Reservar ${slotName}`);
     await seen(
       'the reservation form',
       `Reservar ${slotName}`,
       'Buscar paciente por RUT o nombre',
+    );
+    await until(
+      settled(() => inFocus('Reservar horario')),
+      'the reservation form in view',
     );
     await choosePatient('Synthetic', patientId);
     // Someone else takes the slot after this page read the week and before the
@@ -3145,6 +3154,10 @@ try {
     await seen(
       'the cancellation question',
       '¿Cancelar la cita de Lovelace, Ada',
+    );
+    await until(
+      settled(() => inFocus('Confirmar cancelación')),
+      'the cancellation question in view',
     );
     await click('No, volver');
     await until(

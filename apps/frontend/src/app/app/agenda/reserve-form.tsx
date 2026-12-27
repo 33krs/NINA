@@ -12,6 +12,7 @@ import {
   type Slot,
 } from '@/lib/agenda';
 import { queryKeys } from '@/lib/query-keys';
+import { useRevealed } from '@/lib/use-revealed';
 import { PatientPicker } from './patient-picker';
 
 /**
@@ -68,9 +69,13 @@ export function ReserveForm({
   });
 
   const disabled = reserve.isPending || taken || closed;
+  // It opens below the week, out of sight.
+  const panel = useRevealed();
 
   return (
     <section
+      ref={panel}
+      tabIndex={-1}
       aria-label="Reservar horario"
       className="flex flex-col gap-3 rounded border p-3"
     >
