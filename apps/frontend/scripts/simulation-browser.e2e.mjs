@@ -443,6 +443,16 @@ try {
   browserStage = 'navigation';
   await dev.call('Page.navigate', { url: `${origin}/practice` }, id);
   const evalInPage = (expression) => dev.evaluate(id, expression);
+  const atWidth = async (width, read) => {
+    await dev.call(
+      'Emulation.setDeviceMetricsOverride',
+      { width, height: 900, deviceScaleFactor: 1, mobile: false },
+      id,
+    );
+    const result = await evalInPage(read);
+    await dev.call('Emulation.clearDeviceMetricsOverride', {}, id);
+    return result;
+  };
   const click = (text) =>
     evalInPage(
       `([...document.querySelectorAll('button')].find(x => x.textContent.trim() === ${JSON.stringify(text)}) || {}).click?.()`,
@@ -743,6 +753,17 @@ try {
     await fill('search', 'Synthetic');
     await click('Buscar');
     await seen('the search result', 'Patient, Synthetic');
+    // A RUT in the list is not cut on a narrow screen. The synthetic patient's
+    // identification is far longer than one, so a real length stands in.
+    const cut = await atWidth(
+      360,
+      `(() => {
+        const line = document.querySelector('main ul li > span:first-child > span:last-child');
+        line.textContent = 'RUT 31.018.277-K';
+        return line.offsetHeight > parseFloat(getComputedStyle(line).lineHeight) + 1;
+      })()`,
+    );
+    if (cut) throw new Error('A RUT is cut in the patient list');
     await clickLink('Abrir ficha');
     await until(
       settled(
@@ -1304,16 +1325,6 @@ try {
       settled(() => hasSelector('[name=medication-0]')),
       'the prescription form under the encounter',
     );
-    const atWidth = async (width, read) => {
-      await dev.call(
-        'Emulation.setDeviceMetricsOverride',
-        { width, height: 900, deviceScaleFactor: 1, mobile: false },
-        id,
-      );
-      const result = await evalInPage(read);
-      await dev.call('Emulation.clearDeviceMetricsOverride', {}, id);
-      return result;
-    };
     // Each unit list stays beside its number on a narrow screen.
     const split = await atWidth(
       375,
@@ -4502,6 +4513,21 @@ try {
       const width = await atWidth(360, 'document.documentElement.scrollWidth');
       if (width > 360) tooWide.push(`${view} ${width}px`);
     }
+    // The history lists nothing until an article is chosen: its list of them
+    // is what could stretch the screen.
+    await clickLink('Historial');
+    await until(
+      settled(
+        async () =>
+          await hasSelector('[name=historyArticle] option:nth-child(2)'),
+      ),
+      'the articles of the history',
+    );
+    const historyWidth = await atWidth(
+      360,
+      'document.documentElement.scrollWidth',
+    );
+    if (historyWidth > 360) tooWide.push(`Historial ${historyWidth}px`);
     if (tooWide.length) throw new Error(`Stretched by: ${tooWide.join(', ')}`);
     await clickLink('Informes');
     await until(

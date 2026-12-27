@@ -130,9 +130,9 @@ export function PatientsScreen() {
                 return (
                   <li
                     key={patient.id}
-                    className="flex items-center justify-between gap-3 px-3 py-2"
+                    className="flex flex-wrap items-center justify-between gap-3 px-3 py-2"
                   >
-                    <span className="flex flex-col">
+                    <span className="flex min-w-0 flex-col">
                       <span className="flex items-center gap-2">
                         <span className="font-medium">
                           {patient.lastName}, {patient.firstName}
