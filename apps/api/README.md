@@ -479,7 +479,10 @@ deploy again.
 state-changing route it needs the browser admission headers and a JSON
 `Content-Type`, or it answers 403. It is idempotent: a cancelled appointment is
 returned unchanged. A missing appointment and one that
-belongs to a real patient answer the same 404 `APPOINTMENT_NOT_FOUND`. The row
+belongs to a real patient answer the same 404 `APPOINTMENT_NOT_FOUND`. An
+appointment with an encounter cannot be cancelled: 409
+`ENCOUNTER_ALREADY_RECORDED`. Cancelling and recording an encounter lock the
+appointment's row, so neither can miss the other. The row
 stays (it is the source of the future `AppointmentCancelled` rule) but it no
 longer holds its slot (decision D9, 2026-12-12): the exact
 `(professionalId, startTime, endTime)` is unique only among appointments that

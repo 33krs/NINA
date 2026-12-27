@@ -57,6 +57,13 @@ describe('appointment cancellation over HTTP', () => {
             : null,
       ),
     },
+    // No appointment here has an encounter.
+    encounter: { findFirst: jest.fn(async () => null) },
+    $queryRaw: jest.fn(async () => []),
+    $transaction: jest.fn(
+      async (work: (tx: unknown) => Promise<unknown>): Promise<unknown> =>
+        work(prisma),
+    ),
   };
   let app: INestApplication;
   let url: string;

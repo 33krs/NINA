@@ -9,6 +9,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { ApiErrorCode, apiError } from '../../common/api-error';
 import { lockActivePatient } from '../../patients/patient-write-lock';
 import { paginated } from '../../common/paginated';
+import { lockAppointment } from '../appointments/appointment-row-lock';
 import { lockActiveProfessional } from '../appointments/professional-lock';
 import type { ValidationDetail } from '../../common/validation-exception';
 import { CreateEncounterDto } from './create-encounter.dto';
@@ -73,6 +74,15 @@ function withDiagnoses<T extends { diagnoses: readonly DiagnosisInput[] }>(
   return { ...encounter, diagnoses: diagnosesView(encounter.diagnoses) };
 }
 
+function appointmentCancelled() {
+  return new ConflictException(
+    apiError(
+      ApiErrorCode.APPOINTMENT_CANCELLED,
+      'A cancelled appointment cannot have an encounter',
+    ),
+  );
+}
+
 function appointmentAlreadyRecorded() {
   return new ConflictException(
     apiError(
@@ -120,12 +130,7 @@ export class EncountersService {
     // simultaneous requests can both pass it: the partial unique index on
     // Encounter.appointmentId lets only one write, and the other gets the same 409.
     if (appointment.status === AppointmentStatus.CANCELLED)
-      throw new ConflictException(
-        apiError(
-          ApiErrorCode.APPOINTMENT_CANCELLED,
-          'A cancelled appointment cannot have an encounter',
-        ),
-      );
+      throw appointmentCancelled();
     const recorded = await this.prisma.encounter.findFirst({
       where: { appointmentId: appointment.id },
       select: { id: true },
@@ -146,6 +151,12 @@ export class EncountersService {
             ),
         });
         await lockActiveProfessional(tx, appointment.professionalId);
+        // Read again under a lock: it may have been cancelled meanwhile.
+        if (
+          (await lockAppointment(tx, appointment.id, 'SHARE')) ===
+          AppointmentStatus.CANCELLED
+        )
+          throw appointmentCancelled();
         const created = await tx.encounter.create({
           data: {
             appointmentId: appointment.id,

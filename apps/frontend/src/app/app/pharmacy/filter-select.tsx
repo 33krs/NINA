@@ -15,13 +15,13 @@ export function FilterSelect({
   onChange: (value: string) => void;
 }>) {
   return (
-    <label className="flex flex-col gap-1">
+    <label className="flex max-w-full min-w-0 flex-col gap-1">
       {label}
       <select
         name={name}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="rounded border px-2 py-1"
+        className="max-w-full rounded border px-2 py-1"
       >
         <option value="">{all}</option>
         {options.map(([option, text]) => (

@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { AppointmentStatus } from '@prisma/client';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -33,12 +37,14 @@ describe('AppointmentsService', () => {
       findUnique: jest.fn<() => Promise<{ id: string } | null>>(),
       findMany: jest.fn<() => Promise<{ id: string }[]>>(),
     },
+    encounter: { findFirst: jest.fn<() => Promise<{ id: string } | null>>() },
+    $queryRaw: jest.fn<() => Promise<unknown[]>>(),
     $transaction:
       jest.fn<
         (
-          operations: Promise<unknown>[],
+          work: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>),
           options?: unknown,
-        ) => Promise<unknown[]>
+        ) => Promise<unknown>
       >(),
   };
   let service: AppointmentsService;
@@ -46,9 +52,10 @@ describe('AppointmentsService', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     // The array form only awaits its operations, like the real client.
-    prisma.$transaction.mockImplementation(async (operations) =>
-      Promise.all(operations),
+    prisma.$transaction.mockImplementation(async (work) =>
+      typeof work === 'function' ? work(prisma) : Promise.all(work),
     );
+    prisma.$queryRaw.mockResolvedValue([]);
     service = new AppointmentsService(
       prisma as unknown as PrismaService,
       {} as never,
@@ -199,6 +206,20 @@ describe('AppointmentsService', () => {
       prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
 
       await expect(service.cancel('appointment-1')).resolves.toEqual(cancelled);
+      expect(prisma.appointment.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses to cancel an appointment with an encounter, without writing', async () => {
+      prisma.appointment.findUnique.mockResolvedValue(appointment);
+      prisma.patient.findUnique.mockResolvedValue({ id: 'patient-1' });
+      prisma.encounter.findFirst.mockResolvedValue({ id: 'encounter-1' });
+
+      const failure = service.cancel('appointment-1');
+
+      await expect(failure).rejects.toBeInstanceOf(ConflictException);
+      await expect(failure).rejects.toMatchObject({
+        response: { code: 'ENCOUNTER_ALREADY_RECORDED' },
+      });
       expect(prisma.appointment.update).not.toHaveBeenCalled();
     });
 

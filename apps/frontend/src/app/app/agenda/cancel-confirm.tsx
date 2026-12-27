@@ -6,6 +6,7 @@ import { getApiClient } from '@/lib/api';
 import { cancelFailureMessage, type AgendaAppointment } from '@/lib/agenda';
 import { formatDateTime } from '@/lib/patient-record';
 import { queryKeys } from '@/lib/query-keys';
+import { useRevealed } from '@/lib/use-revealed';
 import { PatientName } from './patient-name';
 
 /** Asks before cancelling an appointment, and cancels it when the user confirms. */
@@ -55,8 +56,13 @@ export function CancelConfirm({
     },
   });
 
+  // It opens below the week, out of sight.
+  const panel = useRevealed();
+
   return (
     <section
+      ref={panel}
+      tabIndex={-1}
       aria-label="Confirmar cancelación"
       className="flex flex-col gap-3 rounded border p-3"
     >
