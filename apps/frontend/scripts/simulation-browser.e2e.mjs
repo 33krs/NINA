@@ -898,6 +898,18 @@ try {
     // and the form refuses to save until the user marks another.
     if (!(await text('Sin diagnósticos.')))
       throw new Error('A new encounter form should start without diagnoses');
+    // Completing locks the encounter, so the form tells it before saving.
+    const lockNotice =
+      'Al completar el encuentro ya no podrás editarlo ni agregar recetas.';
+    if (await text(lockNotice))
+      throw new Error('An open status was told as locking the encounter');
+    await fill('status', 'COMPLETED');
+    await seen('the notice of what completing locks', lockNotice);
+    await fill('status', 'IN_PROGRESS');
+    await until(
+      settled(async () => !(await text(lockNotice))),
+      'the notice gone with an open status',
+    );
     await addDiagnosis('diabetes', E11);
     await addDiagnosis('hipertension', I10);
     await seen('the principal marked', `${E11} (principal)`);

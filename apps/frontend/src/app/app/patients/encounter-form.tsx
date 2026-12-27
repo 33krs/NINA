@@ -232,6 +232,13 @@ export function EncounterForm({
           <span className="text-sm text-red-700">{errors.status}</span>
         )}
       </label>
+      <div role="status">
+        {values.status === 'COMPLETED' && !lockReason && (
+          <p className="text-amber-800">
+            Al completar el encuentro ya no podrás editarlo ni agregar recetas.
+          </p>
+        )}
+      </div>
       {SECTIONS.map(([field, label]) => (
         <label key={field} className="flex flex-col gap-1">
           {label}
