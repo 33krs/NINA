@@ -124,7 +124,8 @@ export function WaitlistSection({
           </button>
         </div>
       )}
-      {adding ? (
+      {/* One who stopped attending meanwhile takes nobody new. */}
+      {adding && canAdd ? (
         <div className="flex flex-col gap-3 rounded border p-3">
           <PatientPicker
             name="waitlistPatient"
