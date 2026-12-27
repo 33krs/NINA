@@ -4752,6 +4752,37 @@ try {
       'the professional who left',
       'Nueva Práctica · Control prenatal (inactivo)',
     );
+    // Someone else puts them back on duty under the open form: saving a new
+    // specialty must not take them off again.
+    const editAdded = () =>
+      evalInPage(
+        'document.querySelector(\'button[aria-label="Editar Nueva Práctica"]\').click()',
+      );
+    await editAdded();
+    await evalInPage(`(async () => {
+      const list = await (await fetch('/professionals', { credentials: 'same-origin' })).json();
+      const found = list.data.find((item) => item.name === 'Nueva Práctica');
+      await fetch('/professionals/' + found.id, {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+        body: JSON.stringify({ isActive: true }),
+      });
+    })()`);
+    await evalInPage("window.dispatchEvent(new Event('visibilitychange'))");
+    await until(
+      settled(async () => !(await text('Control prenatal (inactivo)'))),
+      'the professionals read again under the open form',
+    );
+    await fill('specialty', 'Matrona de urgencia');
+    await click('Guardar');
+    await seen('the new specialty', 'Nueva Práctica · Matrona de urgencia');
+    if (await text('Matrona de urgencia (inactivo)'))
+      throw new Error('Saving undid what someone else changed');
+    await editAdded();
+    await toggle('professionalActive');
+    await click('Guardar');
+    await seen('the professional off duty', 'Matrona de urgencia (inactivo)');
     await click('Cerrar administración');
     await chooseOption('agendaProfessional', 'Nueva Práctica');
     await seen('an inactive professional', 'no toma citas nuevas');
