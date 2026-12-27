@@ -12,12 +12,14 @@ import {
   writtenDiagnosis,
 } from '../src/lib/diagnoses.ts';
 import { createHealthProblemInput } from '../src/lib/health-problems.ts';
+import { updateEncounterInput } from '../src/lib/encounter-form.ts';
 import {
   firstProblemErrors,
   primaryRecordInput,
 } from '../src/lib/patient-background.ts';
 import {
   emptyPaperFields,
+  paperFieldsFrom,
   paperPrescriptionInput,
 } from '../src/lib/paper-prescription.ts';
 import { emptyPrescriptionLine } from '../src/lib/prescriptions.ts';
@@ -119,5 +121,66 @@ test('a paper prescription sends a written diagnosis as its text', () => {
 
   assert.equal(sent.ok, true);
   assert.equal(sent.input.diagnosisText, 'Dolor de mochila');
+  assert.equal('diagnosisCode' in sent.input, false);
+});
+
+// Kept as it was written, so writing it again in another case is a change.
+test('an edit sends a written diagnosis whose case was corrected', () => {
+  const initial = {
+    status: 'IN_PROGRESS',
+    symptoms: '',
+    soapSubjective: 's',
+    soapObjective: '',
+    soapAssessment: '',
+    soapPlan: '',
+    diagnoses: [{ code: null, name: 'vih en estudio', isPrincipal: true }],
+  };
+  const removed = removeDiagnosis(
+    initial.diagnoses,
+    diagnosisKey(initial.diagnoses[0]),
+  );
+  const diagnoses = addDiagnosis(
+    removed,
+    writtenDiagnosis('VIH en estudio', []),
+  );
+
+  assert.deepEqual(updateEncounterInput({ ...initial, diagnoses }, initial), {
+    ok: true,
+    input: { diagnoses: [{ text: 'VIH en estudio', isPrincipal: true }] },
+  });
+});
+
+test('copying a prescription keeps the written diagnosis of its encounter', () => {
+  const fields = paperFieldsFrom(
+    {
+      diagnosis: null,
+      origin: null,
+      encounterId: 'e1',
+      encounter: {
+        id: 'e1',
+        date: '',
+        diagnosis: { code: null, name: 'Mareo' },
+      },
+      renalImpairment: false,
+    },
+    '2026-12-25',
+  );
+  const sent = paperPrescriptionInput(
+    fields,
+    [
+      {
+        ...emptyPrescriptionLine(),
+        medicationId: 'm1',
+        dose: '1',
+        every: '8',
+        duration: '7',
+      },
+    ],
+    { type: 'MORBIDITY', validUntil: '2027-01-24' },
+    '2026-12-25',
+  );
+
+  assert.equal(sent.ok, true);
+  assert.equal(sent.input.diagnosisText, 'Mareo');
   assert.equal('diagnosisCode' in sent.input, false);
 });

@@ -10,9 +10,10 @@ Out of scope: the official MINSAL stratification, the full GES list, REM, automa
 
 ## What the database guarantees
 
-The table `HealthProblem` holds `patientId`, `code`, `status` (`ACTIVE` or `RESOLVED`), `startedOn` and `resolvedOn` (calendar days), who recorded it (`recordedById`, `recordedAt`) and who resolved it (`resolvedById`). It is a new table: no existing table or row changes.
+The table `HealthProblem` holds `patientId`, `code` or `text`, `status` (`ACTIVE` or `RESOLVED`), `startedOn` and `resolvedOn` (calendar days), who recorded it (`recordedById`, `recordedAt`) and who resolved it (`resolvedById`). It is a new table: no existing table or row changes.
 
 - only a simulated patient can own a problem: the composite key `(patientId, patientSimulated)` points at `Patient(id, isSimulated)` and `HealthProblem_patientSimulated_check` requires `patientSimulated = true`, as `HealthControlRecord` does;
+- each row has a code or a `text`, never both (`HealthProblem_written_check`);
 - the code has the CIE-10 shape (a letter, two digits, optionally a dot and one or two digits: `I10`, `E11.9`), checked by `HealthProblem_code_check`;
 - a problem is `ACTIVE` exactly when it has no resolution: `resolvedOn` and `resolvedById` are both null, and both are set when it is `RESOLVED` (`HealthProblem_resolution_check`);
 - a problem is not resolved before it started (`HealthProblem_resolvedOn_check`; the same day is allowed);

@@ -154,18 +154,21 @@ export function diagnosisInputs(list: readonly EncounterDiagnosis[]) {
   }));
 }
 
-const keyed = (list: readonly EncounterDiagnosis[]) =>
-  list
-    .map((diagnosis) => `${diagnosisKey(diagnosis)}:${diagnosis.isPrincipal}`)
+const sent = (list: readonly EncounterDiagnosis[]) =>
+  diagnosisInputs(list)
+    .map((input) => JSON.stringify(input))
     .sort((a, b) => a.localeCompare(b));
 
-/** Whether two lists hold the same diagnoses with the same principal, in any order. */
+/**
+ * Whether two lists would be written the same, in any order: the same codes and
+ * texts, their case included, with the same principal.
+ */
 export function sameDiagnoses(
   a: readonly EncounterDiagnosis[],
   b: readonly EncounterDiagnosis[],
 ): boolean {
-  const left = keyed(a);
-  const right = keyed(b);
+  const left = sent(a);
+  const right = sent(b);
   return (
     left.length === right.length &&
     left.every((entry, index) => entry === right[index])
