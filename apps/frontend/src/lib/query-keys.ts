@@ -17,12 +17,6 @@ export interface AppointmentRangeParams {
   from: string;
   to: string;
 }
-/** Query parameters of GET /patients/:patientId/odontogram/history. */
-export interface OdontogramHistoryParams {
-  limit?: number;
-  beforeVersion?: number;
-}
-
 const PATIENTS = ['patients'] as const;
 const APPOINTMENTS = ['appointments'] as const;
 
@@ -31,8 +25,6 @@ const patientEncounters = (patientId: string) =>
   [...patientDetail(patientId), 'encounters'] as const;
 const patientAppointments = (patientId: string) =>
   [...patientDetail(patientId), 'appointments'] as const;
-const patientOdontogram = (patientId: string) =>
-  [...patientDetail(patientId), 'odontogram'] as const;
 
 /**
  * Every React Query key of the app, in one place. A patient's resources nest
@@ -111,11 +103,6 @@ export const queryKeys = {
   diagnoses: {
     /** One search of the catalog: the same for every patient, so it is not under a patient. */
     search: (search: string) => ['diagnoses', search] as const,
-  },
-  odontogram: {
-    current: patientOdontogram,
-    history: (patientId: string, params: OdontogramHistoryParams) =>
-      [...patientOdontogram(patientId), 'history', params] as const,
   },
   immunizations: {
     forPatient: (patientId: string, params: PageParams) =>

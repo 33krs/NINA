@@ -58,7 +58,7 @@ Checking the status and then writing leaves a gap: a passivation could commit in
 
 - The patient list shows active patients. A **Mostrar** filter switches it to _Pasivos_ or _Todos_, and a passive row carries a _Pasivo_ badge.
 - The patient sheet shows the badge, a notice that the record is read-only, and the date the status changed. **Pasivar paciente** and **Reactivar paciente** call the two routes above and refresh every patient query.
-- For a passive patient the sheet offers no form to add anything: vital signs, health controls, encounters (new or edited) and the odontogram are read-only. Reading, browsing the odontogram history and cancelling an appointment keep working.
+- For a passive patient the sheet offers no form to add anything: vital signs, health controls and encounters (new or edited) are read-only. Reading and cancelling an appointment keep working. The odontogram keeps its API, but no screen shows it.
 - A form that was already open when the patient became passive is refused by the API (`409 PATIENT_PASSIVE`) and says so: _El paciente está pasivo. Reactívalo para registrar datos nuevos._
 - The agenda offers only active patients, because it searches with the default list.
 

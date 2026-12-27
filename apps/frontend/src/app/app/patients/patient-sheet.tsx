@@ -72,7 +72,6 @@ import { HealthProblemForm } from './health-problem-form';
 import { HealthProblemsList } from './health-problems-list';
 import { HealthControlRecorder } from './health-control-form';
 import { HealthControlRecords } from './health-control-records';
-import { OdontogramBlock } from './odontogram-block';
 import { Pager } from './pager';
 import { PatientRiskLine } from './patient-risk-line';
 import { useKeptPage } from './use-kept-page';
@@ -108,7 +107,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
           <button
             type="button"
             onClick={() => void patient.refetch()}
-            className="rounded border px-3 py-2"
+            className="btn-secondary"
           >
             Reintentar
           </button>
@@ -166,7 +165,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
         {patient.data.motherId && (
           <a
             href={patientSheetHref(patient.data.motherId)}
-            className="self-start text-blue-700 underline"
+            className="link self-start"
           >
             Ver ficha de la madre
           </a>
@@ -234,7 +233,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
               <button
                 type="button"
                 onClick={() => setAddingProblem(true)}
-                className="self-start rounded border px-3 py-1"
+                className="btn-secondary self-start px-3 py-1"
               >
                 Agregar problema de salud
               </button>
@@ -268,7 +267,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
             <button
               type="button"
               onClick={() => setRecordingVitals(true)}
-              className="self-start rounded border px-3 py-1"
+              className="btn-secondary self-start px-3 py-1"
             >
               Registrar signos vitales
             </button>
@@ -294,7 +293,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
             <button
               type="button"
               onClick={() => setRecordingControl(true)}
-              className="self-start rounded border px-3 py-1"
+              className="btn-secondary self-start px-3 py-1"
             >
               Registrar control de salud
             </button>
@@ -335,7 +334,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
                             drafting === appointment.id ? null : appointment.id,
                           )
                         }
-                        className="rounded border px-3 py-1"
+                        className="btn-secondary px-3 py-1"
                       >
                         Registrar encuentro
                       </button>
@@ -395,7 +394,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
                           editing === encounter.id ? null : encounter.id,
                         )
                       }
-                      className="rounded border px-3 py-1"
+                      className="btn-secondary px-3 py-1"
                     >
                       Editar
                     </button>
@@ -449,8 +448,6 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
           </ol>
         )}
       </PagedBlock>
-
-      <OdontogramBlock patientId={id} readOnly={passive} />
     </section>
   );
 }
@@ -506,7 +503,7 @@ function StatusControl({
         type="button"
         disabled={change.isPending}
         onClick={() => change.mutate()}
-        className="rounded border px-3 py-1 disabled:opacity-60"
+        className="btn-secondary px-3 py-1"
       >
         {change.isPending
           ? 'Guardando…'
@@ -525,7 +522,7 @@ function StatusControl({
 
 function BackLink() {
   return (
-    <a href="/app/patients" className="underline">
+    <a href="/app/patients" className="link">
       Volver a pacientes
     </a>
   );
@@ -615,7 +612,7 @@ function PagedBlock<T>({
       <button
         type="button"
         onClick={() => void list.refetch()}
-        className="rounded border px-3 py-2"
+        className="btn-secondary"
       >
         Reintentar
       </button>

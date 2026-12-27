@@ -15,7 +15,6 @@ import { patientListParams, patientsPath } from '../src/lib/patients.ts';
 import { saveVitalSignsFailureMessage } from '../src/lib/vital-signs.ts';
 import { saveHealthControlFailureMessage } from '../src/lib/health-controls.ts';
 import { saveEncounterFailureMessage } from '../src/lib/encounter-form.ts';
-import { saveFailureMessage } from '../src/lib/odontogram.ts';
 import { reserveFailureMessage } from '../src/lib/agenda.ts';
 
 const refusal = () =>
@@ -100,7 +99,6 @@ test.describe('every write form explains a refusal for a patient that became pas
     ['vital signs', saveVitalSignsFailureMessage],
     ['health controls', saveHealthControlFailureMessage],
     ['encounters', saveEncounterFailureMessage],
-    ['the odontogram', saveFailureMessage],
     ['reserving an appointment', reserveFailureMessage],
   ]) {
     test(name, () => {

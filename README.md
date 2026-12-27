@@ -1,7 +1,7 @@
 # NINA
 
 A training simulation of RAYEN, the clinical record system of Chilean primary
-care: patients, agenda, encounters, odontogram, immunizations and pharmacy. It
+care: patients, agenda, encounters, immunizations and pharmacy. It
 is for practice with **simulated patients only**, and it runs on your own
 machine at `https://localhost:3001`.
 
