@@ -194,6 +194,26 @@ describe('a diagnosis written by hand', () => {
     ).toEqual([field]);
   });
 
+  it.each(['i10', ' HIPERTENSION  esencial (primaria) '])(
+    'refuses what the catalog has, written as %s',
+    (text) => {
+      expect(diagnosisViolations([written(text)])).toEqual([
+        {
+          field: 'diagnoses.0.text',
+          message:
+            'diagnoses.0.text must not be a diagnosis of the catalog; send its code',
+        },
+      ]);
+    },
+  );
+
+  it('counts characters as the database does, not UTF-16 units', () => {
+    expect(diagnosisViolations([written(`${'x'.repeat(199)}𝔸`)])).toEqual([]);
+    expect(diagnosisViolations([written(`${'x'.repeat(200)}𝔸`)])).toHaveLength(
+      1,
+    );
+  });
+
   it('is refused twice in a list, whatever its case and spaces', () => {
     expect(
       diagnosisViolations([

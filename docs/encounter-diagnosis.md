@@ -17,11 +17,11 @@ The answer is `{ "data": [{ "code": "I10", "name": "Hipertensión esencial (prim
 
 ## One that is not in the catalog
 
-A diagnosis the catalog does not have is **written by hand**: a `text` in place of the `code`, 1 to 200 characters, kept as written except for spaces around it or doubled. Encounters, patient problems (`docs/health-problems.md`) and paper prescriptions (`docs/prescriptions.md`) take it. It is answered with `code: null` and the text as its `name`, and the database holds exactly one of the two. It has no code, so it never counts for GES nor for the risk; the reports by diagnosis list it as written, taking the same text in any case as one.
+A diagnosis the catalog does not have is **written by hand**: a `text` in place of the `code`, 1 to 200 characters, kept as written except for spaces around it or doubled. One that is the code or the name of a catalog entry, accents and case ignored, is refused: it must be sent as its code. Encounters, patient problems (`docs/health-problems.md`) and paper prescriptions (`docs/prescriptions.md`) take it. It is answered with `code: null` and the text as its `name`, and the database holds exactly one of the two. It has no code, so it never counts for GES nor for the risk; the reports by diagnosis list it as written, taking the same text in any case as one.
 
 ## What the database guarantees
 
-The table `EncounterDiagnosis` holds `encounterId`, `code` or `text`, and `isPrincipal`. It is a new table: no existing table or row changes.
+The table `EncounterDiagnosis` holds `encounterId`, `code` or `text`, and `isPrincipal`. The table was new. The written diagnoses (`20261231240000_written_diagnosis`) later alter it, `HealthProblem` and `Prescription`, without changing their rows.
 
 - each row has a code or a `text`, never both (`EncounterDiagnosis_written_check`), and a text appears once per encounter in any case (`EncounterDiagnosis_encounterId_text_key`);
 - the code has the CIE-10 shape (a letter, two digits, optionally a dot and one or two digits: `J00`, `E11.9`), checked by `EncounterDiagnosis_code_check`;
@@ -32,6 +32,8 @@ The table `EncounterDiagnosis` holds `encounterId`, `code` or `text`, and `isPri
 Which codes are valid is the catalog's job, not the database's: a migration is not needed to add one.
 
 _Rolling back._ Deploy the revert of the service first, so nothing reads or writes the table. Undoing the migration loses every recorded diagnosis (`DROP TABLE "EncounterDiagnosis"`). Do it with a new forward migration once the revert is live: dropping the table by hand leaves the migration recorded as applied in `_prisma_migrations`, so a later `prisma migrate deploy` answers "No pending migrations" and does not recreate it, and `prisma migrate resolve --rolled-back` is refused (`P3012`) for a migration that was applied, as for `20261212200000_patient_search_unaccent` (see `apps/api/README.md`). The code before this feature runs fine on a database without the table.
+
+The written diagnoses are undone first, and only while none was written by hand, since `code` cannot be made required again: the steps are at the top of their migration.
 
 ## Writing the list
 

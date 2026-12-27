@@ -144,13 +144,24 @@ export function diagnosisRefViolation(
           field: codeField,
           message: `${codeField} must be a diagnosis of the catalog`,
         };
-  const { length } = writtenText(text!);
-  return length > 0 && length <= MAX_WRITTEN_DIAGNOSIS
-    ? null
-    : {
+  const written = writtenText(text!);
+  // Counted by characters, as the database does, not by UTF-16 units.
+  const { length } = [...written];
+  if (length === 0 || length > MAX_WRITTEN_DIAGNOSIS)
+    return {
+      field: textField,
+      message: `${textField} must have 1 to ${MAX_WRITTEN_DIAGNOSIS} characters`,
+    };
+  // Without its code it would count neither for GES nor for the risk.
+  const sought = plain(written);
+  return DIAGNOSIS_CATALOG.some(
+    (entry) => plain(entry.code) === sought || plain(entry.name) === sought,
+  )
+    ? {
         field: textField,
-        message: `${textField} must have 1 to ${MAX_WRITTEN_DIAGNOSIS} characters`,
-      };
+        message: `${textField} must not be a diagnosis of the catalog; send its code`,
+      }
+    : null;
 }
 
 /** Lowercase and without accents, so "HIPERTENSIÓN" finds "Hipertensión". */
