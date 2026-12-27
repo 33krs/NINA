@@ -199,6 +199,14 @@ suite('encounter diagnoses over HTTP against a real database', () => {
     const created = await encounter();
 
     expect(created.diagnoses).toEqual([]);
+    // Who signed in recorded it; the professional of the appointment attends.
+    expect(created.recordedById).toBe(userId);
+    expect(
+      await prisma.encounter.findUniqueOrThrow({
+        where: { id: created.id },
+        select: { recordedById: true },
+      }),
+    ).toEqual({ recordedById: userId });
     expect(Object.keys(created).sort()).toEqual(
       [
         'appointmentId',
