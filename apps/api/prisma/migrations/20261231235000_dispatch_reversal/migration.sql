@@ -1,7 +1,8 @@
 -- The patient who takes the medications in person, and the undoing of a
 -- dispatch (docs/pharmacy-inventory.md).
 --
--- Rollback, only while no dispatch was undone:
+-- Rollback, only while no dispatch was undone and none says that the patient
+-- took it ("pickedUpByPatient"):
 --   DROP TABLE "PrescriptionDispensingReversal";
 --   ALTER TABLE "PrescriptionDispensing" DROP COLUMN "pickedUpByPatient";
 --   and remove its row of "_prisma_migrations", all in one transaction.

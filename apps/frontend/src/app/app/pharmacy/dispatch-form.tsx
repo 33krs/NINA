@@ -231,8 +231,12 @@ export function DispatchForm({
     );
   }
 
-  // One just undone changed what there is: its form waits for the new stock.
-  if (!options.data || (again && !edited && options.isFetching))
+  // One just undone changed what there is: its form waits for the new stock,
+  // and never starts from the one read before.
+  if (
+    !options.data ||
+    (again && !edited && (options.isFetching || options.isError))
+  )
     return options.isError ? (
       <LoadError
         message="No se pudieron cargar las bodegas y los lotes."

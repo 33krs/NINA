@@ -1835,7 +1835,15 @@ try {
       'the dispatch made again',
     );
     // To correct it, the form starts from what it delivered.
+    // Never from the stock read before the undoing, if it cannot be read again.
+    await evalInPage("window.__failPage = '/dispatch-options'");
     await undoing('Modificar', 'Deshacer y modificar', 'Era a domicilio');
+    await seen(
+      'the new stock that could not be read',
+      'No se pudieron cargar las bodegas y los lotes.',
+    );
+    await evalInPage('window.__failPage = null');
+    await click('Reintentar');
     await seen(
       'the form to correct it',
       'El despacho anterior quedó deshecho.',

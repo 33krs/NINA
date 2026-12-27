@@ -28,6 +28,7 @@ import {
   queuePath,
   readUpcoming,
   reversalFailureMessage,
+  reversalOutcome,
   reversalPath,
   reversalReason,
   reversibleDispatch,
@@ -351,6 +352,17 @@ test('an expired prescription is not delivered again', () => {
   assert.equal(again('DISPENSED', null), true);
   assert.equal(again('DISPENSED', '2026-12-25'), false);
   assert.equal(again('EXPIRED', '2026-12-25'), false);
+});
+
+test('an undoing says whether the prescription can be delivered again', () => {
+  assert.equal(
+    reversalOutcome(true),
+    'Las unidades vuelven a sus lotes y la receta queda por despachar.',
+  );
+  assert.equal(
+    reversalOutcome(false),
+    'Las unidades vuelven a sus lotes. La receta venció y no se puede volver a despachar.',
+  );
 });
 
 test('a dispatch to correct starts from what it delivered', () => {

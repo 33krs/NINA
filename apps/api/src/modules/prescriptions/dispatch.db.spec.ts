@@ -6,6 +6,7 @@ import { URL } from 'node:url';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { ShortageReason } from '../pharmacy/dispatch-plan';
 import { DispatchReversalService } from '../pharmacy/dispatch-reversal.service';
+import { MAX_BATCH_STOCK } from '../pharmacy/lots';
 import { PharmacyDispatchService } from '../pharmacy/pharmacy-dispatch.service';
 import type { DispatchDto } from './dispatch.dto';
 import { PatientDispensingService } from './patient-dispensing.service';
@@ -1083,6 +1084,47 @@ suite('dispatching a whole prescription against a real database', () => {
       expect((await undo(target, id)).state).toBe('EXPIRED');
       expect(await stocks(target, 0)).toEqual([9]);
       expect(await reserved(target)).toEqual([0]);
+    });
+
+    it('changes nothing when a lot cannot take its units back', async () => {
+      const target = await prescribed({
+        quantity: 6,
+        batches: [
+          [4, '2090-01-01'],
+          [10, '2099-01-01'],
+        ],
+      });
+      const id = await sent(target, [
+        take(target, 0, [
+          [0, 4],
+          [1, 2],
+        ]),
+      ]);
+      // Replenished meanwhile to the most a lot holds.
+      await prisma.batch.update({
+        where: { id: target.items[0].batches[1] },
+        data: { stock: MAX_BATCH_STOCK - 1 },
+      });
+
+      await expect(undo(target, id)).rejects.toMatchObject(
+        refusal('DISPENSING_STOCK_LIMIT'),
+      );
+
+      // Not the lot that could take its own, nor the event deleted before it.
+      expect(await stocks(target, 0)).toEqual([0, MAX_BATCH_STOCK - 1]);
+      expect(await reserved(target)).toEqual([0]);
+      expect(await events(target)).toBe(1);
+      expect(
+        await prisma.prescriptionDispensingReversal.count({
+          where: { dispensingId: id },
+        }),
+      ).toBe(0);
+      expect(
+        await prisma.prescription.findUniqueOrThrow({
+          where: { id: target.id },
+          select: { status: true },
+        }),
+      ).toEqual({ status: 'DISPENSED' });
     });
 
     it('keeps the event that already left', async () => {

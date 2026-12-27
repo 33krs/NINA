@@ -7,6 +7,7 @@ import { SubmissionUnconfirmedError } from '@/lib/api-client';
 import {
   MAX_CLOSURE_REASON,
   reversalFailureMessage,
+  reversalOutcome,
   reversalPath,
   reversalReason,
   type Dispatch,
@@ -108,7 +109,7 @@ export function DispatchReversal({
       className="flex flex-col gap-2 rounded border p-3"
     >
       <p>
-        Las unidades vuelven a sus lotes y la receta queda por despachar.
+        {reversalOutcome(correctable)}
         {correcting &&
           ' Después se abre el formulario con los datos de este despacho: si lo dejas a medias, el despacho queda deshecho.'}
         {discards && ' Lo escrito en el formulario de despacho se pierde.'}

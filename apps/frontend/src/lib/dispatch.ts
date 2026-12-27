@@ -585,6 +585,12 @@ export const canDeliverAgain = (
 ): boolean =>
   state !== 'EXPIRED' && (validUntil === null || validUntil >= chileDay(now));
 
+/** What an undoing leaves behind, told before it is confirmed. */
+export const reversalOutcome = (deliverable: boolean): string =>
+  deliverable
+    ? 'Las unidades vuelven a sus lotes y la receta queda por despachar.'
+    : 'Las unidades vuelven a sus lotes. La receta venció y no se puede volver a despachar.';
+
 /** The reason of an undoing to send, or what to correct. */
 export function reversalReason(
   text: string,
