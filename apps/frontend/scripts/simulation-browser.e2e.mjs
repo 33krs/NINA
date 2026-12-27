@@ -3336,6 +3336,14 @@ try {
       );
       return value !== '' && fill(name, value);
     };
+    // A long article name must not push a form past the edge of a phone.
+    const fitsPhone = async (name, form) => {
+      const width = await atWidth(
+        390,
+        `(() => { const option = document.querySelector('[name="${name}"]').options[1]; const text = option.text; option.text = 'Nombre de artículo muy largo '.repeat(4); const width = document.documentElement.scrollWidth; option.text = text; return width; })()`,
+      );
+      if (width > 390) throw new Error(`The ${form} form is ${width} wide`);
+    };
     await dev.call('Page.navigate', { url: `${origin}/app/pharmacy` }, id);
     await until(
       settled(
@@ -3360,6 +3368,7 @@ try {
       settled(() => chooseOption('medicationId-0', 'Paracetamol 500 mg')),
       'the articles of the reception form',
     );
+    await fitsPhone('medicationId-0', 'reception');
     await fill('lotNumber-0', 'E2E-RECIBIDO');
     await fill('expirationDate-0', '2099-12-31');
     await fill('quantity-0', '7');
@@ -3461,6 +3470,7 @@ try {
       settled(() => chooseOption('batchId-0', 'E2E-RECIBIDO')),
       'the lots of the origin warehouse',
     );
+    await fitsPhone('batchId-0', 'movement');
     const typed = () =>
       evalInPage(`document.querySelector('[name=movementQuantity-0]').value`);
     await fill('movementQuantity-0', '100');
@@ -4064,6 +4074,7 @@ try {
       settled(() => chooseOption('medicationId-0', levelled)),
       'the article of the second order',
     );
+    await fitsPhone('medicationId-0', 'order');
     await fill('quantity-0', '4');
     const preliminary = `[aria-label="Cantidad a solicitar de ${levelled}"]`;
     await click('Obtener pedido');

@@ -271,9 +271,12 @@ export function ReceptionForm({
 
       <h3 className="font-medium">Artículos</h3>
       {draft.lines.map((line, index) => (
-        <fieldset key={index} className="flex flex-wrap items-end gap-3">
+        <fieldset
+          key={index}
+          className="flex min-w-0 flex-wrap items-end gap-3"
+        >
           <legend className="sr-only">Artículo {index + 1}</legend>
-          <label className="flex flex-col gap-1">
+          <label className="flex max-w-full min-w-0 flex-col gap-1">
             Artículo {index + 1}
             <select
               name={`medicationId-${index}`}
@@ -281,7 +284,7 @@ export function ReceptionForm({
               onChange={(event) =>
                 changeLine(index, { medicationId: event.target.value })
               }
-              className={field}
+              className={`${field} max-w-full`}
             >
               <option value="">Elige un artículo</option>
               {activeArticles.map((article) => (
