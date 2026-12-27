@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   HISTORY_PAGE_SIZE,
   LOWER_ARCH,
+  LOWER_PRIMARY_ARCH,
   TEETH,
   TOOTH_STATES,
   UPPER_ARCH,
+  UPPER_PRIMARY_ARCH,
   historyPath,
   isOdontogramMissing,
   isVersionConflict,
@@ -32,13 +34,16 @@ const PATIENT = '7d1c0a52-3f0e-4c1c-9d6f-0f5b1f0a9a11';
 const apiError = (code, statusCode) =>
   new ApiError({ statusCode, code, message: code });
 
-test('the chart has the 32 permanent teeth of the FDI numbering, each once', () => {
-  assert.equal(TEETH.length, 32);
-  assert.equal(new Set(TEETH).size, 32);
-  for (const code of TEETH) {
-    assert.match(code, /^[1-4][1-8]$/);
-  }
-  assert.deepEqual([...TEETH], [...UPPER_ARCH, ...LOWER_ARCH]);
+test('the chart has the 32 permanent and 20 primary teeth of the FDI numbering, each once', () => {
+  assert.equal(TEETH.length, 52);
+  assert.equal(new Set(TEETH).size, 52);
+  assert.equal(TEETH.filter((code) => /^[1-4][1-8]$/.test(code)).length, 32);
+  assert.equal(TEETH.filter((code) => /^[5-8][1-5]$/.test(code)).length, 20);
+});
+
+test('the primary arches read from the patient right to the patient left', () => {
+  assert.equal(UPPER_PRIMARY_ARCH.join(' '), '55 54 53 52 51 61 62 63 64 65');
+  assert.equal(LOWER_PRIMARY_ARCH.join(' '), '85 84 83 82 81 71 72 73 74 75');
 });
 
 test('the arches read from the patient right to the patient left', () => {
@@ -86,22 +91,40 @@ test('the arches read from the patient right to the patient left', () => {
   );
 });
 
-test('every tooth sits in one of 16 columns of two rows, the midline between 11 and 21', () => {
+test('every tooth has its own cell, the primary rows between the permanent ones', () => {
   assert.deepEqual(toothPosition('18'), { column: 0, row: 0 });
   assert.deepEqual(toothPosition('11'), { column: 7, row: 0 });
   assert.deepEqual(toothPosition('21'), { column: 8, row: 0 });
   assert.deepEqual(toothPosition('28'), { column: 15, row: 0 });
-  assert.deepEqual(toothPosition('48'), { column: 0, row: 1 });
-  assert.deepEqual(toothPosition('41'), { column: 7, row: 1 });
-  assert.deepEqual(toothPosition('31'), { column: 8, row: 1 });
-  assert.deepEqual(toothPosition('38'), { column: 15, row: 1 });
+  assert.deepEqual(toothPosition('48'), { column: 0, row: 3 });
+  assert.deepEqual(toothPosition('41'), { column: 7, row: 3 });
+  assert.deepEqual(toothPosition('31'), { column: 8, row: 3 });
+  assert.deepEqual(toothPosition('38'), { column: 15, row: 3 });
+  // Each primary tooth is in line with the permanent one that replaces it.
+  for (const [primary, permanent] of [
+    ['55', '15'],
+    ['51', '11'],
+    ['61', '21'],
+    ['65', '25'],
+    ['85', '45'],
+    ['81', '41'],
+    ['71', '31'],
+    ['75', '35'],
+  ])
+    assert.equal(
+      toothPosition(primary).column,
+      toothPosition(permanent).column,
+      primary,
+    );
+  assert.equal(toothPosition('55').row, 1);
+  assert.equal(toothPosition('85').row, 2);
   const cells = new Set(
     TEETH.map((code) => {
       const { column, row } = toothPosition(code);
       return `${row}:${column}`;
     }),
   );
-  assert.equal(cells.size, 32);
+  assert.equal(cells.size, 52);
 });
 
 test('a tooth label names its number, its place and its state', () => {
@@ -130,7 +153,21 @@ test('a tooth label names its number, its place and its state', () => {
 test('a tooth name has its number and its place, and only real teeth have one', () => {
   assert.equal(toothName('18'), 'Pieza 18, tercer molar superior derecho');
   assert.equal(toothName('33'), 'Pieza 33, canino inferior izquierdo');
-  assert.throws(() => toothName('51'), TypeError);
+  assert.equal(
+    toothName('55'),
+    'Pieza 55, segundo molar temporal superior derecho',
+  );
+  assert.equal(
+    toothName('61'),
+    'Pieza 61, incisivo central temporal superior izquierdo',
+  );
+  assert.equal(
+    toothName('74'),
+    'Pieza 74, primer molar temporal inferior izquierdo',
+  );
+  assert.equal(toothName('83'), 'Pieza 83, canino temporal inferior derecho');
+  assert.throws(() => toothName('56'), TypeError);
+  assert.throws(() => toothName('19'), TypeError);
 });
 
 test('every state has a Spanish label and a missing one is healthy', () => {
@@ -146,10 +183,15 @@ test('every state has a Spanish label and a missing one is healthy', () => {
 });
 
 test('a stored chart of known teeth and states is read as it is', () => {
-  const stored = { 11: 'caries', 26: 'restoration', 48: 'missing' };
+  const stored = {
+    11: 'caries',
+    26: 'restoration',
+    48: 'missing',
+    55: 'crown',
+  };
   assert.deepEqual(readTeethStates(stored), {
     recognized: true,
-    states: { 11: 'caries', 26: 'restoration', 48: 'missing' },
+    states: stored,
   });
   assert.deepEqual(readTeethStates({}), { recognized: true, states: {} });
 });
@@ -167,7 +209,7 @@ test('anything else stored is not recognized and reads as an empty chart', () =>
     { 11: 'rotten' },
     { 11: { state: 'caries' } },
     { 99: 'caries' },
-    { 51: 'caries' },
+    { 56: 'caries' },
     { 11: 'caries', 12: null },
     { 11: 'caries', extra: 'caries' },
   ];
@@ -203,8 +245,8 @@ test('choosing healthy removes the tooth from the chart', () => {
   assert.deepEqual(setToothState({}, '11', null), {});
 });
 
-test('setting a code that is not a permanent tooth is refused', () => {
-  for (const code of ['', '10', '19', '51', '99', 'x', '011']) {
+test('setting a code that is not a tooth is refused', () => {
+  for (const code of ['', '10', '19', '56', '91', '99', 'x', '011']) {
     assert.throws(() => setToothState({}, code, 'caries'), TypeError, code);
   }
 });

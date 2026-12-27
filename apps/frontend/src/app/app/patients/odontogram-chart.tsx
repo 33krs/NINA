@@ -15,8 +15,10 @@ const MIDLINE_GAP = 14;
 const ROW_GAP = 16;
 const PADDING = 4;
 const COLUMNS = 16;
+const ROWS = 4;
 const WIDTH = COLUMNS * CELL_WIDTH + MIDLINE_GAP + PADDING * 2;
-const HEIGHT = 2 * (TOOTH_HEIGHT + CODE_HEIGHT) + ROW_GAP + PADDING * 2;
+const HEIGHT =
+  ROWS * (TOOTH_HEIGHT + CODE_HEIGHT) + (ROWS - 1) * ROW_GAP + PADDING * 2;
 
 // A state is told by its mark as well as its color, so color is never the only cue.
 const LOOK: Record<ToothState | 'healthy', { fill: string; mark: string }> = {
@@ -28,7 +30,7 @@ const LOOK: Record<ToothState | 'healthy', { fill: string; mark: string }> = {
 };
 
 /**
- * The 32 permanent teeth in the FDI numbering as an SVG. With `onSelect` every
+ * The permanent and primary teeth in the FDI numbering as an SVG. With `onSelect` every
  * tooth is a button; without it the chart is read only.
  */
 export function OdontogramChart({

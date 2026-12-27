@@ -2240,9 +2240,9 @@ try {
     );
     if (
       (await evalInPage("document.querySelectorAll('[data-tooth]').length")) !==
-      32
+      52
     )
-      throw new Error('The chart should have the 32 permanent teeth');
+      throw new Error('The chart should have the 52 teeth of both dentitions');
     await clickTooth('11');
     await chooseState('caries');
     await saveOdontogram();
@@ -2260,11 +2260,22 @@ try {
     );
     await clickTooth('26');
     await chooseState('restoration');
+    await clickTooth('55');
+    await chooseState('caries');
     await saveOdontogram();
     await seen(
       'the second version and the first in the history',
       'Odontograma guardado (versión 2).',
       'Versión 2 · guardada el',
+    );
+    await until(
+      settled(() =>
+        toothIs(
+          '55',
+          'Pieza 55, segundo molar temporal superior derecho, caries',
+        ),
+      ),
+      'a primary tooth with caries',
     );
     await until(
       settled(() => hasSelector('button[aria-label="Ver versión 1"]')),

@@ -4,7 +4,7 @@ import type { OdontogramHistoryParams } from './query-keys.ts';
 
 /**
  * The API stores `teethStates` as opaque JSON, so this screen defines its shape:
- * a map from the FDI code of a permanent tooth to its state. A tooth with no
+ * a map from the FDI code of a tooth to its state. A tooth with no
  * entry is healthy. Nothing else is accepted as a chart.
  */
 export type ToothState = 'caries' | 'restoration' | 'crown' | 'missing';
@@ -38,20 +38,32 @@ export const UPPER_ARCH = arch(
 export const LOWER_ARCH = arch(
   '48 47 46 45 44 43 42 41 31 32 33 34 35 36 37 38',
 );
-export const TEETH: readonly string[] = [...UPPER_ARCH, ...LOWER_ARCH];
+/** The primary teeth, read the same way. */
+export const UPPER_PRIMARY_ARCH = arch('55 54 53 52 51 61 62 63 64 65');
+export const LOWER_PRIMARY_ARCH = arch('85 84 83 82 81 71 72 73 74 75');
+
+/** The rows of the chart, top to bottom. Both dentitions show at any age. */
+const ROWS = [UPPER_ARCH, UPPER_PRIMARY_ARCH, LOWER_PRIMARY_ARCH, LOWER_ARCH];
+export const TEETH: readonly string[] = ROWS.flat();
 
 const ARCH_WIDTH = UPPER_ARCH.length;
 
-function requireTooth(code: string): number {
-  const index = TEETH.indexOf(code);
-  if (index === -1) throw new TypeError('Not a permanent tooth');
-  return index;
+function requireTooth(code: string): void {
+  if (!TEETH.includes(code)) throw new TypeError('Not a tooth');
 }
 
-/** The cell of a tooth in the chart: 16 columns, the midline between 11 and 21, upper row first. */
-export function toothPosition(code: string): { column: number; row: 0 | 1 } {
-  const index = requireTooth(code);
-  return { column: index % ARCH_WIDTH, row: index < ARCH_WIDTH ? 0 : 1 };
+/**
+ * The cell of a tooth in the chart: 16 columns with the midline in the middle.
+ * A primary tooth is in line with the permanent one that replaces it.
+ */
+export function toothPosition(code: string): { column: number; row: number } {
+  requireTooth(code);
+  const row = ROWS.findIndex((teeth) => teeth.includes(code));
+  const teeth = ROWS[row];
+  return {
+    column: teeth.indexOf(code) + (ARCH_WIDTH - teeth.length) / 2,
+    row,
+  };
 }
 
 const QUADRANTS: Record<string, string> = {
@@ -59,6 +71,10 @@ const QUADRANTS: Record<string, string> = {
   '2': 'superior izquierdo',
   '3': 'inferior izquierdo',
   '4': 'inferior derecho',
+  '5': 'superior derecho',
+  '6': 'superior izquierdo',
+  '7': 'inferior izquierdo',
+  '8': 'inferior derecho',
 };
 
 const POSITIONS: Record<string, string> = {
@@ -72,10 +88,19 @@ const POSITIONS: Record<string, string> = {
   '8': 'tercer molar',
 };
 
+const PRIMARY_POSITIONS: Record<string, string> = {
+  '1': 'incisivo central temporal',
+  '2': 'incisivo lateral temporal',
+  '3': 'canino temporal',
+  '4': 'primer molar temporal',
+  '5': 'segundo molar temporal',
+};
+
 /** A tooth by its number and its place, for a heading. */
 export function toothName(code: string): string {
   requireTooth(code);
-  return `Pieza ${code}, ${POSITIONS[code[1]]} ${QUADRANTS[code[0]]}`;
+  const positions = code[0] > '4' ? PRIMARY_POSITIONS : POSITIONS;
+  return `Pieza ${code}, ${positions[code[1]]} ${QUADRANTS[code[0]]}`;
 }
 
 /** What a screen reader says of a tooth: its number, its place and its state. */
@@ -97,8 +122,8 @@ const isToothState = (value: unknown): value is ToothState =>
   (TOOTH_STATES as readonly string[]).includes(value);
 
 /**
- * Reads the stored `teethStates`. Anything that is not a plain map of permanent
- * teeth to known states is not recognized and reads as an empty chart, so the
+ * Reads the stored `teethStates`. Anything that is not a plain map of teeth
+ * to known states is not recognized and reads as an empty chart, so the
  * screen can say so before a save replaces it.
  */
 export function readTeethStates(raw: unknown): ReadChart {
