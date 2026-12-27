@@ -127,7 +127,7 @@ describe('unregistered internal session creation', () => {
   it('gives up when every attempt meets a write conflict', async () => {
     prisma.$transaction.mockRejectedValue(writeConflict());
     await expect(create()).resolves.toBeNull();
-    expect(prisma.$transaction).toHaveBeenCalledTimes(5);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(10);
   });
 
   it('composes credentials and atomically stores only a digest with explicit shared expiry', async () => {

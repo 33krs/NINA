@@ -7,6 +7,7 @@ import {
   type AuthenticatedAccount,
 } from './credential-authentication.service';
 import { PasswordCapacityError } from './password-hash';
+import { againOnWriteConflict } from './write-conflict';
 
 const ACCOUNT_SELECTION = {
   id: true,
@@ -16,25 +17,6 @@ const ACCOUNT_SELECTION = {
   authVersion: true,
 } as const;
 const TRANSACTION_LIMITS = { maxWait: 2000, timeout: 5000 } as const;
-const TRANSACTION_ATTEMPTS = 5;
-
-/**
- * PostgreSQL aborts one of two serializable transactions that overlap, even for
- * different accounts, as happens when a class signs in together. The aborted
- * one saved nothing, so it alone is safe to run again.
- */
-async function againOnWriteConflict<T>(run: () => Promise<T>): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await run();
-    } catch (error) {
-      const conflict =
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2034';
-      if (!conflict || attempt === TRANSACTION_ATTEMPTS) throw error;
-    }
-  }
-}
 
 export interface CreatedSession {
   readonly id: string;

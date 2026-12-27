@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { AuthenticatedAccount } from './credential-authentication.service';
+import { againOnWriteConflict } from './write-conflict';
 
 const TOKEN_SELECTION = {
   id: true,
@@ -60,85 +61,87 @@ export class RefreshRotationService {
         return null;
       const tokenHash = createHash('sha256').update(refreshToken).digest('hex');
       let capturedExpiry: number | null = null;
-      const result = await this.prisma.$transaction(async (tx) => {
-        const token = await tx.refreshToken.findUnique({
-          where: { tokenHash },
-          select: TOKEN_SELECTION,
-        });
-        if (!token || token.consumedAt !== null) return null;
-        const session = token.session;
-        const account = session.user;
-        const createdAt = token.createdAt.getTime();
-        const sessionCreatedAt = session.createdAt.getTime();
-        const expiresAt =
-          token.expiresAt === null
-            ? null
-            : token.expiresAt instanceof Date
-              ? token.expiresAt.getTime()
-              : NaN;
-        const sessionExpiresAt =
-          session.expiresAt === null
-            ? null
-            : session.expiresAt instanceof Date
-              ? session.expiresAt.getTime()
-              : NaN;
-        const rotatedAt = new Date();
-        if (
-          token.sessionId !== session.id ||
-          session.userId !== account.id ||
-          account.isActive !== true ||
-          session.revokedAt !== null ||
-          !Number.isInteger(session.authVersion) ||
-          session.authVersion < 0 ||
-          session.authVersion > 2147483647 ||
-          session.authVersion !== account.authVersion ||
-          ![createdAt, sessionCreatedAt].every(Number.isFinite) ||
-          createdAt < sessionCreatedAt ||
-          createdAt > rotatedAt.getTime() ||
-          expiresAt !== sessionExpiresAt ||
-          (expiresAt !== null &&
-            (!Number.isFinite(expiresAt) || expiresAt <= rotatedAt.getTime()))
-        )
-          return null;
+      const result = await againOnWriteConflict(() =>
+        this.prisma.$transaction(async (tx) => {
+          const token = await tx.refreshToken.findUnique({
+            where: { tokenHash },
+            select: TOKEN_SELECTION,
+          });
+          if (!token || token.consumedAt !== null) return null;
+          const session = token.session;
+          const account = session.user;
+          const createdAt = token.createdAt.getTime();
+          const sessionCreatedAt = session.createdAt.getTime();
+          const expiresAt =
+            token.expiresAt === null
+              ? null
+              : token.expiresAt instanceof Date
+                ? token.expiresAt.getTime()
+                : NaN;
+          const sessionExpiresAt =
+            session.expiresAt === null
+              ? null
+              : session.expiresAt instanceof Date
+                ? session.expiresAt.getTime()
+                : NaN;
+          const rotatedAt = new Date();
+          if (
+            token.sessionId !== session.id ||
+            session.userId !== account.id ||
+            account.isActive !== true ||
+            session.revokedAt !== null ||
+            !Number.isInteger(session.authVersion) ||
+            session.authVersion < 0 ||
+            session.authVersion > 2147483647 ||
+            session.authVersion !== account.authVersion ||
+            ![createdAt, sessionCreatedAt].every(Number.isFinite) ||
+            createdAt < sessionCreatedAt ||
+            createdAt > rotatedAt.getTime() ||
+            expiresAt !== sessionExpiresAt ||
+            (expiresAt !== null &&
+              (!Number.isFinite(expiresAt) || expiresAt <= rotatedAt.getTime()))
+          )
+            return null;
 
-        capturedExpiry = expiresAt;
-        const successor = randomBytes(32).toString('base64url');
-        const successorHash = createHash('sha256')
-          .update(successor)
-          .digest('hex');
-        const consumed = await tx.refreshToken.updateMany({
-          where: { id: token.id, sessionId: session.id, consumedAt: null },
-          data: { consumedAt: rotatedAt },
-        });
-        // Abort instead of committing any unexpected partial consumption.
-        if (consumed.count !== 1)
-          throw new Error('Refresh consumption unavailable');
-        await tx.refreshToken.create({
-          data: {
-            sessionId: session.id,
-            tokenHash: successorHash,
-            createdAt: rotatedAt,
+          capturedExpiry = expiresAt;
+          const successor = randomBytes(32).toString('base64url');
+          const successorHash = createHash('sha256')
+            .update(successor)
+            .digest('hex');
+          const consumed = await tx.refreshToken.updateMany({
+            where: { id: token.id, sessionId: session.id, consumedAt: null },
+            data: { consumedAt: rotatedAt },
+          });
+          // Abort instead of committing any unexpected partial consumption.
+          if (consumed.count !== 1)
+            throw new Error('Refresh consumption unavailable');
+          await tx.refreshToken.create({
+            data: {
+              sessionId: session.id,
+              tokenHash: successorHash,
+              createdAt: rotatedAt,
+              expiresAt: expiresAt === null ? null : new Date(expiresAt),
+            },
+            select: { id: true },
+          });
+          return {
+            id: session.id,
+            account: {
+              id: account.id,
+              username: account.username,
+              role: account.role,
+              authVersion: account.authVersion,
+            },
             expiresAt: expiresAt === null ? null : new Date(expiresAt),
-          },
-          select: { id: true },
-        });
-        return {
-          id: session.id,
-          account: {
-            id: account.id,
-            username: account.username,
-            role: account.role,
-            authVersion: account.authVersion,
-          },
-          expiresAt: expiresAt === null ? null : new Date(expiresAt),
-          refreshToken: successor,
-        };
-      }, TRANSACTION_OPTIONS);
+            refreshToken: successor,
+          };
+        }, TRANSACTION_OPTIONS),
+      );
       return result && (capturedExpiry === null || capturedExpiry > Date.now())
         ? result
         : null;
     } catch {
-      // No retry/recovery or automatic revocation after an uncertain commit.
+      // No other retry, recovery or automatic revocation: a commit is uncertain.
       return null;
     }
   }

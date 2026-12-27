@@ -93,6 +93,25 @@ suite('accounts under repeated and concurrent requests', () => {
     expect(opened.filter((session) => !session)).toHaveLength(0);
   }, 60_000);
 
+  it('renews the sessions of a whole course at the same moment', async () => {
+    const usernames = Array.from({ length: 60 }, () => unique('ren'));
+    await accounts.createCourse({ usernames, password: '123456' });
+    const sessions = new SessionCreationService(
+      prisma,
+      new CredentialAuthenticationService(prisma),
+    );
+    const opened = await Promise.all(
+      usernames.map((username) => sessions.create(username, '123456', null)),
+    );
+    const rotation = new RefreshRotationService(prisma);
+
+    const renewed = await Promise.all(
+      opened.map((session) => rotation.rotate(session!.refreshToken)),
+    );
+
+    expect(renewed.filter((session) => !session)).toHaveLength(0);
+  }, 60_000);
+
   it('refuses to renew a session opened before the password was changed', async () => {
     const [changed, kept] = [unique('stu'), unique('stu')];
     const credentials = new CredentialAuthenticationService(prisma);
