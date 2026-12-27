@@ -169,6 +169,17 @@ describe('bodyMassIndex', () => {
   });
 });
 
+describe('waist and pain', () => {
+  it('takes a pain of 0 as a sign, unlike one not recorded', () => {
+    expect(crossFieldViolations({ painScale: 0 })).toEqual([]);
+    expect(crossFieldViolations({ painScale: null })).toHaveLength(1);
+  });
+
+  it('raises no alert', () => {
+    expect(vitalSignAlerts({ painScale: 10, waistCm: 200 })).toEqual([]);
+  });
+});
+
 describe('PLAUSIBLE_RANGES', () => {
   it('covers every numeric sign', () => {
     expect(Object.keys(PLAUSIBLE_RANGES).sort()).toEqual(
@@ -178,9 +189,11 @@ describe('PLAUSIBLE_RANGES', () => {
         'heartRateBpm',
         'heightCm',
         'oxygenSaturationPct',
+        'painScale',
         'respiratoryRatePerMin',
         'systolicMmHg',
         'temperatureC',
+        'waistCm',
         'weightKg',
       ].sort(),
     );

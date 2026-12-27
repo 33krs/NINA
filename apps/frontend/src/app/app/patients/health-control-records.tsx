@@ -3,40 +3,29 @@
 import { useState } from 'react';
 import {
   answerText,
+  controlGroups,
   controlHistory,
   scoreText,
-  type HealthControlDefinition,
+  type HealthControlField,
   type HealthControlRecord,
 } from '@/lib/health-controls';
 import { formatDateTime } from '@/lib/patient-record';
-import { useAvailableHealthControls } from './health-control-form';
 
 /**
  * The records of one page, newest first, or, with "Ver historia" on, one table
- * per control with each field in columns by date. Answers are shown with the
- * labels of the control's definition; a record of a control this patient is no
- * longer offered (or of an older version) shows its answers by key.
+ * per control with each field in columns by date. Each record brings the fields
+ * of the version it was answered with, so a control that is no longer offered
+ * is read with its own labels.
  */
 export function HealthControlRecords({
-  patientId,
   items,
-}: Readonly<{ patientId: string; items: HealthControlRecord[] }>) {
-  const available = useAvailableHealthControls(patientId);
+}: Readonly<{ items: HealthControlRecord[] }>) {
   const [history, setHistory] = useState(false);
-  const definitions = available.data ?? [];
-  const definitionOf = (record: HealthControlRecord) =>
-    definitions.find(
-      (definition) =>
-        definition.id === record.definitionId &&
-        definition.version === record.definitionVersion,
-    );
-  const withHistory = definitions.filter((definition) =>
-    items.some((record) => definitionOf(record) === definition),
-  );
+  const groups = controlGroups(items);
 
   return (
     <div className="flex flex-col gap-2">
-      {withHistory.length > 0 && (
+      {groups.length > 0 && (
         <button
           type="button"
           aria-pressed={history}
@@ -47,23 +36,11 @@ export function HealthControlRecords({
         </button>
       )}
       {history ? (
-        withHistory.map((definition) => (
-          <HistoryTable
-            key={definition.id}
-            definition={definition}
-            records={items.filter(
-              (record) => definitionOf(record) === definition,
-            )}
-          />
-        ))
+        groups.map((group) => <HistoryTable {...group} key={group.key} />)
       ) : (
         <ul className="flex flex-col divide-y rounded border">
           {items.map((record) => (
-            <RecordItem
-              key={record.id}
-              record={record}
-              definition={definitionOf(record)}
-            />
+            <RecordItem key={record.id} record={record} />
           ))}
         </ul>
       )}
@@ -71,16 +48,10 @@ export function HealthControlRecords({
   );
 }
 
-function RecordItem({
-  record,
-  definition,
-}: Readonly<{
-  record: HealthControlRecord;
-  definition: HealthControlDefinition | undefined;
-}>) {
+function RecordItem({ record }: Readonly<{ record: HealthControlRecord }>) {
   const score = scoreText(record.score);
-  const rows = definition
-    ? definition.fields
+  const rows = record.fields
+    ? record.fields
         .filter((field) => record.answers[field.key] !== undefined)
         .map(
           (field) =>
@@ -123,19 +94,19 @@ function RecordItem({
 }
 
 function HistoryTable({
-  definition,
+  title,
+  fields,
   records,
 }: Readonly<{
-  definition: HealthControlDefinition;
+  title: string;
+  fields: HealthControlField[];
   records: HealthControlRecord[];
 }>) {
-  const { columns, rows } = controlHistory(definition, records);
+  const { columns, rows } = controlHistory(fields, records);
   return (
     <div className="overflow-x-auto">
       <table className="min-w-full border text-sm">
-        <caption className="text-left font-medium">
-          Historia: {definition.title}
-        </caption>
+        <caption className="text-left font-medium">Historia: {title}</caption>
         <thead>
           <tr>
             <th scope="col" className="border px-2 py-1 text-left">

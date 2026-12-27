@@ -210,6 +210,7 @@ suite('encounter diagnoses over HTTP against a real database', () => {
         'soapAssessment',
         'soapObjective',
         'soapPlan',
+        'symptoms',
         'soapSubjective',
         'status',
       ].sort(),

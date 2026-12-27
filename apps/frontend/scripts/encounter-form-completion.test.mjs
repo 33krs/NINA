@@ -22,6 +22,7 @@ const form = (over = {}) => ({ ...newEncounterForm(), ...over });
 const saved = (over = {}) =>
   encounterFormOf({
     status: 'IN_PROGRESS',
+    symptoms: null,
     soapSubjective: 's',
     soapObjective: null,
     soapAssessment: null,

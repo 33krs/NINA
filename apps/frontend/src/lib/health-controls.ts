@@ -71,6 +71,8 @@ export interface HealthControlRecord {
   definitionId: string;
   definitionVersion: number;
   title: string | null;
+  /** The fields of the version it was answered with; null when the API no longer knows it. */
+  fields: HealthControlField[] | null;
   answers: Answers;
   score: HealthControlScore | null;
 }
@@ -88,6 +90,13 @@ export type AnswersFormErrors = Record<string, string>;
 const NUMBER_TEXT = /^-?\d+(\.\d+)?$/;
 const DATE_TEXT = /^\d{4}-\d{2}-\d{2}$/;
 const REQUIRED = 'Este campo es obligatorio.';
+
+/** The control the supervision calendar records, and only it. */
+export const SUPERVISION_CONTROL_ID = 'supervision-control';
+
+/** The controls chosen by hand: one of the calendar is recorded from it. */
+export const freeControls = (definitions: HealthControlDefinition[]) =>
+  definitions.filter(({ id }) => id !== SUPERVISION_CONTROL_ID);
 
 export function emptyAnswersForm(
   definition: HealthControlDefinition,
@@ -215,25 +224,54 @@ export function scoreText(score: HealthControlScore | null): string | null {
 }
 
 /**
+ * The records that share a control and a version, which is what a table of the
+ * history can compare. A record whose fields are unknown is in no group.
+ */
+export function controlGroups(records: HealthControlRecord[]) {
+  const groups = new Map<
+    string,
+    {
+      title: string;
+      fields: HealthControlField[];
+      records: HealthControlRecord[];
+    }
+  >();
+  for (const record of records) {
+    if (!record.fields) continue;
+    const key = `${record.definitionId}@${record.definitionVersion}`;
+    const group = groups.get(key);
+    if (group) group.records.push(record);
+    else
+      groups.set(key, {
+        title: record.title ?? record.definitionId,
+        fields: record.fields,
+        records: [record],
+      });
+  }
+  return [...groups].map(([key, group]) => ({ key, ...group }));
+}
+
+/**
  * "Ver historia": the records of one control, newest first, one column each,
- * with one row per field of the definition and a last row for the score.
+ * with one row per field and a last row for the score, when it has one.
  */
 export function controlHistory(
-  definition: HealthControlDefinition,
+  fields: HealthControlField[],
   records: HealthControlRecord[],
 ) {
-  const columns = records
-    .filter((record) => record.definitionId === definition.id)
-    .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
-  const rows = definition.fields.map((field) => ({
+  const columns = [...records].sort((a, b) =>
+    b.recordedAt.localeCompare(a.recordedAt),
+  );
+  const rows = fields.map((field) => ({
     label: field.label,
     cells: columns.map((record) =>
       answerText(field, record.answers[field.key]),
     ),
   }));
-  if (definition.score)
+  const scoreLabel = columns.find((record) => record.score)?.score?.label;
+  if (scoreLabel)
     rows.push({
-      label: definition.score.label,
+      label: scoreLabel,
       cells: columns.map((record) =>
         record.score
           ? `${record.score.value}${record.score.result ? ` · ${record.score.result}` : ''}`

@@ -57,6 +57,9 @@ function view<
   return {
     ...record,
     title: definition?.title ?? null,
+    // With the fields of its own version, a record is readable whatever the
+    // patient is offered today.
+    fields: definition?.fields ?? null,
     score: definition
       ? scoreOf(definition, record.answers as unknown as Answers)
       : null,

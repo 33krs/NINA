@@ -27,7 +27,7 @@ suite('health controls against a real database', () => {
   const simulatedId = randomUUID();
   const realId = randomUUID();
   const actorId = randomUUID();
-  const answers = { smoker: true, physicalActivity: 'OCCASIONAL' };
+  const answers = { performedBy: 'NURSE', observations: 'Sin novedades' };
   let prisma: PrismaService;
   let service: HealthControlsService;
 
@@ -101,8 +101,8 @@ suite('health controls against a real database', () => {
     const latest = await service.record(
       simulatedId,
       {
-        definitionId: 'practice-adult',
-        answers: { ...answers, symptoms: ['EDEMA'], waistCm: 90.5 },
+        definitionId: 'general-control',
+        answers,
       },
       actorId,
     );
@@ -112,10 +112,16 @@ suite('health controls against a real database', () => {
     expect(page.items[0]).toMatchObject({
       id: latest.id,
       definitionVersion: 1,
-      answers: { ...answers, symptoms: ['EDEMA'], waistCm: 90.5 },
-      score: { value: 4, code: 'HIGH' },
+      answers,
+      score: null,
     });
-    expect(page.items[1]).toMatchObject({ score: { value: 0, code: 'LOW' } });
+    expect(page.items[1]).toMatchObject({
+      title: 'Control de práctica: adulto',
+      fields: expect.arrayContaining([
+        expect.objectContaining({ key: 'smoker' }),
+      ]),
+      score: { value: 0, code: 'LOW' },
+    });
     expect(page.meta.total).toBe(2);
   });
 
@@ -126,14 +132,14 @@ suite('health controls against a real database', () => {
     await expect(
       service.record(
         simulatedId,
-        { definitionId: 'practice-adult', encounterId: open.id, answers },
+        { definitionId: 'general-control', encounterId: open.id, answers },
         actorId,
       ),
     ).resolves.toMatchObject({ encounterId: open.id });
     await expect(
       service.record(
         simulatedId,
-        { definitionId: 'practice-adult', encounterId: done.id, answers },
+        { definitionId: 'general-control', encounterId: done.id, answers },
         actorId,
       ),
     ).rejects.toBeInstanceOf(ConflictException);
@@ -143,7 +149,7 @@ suite('health controls against a real database', () => {
     await expect(
       service.record(
         realId,
-        { definitionId: 'practice-adult', answers },
+        { definitionId: 'general-control', answers },
         actorId,
       ),
     ).rejects.toBeInstanceOf(NotFoundException);
@@ -153,7 +159,7 @@ suite('health controls against a real database', () => {
     const data = {
       patientId: realId,
       recordedById: actorId,
-      definitionId: 'practice-adult',
+      definitionId: 'general-control',
       definitionVersion: 1,
       answers,
     };
@@ -169,7 +175,7 @@ suite('health controls against a real database', () => {
     const data = {
       patientId: simulatedId,
       recordedById: actorId,
-      definitionId: 'practice-adult',
+      definitionId: 'general-control',
       definitionVersion: 1,
       answers,
     };

@@ -5,11 +5,13 @@ import type { HealthControlDefinition } from '../health-control-definitions';
  * and score were chosen to exercise every field type of the engine; they are
  * not a clinical instrument (not EMPA, not EFAM) and no clinical decision may
  * rest on them. It asks for no vital sign: those are recorded once, as vital
- * signs readings.
+ * signs readings. Retired: the general control took its place, and the records
+ * it left are still read with it.
  */
 export const PRACTICE_ADULT_CONTROL: HealthControlDefinition = {
   id: 'practice-adult',
   version: 1,
+  retired: true,
   title: 'Control de práctica: adulto',
   description:
     'Control simplificado para practicar. No es un instrumento clínico: las preguntas y el puntaje son supuestos.',

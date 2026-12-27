@@ -22,7 +22,7 @@ import {
   patientDetailPath,
   patientEncountersPath,
   patientImmunizationsPath,
-  soapSections,
+  encounterSections,
   type Appointment,
   type Encounter,
   type Immunization,
@@ -306,7 +306,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
                 </p>
                 <Fields
                   rows={[
-                    ...soapSections(encounter).map(
+                    ...encounterSections(encounter).map(
                       ({ label, text }) => [label, text] as const,
                     ),
                     ...(encounter.diagnoses.length > 0
@@ -400,7 +400,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
           )
         }
       >
-        {(items) => <HealthControlRecords patientId={id} items={items} />}
+        {(items) => <HealthControlRecords items={items} />}
       </PagedBlock>
 
       <PagedBlock<Prescription>

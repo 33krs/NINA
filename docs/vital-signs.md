@@ -33,7 +33,13 @@ Every field is optional, but the body must carry at least one sign.
 | `temperatureSite` | | `AXILLARY`, `RECTAL`, `ORAL` or `TYMPANIC` | |
 | `oxygenSaturationPct` | % | integer | 50 – 100 |
 | `capillaryGlucoseMgDl` | mg/dL | integer | 10 – 1000 |
+| `waistCm` | cm | number, up to 1 decimal | 40 – 200 |
+| `painScale` | | integer | 0 – 10 |
 | `encounterId` | | UUID | |
+
+`painScale` is what the patient answers from 0 (no pain) to 10. **0 is a value,
+not an empty field:** `null` means that nobody asked. Neither the waist nor the
+pain raises an alert.
 
 Rules across fields:
 
@@ -86,6 +92,9 @@ database itself refuses a reading of a real patient: a composite foreign key to
 `Patient(id, isSimulated)` plus a `CHECK` that `patientSimulated` is true.
 While a reading is linked to an encounter, the encounter row is held with
 `FOR SHARE`, so it cannot become completed between the check and the insert.
+
+Migration `20261231210000_clinical_care` adds `waistCm` and `painScale`. The
+readings taken before it have neither.
 
 Not covered yet: a preparation step before the encounter, pediatric fields
 (head circumference, growth percentiles) and clinical forms.

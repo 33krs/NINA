@@ -164,6 +164,7 @@ export class EncountersService {
             professionalId: appointment.professionalId,
             date: appointment.startTime,
             status: input.status,
+            symptoms: input.symptoms,
             soapSubjective: input.soapSubjective,
             soapObjective: input.soapObjective,
             soapAssessment: input.soapAssessment,

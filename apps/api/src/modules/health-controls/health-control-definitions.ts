@@ -53,6 +53,8 @@ export interface HealthControlDefinition {
   id: string;
   /** A new version for any change to the fields or the score; old ones stay. */
   version: number;
+  /** No longer offered nor accepted for new records; the old ones are still read. */
+  retired?: true;
   title: string;
   description: string;
   /** Offered from this age, in full years (inclusive). */

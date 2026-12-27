@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { getApiClient } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
 import {
@@ -10,11 +10,21 @@ import {
   emptyVitalSignsForm,
   saveVitalSignsFailureMessage,
   vitalSignsInput,
+  type VitalSignField,
   type VitalSignsFormErrors,
   type VitalSignsFormValues,
   type VitalSignsInput,
   type VitalSignsReading,
 } from '@/lib/vital-signs';
+
+const SPECS = Object.fromEntries(
+  VITAL_SIGN_FIELDS.map((spec) => [spec.field, spec]),
+) as Record<VitalSignField, (typeof VITAL_SIGN_FIELDS)[number]>;
+
+/** Every sign with a row of its own; both blood pressures share one. */
+const SINGLE_SIGNS = VITAL_SIGN_FIELDS.filter(
+  ({ field }) => field !== 'systolicMmHg' && field !== 'diastolicMmHg',
+);
 
 /**
  * Records one reading of vital signs, linked to an encounter when one is
@@ -29,6 +39,7 @@ export function VitalSignsForm({
   onDone,
 }: Readonly<{ patientId: string; encounterId?: string; onDone?: () => void }>) {
   const queryClient = useQueryClient();
+  const formId = useId();
   const [values, setValues] =
     useState<VitalSignsFormValues>(emptyVitalSignsForm);
   const [errors, setErrors] = useState<VitalSignsFormErrors>({});
@@ -63,25 +74,85 @@ export function VitalSignsForm({
     },
   });
 
-  const field = (name: (typeof VITAL_SIGN_FIELDS)[number]) => (
-    <label key={name.field} className="flex flex-col gap-1">
-      {name.label} ({name.unit})
+  // One box, named for assistive technology by its own sign: two share a row.
+  const box = (name: VitalSignField) => {
+    const spec = SPECS[name];
+    return (
       <input
-        name={name.field}
-        inputMode={name.decimals === 0 ? 'numeric' : 'decimal'}
-        value={values[name.field]}
+        id={`${formId}-${name}`}
+        name={name}
+        aria-label={`${spec.label} (${spec.unit})`}
+        inputMode={spec.decimals === 0 ? 'numeric' : 'decimal'}
+        value={values[name]}
         disabled={save.isPending}
-        aria-invalid={errors[name.field] ? true : undefined}
+        aria-invalid={errors[name] ? true : undefined}
+        aria-describedby={errors[name] ? `${formId}-${name}-error` : undefined}
         onChange={(event) => {
           setSaved(false);
-          setValues({ ...values, [name.field]: event.target.value });
+          setValues({ ...values, [name]: event.target.value });
         }}
-        className="rounded border px-3 py-2"
+        className="w-20 rounded border px-2 py-1"
       />
-      {errors[name.field] && (
-        <span className="text-sm text-red-700">{errors[name.field]}</span>
+    );
+  };
+
+  const row = (label: string, names: VitalSignField[], content: ReactNode) => (
+    <div
+      key={names[0]}
+      className="grid grid-cols-[8rem_1fr] items-center gap-x-3 border-b py-2 sm:grid-cols-[14rem_1fr]"
+    >
+      <label htmlFor={`${formId}-${names[0]}`}>{label}</label>
+      <div className="flex flex-wrap items-center gap-2">{content}</div>
+      {names.map(
+        (name) =>
+          errors[name] && (
+            <span
+              key={name}
+              id={`${formId}-${name}-error`}
+              className="col-start-2 text-sm text-red-700"
+            >
+              {errors[name]}
+            </span>
+          ),
       )}
-    </label>
+      {names.includes('temperatureC') && errors.temperatureSite && (
+        <span
+          id={`${formId}-temperatureSite-error`}
+          className="col-start-2 text-sm text-red-700"
+        >
+          {errors.temperatureSite}
+        </span>
+      )}
+    </div>
+  );
+
+  const sites = (
+    <select
+      name="temperatureSite"
+      aria-label="Sitio de la temperatura"
+      value={values.temperatureSite}
+      disabled={save.isPending}
+      aria-invalid={errors.temperatureSite ? true : undefined}
+      aria-describedby={
+        errors.temperatureSite ? `${formId}-temperatureSite-error` : undefined
+      }
+      onChange={(event) => {
+        setSaved(false);
+        setValues({
+          ...values,
+          temperatureSite: event.target
+            .value as VitalSignsFormValues['temperatureSite'],
+        });
+      }}
+      className="rounded border px-2 py-1"
+    >
+      <option value="">Sitio de toma</option>
+      {TEMPERATURE_SITES.map((site) => (
+        <option key={site.value} value={site.value}>
+          {site.label}
+        </option>
+      ))}
+    </select>
   );
 
   return (
@@ -97,37 +168,28 @@ export function VitalSignsForm({
       }}
     >
       <h3 className="font-medium">Signos vitales</h3>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {VITAL_SIGN_FIELDS.map(field)}
-        <label className="flex flex-col gap-1">
-          Sitio de la temperatura
-          <select
-            name="temperatureSite"
-            value={values.temperatureSite}
-            disabled={save.isPending}
-            aria-invalid={errors.temperatureSite ? true : undefined}
-            onChange={(event) =>
-              setValues({
-                ...values,
-                temperatureSite: event.target
-                  .value as VitalSignsFormValues['temperatureSite'],
-              })
-            }
-            className="rounded border px-3 py-2"
-          >
-            <option value="">Sin temperatura</option>
-            {TEMPERATURE_SITES.map((site) => (
-              <option key={site.value} value={site.value}>
-                {site.label}
-              </option>
-            ))}
-          </select>
-          {errors.temperatureSite && (
-            <span className="text-sm text-red-700">
-              {errors.temperatureSite}
-            </span>
-          )}
-        </label>
+      <div className="max-w-xl">
+        {row(
+          'Presión arterial',
+          ['systolicMmHg', 'diastolicMmHg'],
+          <>
+            {box('systolicMmHg')}
+            <span aria-hidden="true">/</span>
+            {box('diastolicMmHg')}
+            <span>mmHg</span>
+          </>,
+        )}
+        {SINGLE_SIGNS.map(({ field, label, unit }) =>
+          row(
+            label,
+            [field],
+            <>
+              {box(field)}
+              <span>{unit}</span>
+              {field === 'temperatureC' && sites}
+            </>,
+          ),
+        )}
       </div>
       {errors.form && (
         <p role="alert" className="text-red-700">

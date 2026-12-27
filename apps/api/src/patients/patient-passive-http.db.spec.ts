@@ -306,8 +306,8 @@ suite('passive patients over HTTP against a real database', () => {
         `/patients/${id}/health-controls`,
         'health control',
         {
-          definitionId: 'practice-adult',
-          answers: { smoker: false, physicalActivity: 'REGULAR' },
+          definitionId: 'general-control',
+          answers: { performedBy: 'NURSE', observations: 'Control' },
         },
       ],
       [

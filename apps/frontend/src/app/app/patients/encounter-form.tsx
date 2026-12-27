@@ -33,6 +33,7 @@ type Target =
   | Readonly<{ encounter: Encounter; appointmentId?: undefined }>;
 
 const SECTIONS = [
+  ['symptoms', 'Síntomas'],
   ['soapSubjective', 'Subjetivo'],
   ['soapObjective', 'Objetivo'],
   ['soapAssessment', 'Evaluación'],
@@ -131,7 +132,7 @@ function DiagnosisPicker({
 
 /**
  * Registers an encounter from an appointment, or edits one that exists: the
- * status, the four SOAP sections and the diagnoses. Saving refreshes the
+ * status, the symptoms, the four SOAP sections and the diagnoses. Saving refreshes the
  * patient's history.
  */
 export function EncounterForm({

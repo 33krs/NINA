@@ -94,6 +94,22 @@ export const VITAL_SIGN_FIELDS = [
     max: 250,
     decimals: 1,
   },
+  {
+    field: 'waistCm',
+    label: 'Circunferencia de cintura',
+    unit: 'cm',
+    min: 40,
+    max: 200,
+    decimals: 1,
+  },
+  {
+    field: 'painScale',
+    label: 'Dolor',
+    unit: 'de 0 a 10',
+    min: 0,
+    max: 10,
+    decimals: 0,
+  },
 ] as const;
 
 export type VitalSignField = (typeof VITAL_SIGN_FIELDS)[number]['field'];
@@ -142,6 +158,8 @@ export function emptyVitalSignsForm(): VitalSignsFormValues {
     capillaryGlucoseMgDl: '',
     weightKg: '',
     heightCm: '',
+    waistCm: '',
+    painScale: '',
   };
 }
 
@@ -151,7 +169,7 @@ const NUMBER = /^\d+(?:[.,](\d+))?$/;
 /** The number a field holds, or why it does not hold a valid one. */
 function parseSign(
   text: string,
-  { unit, min, max, decimals }: (typeof VITAL_SIGN_FIELDS)[number],
+  { field, unit, min, max, decimals }: (typeof VITAL_SIGN_FIELDS)[number],
 ): { value: number } | { error: string } {
   const match = NUMBER.exec(text);
   if (!match) return { error: 'Ingresa un número.' };
@@ -164,7 +182,9 @@ function parseSign(
     };
   const value = Number(text.replace(',', '.'));
   if (value < min || value > max)
-    return { error: `Debe estar entre ${min} y ${max} ${unit}.` };
+    return {
+      error: `Debe estar entre ${min} y ${max}${field === 'painScale' ? '' : ` ${unit}`}.`,
+    };
   return { value };
 }
 
@@ -238,6 +258,9 @@ export function readingSummary(
   add(reading.weightKg, (v) => `Peso ${decimal(v)} kg`);
   add(reading.heightCm, (v) => `Talla ${decimal(v)} cm`);
   add(reading.bmi, (v) => `IMC ${decimal(v)}`);
+  add(reading.waistCm, (v) => `Cintura ${decimal(v)} cm`);
+  // 0 is written: it says that the patient was asked and has no pain.
+  add(reading.painScale, (v) => `Dolor ${v}/10`);
   return parts;
 }
 

@@ -13,7 +13,7 @@ import {
   patientIdFromSearch,
   patientImmunizationsPath,
   patientSheetHref,
-  soapSections,
+  encounterSections,
 } from '../src/lib/patient-record.ts';
 import { ApiError } from '../src/lib/api-client.ts';
 
@@ -107,30 +107,34 @@ test('each encounter status has a Spanish label and an unknown one is kept', () 
     assert.equal(encounterStatusLabel(inherited), inherited);
 });
 
-test('the SOAP sections of an encounter are the ones that have text, in S O A P order', () => {
+test('the symptoms and SOAP sections of an encounter are the ones that have text, in order', () => {
   assert.deepEqual(
-    soapSections({
+    encounterSections({
+      symptoms: 'Fiebre',
       soapSubjective: 'Dolor',
       soapObjective: null,
       soapAssessment: '   ',
       soapPlan: 'Control',
     }),
     [
+      { key: 'symptoms', label: 'Síntomas', text: 'Fiebre' },
       { key: 'soapSubjective', label: 'Subjetivo', text: 'Dolor' },
       { key: 'soapPlan', label: 'Plan', text: 'Control' },
     ],
   );
   assert.deepEqual(
-    soapSections({
+    encounterSections({
+      symptoms: 'x',
       soapSubjective: 's',
       soapObjective: 'o',
       soapAssessment: 'a',
       soapPlan: 'p',
     }).map((section) => section.label),
-    ['Subjetivo', 'Objetivo', 'Evaluación', 'Plan'],
+    ['Síntomas', 'Subjetivo', 'Objetivo', 'Evaluación', 'Plan'],
   );
   assert.deepEqual(
-    soapSections({
+    encounterSections({
+      symptoms: null,
       soapSubjective: null,
       soapObjective: null,
       soapAssessment: null,
@@ -141,7 +145,8 @@ test('the SOAP sections of an encounter are the ones that have text, in S O A P 
 });
 
 test('the text of a SOAP section is shown as written, not trimmed', () => {
-  const [section] = soapSections({
+  const [section] = encounterSections({
+    symptoms: null,
     soapSubjective: '  Dolor\n  al masticar ',
     soapObjective: null,
     soapAssessment: null,

@@ -12,6 +12,7 @@ import {
   findDefinition,
   latestDefinitions,
 } from './definitions';
+import { GENERAL_CONTROL } from './definitions/general-control';
 import { PRACTICE_ADULT_CONTROL } from './definitions/practice-adult';
 import { SUPERVISION_CONTROL } from './definitions/supervision-control';
 
@@ -285,13 +286,10 @@ describe('the registry', () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it('finds a definition by id and version, and offers only the latest version', () => {
+  it('finds a definition by id and version, and offers only the latest version of those not retired', () => {
     expect(findDefinition('practice-adult', 1)).toBe(PRACTICE_ADULT_CONTROL);
     expect(findDefinition('practice-adult', 99)).toBeUndefined();
-    expect(latestDefinitions()).toEqual([
-      PRACTICE_ADULT_CONTROL,
-      SUPERVISION_CONTROL,
-    ]);
+    expect(latestDefinitions()).toEqual([GENERAL_CONTROL, SUPERVISION_CONTROL]);
   });
 
   it('keeps every definition well formed: unique keys, options and ascending result bands', () => {
@@ -312,6 +310,41 @@ describe('the registry', () => {
       expect(mins).toEqual([...mins].sort((a, b) => a - b));
       if (mins.length) expect(mins[0]).toBe(0);
     }
+  });
+});
+
+describe('the general control', () => {
+  const answers = { performedBy: 'MIDWIFE', observations: 'Sin novedades' };
+
+  it('is offered at any age', () => {
+    expect(
+      appliesTo(
+        GENERAL_CONTROL,
+        new Date('2026-01-01'),
+        new Date('2026-01-01'),
+      ),
+    ).toBe(true);
+    expect(
+      appliesTo(
+        GENERAL_CONTROL,
+        new Date('1920-01-01'),
+        new Date('2026-01-01'),
+      ),
+    ).toBe(true);
+  });
+
+  it('asks who carried it out and what they observed, both required', () => {
+    expect(validateAnswers(GENERAL_CONTROL, answers).violations).toEqual([]);
+    expect(
+      validateAnswers(GENERAL_CONTROL, {
+        performedBy: '',
+        observations: '   ',
+      }).violations.map((violation) => violation.field),
+    ).toEqual(['answers.performedBy', 'answers.observations']);
+    expect(
+      validateAnswers(GENERAL_CONTROL, { ...answers, performedBy: 'BOSS' })
+        .violations,
+    ).toHaveLength(1);
   });
 });
 

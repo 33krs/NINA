@@ -36,6 +36,8 @@ const READING_SELECT = {
   temperatureSite: true,
   oxygenSaturationPct: true,
   capillaryGlucoseMgDl: true,
+  waistCm: true,
+  painScale: true,
 } as const;
 
 /** A stored reading plus what is derived from it, never stored. */

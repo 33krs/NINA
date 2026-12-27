@@ -122,6 +122,8 @@ test('summarizes a reading with its units, leaving out what was not measured', (
       oxygenSaturationPct: 98,
       capillaryGlucoseMgDl: null,
       bmi: 22.8,
+      waistCm: null,
+      painScale: 0,
     }),
     [
       'PA 120/80 mmHg',
@@ -131,6 +133,7 @@ test('summarizes a reading with its units, leaving out what was not measured', (
       'Peso 70,25 kg',
       'Talla 175,5 cm',
       'IMC 22,8',
+      'Dolor 0/10',
     ],
   );
 });
@@ -174,5 +177,23 @@ test('tells why a save failed', () => {
   assert.equal(
     saveVitalSignsFailureMessage(new Error('boom')),
     'No se pudieron guardar los signos vitales. Inténtalo de nuevo.',
+  );
+});
+
+test('a pain of 0 is a measured sign, and an empty one is not recorded', () => {
+  assert.deepEqual(vitalSignsInput(form({ painScale: '0' })), {
+    ok: true,
+    input: { painScale: 0 },
+  });
+  assert.deepEqual(
+    vitalSignsInput(form({ painScale: '', waistCm: '92,5' })).input,
+    { waistCm: 92.5 },
+  );
+  assert.deepEqual(
+    vitalSignsInput(form({ painScale: '11', waistCm: '39' })).errors,
+    {
+      painScale: 'Debe estar entre 0 y 10.',
+      waistCm: 'Debe estar entre 40 y 200 cm.',
+    },
   );
 });

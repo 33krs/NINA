@@ -21,17 +21,19 @@ export const ENCOUNTER_STATUSES: readonly EncounterStatus[] = [
   'CANCELLED',
 ];
 
-const SOAP_FIELDS = [
+const TEXT_FIELDS = [
+  'symptoms',
   'soapSubjective',
   'soapObjective',
   'soapAssessment',
   'soapPlan',
 ] as const;
-type SoapField = (typeof SOAP_FIELDS)[number];
+type TextField = (typeof TEXT_FIELDS)[number];
 
-/** What the encounter form collects: the status, the four SOAP sections as text and the diagnoses. */
+/** What the encounter form collects: the status, the symptoms and the four SOAP sections as text and the diagnoses. */
 export interface EncounterFormValues {
   status: EncounterStatus;
+  symptoms: string;
   soapSubjective: string;
   soapObjective: string;
   soapAssessment: string;
@@ -43,6 +45,7 @@ export interface EncounterFormValues {
 export function newEncounterForm(): EncounterFormValues {
   return {
     status: 'IN_PROGRESS',
+    symptoms: '',
     soapSubjective: '',
     soapObjective: '',
     soapAssessment: '',
@@ -55,11 +58,12 @@ export function newEncounterForm(): EncounterFormValues {
 export function encounterFormOf(
   encounter: Pick<
     Encounter,
-    'status' | 'diagnoses' | (typeof SOAP_FIELDS)[number]
+    'status' | 'diagnoses' | (typeof TEXT_FIELDS)[number]
   >,
 ): EncounterFormValues {
   return {
     status: encounter.status,
+    symptoms: encounter.symptoms ?? '',
     soapSubjective: encounter.soapSubjective ?? '',
     soapObjective: encounter.soapObjective ?? '',
     soapAssessment: encounter.soapAssessment ?? '',
@@ -82,7 +86,7 @@ export type CreateEncounterInput = {
   appointmentId: string;
   status: EncounterStatus;
   diagnoses?: DiagnosisBody;
-} & Partial<Record<(typeof SOAP_FIELDS)[number], string>>;
+} & Partial<Record<(typeof TEXT_FIELDS)[number], string>>;
 
 /**
  * The body of PATCH /encounters/:id: only what the user changed. An emptied
@@ -139,7 +143,7 @@ export function createEncounterInput(
   if (problem) errors.diagnoses = problem;
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   const input: CreateEncounterInput = { appointmentId, status: values.status };
-  for (const field of SOAP_FIELDS)
+  for (const field of TEXT_FIELDS)
     if (hasText(values[field])) input[field] = values[field];
   if (values.diagnoses.length > 0)
     input.diagnoses = diagnosisInputs(values.diagnoses);
@@ -165,11 +169,11 @@ export function updateEncounterInput(
 ): EncounterResult<UpdateEncounterInput> {
   if (!knownStatus(values.status))
     return { ok: false, errors: { status: 'Elige un estado válido.' } };
-  const text = (form: EncounterFormValues, field: SoapField) =>
+  const text = (form: EncounterFormValues, field: TextField) =>
     hasText(form[field]) ? form[field] : '';
   const input: UpdateEncounterInput = {};
   if (values.status !== initial.status) input.status = values.status;
-  for (const field of SOAP_FIELDS)
+  for (const field of TEXT_FIELDS)
     if (text(values, field) !== text(initial, field))
       input[field] = text(values, field);
   if (!sameDiagnoses(values.diagnoses, initial.diagnoses)) {

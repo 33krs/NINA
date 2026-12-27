@@ -29,20 +29,20 @@ A control is offered according to:
 - **Age:** the patient's age in full years, between `minAgeYears` and `maxAgeYears` (both inclusive).
 - **Sex:** a definition may list `sexes`; it is then offered only to patients of those sexes. A patient without a registered sex (created before sex was recorded, `docs/patient-identification.md`) is offered only controls without `sexes`.
 
-New records always use the latest version of a control.
+New records always use the latest version of a control. A definition may be `retired`: it is no longer offered nor accepted, and stays in the code so that its records can be read.
 
 RAYEN also filters by the professional's instrument. NINA has no instruments, so that filter is a known gap.
 
 ## Rules across the answers
 
-A field rule looks at one answer. A definition may add a `check` for what needs more than that: it receives the validated answers, the patient's date of birth and today (the calendar day in Chile), and returns the violations, each naming its field as `answers.<key>`. It runs once every answer passed its own rules and the control is offered to the patient, and its violations are a 400 `VALIDATION_FAILED` like the others. It never reaches a client: the available controls leave it out, as they leave out the score function. The practice control has none.
+A field rule looks at one answer. A definition may add a `check` for what needs more than that: it receives the validated answers, the patient's date of birth and today (the calendar day in Chile), and returns the violations, each naming its field as `answers.<key>`. It runs once every answer passed its own rules and the control is offered to the patient, and its violations are a 400 `VALIDATION_FAILED` like the others. It never reaches a client: the available controls leave it out, as they leave out the score function. The general control has none.
 
 ## Endpoints
 
 All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work on simulated patients only. A real or missing patient answers 404 `PATIENT_NOT_FOUND`.
 
 - `GET /patients/:patientId/health-controls/available` returns the controls this patient is offered today. Each one comes with its fields, options and score bands, everything a client needs to render the form.
-- `GET /patients/:patientId/health-controls?page=N` returns the patient's records, newest first, 20 per page. Each record carries its `title` and derived `score`.
+- `GET /patients/:patientId/health-controls?page=N` returns the patient's records, newest first, 20 per page. Each record carries its `title`, the `fields` of the version it was answered with, and its derived `score`, so it can be read whatever the patient is offered today.
 - `POST /patients/:patientId/health-controls` with `{ definitionId, encounterId?, answers }` stores a record and returns it with its score. Possible errors:
   - 400 `VALIDATION_FAILED`, with one detail per problem:
     - `definitionId`: the control is unknown or not offered to this patient.
@@ -60,9 +60,18 @@ Records are only added. There is no edit and no delete; a correction is a new re
 - `answers` must be a JSON object.
 - `definitionVersion` must be positive.
 
-## The practice control
+## The general control
 
-`practice-adult` (version 1, from 18 years) is the only control so far. **It is an assumption, not a clinical instrument.** Its questions and score were chosen to exercise every field type, and no clinical decision may rest on them.
+`general-control` (version 1, any age) records a health control in two answers, both required:
+
+- `performedBy`: who carried it out, one of `PHYSICIAN`, `NURSE`, `MIDWIFE`, `TECHNICIAN` or `OTHER`. The account that recorded it is kept apart, in `recordedById`.
+- `observations`: free text, up to 2000 characters.
+
+The application offers it wherever a control is recorded by hand. The supervision control is recorded only from its calendar.
+
+## The practice control (retired)
+
+`practice-adult` (version 1) came first and is **retired**: `general-control` took its place. Its records are still shown with their labels and score. **It was an assumption, not a clinical instrument.** Its questions and score were chosen to exercise every field type, and no clinical decision may rest on them.
 
 - **Questions:**
   - smoking (yes/no)

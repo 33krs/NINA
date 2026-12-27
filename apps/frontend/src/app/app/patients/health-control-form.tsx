@@ -7,6 +7,7 @@ import {
   answersInput,
   availableHealthControlsPath,
   emptyAnswersForm,
+  freeControls,
   healthControlInput,
   saveHealthControlFailureMessage,
   type AnswersForm,
@@ -67,7 +68,9 @@ export function HealthControlRecorder({
         </button>
       </div>
     );
-  const definitions = available.data;
+  const definitions = definitionId
+    ? available.data
+    : freeControls(available.data);
   if (definitions.length === 0)
     return (
       <div className="flex flex-col items-start gap-2">
@@ -99,7 +102,7 @@ export function HealthControlRecorder({
     definitions[0];
   return (
     <div className="mt-2 flex flex-col gap-2">
-      {!fixed && (
+      {definitions.length > 1 && !fixed && (
         <label className="flex flex-col gap-1">
           Control
           <select

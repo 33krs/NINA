@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { getApiClient } from '@/lib/api';
+import { SUPERVISION_CONTROL_ID } from '@/lib/health-controls';
 import { queryKeys } from '@/lib/query-keys';
 import {
   canRecordControl,
@@ -36,7 +37,6 @@ const STATUS_STYLE: Record<ControlStatus, string> = {
 };
 
 /** The health control that records a control of the calendar (docs/supervision-calendar.md). */
-const SUPERVISION_CONTROL = 'supervision-control';
 
 /**
  * The health supervision calendar of a patient (docs/supervision-calendar.md):
@@ -53,7 +53,7 @@ export function SupervisionCalendarBlock({
   const [recording, setRecording] = useState<string | null>(null);
   const offered = useAvailableHealthControls(patientId);
   const canRecord =
-    !passive && canRecordSupervision(offered.data, SUPERVISION_CONTROL);
+    !passive && canRecordSupervision(offered.data, SUPERVISION_CONTROL_ID);
   const calendar = useQuery({
     queryKey: queryKeys.supervision.calendar(patientId),
     queryFn: () =>
@@ -107,7 +107,7 @@ export function SupervisionCalendarBlock({
           <p className="text-sm text-gray-600">{recordHint(control)}</p>
           <HealthControlRecorder
             patientId={patientId}
-            definitionId={SUPERVISION_CONTROL}
+            definitionId={SUPERVISION_CONTROL_ID}
             initialAnswers={{ control: control.code }}
             onDone={() => setRecording(null)}
           />

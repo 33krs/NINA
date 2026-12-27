@@ -4,8 +4,10 @@ import {
   answerText,
   answersInput,
   availableHealthControlsPath,
+  controlGroups,
   controlHistory,
   emptyAnswersForm,
+  freeControls,
   healthControlInput,
   patientHealthControlsPath,
   saveHealthControlFailureMessage,
@@ -79,6 +81,7 @@ const record = (id, recordedAt, answers, score = null) => ({
   definitionId: 'practice-adult',
   definitionVersion: 1,
   title: 'Control de práctica: adulto',
+  fields: DEFINITION.fields,
   answers,
   score,
 });
@@ -206,7 +209,7 @@ test('shows the score with its result', () => {
 });
 
 test('the history shows each field in columns by date, newest first', () => {
-  const history = controlHistory(DEFINITION, [
+  const history = controlHistory(DEFINITION.fields, [
     record(
       'h1',
       '2026-01-10T10:00:00.000Z',
@@ -229,7 +232,6 @@ test('the history shows each field in columns by date, newest first', () => {
         result: 'Riesgo alto (práctica)',
       },
     ),
-    { ...record('x1', '2026-12-17T10:00:00.000Z', {}), definitionId: 'other' },
   ]);
 
   assert.deepEqual(
@@ -288,5 +290,34 @@ test('explains why a save failed', () => {
   assert.equal(
     saveHealthControlFailureMessage(new Error('x')),
     'No se pudo guardar el control. Inténtalo de nuevo.',
+  );
+});
+
+test('groups the records by control and version, each with its own fields', () => {
+  const other = { ...record('x1', '2026-12-17T10:00:00.000Z', {}) };
+  const groups = controlGroups([
+    record('h1', '2026-01-10T10:00:00.000Z', {}),
+    { ...other, definitionVersion: 2, fields: [], title: null },
+    { ...other, id: 'x2', definitionId: 'unknown', fields: null },
+    record('h2', '2026-12-16T10:00:00.000Z', {}),
+  ]);
+
+  assert.deepEqual(
+    groups.map(({ key, title, records }) => [
+      key,
+      title,
+      records.map(({ id }) => id),
+    ]),
+    [
+      ['practice-adult@1', 'Control de práctica: adulto', ['h1', 'h2']],
+      ['practice-adult@2', 'practice-adult', ['x1']],
+    ],
+  );
+});
+
+test('the supervision control is not chosen by hand', () => {
+  assert.deepEqual(
+    freeControls([{ id: 'general-control' }, { id: 'supervision-control' }]),
+    [{ id: 'general-control' }],
   );
 });

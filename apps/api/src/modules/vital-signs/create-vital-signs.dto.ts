@@ -70,4 +70,10 @@ export class CreateVitalSignsDto {
 
   @Sign('capillaryGlucoseMgDl')
   capillaryGlucoseMgDl?: number | null;
+
+  @Sign('waistCm')
+  waistCm?: number | null;
+
+  @Sign('painScale')
+  painScale?: number | null;
 }

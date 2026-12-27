@@ -37,6 +37,8 @@ const EMPTY_SIGNS = {
   temperatureSite: null,
   oxygenSaturationPct: null,
   capillaryGlucoseMgDl: null,
+  waistCm: null,
+  painScale: null,
 };
 
 /**

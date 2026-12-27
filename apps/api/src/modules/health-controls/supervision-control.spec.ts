@@ -15,7 +15,7 @@ describe('the supervision control definition', () => {
   it('is registered with the other controls, as the only version', () => {
     expect(findDefinition('supervision-control', 1)).toBe(SUPERVISION_CONTROL);
     expect(latestDefinitions().map((definition) => definition.id)).toEqual(
-      expect.arrayContaining(['practice-adult', 'supervision-control']),
+      expect.arrayContaining(['general-control', 'supervision-control']),
     );
   });
 

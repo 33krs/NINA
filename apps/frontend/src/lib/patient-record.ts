@@ -29,6 +29,8 @@ export interface Encounter {
   /** An ISO 8601 instant. */
   date: string;
   status: EncounterStatus;
+  /** What the patient reports, before the SOAP note. */
+  symptoms: string | null;
   soapSubjective: string | null;
   soapObjective: string | null;
   soapAssessment: string | null;
@@ -161,16 +163,21 @@ export function appointmentStatusLabel(status: string): string {
   return labelOf(APPOINTMENT_LABELS, status);
 }
 
-export interface SoapSection {
-  key: SoapField;
+export interface EncounterSection {
+  key: TextField;
   label: string;
   text: string;
 }
 
-type SoapField =
-  'soapSubjective' | 'soapObjective' | 'soapAssessment' | 'soapPlan';
+type TextField =
+  | 'symptoms'
+  | 'soapSubjective'
+  | 'soapObjective'
+  | 'soapAssessment'
+  | 'soapPlan';
 
-const SOAP: ReadonlyArray<readonly [SoapField, string]> = [
+const SECTIONS: ReadonlyArray<readonly [TextField, string]> = [
+  ['symptoms', 'Síntomas'],
   ['soapSubjective', 'Subjetivo'],
   ['soapObjective', 'Objetivo'],
   ['soapAssessment', 'Evaluación'],
@@ -178,13 +185,13 @@ const SOAP: ReadonlyArray<readonly [SoapField, string]> = [
 ];
 
 /**
- * The SOAP sections of an encounter that have text, in S, O, A, P order. The
+ * The symptoms and the SOAP sections of an encounter that have text, in that order. The
  * text is clinical, so it is returned exactly as it was written.
  */
-export function soapSections(
-  encounter: Pick<Encounter, SoapField>,
-): SoapSection[] {
-  return SOAP.flatMap(([key, label]) => {
+export function encounterSections(
+  encounter: Pick<Encounter, TextField>,
+): EncounterSection[] {
+  return SECTIONS.flatMap(([key, label]) => {
     const text = encounter[key];
     return text !== null && text.trim() !== '' ? [{ key, label, text }] : [];
   });
