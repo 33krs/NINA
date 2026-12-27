@@ -3,6 +3,7 @@
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
 import {
   articleLabel,
+  compareLabels,
   type ArticleKind,
   type ArticleName,
   type StockEntry,
@@ -203,7 +204,7 @@ export function offeredLots(
     )
     .sort(
       (a, b) =>
-        a.article.localeCompare(b.article, 'es', { numeric: true }) ||
+        compareLabels(a.article, b.article) ||
         a.expirationDate.localeCompare(b.expirationDate) ||
         a.lotNumber.localeCompare(b.lotNumber),
     );
@@ -374,7 +375,7 @@ export function expiringLots(
     .sort(
       (a, b) =>
         a.days - b.days ||
-        a.article.localeCompare(b.article, 'es', { numeric: true }) ||
+        compareLabels(a.article, b.article) ||
         a.lotNumber.localeCompare(b.lotNumber),
     );
 }
