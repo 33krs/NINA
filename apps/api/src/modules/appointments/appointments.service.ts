@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AppointmentLockService } from './appointment-lock.service';
 import { ListAppointmentsQueryDto } from './list-appointments-query.dto';
+import { lockAppointment } from './appointment-row-lock';
 import { lockActiveProfessional } from './professional-lock';
 import { ReserveAppointmentDto } from './reserve-appointment.dto';
 import { ApiErrorCode, apiError } from '../../common/api-error';
@@ -141,9 +142,24 @@ export class AppointmentsService {
         apiError(ApiErrorCode.APPOINTMENT_NOT_FOUND, 'Appointment not found'),
       );
     if (appointment.status === AppointmentStatus.CANCELLED) return appointment;
-    return this.prisma.appointment.update({
-      where: { id },
-      data: { status: AppointmentStatus.CANCELLED },
+    return this.prisma.$transaction(async (tx) => {
+      // Waits for an encounter being written on it, and then sees it.
+      await lockAppointment(tx, id, 'UPDATE');
+      const attended = await tx.encounter.findFirst({
+        where: { appointmentId: id },
+        select: { id: true },
+      });
+      if (attended)
+        throw new ConflictException(
+          apiError(
+            ApiErrorCode.ENCOUNTER_ALREADY_RECORDED,
+            'An appointment with an encounter cannot be cancelled',
+          ),
+        );
+      return tx.appointment.update({
+        where: { id },
+        data: { status: AppointmentStatus.CANCELLED },
+      });
     });
   }
 

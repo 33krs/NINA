@@ -232,6 +232,13 @@ test('any other reservation failure gets the general message', () => {
   assert.equal(reserveFailureMessage(new Error('x')), general);
 });
 
+test('an attended appointment says why it stays', () => {
+  assert.equal(
+    cancelFailureMessage(apiError('ENCOUNTER_ALREADY_RECORDED', 409)),
+    'La cita ya tiene una atención registrada: no se puede cancelar.',
+  );
+});
+
 test('cancel failures: a missing appointment, an unconfirmed answer and the rest', () => {
   assert.equal(
     cancelFailureMessage(apiError('APPOINTMENT_NOT_FOUND', 404)),

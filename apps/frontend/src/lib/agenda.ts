@@ -248,6 +248,8 @@ export function reserveFailureMessage(error: unknown): string {
 export function cancelFailureMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === 'APPOINTMENT_NOT_FOUND')
     return 'No se encontró la cita.';
+  if (error instanceof ApiError && error.code === 'ENCOUNTER_ALREADY_RECORDED')
+    return 'La cita ya tiene una atención registrada: no se puede cancelar.';
   if (error instanceof SubmissionUnconfirmedError)
     return 'No se pudo confirmar si la cita quedó cancelada. Revisa la semana antes de intentarlo de nuevo.';
   return 'No se pudo cancelar la cita. Inténtalo de nuevo.';
