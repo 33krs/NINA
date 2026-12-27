@@ -4803,10 +4803,78 @@ try {
       ),
       'the day free again',
     );
+    // Accounts: an instructor gives a student one, and the student signs in
+    // with it but is offered no accounts of their own.
+    browserStage = 'accounts';
+    const student = 'e2e.student';
+    const openAccounts = async () => {
+      await clickLink('Cuentas');
+      await until(
+        settled(() => hasSelector('[name=accountUsername]')),
+        'the accounts page',
+      );
+    };
+    const createAccount = async (secret) => {
+      await fill('accountUsername', 'E2E.Student');
+      await fill('accountPassword', secret);
+      await click('Crear cuenta');
+    };
+    await openAccounts();
+    await createAccount('12345');
+    await seen(
+      'the short password told',
+      'La contraseña necesita entre 6 y 128 caracteres.',
+    );
+    await createAccount('123456');
+    await seen('the account created', `Cuenta creada: ${student}.`);
+    await until(
+      settled(() =>
+        evalInPage(
+          `[...document.querySelectorAll('main li')].some((row) => row.innerText.includes(${JSON.stringify(student)}) && row.innerText.includes('Estudiante'))`,
+        ),
+      ),
+      'the student in the list',
+    );
+    await createAccount('123456');
+    await seen('the taken user name', 'Ese usuario ya existe.');
+    const signOut = async () => {
+      await click('Cerrar sesión');
+      await until(
+        settled(() => hasSelector('[name=username]')),
+        'the sign-in form',
+      );
+    };
+    const signInAs = async (account, secret) => {
+      await fill('username', account);
+      await fill('password', secret);
+      await click('Ingresar');
+      await until(
+        settled(async () => await text(`${account} · `)),
+        `signed in as ${account}`,
+      );
+    };
+    await signOut();
+    await signInAs(student, '123456');
+    if (
+      await evalInPage(
+        "[...document.querySelectorAll('nav a')].some((link) => link.textContent.trim() === 'Cuentas')",
+      )
+    )
+      throw new Error('A student is offered the accounts');
+    await dev.call('Page.navigate', { url: `${origin}/app/accounts` }, id);
+    await until(
+      settled(() => text('No tienes acceso a esta página.')),
+      'the accounts page refused to a student',
+    );
+    const refused = await evalInPage(
+      "fetch('/accounts', { credentials: 'include' }).then((response) => response.status)",
+    );
+    if (refused !== 403)
+      throw new Error(`The API listed accounts to a student: ${refused}`);
     await click('Cerrar sesión');
     await until(
       settled(() => hasSelector('[name=username]')),
-      'the sign-in form after the instructor logs out',
+      'the sign-in form after the student logs out',
     );
     passedReal = true;
   } else {

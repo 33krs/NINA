@@ -2,16 +2,11 @@
 
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
+import { ROLE_LABELS } from '@/lib/accounts';
 import { visibleNavItems } from '@/lib/navigation';
 import { LOGOUT_UNCONFIRMED_MESSAGE, shellView } from '@/lib/session-shell';
-import { useAuthStore, type AccountRole } from '@/stores/auth-store';
+import { useAuthStore } from '@/stores/auth-store';
 import { LoginScreen } from './login-screen';
-
-const ROLE_LABELS: Record<AccountRole, string> = {
-  ADMIN: 'Administrador',
-  INSTRUCTOR: 'Instructor',
-  STUDENT: 'Estudiante',
-};
 
 /**
  * Asks the API who is signed in, then shows the login screen or the

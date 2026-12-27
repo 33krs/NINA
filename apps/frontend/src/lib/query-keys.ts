@@ -39,6 +39,10 @@ const patientOdontogram = (patientId: string) =>
  * under its detail key, so invalidating a patient refreshes all of its data.
  */
 export const queryKeys = {
+  accounts: {
+    lists: () => ['accounts', 'list'] as const,
+    list: (page: number) => ['accounts', 'list', page] as const,
+  },
   patients: {
     all: PATIENTS,
     lists: () => [...PATIENTS, 'list'] as const,

@@ -24,6 +24,7 @@ import { WarehousesModule } from './modules/warehouses/warehouses.module';
 import { HealthProblemsModule } from './modules/health-problems/health-problems.module';
 import { SupervisionCalendarModule } from './modules/supervision-calendar/supervision-calendar.module';
 import { InstitutionalCalendarModule } from './modules/institutional-calendar/institutional-calendar.module';
+import { AccountsModule } from './modules/accounts/accounts.module';
 import { validationException } from './common/validation-exception';
 import { RejectUnstorableTextPipe } from './common/reject-unstorable-text.pipe';
 import { HttpExceptionFilter } from './common/http-exception.filter';
@@ -58,6 +59,7 @@ import {
     HealthProblemsModule,
     SupervisionCalendarModule,
     InstitutionalCalendarModule,
+    AccountsModule,
   ],
   controllers: [AppController, CurrentAccountController],
   providers: [

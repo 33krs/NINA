@@ -1,0 +1,26 @@
+import { Body, Controller, Get, Header, Post, Query } from '@nestjs/common';
+import { PageQueryDto } from '../../common/page-query';
+import type { VerifiedAccessSession } from '../auth/access-credential.service';
+import { CurrentAccount, Roles } from '../auth/access-boundary';
+import { CreateAccountDto } from './account.dto';
+import { AccountsService } from './accounts.service';
+
+@Controller('accounts')
+@Roles('ADMIN', 'INSTRUCTOR')
+export class AccountsController {
+  constructor(private readonly accounts: AccountsService) {}
+
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  list(
+    @Query() query: PageQueryDto,
+    @CurrentAccount() session: VerifiedAccessSession,
+  ) {
+    return this.accounts.list(session.account.role, query.page ?? 1);
+  }
+
+  @Post()
+  create(@Body() dto: CreateAccountDto) {
+    return this.accounts.createStudent(dto);
+  }
+}

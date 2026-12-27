@@ -1656,6 +1656,9 @@ writes nothing on a refusal, a username that exists included: it does not change
 passwords, roles or deactivate accounts. On success it prints
 `ACCOUNT_CREATED username=… role=…`.
 
+The app creates students too, for administrators and instructors:
+see [accounts](../../docs/accounts.md).
+
 ## Synthetic population seed
 
 The seed fills a local database with a synthetic population, the dataset that

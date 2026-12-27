@@ -33,7 +33,8 @@ type Permit = () => void;
 let activeScryptOperations = 0;
 const queuedScryptOperations: Permit[] = [];
 
-function isPasswordInput(value: unknown): value is string {
+/** The rule a password must meet to be stored or checked. */
+export function isPasswordInput(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   if (!isWellFormedUnicode(value)) return false;
   const characters = Array.from(value).length;

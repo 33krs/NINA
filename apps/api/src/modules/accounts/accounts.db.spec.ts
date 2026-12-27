@@ -1,0 +1,81 @@
+import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
+import { randomUUID } from 'node:crypto';
+import { env } from 'node:process';
+import { URL } from 'node:url';
+import { PrismaService } from '../../prisma/prisma.service';
+import { CredentialAuthenticationService } from '../auth/credential-authentication.service';
+import { AccountsService } from './accounts.service';
+
+// Opt-in like the other database specs.
+const url = env.NINA_APPOINTMENTS_TEST_DATABASE_URL;
+const suite =
+  env.NINA_APPOINTMENTS_LIVE_TESTS === '1' &&
+  typeof url === 'string' &&
+  new URL(url).hostname === '127.0.0.1'
+    ? describe
+    : describe.skip;
+
+const unique = (prefix: string) => `${prefix}${randomUUID().slice(0, 8)}`;
+
+suite('accounts against a real database', () => {
+  let prisma: PrismaService;
+  let accounts: AccountsService;
+
+  const signIn = (username: string, password: string) =>
+    new CredentialAuthenticationService(prisma).authenticate(
+      username,
+      password,
+    );
+  const names = async (viewer: 'ADMIN' | 'INSTRUCTOR') =>
+    (await accounts.list(viewer, 1)).items.map(({ username }) => username);
+
+  beforeAll(async () => {
+    prisma = new PrismaService({ datasourceUrl: url });
+    await prisma.$connect();
+    accounts = new AccountsService(prisma);
+  });
+
+  afterAll(() => prisma?.$disconnect());
+
+  it('creates a student that signs in, and never overwrites it', async () => {
+    const username = unique('stu');
+
+    const created = await accounts.createStudent({
+      username,
+      password: '123456',
+    });
+
+    expect(created).toMatchObject({ username, role: 'STUDENT' });
+    expect(created).not.toHaveProperty('passwordHash');
+    expect(await signIn(username, '123456')).toMatchObject({
+      role: 'STUDENT',
+    });
+    await expect(
+      accounts.createStudent({ username, password: 'another one' }),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'ACCOUNT_USERNAME_TAKEN' },
+    });
+    expect(await signIn(username, '123456')).not.toBeNull();
+  });
+
+  it('shows each viewer the accounts it may see, the newest first', async () => {
+    const [instructor, admin, student] = ['ins', 'adm', 'stu'].map(unique);
+    for (const [username, role] of [
+      [instructor, 'INSTRUCTOR'],
+      [admin, 'ADMIN'],
+    ] as const)
+      await prisma.user.create({
+        data: { username, role, passwordHash: 'not-a-real-hash' },
+      });
+    await accounts.createStudent({ username: student, password: '123456' });
+
+    const seenByInstructor = await names('INSTRUCTOR');
+    const seenByAdmin = await names('ADMIN');
+
+    expect(seenByInstructor[0]).toBe(student);
+    expect(seenByInstructor).not.toContain(instructor);
+    expect(seenByAdmin.slice(0, 2)).toEqual([student, instructor]);
+    expect(seenByAdmin).not.toContain(admin);
+  });
+});
