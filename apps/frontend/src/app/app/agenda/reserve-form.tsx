@@ -7,6 +7,7 @@ import {
   dayLabel,
   reserveFailureMessage,
   reserveInput,
+  slotIsPast,
   slotLabel,
   type AgendaAppointment,
   type Slot,
@@ -71,6 +72,8 @@ export function ReserveForm({
   const disabled = reserve.isPending || taken || closed;
   // It opens below the week, out of sight.
   const panel = useRevealed();
+  // Told, not refused: an attention without an appointment is recorded so.
+  const [past] = useState(() => slotIsPast(slot, new Date()));
 
   return (
     <section
@@ -82,6 +85,11 @@ export function ReserveForm({
       <h2 className="text-lg font-semibold">
         Reservar {dayLabel(day)} {slotLabel(slot)}
       </h2>
+      {past && !taken && !closed && (
+        <p className="font-medium text-amber-800">
+          Este horario ya pasó. Puedes reservarlo igual.
+        </p>
+      )}
       <PatientPicker
         name="patient"
         selected={patientId}

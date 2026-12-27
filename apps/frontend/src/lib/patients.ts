@@ -6,6 +6,7 @@ import {
 } from './api-client.ts';
 import {
   DEFAULT_PATIENT_LIST_STATUS,
+  canRecordFor,
   patientStatusLabel,
   type PatientListStatus,
   type PatientStatus,
@@ -135,6 +136,18 @@ export function pageShown<T>(
   scope: string,
 ): Page<T> | null {
   return current ?? (lastRead?.scope === scope ? lastRead.page : null);
+}
+
+/**
+ * The patients to choose from, the active one first. A passive patient takes no
+ * new records, so it is not offered.
+ */
+export function offeredPatients<T extends Pick<Patient, 'id' | 'status'>>(
+  found: readonly T[],
+  active: T | undefined,
+): T[] {
+  if (!active || !canRecordFor(active)) return [...found];
+  return [active, ...found.filter(({ id }) => id !== active.id)];
 }
 
 /** ASSUMPTION, as in the API: the values to confirm against the registry NINA imitates. */

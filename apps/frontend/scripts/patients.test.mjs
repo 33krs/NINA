@@ -15,6 +15,7 @@ import {
   SEX_OPTIONS,
   sexLabel,
   validatePatientForm,
+  offeredPatients,
 } from '../src/lib/patients.ts';
 import {
   ApiError,
@@ -490,4 +491,17 @@ test('a passive mother is offered, and marked as passive', () => {
     motherOptionLabel({ ...mother, status: 'PASSIVE' }),
     'Pérez, Ana · RUT 11.111.111-1 · Pasivo',
   );
+});
+
+test('the active patient is offered first, once, and never when passive', () => {
+  const ana = { id: 'ana', status: 'ACTIVE' };
+  const bea = { id: 'bea', status: 'ACTIVE' };
+  const eva = { id: 'eva', status: 'ACTIVE' };
+
+  assert.deepEqual(offeredPatients([ana, bea], undefined), [ana, bea]);
+  assert.deepEqual(offeredPatients([ana, bea], bea), [bea, ana]);
+  assert.deepEqual(offeredPatients([ana, bea], eva), [eva, ana, bea]);
+  assert.deepEqual(offeredPatients([ana], { ...eva, status: 'PASSIVE' }), [
+    ana,
+  ]);
 });

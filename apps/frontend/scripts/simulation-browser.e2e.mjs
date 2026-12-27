@@ -898,6 +898,18 @@ try {
     // and the form refuses to save until the user marks another.
     if (!(await text('Sin diagnósticos.')))
       throw new Error('A new encounter form should start without diagnoses');
+    // Completing locks the encounter, so the form tells it before saving.
+    const lockNotice =
+      'Al completar el encuentro ya no podrás editarlo ni agregar recetas.';
+    if (await text(lockNotice))
+      throw new Error('An open status was told as locking the encounter');
+    await fill('status', 'COMPLETED');
+    await seen('the notice of what completing locks', lockNotice);
+    await fill('status', 'IN_PROGRESS');
+    await until(
+      settled(async () => !(await text(lockNotice))),
+      'the notice gone with an open status',
+    );
     await addDiagnosis('diabetes', E11);
     await addDiagnosis('hipertension', I10);
     await seen('the principal marked', `${E11} (principal)`);
@@ -2240,9 +2252,9 @@ try {
     );
     if (
       (await evalInPage("document.querySelectorAll('[data-tooth]').length")) !==
-      32
+      52
     )
-      throw new Error('The chart should have the 32 permanent teeth');
+      throw new Error('The chart should have the 52 teeth of both dentitions');
     await clickTooth('11');
     await chooseState('caries');
     await saveOdontogram();
@@ -2260,11 +2272,22 @@ try {
     );
     await clickTooth('26');
     await chooseState('restoration');
+    await clickTooth('55');
+    await chooseState('caries');
     await saveOdontogram();
     await seen(
       'the second version and the first in the history',
       'Odontograma guardado (versión 2).',
       'Versión 2 · guardada el',
+    );
+    await until(
+      settled(() =>
+        toothIs(
+          '55',
+          'Pieza 55, segundo molar temporal superior derecho, caries',
+        ),
+      ),
+      'a primary tooth with caries',
     );
     await until(
       settled(() => hasSelector('button[aria-label="Ver versión 1"]')),
@@ -2783,17 +2806,36 @@ try {
       settled(() => hasSelector('[name=search]')),
       'the patients list',
     );
+    // The selected patient is named above the list, whatever the filter.
+    const inList = (name) =>
+      evalInPage(
+        `[...document.querySelectorAll('main ul li')].some((row) => row.innerText.includes(${JSON.stringify(name)}))`,
+      );
     await fill('search', 'Lovelace');
     await click('Buscar');
-    await seen('the active Lovelace left', 'Lovelace, Bebé');
-    if (await text('Lovelace, Ada'))
+    await until(
+      settled(() => inList('Lovelace, Bebé')),
+      'the active Lovelace left',
+    );
+    if (await inList('Lovelace, Ada'))
       throw new Error('The default search listed a passive patient');
     await fill('status', 'PASSIVE');
-    await seen('the passive patients', 'Lovelace, Ada', 'Pasivo');
-    if (await text('Lovelace, Bebé'))
+    await until(
+      settled(
+        async () => (await inList('Lovelace, Ada')) && (await inList('Pasivo')),
+      ),
+      'the passive patients',
+    );
+    if (await inList('Lovelace, Bebé'))
       throw new Error('The passive filter listed an active patient');
     await fill('status', 'ALL');
-    await seen('every patient', 'Lovelace, Ada', 'Lovelace, Bebé');
+    await until(
+      settled(
+        async () =>
+          (await inList('Lovelace, Ada')) && (await inList('Lovelace, Bebé')),
+      ),
+      'every patient',
+    );
     await fill('status', 'ACTIVE');
     // Reactivating gives the forms back, and the sheet refreshes by itself.
     await openSheet(lovelaceId);
@@ -3206,12 +3248,76 @@ try {
       'the reservation shown and its form closed',
     );
     await seen('the reserved patient', 'Patient, Synthetic');
+    // A slot that is over says so and can still be reserved; the first slot of
+    // the next week is always to come, and that of the last one always over.
+    const toldPast = async (label) => {
+      await evalInPage(
+        'document.querySelector(\'button[aria-label^="Reservar "]\').click()',
+      );
+      await seen(label, 'Buscar paciente por RUT o nombre');
+      const told = await text('Este horario ya pasó. Puedes reservarlo igual.');
+      await click('Cerrar');
+      return told;
+    };
     await click('Semana siguiente');
     await weekIsFree('the next week without appointments');
     if (await text('Patient, Synthetic'))
       throw new Error("The next week showed this week's appointment");
+    if (await toldPast('the form of a slot to come'))
+      throw new Error('A slot to come was told as past');
     await click('Semana anterior');
     await seen('the first week again', 'Patient, Synthetic');
+    await click('Semana anterior');
+    await weekIsFree('the last week without appointments');
+    if (!(await toldPast('the form of a past slot')))
+      throw new Error('A past slot was not told');
+    await click('Semana siguiente');
+    await seen('this week again', 'Patient, Synthetic');
+    // The patient selected on the patients page is offered first, not chosen.
+    await clickLink('Pacientes');
+    await until(
+      settled(() => hasSelector('main [name=search]')),
+      'the patients page to select one',
+    );
+    await fill('search', 'Synthetic');
+    await click('Buscar');
+    await until(
+      settled(() =>
+        evalInPage(
+          "document.querySelectorAll('main ul li').length === 1 && document.querySelector('main ul li').innerText.includes('Patient, Synthetic')",
+        ),
+      ),
+      'the patient to select',
+    );
+    await click('Seleccionar');
+    await seen('the active patient', 'Paciente activo: Patient, Synthetic');
+    await clickLink('Agenda');
+    await seen('the agenda of the active patient', 'Semana siguiente');
+    const offeredFirst = async (name, label) => {
+      await until(
+        settled(() => hasSelector(`input[name=${name}]`)),
+        label,
+      );
+      const first = JSON.parse(
+        await evalInPage(
+          `JSON.stringify([document.querySelector('input[name=${name}]').value, document.querySelectorAll('input[name=${name}]:checked').length])`,
+        ),
+      );
+      if (first[0] !== patientId || first[1] !== 0)
+        throw new Error(`The active patient is not offered first: ${label}`);
+    };
+    await until(
+      settled(() => hasSelector('button[aria-label^="Reservar "]')),
+      'a free slot for the active patient',
+    );
+    await evalInPage(
+      'document.querySelector(\'button[aria-label^="Reservar "]\').click()',
+    );
+    await offeredFirst('patient', 'the reservation');
+    await click('Cerrar');
+    await click('Agregar paciente');
+    await offeredFirst('waitlistPatient', 'the waitlist');
+    await click('Cerrar');
     await dev.call('Page.navigate', { url: `${origin}/app/agenda` }, id);
     await until(
       settled(
