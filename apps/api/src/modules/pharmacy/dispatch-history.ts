@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { dayOf } from './prescription-validity';
 
 const SELECT = {
   id: true,
@@ -10,6 +11,15 @@ const SELECT = {
   recipientRelationship: true,
   homeDeliveryBy: true,
   homeDeliveryAt: true,
+  nextDispatchDate: true,
+  pickedUpByPatient: true,
+  reversal: {
+    select: {
+      reason: true,
+      createdAt: true,
+      reversedBy: { select: { id: true, username: true } },
+    },
+  },
   allocations: {
     select: {
       prescriptionItemId: true,
@@ -27,7 +37,7 @@ const SELECT = {
 
 /**
  * The deliveries of a prescription, oldest first. Those made one item at a time
- * have no warehouse, receiver or reasons.
+ * have no warehouse, receiver or reasons. An undone one stays, with its reversal.
  */
 export async function dispatchesOf(
   tx: Pick<Prisma.TransactionClient, 'prescriptionDispensing'>,
@@ -55,6 +65,11 @@ export async function dispatchesOf(
       row.homeDeliveryBy === null
         ? null
         : { responsible: row.homeDeliveryBy, at: row.homeDeliveryAt },
+    // Null on one that did not say it.
+    pickedUpByPatient: row.pickedUpByPatient,
+    // The day pharmacy chose with it, if it chose one.
+    nextDispatchDate: dayOf(row.nextDispatchDate),
+    reversal: row.reversal,
     lines: row.allocations.map(
       ({ prescriptionItemId, batch, ...allocation }) => ({
         itemId: prescriptionItemId,

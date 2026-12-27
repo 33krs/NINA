@@ -897,6 +897,7 @@ test('pharmacy migration stage omits the ledger and what alters it, then adds th
     '20261228120000_dispensed_by',
     '20261231100000_prescription_dispatch',
     '20261231130100_periodic_dispatch',
+    '20261231235000_dispatch_reversal',
   ];
   try {
     copyMigrationStage(apiRoot, root, false, 'pharmacy-ledger');

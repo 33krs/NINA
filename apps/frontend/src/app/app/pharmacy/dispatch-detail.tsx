@@ -5,10 +5,13 @@ import { useState, type RefObject } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
   canClose,
+  canDeliverAgain,
   nothingDue,
   prescriptionPath,
   prescriptionStateLabel,
   queueIdentification,
+  reversibleDispatch,
+  type Dispatch,
   type PrescriptionDetail,
 } from '@/lib/dispatch';
 import { paperLines, prescriptionDate } from '@/lib/paper-prescription';
@@ -23,6 +26,8 @@ import {
 } from '@/lib/prescriptions';
 import { queryKeys } from '@/lib/query-keys';
 import { DispatchForm, type ReviewedDispatch } from './dispatch-form';
+import { DispatchRecord } from './dispatch-record';
+import { DispatchReversal } from './dispatch-reversal';
 import { DispatchHistory, UpcomingAppointments } from './dispatch-history';
 import { PrescriptionPrint } from '../prescription-print';
 import { RenalNotice } from '../renal-notice';
@@ -57,6 +62,8 @@ export function DispatchDetail({
   onCopy: (prescription: PrescriptionDetail) => void;
 }>) {
   const [done, setDone] = useState('');
+  // The one undone to correct it, while its form is open.
+  const [again, setAgain] = useState<Dispatch>();
   const detail = useQuery({
     queryKey: queryKeys.pharmacy.dispatch.detail(id),
     queryFn: () => getApiClient().get<PrescriptionDetail>(prescriptionPath(id)),
@@ -92,6 +99,11 @@ export function DispatchDetail({
   const typeLine = prescriptionTypeLine(prescription);
   const nextLine = nextDispatchLine(prescription);
   const waiting = nothingDue(prescription);
+  const dispatching = (open && !waiting) || pending !== undefined;
+  // While a send may have been recorded, it is not known which is the latest.
+  const reversible = pending
+    ? undefined
+    : reversibleDispatch(prescription, passive);
   const names = Object.fromEntries(
     items.map((item) => [item.id, articleLabel(item.medication)]),
   );
@@ -103,6 +115,9 @@ export function DispatchDetail({
         Receta N.º {prescription.number} · {prescriptionDate(prescription)} ·{' '}
         {prescriptionStateLabel(prescription.state)}
       </h3>
+      <h4 className="font-semibold">
+        {dispatching ? '1. Paciente' : 'Paciente'}
+      </h4>
       <p>
         {patient.lastName}, {patient.firstName} · {queueIdentification(patient)}{' '}
         ·{' '}
@@ -110,6 +125,11 @@ export function DispatchDetail({
           Ver ficha
         </a>
       </p>
+      <DispatchRecord
+        patientId={patient.id}
+        dateOfBirth={patient.dateOfBirth}
+      />
+      <h4 className="font-semibold">Receta</h4>
       {typeLine && <p>{typeLine}</p>}
       <RenalNotice prescription={prescription} />
       {paperLines(prescription).map((line) => (
@@ -126,11 +146,6 @@ export function DispatchDetail({
       {prescription.closureReason && (
         <p>Motivo: {prescription.closureReason}</p>
       )}
-      <PrescriptionPrint
-        prescription={prescription}
-        patient={patient}
-        of={`la receta N.º ${prescription.number}`}
-      />
       <table className="w-full text-left text-sm">
         <caption className="sr-only">Artículos de la receta</caption>
         <thead>
@@ -166,16 +181,6 @@ export function DispatchDetail({
           ))}
         </tbody>
       </table>
-      {/* A passive patient's record is frozen. */}
-      {!passive && (
-        <button
-          type="button"
-          onClick={() => onCopy(prescription)}
-          className="btn-secondary self-start px-3 py-1"
-        >
-          Copiar receta
-        </button>
-      )}
       {done && <p role="status">{done}</p>}
       {detail.isError && (
         <LoadError
@@ -184,8 +189,10 @@ export function DispatchDetail({
         />
       )}
       {open && !pending && waiting && <p>{waiting}</p>}
-      {((open && !waiting) || pending) && (
+      {dispatching && (
         <DispatchForm
+          key={again?.id}
+          again={again}
           prescription={prescription}
           names={names}
           sent={sent}
@@ -197,7 +204,10 @@ export function DispatchDetail({
             )
           }
           onStart={() => setDone('')}
-          onDispatched={() => setDone('Despacho registrado.')}
+          onDispatched={() => {
+            setAgain(undefined);
+            setDone('Despacho registrado.');
+          }}
         />
       )}
       {refused && (
@@ -208,8 +218,42 @@ export function DispatchDetail({
       {open && !pending && (
         <PrescriptionClosure prescription={prescription} onDone={setDone} />
       )}
-      <DispatchHistory dispatches={prescription.dispatches} names={names} />
+      <DispatchHistory
+        dispatches={prescription.dispatches}
+        names={names}
+        actions={(dispatch) =>
+          dispatch === reversible && (
+            <DispatchReversal
+              prescription={prescription}
+              dispatch={dispatch}
+              correctable={canDeliverAgain(prescription, new Date())}
+              onStart={() => setDone('')}
+              onUndone={(toCorrect) => {
+                setAgain(toCorrect ? dispatch : undefined);
+                setDone(toCorrect ? '' : 'Despacho deshecho.');
+              }}
+            />
+          )
+        }
+      />
       <UpcomingAppointments patientId={patient.id} />
+      <div className="flex flex-wrap items-start gap-3">
+        <PrescriptionPrint
+          prescription={prescription}
+          patient={patient}
+          of={`la receta N.º ${prescription.number}`}
+        />
+        {/* A passive patient's record is frozen. */}
+        {!passive && (
+          <button
+            type="button"
+            onClick={() => onCopy(prescription)}
+            className="btn-secondary self-start px-3 py-1"
+          >
+            Copiar receta
+          </button>
+        )}
+      </div>
     </article>
   );
 }

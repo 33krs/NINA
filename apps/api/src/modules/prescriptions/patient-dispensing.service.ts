@@ -9,6 +9,10 @@ import { ApiErrorCode, apiError } from '../../common/api-error';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { DispatchDto } from './dispatch.dto';
 import { PharmacyDispatchService } from '../pharmacy/pharmacy-dispatch.service';
+import {
+  DispatchReversalService,
+  type ReversalRequest,
+} from '../pharmacy/dispatch-reversal.service';
 import { PrescriptionsService } from './prescriptions.service';
 
 /** The database refusals that the dispensing itself does not name. */
@@ -47,6 +51,7 @@ export class PatientDispensingService {
     private readonly prisma: PrismaService,
     private readonly dispatches: PharmacyDispatchService,
     private readonly prescriptions: PrescriptionsService,
+    private readonly reversals: DispatchReversalService,
   ) {}
 
   /** The prescription must be that simulated patient's. */
@@ -104,5 +109,16 @@ export class PatientDispensingService {
       throw refusalOf(error);
     }
     return this.prescriptions.get(prescriptionId);
+  }
+
+  /** Undoes the latest dispatch, and answers what the prescription became. */
+  async reverse(patientId: string, request: ReversalRequest) {
+    await this.requireOwned(patientId, request.prescriptionId);
+    try {
+      await this.reversals.reverse(request);
+    } catch (error) {
+      throw refusalOf(error);
+    }
+    return this.prescriptions.get(request.prescriptionId);
   }
 }

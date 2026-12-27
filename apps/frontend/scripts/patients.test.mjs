@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ageText,
   PATIENT_SEARCH_MAX_LENGTH,
   createPatientFailureMessage,
   pageShown,
@@ -562,4 +563,13 @@ test('a patient is offered by name and identifier, and marked when passive', () 
     patientLabel({ ...mother, status: 'PASSIVE' }),
     'Pérez, Ana · RUT 11.111.111-1 · Pasivo',
   );
+});
+
+test('an age is told in months under two years, and turns on the day', () => {
+  const on = (born, today) => ageText(`${born}T00:00:00.000Z`, today);
+  assert.equal(on('2026-12-01', '2026-12-27'), 'Menos de 1 mes');
+  assert.equal(on('2026-11-27', '2026-12-27'), '1 mes');
+  assert.equal(on('2024-12-28', '2026-12-27'), '23 meses');
+  assert.equal(on('2024-12-27', '2026-12-27'), '2 años');
+  assert.equal(on('1990-12-28', '2026-12-27'), '35 años');
 });

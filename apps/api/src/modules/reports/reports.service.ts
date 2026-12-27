@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { chileHour } from '../../common/calendar-day';
 import { ARTICLE_NAME, compareArticles } from '../../common/article-name';
+import { LIVE_DISPENSING } from '../pharmacy/dispensing-history';
 import { PrismaService } from '../../prisma/prisma.service';
 import { namedDiagnosis } from '../encounters/diagnosis-catalog';
 import { prescriptionState } from '../prescriptions/prescription-state';
@@ -48,7 +49,9 @@ export class ReportsService {
   async dispatched(query: ReportPeriodDto) {
     const allocations =
       await this.prisma.prescriptionDispensingAllocation.findMany({
-        where: { dispensing: { dispensedAt: period(query) } },
+        where: {
+          dispensing: { dispensedAt: period(query), ...LIVE_DISPENSING },
+        },
         select: {
           quantity: true,
           dispensing: { select: { prescriptionId: true } },
@@ -201,7 +204,7 @@ export class ReportsService {
     const { allocations, received } = await this.prisma.$transaction(
       async (tx) => {
         const allocations = await tx.prescriptionDispensingAllocation.findMany({
-          where: { dispensing: { dispensedAt } },
+          where: { dispensing: { dispensedAt, ...LIVE_DISPENSING } },
           select: {
             quantity: true,
             batch: LOT,
@@ -268,7 +271,7 @@ export class ReportsService {
   /** The dispatches of each hour of the day, on the Chile clock. */
   async hourly(query: ReportPeriodDto) {
     const dispensings = await this.prisma.prescriptionDispensing.findMany({
-      where: { dispensedAt: period(query) },
+      where: { dispensedAt: period(query), ...LIVE_DISPENSING },
       select: {
         dispensedAt: true,
         prescriptionId: true,
@@ -322,7 +325,11 @@ export class ReportsService {
         encounter: { select: { date: true } },
         items: {
           select: {
-            dispensingAllocations: { select: { id: true }, take: 1 },
+            dispensingAllocations: {
+              where: { dispensing: LIVE_DISPENSING },
+              select: { id: true },
+              take: 1,
+            },
           },
         },
       },

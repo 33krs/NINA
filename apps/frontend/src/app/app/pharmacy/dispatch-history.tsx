@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
   SHORTAGE_REASONS,
@@ -18,13 +19,16 @@ import {
 import { queryKeys } from '@/lib/query-keys';
 import { LoadError } from './load-error';
 
-/** The deliveries already made of a prescription, with their lots. */
+/** The deliveries already made of a prescription, with their lots; the undone too. */
 export function DispatchHistory({
   dispatches,
   names,
+  actions,
 }: Readonly<{
   dispatches: readonly Dispatch[];
   names: Readonly<Record<string, string>>;
+  /** What can be done with each, if anything. */
+  actions: (dispatch: Dispatch) => ReactNode;
 }>) {
   return (
     <section aria-label="Despachos anteriores" className="flex flex-col gap-2">
@@ -32,11 +36,12 @@ export function DispatchHistory({
       {dispatches.length === 0 && <p>Sin despachos anteriores.</p>}
       <ul className="flex flex-col gap-2">
         {dispatches.map((dispatch) => (
-          <li key={dispatch.id}>
+          <li key={dispatch.id} className="flex flex-col gap-1">
             <p>
               <strong>{formatDateTime(dispatch.dispensedAt)}</strong> ·{' '}
               {dispatch.dispensedBy?.username ?? 'Sin registrar'}
               {dispatch.warehouse && ` · ${dispatch.warehouse.name}`}
+              {dispatch.reversal && ' · Deshecho'}
             </p>
             <ul>
               {dispatch.lines.map((line) => (
@@ -52,6 +57,7 @@ export function DispatchHistory({
                 </li>
               ))}
             </ul>
+            {dispatch.pickedUpByPatient && <p>Retiró: el mismo paciente</p>}
             {dispatch.recipient && (
               <p>
                 Retiró: {dispatch.recipient.name} · RUN {dispatch.recipient.rut}{' '}
@@ -64,6 +70,14 @@ export function DispatchHistory({
                 {formatDateTime(dispatch.homeDelivery.at)}
               </p>
             )}
+            {dispatch.reversal && (
+              <p className="[overflow-wrap:anywhere]">
+                Deshecho el {formatDateTime(dispatch.reversal.createdAt)} por{' '}
+                {dispatch.reversal.reversedBy.username}. Motivo:{' '}
+                {dispatch.reversal.reason}
+              </p>
+            )}
+            {actions(dispatch)}
           </li>
         ))}
       </ul>

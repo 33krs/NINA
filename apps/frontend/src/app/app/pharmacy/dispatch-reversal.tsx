@@ -1,0 +1,134 @@
+'use client';
+
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState, type FormEvent } from 'react';
+import { getApiClient } from '@/lib/api';
+import {
+  MAX_CLOSURE_REASON,
+  reversalFailureMessage,
+  reversalPath,
+  reversalReason,
+  type Dispatch,
+  type PrescriptionDetail,
+} from '@/lib/dispatch';
+import { refreshDispatched } from './refresh-dispatched';
+
+/** Undoes a dispatch, or undoes it to deliver it again corrected. */
+export function DispatchReversal({
+  prescription,
+  dispatch,
+  correctable,
+  onStart,
+  onUndone,
+}: Readonly<{
+  prescription: PrescriptionDetail;
+  dispatch: Dispatch;
+  /** Whether it can be delivered again. */
+  correctable: boolean;
+  onStart: () => void;
+  onUndone: (toCorrect: boolean) => void;
+}>) {
+  const queryClient = useQueryClient();
+  const [correcting, setCorrecting] = useState<boolean>();
+  const [text, setText] = useState('');
+  const [invalid, setInvalid] = useState('');
+  const undo = useMutation({
+    mutationFn: ({ reason }: { reason: string; toCorrect: boolean }) =>
+      getApiClient().post<PrescriptionDetail>(
+        reversalPath(prescription.patientId, prescription.id, dispatch.id),
+        { reason },
+      ),
+    // Told once what changed is read again: the form starts from it.
+    onSettled: async (_answer, error, { toCorrect }) => {
+      await refreshDispatched(queryClient, prescription.patientId);
+      if (!error) onUndone(toCorrect);
+    },
+  });
+  const choose = (toCorrect?: boolean) => {
+    setCorrecting(toCorrect);
+    setText('');
+    setInvalid('');
+    undo.reset();
+    onStart();
+  };
+
+  if (correcting === undefined)
+    return (
+      <div className="flex flex-wrap gap-2">
+        {correctable && (
+          <button
+            type="button"
+            onClick={() => choose(true)}
+            className="btn-secondary px-3 py-1"
+          >
+            Modificar
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => choose(false)}
+          className="btn-secondary px-3 py-1"
+        >
+          Deshacer
+        </button>
+      </div>
+    );
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const result = reversalReason(text);
+    setInvalid(result.ok ? '' : result.error);
+    if (result.ok)
+      undo.mutate({ reason: result.reason, toCorrect: correcting });
+  };
+  const error =
+    invalid || (undo.isError ? reversalFailureMessage(undo.error) : '');
+
+  return (
+    <form
+      noValidate
+      aria-label={correcting ? 'Modificar despacho' : 'Deshacer despacho'}
+      onSubmit={submit}
+      className="flex flex-col gap-2 rounded border p-3"
+    >
+      <p>
+        Las unidades vuelven a sus lotes y la receta queda por despachar.
+        {correcting &&
+          ' Después se abre el formulario con los datos de este despacho: si lo dejas a medias, el despacho queda deshecho.'}
+      </p>
+      <label className="flex flex-col gap-1">
+        Motivo
+        <textarea
+          name="reversalReason"
+          value={text}
+          maxLength={MAX_CLOSURE_REASON}
+          disabled={undo.isPending}
+          onChange={(event) => setText(event.target.value)}
+          className="rounded border px-2 py-1"
+        />
+      </label>
+      {error && (
+        <p role="alert" className="text-red-700">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" disabled={undo.isPending} className="btn-danger">
+          {undo.isPending
+            ? 'Guardando…'
+            : correcting
+              ? 'Deshacer y modificar'
+              : 'Deshacer despacho'}
+        </button>
+        <button
+          type="button"
+          disabled={undo.isPending}
+          onClick={() => choose()}
+          className="btn-secondary"
+        >
+          Volver
+        </button>
+      </div>
+    </form>
+  );
+}

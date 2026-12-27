@@ -21,6 +21,7 @@ import {
 } from './create-prescription.dto';
 import { DispatchDto } from './dispatch.dto';
 import { ListPrescriptionsQueryDto } from './list-prescriptions-query.dto';
+import { ReverseDispatchDto } from './reverse-dispatch.dto';
 import { PatientDispensingService } from './patient-dispensing.service';
 import { PrescriptionsService } from './prescriptions.service';
 
@@ -113,6 +114,22 @@ export class PatientPrescriptionsController {
       dto,
       session.account.id,
     );
+  }
+
+  @Post(':prescriptionId/dispatches/:dispatchId/reversal')
+  reverse(
+    @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Param('prescriptionId', ParseUUIDPipe) prescriptionId: string,
+    @Param('dispatchId', ParseUUIDPipe) dispatchId: string,
+    @Body() { reason }: ReverseDispatchDto,
+    @CurrentAccount() session: VerifiedAccessSession,
+  ) {
+    return this.dispensing.reverse(patientId, {
+      prescriptionId,
+      dispensingId: dispatchId,
+      reason,
+      reversedById: session.account.id,
+    });
   }
 
   @Post(':prescriptionId/cancel')

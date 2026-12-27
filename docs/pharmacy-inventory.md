@@ -195,6 +195,7 @@ Lines come newest first. Each has `id`, `kind`, `at`, `reference` (`id` and `num
 | ----------- | --------------------------------------------------------------- | ---------------- |
 | `RECEPTION` | Reception line                                                  | The reception    |
 | `DISPATCH`  | Lot delivered for a prescription item                           | The prescription |
+| `REVERSAL`  | Lot returned by an undone dispatch, at the time it was undone   | The prescription |
 | `MOVEMENT`  | Movement line; a transfer has one leaving and one arriving      | The movement     |
 | `ANNULMENT` | Line of an annulled movement, undone at the time of annulment   | The movement     |
 | `OPENING`   | The balance before the first line shown; always the oldest line | `null`           |

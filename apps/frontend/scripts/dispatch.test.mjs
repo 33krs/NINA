@@ -4,6 +4,7 @@ import {
   PRESCRIPTION_STATES,
   SHORTAGE_REASONS,
   canClose,
+  canDeliverAgain,
   canReject,
   closureFailureMessage,
   closurePath,
@@ -13,6 +14,7 @@ import {
   dispatchInput,
   dispatchOutcome,
   dispatchPath,
+  draftAgain,
   draftFor,
   emptyDispatchDraft,
   emptyQueueFilters,
@@ -25,6 +27,10 @@ import {
   queueIdentification,
   queuePath,
   readUpcoming,
+  reversalFailureMessage,
+  reversalPath,
+  reversalReason,
+  reversibleDispatch,
   suggestedWarehouse,
   upcomingAppointments,
 } from '../src/lib/dispatch.ts';
@@ -202,6 +208,7 @@ test('a dispatch sends every pending item with its lots and reason', () => {
         },
         { itemId: 'i2', lots: [], reason: 'OUT_OF_STOCK' },
       ],
+      pickedUpByPatient: true,
     },
   });
   // A reason chosen before the item was completed is not sent.
@@ -251,7 +258,7 @@ test('a dispatch is checked before it is reviewed', () => {
 
 test('a receiver and a home delivery are whole, in the time of Chile', () => {
   const incomplete = ready({
-    thirdParty: true,
+    taker: 'THIRD_PARTY',
     recipient: { rut: '1-9', name: ' ', relationship: 'Madre' },
   });
   assert.equal(
@@ -259,37 +266,138 @@ test('a receiver and a home delivery are whole, in the time of Chile', () => {
     'Completa el RUN, el nombre y el parentesco de quien retira.',
   );
   assert.equal(
-    errorOf(ready({ atHome: true, home: { responsible: 'Luis', at: '' } })),
+    errorOf(ready({ taker: 'HOME', home: { responsible: 'Luis', at: '' } })),
     'Completa quién entrega y la fecha y hora de la entrega a domicilio.',
   );
   assert.equal(
     errorOf(
       ready({
-        atHome: true,
+        taker: 'HOME',
         home: { responsible: 'Luis', at: '0999-01-01T10:00' },
       }),
     ),
     'La fecha de la entrega a domicilio no es válida.',
   );
-  const complete = dispatchInput(
-    ready({
-      thirdParty: true,
-      recipient: { rut: ' 1-9 ', name: ' Ana ', relationship: ' Madre ' },
-      atHome: true,
-      home: { responsible: ' Luis ', at: '2026-12-26T10:00' },
+  const taken = (taker) => {
+    const { recipient, homeDelivery, pickedUpByPatient } = dispatchInput(
+      ready({
+        taker,
+        recipient: { rut: ' 1-9 ', name: ' Ana ', relationship: ' Madre ' },
+        home: { responsible: ' Luis ', at: '2026-12-26T10:00' },
+      }),
+      options,
+      names,
+    ).input;
+    return { recipient, homeDelivery, pickedUpByPatient };
+  };
+  const nobody = {
+    recipient: undefined,
+    homeDelivery: undefined,
+    pickedUpByPatient: undefined,
+  };
+  // Only the data of the one chosen, though more was written.
+  assert.deepEqual(taken('PATIENT'), { ...nobody, pickedUpByPatient: true });
+  assert.deepEqual(taken('THIRD_PARTY'), {
+    ...nobody,
+    recipient: { rut: '1-9', name: 'Ana', relationship: 'Madre' },
+  });
+  assert.deepEqual(taken('HOME'), {
+    ...nobody,
+    homeDelivery: { responsible: 'Luis', at: '2026-12-26T13:00:00.000Z' },
+  });
+});
+
+const made = (id, over = {}) => ({
+  id,
+  warehouse: { id: 'w1', code: 'A', name: 'Central' },
+  recipient: null,
+  homeDelivery: null,
+  pickedUpByPatient: true,
+  nextDispatchDate: null,
+  reversal: null,
+  lines: [
+    { itemId: 'i1', batchId: 'b2', quantity: 2 },
+    { itemId: 'i1', batchId: 'gone', quantity: 1 },
+  ],
+  shortages: [{ itemId: 'i2', reason: 'OUT_OF_STOCK' }],
+  ...over,
+});
+
+test('only the latest dispatch that stands can be undone', () => {
+  const undone = made('d3', { reversal: { reason: 'x' } });
+  const dispatches = [made('d1'), made('d2'), undone];
+  const idIn = (state, passive = false) =>
+    reversibleDispatch({ state, dispatches }, passive)?.id;
+  for (const state of ['PARTIAL', 'DISPENSED', 'EXPIRED'])
+    assert.equal(idIn(state), 'd2');
+  for (const state of ['CLOSED', 'CANCELLED', 'REJECTED'])
+    assert.equal(idIn(state), undefined);
+  assert.equal(idIn('PARTIAL', true), undefined);
+  assert.equal(
+    reversibleDispatch({ state: 'PARTIAL', dispatches: [undone] }, false),
+    undefined,
+  );
+  assert.equal(
+    reversalPath('p/1', 'r1', 'd1'),
+    '/patients/p%2F1/prescriptions/r1/dispatches/d1/reversal',
+  );
+});
+
+test('an expired prescription is not delivered again', () => {
+  const now = new Date('2026-12-26T12:00:00Z');
+  const again = (state, validUntil) =>
+    canDeliverAgain({ state, validUntil }, now);
+  assert.equal(again('DISPENSED', '2026-12-26'), true);
+  assert.equal(again('DISPENSED', null), true);
+  assert.equal(again('DISPENSED', '2026-12-25'), false);
+  assert.equal(again('EXPIRED', '2026-12-25'), false);
+});
+
+test('a dispatch to correct starts from what it delivered', () => {
+  const draft = draftAgain(options, made('d1'));
+  assert.deepEqual(draft, {
+    ...emptyDispatchDraft(),
+    warehouseId: 'w1',
+    quantities: { b2: '2' },
+    reasons: { i2: 'OUT_OF_STOCK' },
+  });
+  const other = draftAgain(
+    {
+      ...options,
+      nextDispatch: { date: '2027-01-10', from: '2026-12-28', to: null },
+    },
+    made('d1', {
+      warehouse: null,
+      pickedUpByPatient: null,
+      nextDispatchDate: '2027-01-15',
+      homeDelivery: { responsible: 'Luis', at: '2026-12-26T13:00:00.000Z' },
     }),
-    options,
-    names,
-  ).input;
-  assert.deepEqual(complete.recipient, {
-    rut: '1-9',
-    name: 'Ana',
-    relationship: 'Madre',
-  });
-  assert.deepEqual(complete.homeDelivery, {
-    responsible: 'Luis',
-    at: '2026-12-26T13:00:00.000Z',
-  });
+  );
+  assert.equal(other.taker, 'HOME');
+  assert.deepEqual(other.home, { responsible: 'Luis', at: '2026-12-26T10:00' });
+  assert.equal(other.nextDispatchDate, '2027-01-15');
+  assert.equal(
+    draftAgain(options, made('d1', { recipient: { rut: '1-9' } })).taker,
+    'THIRD_PARTY',
+  );
+});
+
+test('an undoing has a reason and says why it was refused', () => {
+  assert.equal(reversalReason('  ').ok, false);
+  assert.equal(reversalReason('x'.repeat(501)).ok, false);
+  assert.deepEqual(reversalReason(' Error '), { ok: true, reason: 'Error' });
+  assert.match(
+    reversalFailureMessage(refusal(409, 'DISPENSING_NOT_LATEST')),
+    /más reciente/,
+  );
+  assert.match(
+    reversalFailureMessage(new SubmissionUnconfirmedError()),
+    /No se pudo confirmar/,
+  );
+  assert.equal(
+    reversalFailureMessage(new Error('x')),
+    'No se pudo deshacer el despacho. Inténtalo de nuevo.',
+  );
 });
 
 test('only a refusal of the data says a dispatch was not recorded', () => {

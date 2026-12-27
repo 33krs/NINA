@@ -1642,13 +1642,18 @@ try {
       .slice(0, 10);
     const nextLine = `Próximo despacho: ${nextDate.split('-').reverse().join('-')}`;
     await fill('next-dispatch', nextDate);
-    await pressElement('[name=thirdParty]');
+    await seen(
+      'the steps and the record of the patient',
+      '1. Paciente',
+      'Datos de la ficha',
+      'Medicamentos habituales',
+      '2. Medicamentos',
+      '3. Quién retira',
+    );
+    await pressElement('[name=taker][value=THIRD_PARTY]');
     await fill('recipientRut', '11.111.111-1');
     await fill('recipientName', 'Persona Sintética');
     await fill('recipientRelationship', 'Madre');
-    await pressElement('[name=atHome]');
-    await fill('homeResponsible', 'Encargado Sintético');
-    await fill('homeAt', '2026-12-26T10:00');
     await click('Revisar despacho');
     await seen(
       'the dispatch reviewed before it is sent',
@@ -1656,7 +1661,6 @@ try {
       'Paracetamol 500 mg (práctica): 3 unidades · Lote E2E-LOT · vence 01-01-2099',
       'Paracetamol 500 mg (práctica): entrega incompleta · Sin Stock',
       'Retira: Persona Sintética',
-      'Entrega a domicilio: Encargado Sintético · 26-12-2026 10:00',
     );
     // The answer is lost after the API recorded it: confirming again repeats
     // the same event, so nothing is delivered twice.
@@ -1696,7 +1700,6 @@ try {
       'Despacho registrado.',
       nextLine,
       'Retiró: Persona Sintética',
-      'Entrega a domicilio: Encargado Sintético · 26-12-2026 10:00',
       'Sin citas futuras.',
     );
     if ((await count(delivered)) !== 1)
@@ -1791,7 +1794,63 @@ try {
       nextLine,
       'Paracetamol 500 mg (práctica): 2 unidades · Lote E2E-LOT · vence 01-01-2099',
       'Paciente aún posee tratamiento',
+      'Retiró: el mismo paciente',
     );
+
+    // The latest dispatch is undone, which asks why, and made again.
+    const undoing = async (action, confirm, reason) => {
+      const offered = await evalInPage(
+        `[...document.querySelectorAll('button')].filter((button) => button.innerText.trim() === ${JSON.stringify(action)}).length`,
+      );
+      if (offered !== 1)
+        throw new Error('Only the latest dispatch should be undone');
+      await click(action);
+      await click(confirm);
+      await seen('the reason asked for', 'Escribe el motivo.');
+      await fill('reversalReason', reason);
+      await click(confirm);
+    };
+    await undoing('Deshacer', 'Deshacer despacho', 'Cantidad equivocada');
+    await seen(
+      'the dispatch undone',
+      'Despacho deshecho.',
+      'Cantidad equivocada',
+    );
+    await typeSecond();
+    await click('Confirmar despacho');
+    await until(
+      settled(async () => (await count(delivered)) === 3),
+      'the dispatch made again',
+    );
+    // To correct it, the form starts from what it delivered.
+    await undoing('Modificar', 'Deshacer y modificar', 'Era a domicilio');
+    await seen(
+      'the form to correct it',
+      'El despacho anterior quedó deshecho.',
+    );
+    await until(
+      settled(
+        async () =>
+          (await attribute('[name^=quantity-]', 'value')) === '2' &&
+          (await evalInPage(
+            "document.querySelector('[name^=reason-]')?.value",
+          )) === 'PATIENT_HAS_TREATMENT',
+      ),
+      'the data of the undone dispatch',
+    );
+    await pressElement('[name=taker][value=HOME]');
+    await fill('homeResponsible', 'Encargado Sintético');
+    await fill('homeAt', '2026-12-26T10:00');
+    await click('Revisar despacho');
+    await click('Confirmar despacho');
+    await seen(
+      'the corrected dispatch',
+      'Despacho registrado.',
+      'Era a domicilio',
+      'Entrega a domicilio: Encargado Sintético · 26-12-2026 10:00',
+    );
+    if ((await count(delivered)) !== 4)
+      throw new Error('The undone dispatches should stay listed');
 
     // The queue, by state and by patient, and a rejection from it.
     await click('Volver a la cola');

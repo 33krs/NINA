@@ -35,6 +35,7 @@ import {
   prepareEligibleBatches,
 } from '../pharmacy/prepare-eligible-batches';
 import { freeStock, lockMedicationStock } from '../pharmacy/reserved-stock';
+import { LIVE_DISPENSING } from '../pharmacy/dispensing-history';
 import { dispatchesOf } from '../pharmacy/dispatch-history';
 import { dispatchOptions } from '../pharmacy/dispatch-options';
 import {
@@ -154,7 +155,10 @@ const PRESCRIPTION_SELECT = {
       medication: {
         select: { code: true, ...ARTICLE_NAME, renalPrecaution: true },
       },
-      dispensingAllocations: { select: { quantity: true } },
+      dispensingAllocations: {
+        where: { dispensing: LIVE_DISPENSING },
+        select: { quantity: true },
+      },
     },
     // Put in the order of the catalog once read: a database sorts text.
     orderBy: { id: 'asc' },
@@ -630,7 +634,10 @@ export class PrescriptionsService {
   ) {
     return this.end(patientId, prescriptionId, 'rejected', async (tx) => {
       const deliveries = await tx.prescriptionDispensingAllocation.count({
-        where: { prescriptionItem: { prescriptionId } },
+        where: {
+          prescriptionItem: { prescriptionId },
+          dispensing: LIVE_DISPENSING,
+        },
       });
       if (deliveries > 0)
         throw new ConflictException(

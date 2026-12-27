@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
 import { env } from 'node:process';
+import { DispatchReversalService } from '../pharmacy/dispatch-reversal.service';
 import { PharmacyDispatchService } from '../pharmacy/pharmacy-dispatch.service';
 import { PatientDispensingService } from './patient-dispensing.service';
 import { PrescriptionsService } from './prescriptions.service';
@@ -60,6 +61,7 @@ suite('validity across Chile midnight', () => {
       prisma,
       new PharmacyDispatchService(prisma, locks),
       service,
+      new DispatchReversalService(prisma, locks),
     );
     stock = new StockService(prisma);
   });

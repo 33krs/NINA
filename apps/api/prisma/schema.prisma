@@ -14,37 +14,38 @@ enum UserRole {
 }
 
 model User {
-  id                     String                   @id @default(uuid()) @db.Uuid
-  username               String                   @unique @db.VarChar(32)
+  id                     String                           @id @default(uuid()) @db.Uuid
+  username               String                           @unique @db.VarChar(32)
   passwordHash           String
   role                   UserRole
-  isActive               Boolean                  @default(true)
-  authVersion            Int                      @default(0)
-  createdAt              DateTime                 @default(now()) @db.Timestamp(3)
-  updatedAt              DateTime                 @updatedAt @db.Timestamp(3)
+  isActive               Boolean                          @default(true)
+  authVersion            Int                              @default(0)
+  createdAt              DateTime                         @default(now()) @db.Timestamp(3)
+  updatedAt              DateTime                         @updatedAt @db.Timestamp(3)
   sessions               AuthSession[]
   simulationAuditEvents  SimulationAuditEvent[]
   vitalSignsReadings     VitalSignsReading[]
   healthControlRecords   HealthControlRecord[]
-  recordedHealthProblems HealthProblem[]          @relation("HealthProblemRecordedBy")
-  resolvedHealthProblems HealthProblem[]          @relation("HealthProblemResolvedBy")
-  updatedBackgrounds     PatientBackground[]      @relation("PatientBackgroundUpdatedBy")
+  recordedHealthProblems HealthProblem[]                  @relation("HealthProblemRecordedBy")
+  resolvedHealthProblems HealthProblem[]                  @relation("HealthProblemResolvedBy")
+  updatedBackgrounds     PatientBackground[]              @relation("PatientBackgroundUpdatedBy")
   prescriptions          Prescription[]
   stockReceptions        StockReception[]
   stockMovements         StockMovement[]
   stockAnnulments        StockMovementAnnulment[]
-  createdStockOrders     StockOrder[]             @relation("StockOrderCreator")
-  sentStockOrders        StockOrder[]             @relation("StockOrderSender")
-  annulledStockOrders    StockOrder[]             @relation("StockOrderAnnuller")
-  dispatchedStockOrders  StockOrder[]             @relation("StockOrderDispatcher")
-  rejectedStockOrders    StockOrder[]             @relation("StockOrderRejecter")
-  cancelledPrescriptions Prescription[]           @relation("PrescriptionCanceller")
-  closedPrescriptions    Prescription[]           @relation("PrescriptionCloser")
-  dispensings            PrescriptionDispensing[] @relation("PrescriptionDispenser")
-  waitlistEntries        WaitlistEntry[]          @relation("WaitlistCreatedBy")
+  dispensingReversals    PrescriptionDispensingReversal[]
+  createdStockOrders     StockOrder[]                     @relation("StockOrderCreator")
+  sentStockOrders        StockOrder[]                     @relation("StockOrderSender")
+  annulledStockOrders    StockOrder[]                     @relation("StockOrderAnnuller")
+  dispatchedStockOrders  StockOrder[]                     @relation("StockOrderDispatcher")
+  rejectedStockOrders    StockOrder[]                     @relation("StockOrderRejecter")
+  cancelledPrescriptions Prescription[]                   @relation("PrescriptionCanceller")
+  closedPrescriptions    Prescription[]                   @relation("PrescriptionCloser")
+  dispensings            PrescriptionDispensing[]         @relation("PrescriptionDispenser")
+  waitlistEntries        WaitlistEntry[]                  @relation("WaitlistCreatedBy")
   recordedEncounters     Encounter[]
-  calendarBlocks         CalendarBlock[]          @relation("CalendarBlocker")
-  removedCalendarBlocks  CalendarBlock[]          @relation("CalendarBlockRemover")
+  calendarBlocks         CalendarBlock[]                  @relation("CalendarBlocker")
+  removedCalendarBlocks  CalendarBlock[]                  @relation("CalendarBlockRemover")
 }
 
 model AuthSession {
@@ -619,7 +620,7 @@ model PrescriptionDispensing {
 
   /// Set by a dispatch of the whole prescription, not by a delivery of one item.
   warehouseId           String?
-  warehouse             Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  warehouse             Warehouse?                      @relation(fields: [warehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// A third party who received it: all three or none (database CHECK).
   recipientRut          String?
   recipientName         String?
@@ -628,9 +629,24 @@ model PrescriptionDispensing {
   homeDeliveryBy        String?
   homeDeliveryAt        DateTime?
   /// The next date pharmacy chose with this dispatch, if it chose one.
-  nextDispatchDate      DateTime?  @db.Date
+  nextDispatchDate      DateTime?                       @db.Date
+  /// True when the patient took it; null when nobody said who did. Never false,
+  /// nor together with a third party or a home delivery (database CHECK).
+  pickedUpByPatient     Boolean?
+  reversal              PrescriptionDispensingReversal?
 
   @@index([prescriptionId, dispensedAt])
+}
+
+/// The undoing of a dispatch, which keeps its rows: whatever counts deliveries
+/// leaves out those that have one (LIVE_DISPENSING). Append-only.
+model PrescriptionDispensingReversal {
+  dispensingId String                 @id
+  dispensing   PrescriptionDispensing @relation(fields: [dispensingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reason       String
+  reversedById String                 @db.Uuid
+  reversedBy   User                   @relation(fields: [reversedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt    DateTime               @default(now())
 }
 
 enum DispensingShortageReason {

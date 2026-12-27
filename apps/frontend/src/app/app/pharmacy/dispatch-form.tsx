@@ -18,6 +18,7 @@ import {
   dispatchOptionsPath,
   dispatchOutcome,
   dispatchPath,
+  draftAgain,
   draftFor,
   lotText,
   lotsIn,
@@ -25,12 +26,14 @@ import {
   suggestedWarehouse,
   typedUnits,
   unitsText,
+  type Dispatch,
   type DispatchDraft,
   type DispatchInput,
   type DispatchOptions,
   type OptionItem,
   type PrescriptionDetail,
   type ShortageReason,
+  type Taker,
 } from '@/lib/dispatch';
 import { closedNotice } from '@/lib/institutional-calendar';
 import { formatDateTime, formatDay } from '@/lib/patient-record';
@@ -55,8 +58,15 @@ export interface ReviewedDispatch {
 
 const field = 'rounded border px-2 py-1';
 
+const TAKERS: readonly (readonly [Taker, string])[] = [
+  ['PATIENT', 'El mismo paciente'],
+  ['THIRD_PARTY', 'Un tercero'],
+  ['HOME', 'Envío a domicilio'],
+];
+
 /**
- * Warehouse, lots and receiver, then a confirmation. A dispatch sent and not
+ * The steps after the patient: what is delivered, who takes it and a
+ * confirmation. A dispatch sent and not
  * known to be recorded can only be sent again as it was, or discarded: typed
  * anew it could deliver a second time.
  */
@@ -64,6 +74,7 @@ export function DispatchForm({
   prescription,
   names,
   sent,
+  again,
   pending,
   onPending,
   onRefused,
@@ -73,6 +84,8 @@ export function DispatchForm({
   prescription: PrescriptionDetail;
   names: Readonly<Record<string, string>>;
   sent: RefObject<Map<string, string>>;
+  /** One just undone to correct it, which the form starts from. */
+  again: Dispatch | undefined;
   pending: ReviewedDispatch | undefined;
   onPending: (pending?: ReviewedDispatch) => void;
   /** Why the last send recorded nothing; none to forget it. */
@@ -145,19 +158,21 @@ export function DispatchForm({
       setReviewed(undefined);
       onRefused();
     };
-    const { recipient, homeDelivery } = shown.input;
+    const { recipient, homeDelivery, pickedUpByPatient } = shown.input;
     return (
       <section
         aria-label="Confirmar despacho"
         className="flex flex-col gap-2 rounded border p-3"
       >
-        <h4 className="font-semibold">Revisa antes de confirmar</h4>
+        <h4 className="font-semibold">4. Confirmación</h4>
+        <p>Revisa antes de confirmar.</p>
         <p>Bodega: {shown.warehouse}</p>
         <ul>
           {shown.lines.map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ul>
+        {pickedUpByPatient && <p>Retira: el mismo paciente</p>}
         {recipient && (
           <p>
             Retira: {recipient.name} · RUN {recipient.rut} ·{' '}
@@ -172,7 +187,6 @@ export function DispatchForm({
         )}
         {shown.nextDate && <p>Próximo despacho: {formatDay(shown.nextDate)}</p>}
         {shown.closed && <p className="font-semibold">{shown.closed}</p>}
-        <p>Un despacho no se puede deshacer.</p>
         {unconfirmed && (
           <p role="alert" className="text-red-700">
             {UNCONFIRMED_DISPATCH} Si prefieres descartarlo, revisa antes los
@@ -217,7 +231,8 @@ export function DispatchForm({
     );
   }
 
-  if (!options.data)
+  // One just undone changed what there is: its form waits for the new stock.
+  if (!options.data || (again && !edited && options.isFetching))
     return options.isError ? (
       <LoadError
         message="No se pudieron cargar las bodegas y los lotes."
@@ -229,7 +244,11 @@ export function DispatchForm({
 
   const offered = options.data;
   // Until something is typed, what is shown is the suggestion for what there is.
-  const draft = edited ?? draftFor(offered, suggestedWarehouse(offered));
+  const draft =
+    edited ??
+    (again
+      ? draftAgain(offered, again)
+      : draftFor(offered, suggestedWarehouse(offered)));
   const dueItems = offered.items.filter((item) => item.dueQuantity > 0);
   const closed = closedNotice(
     offered.nextDispatch?.closed ?? [],
@@ -277,7 +296,13 @@ export function DispatchForm({
       onSubmit={review}
       className="flex flex-col gap-3 rounded border p-3"
     >
-      <h4 className="font-semibold">Despacho</h4>
+      <h4 className="font-semibold">2. Medicamentos</h4>
+      {again && (
+        <p role="status">
+          El despacho anterior quedó deshecho. Corrige los datos y vuelve a
+          confirmar.
+        </p>
+      )}
       <label className="flex flex-col gap-1">
         Bodega
         <select
@@ -326,6 +351,7 @@ export function DispatchForm({
         </label>
       )}
       {closed && <p role="status">{closed}</p>}
+      <h4 className="border-t pt-3 font-semibold">3. Quién retira</h4>
       <ReceiverFields draft={draft} onChange={change} />
       {invalid && (
         <p role="alert" className="text-red-700">
@@ -438,7 +464,7 @@ function ItemFields({
   );
 }
 
-/** A third party that takes it, and a delivery at home. */
+/** One choice of who takes it, with the data of whoever is not the patient. */
 function ReceiverFields({
   draft,
   onChange,
@@ -473,16 +499,25 @@ function ReceiverFields({
 
   return (
     <>
-      <label className="flex items-center gap-2">
-        <input
-          type="checkbox"
-          name="thirdParty"
-          checked={draft.thirdParty}
-          onChange={(event) => onChange({ thirdParty: event.target.checked })}
-        />
-        Retira un tercero
-      </label>
-      {draft.thirdParty && (
+      <div
+        role="radiogroup"
+        aria-label="Quién retira"
+        className="flex flex-wrap gap-x-4 gap-y-2"
+      >
+        {TAKERS.map(([taker, label]) => (
+          <label key={taker} className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="taker"
+              value={taker}
+              checked={draft.taker === taker}
+              onChange={() => onChange({ taker })}
+            />
+            {label}
+          </label>
+        ))}
+      </div>
+      {draft.taker === 'THIRD_PARTY' && (
         <div className="flex flex-wrap gap-3">
           {text('RUN', 'recipientRut', draft.recipient.rut, 20, (rut) =>
             recipient({ rut }),
@@ -499,16 +534,7 @@ function ReceiverFields({
           )}
         </div>
       )}
-      <label className="flex items-center gap-2">
-        <input
-          type="checkbox"
-          name="atHome"
-          checked={draft.atHome}
-          onChange={(event) => onChange({ atHome: event.target.checked })}
-        />
-        Entrega a domicilio
-      </label>
-      {draft.atHome && (
+      {draft.taker === 'HOME' && (
         <div className="flex flex-wrap gap-3">
           {text(
             'Encargado',

@@ -5,6 +5,7 @@ import { URL } from 'node:url';
 import { addDays, chileDay } from '../../common/calendar-day';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MovementsService } from '../movements/movements.service';
+import { DispatchReversalService } from '../pharmacy/dispatch-reversal.service';
 import { PharmacyDispatchService } from '../pharmacy/pharmacy-dispatch.service';
 import { PatientDispensingService } from '../prescriptions/patient-dispensing.service';
 import { PrescriptionsService } from '../prescriptions/prescriptions.service';
@@ -64,13 +65,14 @@ suite('the history of an article against a real database', () => {
     const receptions = new ReceptionsService(prisma);
     const movements = new MovementsService(prisma);
     const prescriptions = new PrescriptionsService(prisma);
+    const locks = {
+      withPrescriptionLock: <T>(_id: string, work: () => Promise<T>) => work(),
+    } as never;
     const dispensing = new PatientDispensingService(
       prisma,
-      new PharmacyDispatchService(prisma, {
-        withPrescriptionLock: <T>(_id: string, work: () => Promise<T>) =>
-          work(),
-      } as never),
+      new PharmacyDispatchService(prisma, locks),
       prescriptions,
+      new DispatchReversalService(prisma, locks),
     );
     await prisma.user.create({
       data: {

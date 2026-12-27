@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   ArrayUnique,
+  Equals,
   IsArray,
   IsIn,
   IsInt,
@@ -18,6 +19,7 @@ import {
   registerDecorator,
   ValidateIf,
   ValidateNested,
+  type ValidationArguments,
 } from 'class-validator';
 import { trimmed } from '../../common/trimmed';
 import {
@@ -53,6 +55,26 @@ function DeliversSomething(): PropertyDecorator {
               Array.isArray((item as DispatchItemDto | null)?.lots) &&
               (item as DispatchItemDto).lots.length > 0,
           ),
+      },
+    });
+}
+
+/** A dispatch the patient takes names nobody else. */
+function TakenByNobodyElse(): PropertyDecorator {
+  return (target, propertyKey) =>
+    registerDecorator({
+      name: 'takenByNobodyElse',
+      target: target.constructor,
+      propertyName: propertyKey as string,
+      options: {
+        message:
+          'pickedUpByPatient cannot go with a recipient or a homeDelivery',
+      },
+      validator: {
+        validate: (_value: unknown, args?: ValidationArguments) => {
+          const { recipient, homeDelivery } = args!.object as DispatchDto;
+          return recipient === undefined && homeDelivery === undefined;
+        },
       },
     });
 }
@@ -161,6 +183,17 @@ export class DispatchDto {
   @ValidateNested()
   @Type(() => HomeDeliveryDto)
   homeDelivery?: HomeDeliveryDto;
+
+  /**
+   * The patient takes it. Only true, and alone: left out when it is a third
+   * party, a home delivery, or not said.
+   */
+  @ValidateIf(
+    ({ pickedUpByPatient }: DispatchDto) => pickedUpByPatient !== undefined,
+  )
+  @Equals(true)
+  @TakenByNobodyElse()
+  pickedUpByPatient?: true;
 
   /** From when the next delivery can be made, instead of the calculated day. */
   @ValidateIf(

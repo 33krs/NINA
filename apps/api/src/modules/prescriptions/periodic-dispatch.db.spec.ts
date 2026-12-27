@@ -13,6 +13,7 @@ import { URL } from 'node:url';
 import { addDays, chileDay } from '../../common/calendar-day';
 import { PrismaService } from '../../prisma/prisma.service';
 import { seedProfessional } from '../../testing/professional.fixture';
+import { DispatchReversalService } from '../pharmacy/dispatch-reversal.service';
 import { PharmacyDispatchService } from '../pharmacy/pharmacy-dispatch.service';
 import { storedDay } from '../pharmacy/prescription-validity';
 import type { DispatchDto } from './dispatch.dto';
@@ -151,6 +152,7 @@ suite('periodic delivery against a real database', () => {
       prisma,
       new PharmacyDispatchService(prisma, locks),
       prescriptions,
+      new DispatchReversalService(prisma, locks),
     );
     patientId = (
       await prisma.patient.create({
@@ -458,5 +460,35 @@ suite('periodic delivery against a real database', () => {
           data: { releasedQuantity },
         }),
       ).rejects.toThrow(/PrescriptionItem_releasedQuantity_check/);
+  });
+
+  it('makes the same delivery due again when it is undone', async () => {
+    const target = await prescribed();
+    const dto = body(target, 60);
+    await send(target, dto);
+
+    await service.reverse(patientId, {
+      prescriptionId: target.id,
+      dispensingId: dto.eventId,
+      reason: 'Error',
+      reversedById: actorId,
+    });
+
+    const { state, nextDispatchDate, item } = await read(target);
+    expect(state).toBe('TO_DISPATCH');
+    // The date and what was released stay, with the units of both held.
+    expect(nextDispatchDate).toBe(daysAhead(30));
+    expect((await stored(target)).releasedQuantity).toBe(60);
+    expect(item).toMatchObject({
+      deliveredQuantity: 0,
+      dueQuantity: 60,
+      reservedQuantity: 120,
+      unreservedQuantity: 0,
+    });
+    await dispatch(target, 60);
+    expect(await read(target)).toMatchObject({
+      nextDispatchDate: daysAhead(30),
+      item: { deliveredQuantity: 60, reservedQuantity: 60, dueQuantity: 0 },
+    });
   });
 });

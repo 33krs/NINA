@@ -6,6 +6,7 @@ import {
   articleLabel,
   compareArticles,
 } from '../../common/article-name';
+import { LIVE_DISPENSING } from '../pharmacy/dispensing-history';
 import { PrismaService } from '../../prisma/prisma.service';
 import { namedDiagnosis } from '../encounters/diagnosis-catalog';
 import { ageInYears } from '../health-controls/health-control-definitions';
@@ -79,6 +80,7 @@ export class PatientReportsService {
         prescriptions: {
           select: {
             dispensings: {
+              where: LIVE_DISPENSING,
               select: { dispensedAt: true },
               orderBy: { dispensedAt: 'desc' },
               take: 1,
@@ -130,7 +132,11 @@ export class PatientReportsService {
       batch: { medication: { sentinel: true } },
     } satisfies Prisma.PrescriptionDispensingAllocationWhereInput;
     const dispensings = await this.prisma.prescriptionDispensing.findMany({
-      where: { dispensedAt: period(query), allocations: { some: watched } },
+      where: {
+        dispensedAt: period(query),
+        allocations: { some: watched },
+        ...LIVE_DISPENSING,
+      },
       orderBy: [{ dispensedAt: 'asc' }, { id: 'asc' }],
       select: {
         dispensedAt: true,
@@ -184,7 +190,7 @@ export class PatientReportsService {
     const allocations =
       await this.prisma.prescriptionDispensingAllocation.findMany({
         where: {
-          dispensing: { dispensedAt: period(query) },
+          dispensing: { dispensedAt: period(query), ...LIVE_DISPENSING },
           batch: {
             medication: { OR: [{ sentinel: true }, { controlled: true }] },
           },

@@ -65,6 +65,8 @@ describe('training account schema foundation', () => {
       'stockMovements',
       // Who annulled a movement (StockMovementAnnulment.annulledById, RESTRICT).
       'stockAnnulments',
+      // Who undid a dispatch (PrescriptionDispensingReversal.reversedById, RESTRICT).
+      'dispensingReversals',
       // Who created, sent and annulled each order (StockOrder, RESTRICT).
       'createdStockOrders',
       'sentStockOrders',

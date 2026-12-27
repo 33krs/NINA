@@ -7,6 +7,7 @@ import {
   PHARMACY_REDIS,
   PharmacyLockService,
 } from '../pharmacy/pharmacy-lock.service';
+import { DispatchReversalService } from '../pharmacy/dispatch-reversal.service';
 import { PatientDispensingService } from './patient-dispensing.service';
 import {
   MedicationsController,
@@ -25,6 +26,7 @@ import { PrescriptionsService } from './prescriptions.service';
   providers: [
     PrescriptionsService,
     PatientDispensingService,
+    DispatchReversalService,
     PharmacyDispatchService,
     PharmacyLockService,
     {

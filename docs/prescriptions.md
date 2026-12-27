@@ -182,7 +182,7 @@ Pharmacy delivers all that is due of a prescription (all that is pending, unless
 }
 ```
 
-`recipient` (a third party) and `homeDelivery` are optional; each is whole or absent. So is `nextDispatchDate` (see Periodic delivery). It is all or nothing:
+`recipient` (a third party) and `homeDelivery` are optional; each is whole or absent. `pickedUpByPatient: true` says that the patient took it, and goes without the other two; with none of the three, who took it is not known. The screen asks for one of them. So is `nextDispatchDate` (see Periodic delivery). It is all or nothing:
 
 - Every item with something due (all that is pending, unless it is delivered by periods) is delivered up to that, combining any lots of the warehouse, or says why it is delivered short: `OUT_OF_STOCK` ("Sin Stock"), `PATIENT_REFUSES` ("Paciente rechaza fármacos") or `PATIENT_HAS_TREATMENT` ("Paciente aún posee tratamiento"). The rest stays pending and owed, and what was reserved for it stays reserved.
 - At least one unit must be delivered. With nothing to deliver the prescription is rejected or closed instead. The manual does not say: it is an assumption.
@@ -190,7 +190,7 @@ Pharmacy delivers all that is due of a prescription (all that is pending, unless
 
 `GET /prescriptions/:id/dispatch-options` answers what an issued, unexpired prescription can take: the `warehouses` that dispense and, per item, its `pendingQuantity`, its `dueQuantity`, how much of that each warehouse can deliver today (`deliverableByWarehouse`; a dispatch takes from one, so the amounts are not added up) and its `lots` in those warehouses, the first to expire first. On a prescription delivered by periods, while a dispatch made now would leave a delivery to come, `nextDispatch` holds the `date` a dispatch made now would set (`null` past the validity) and the days pharmacy may choose, `from` and `to`; otherwise it is `null`. The dispatch checks everything again.
 
-Each of the `dispatches` of `GET /prescriptions/:id`, oldest first, has `dispensedAt`, `dispensedBy`, `warehouse`, `recipient`, `homeDelivery`, its `lines` (item, batch, lot number, expiry, quantity) and its `shortages` (item, reason). A delivery of one item made before dispatches is listed too, without warehouse, receiver or reasons. The future appointments of the patient are those of `GET /patients/:patientId/appointments`.
+Each of the `dispatches` of `GET /prescriptions/:id`, oldest first, has `dispensedAt`, `dispensedBy`, `warehouse`, `recipient`, `homeDelivery`, `pickedUpByPatient` (`true`, or `null` when it was not said), `nextDispatchDate` (the one pharmacy chose with it, or `null`), `reversal` (see Undoing a dispatch), its `lines` (item, batch, lot number, expiry, quantity) and its `shortages` (item, reason). A delivery of one item made before dispatches is listed too, without warehouse, receiver or reasons. The future appointments of the patient are those of `GET /patients/:patientId/appointments`.
 
 When every item is complete the prescription becomes `DISPENSED` and the `PrescriptionDispensed` event is stored (`docs/prescription-dispensed-events.md`). `dispensedById` records who delivered; deliveries made before it was recorded, and the seed's, have none.
 
@@ -218,6 +218,35 @@ The client chooses `eventId`: sending the same dispatch again, in any letter cas
 | The stored history is inconsistent, or stock changed under the dispatch                                                            | 409 `DISPENSING_FAILED`              |
 | The patient is passive (a repeated dispatch made before is still answered)                                                         | 409 `PATIENT_PASSIVE`                |
 | The lock service is down, or the stock stayed locked too long                                                                      | 503 `DISPENSING_SERVICE_UNAVAILABLE` |
+
+## Undoing a dispatch
+
+`POST /patients/:patientId/prescriptions/:prescriptionId/dispatches/:dispatchId/reversal` with `{ "reason": "..." }` (1 to 500 characters) undoes the latest dispatch that stands, however old, and answers 201 with the prescription as `GET /prescriptions/:id` does. Once it is undone the one before can be undone too. In one transaction, with the locks of a dispatch:
+
+- Its units go back to the same lots, expired or not.
+- They are reserved again for the prescription, up to what it is owed and what is free. An expired prescription reserves nothing.
+- A `DISPENSED` prescription is `ISSUED` again: to dispatch, pending, or expired if its validity is over.
+- The next date and what periodic deliveries released stay, so the same delivery is due again.
+- The pending `PrescriptionDispensed` event is deleted (`docs/prescription-dispensed-events.md`).
+
+The dispatch is never deleted: it stays listed with `reversal` (`reason`, `createdAt`, `reversedBy`; `null` on one that stands), kept in `PrescriptionDispensingReversal`, which only takes new rows. Balances, states, reports and the right to reject leave it out; the article history shows both the dispatch and its return. Sending the `eventId` of an undone dispatch again delivers nothing: a new delivery takes a new one.
+
+"Modificar" on the screen undoes the dispatch and opens the form with its data. They are two steps: leaving in between keeps it undone. It is not offered once the validity is over.
+
+| Refusal                                                       | Answer                               |
+| ------------------------------------------------------------- | ------------------------------------ |
+| No reason, or a malformed body                                | 400 `VALIDATION_FAILED`              |
+| The patient has no such prescription                          | 404 `PRESCRIPTION_NOT_FOUND`         |
+| The prescription has no such dispatch                         | 404 `DISPENSING_NOT_FOUND`           |
+| It was already undone, also by a request sent twice           | 409 `DISPENSING_ALREADY_REVERSED`    |
+| There is a later dispatch that stands                         | 409 `DISPENSING_NOT_LATEST`          |
+| The prescription was closed, cancelled or rejected            | 409 `PRESCRIPTION_NOT_ISSUED`        |
+| A lot would hold more units than the limit                    | 409 `DISPENSING_STOCK_LIMIT`         |
+| The patient is passive                                        | 409 `PATIENT_PASSIVE`                |
+| Another delivery of the prescription is in progress           | 409 `DISPENSING_IN_PROGRESS`         |
+| The lock service is down, or the stock stayed locked too long | 503 `DISPENSING_SERVICE_UNAVAILABLE` |
+
+The manual describes no undoing of a dispatch: these rules are assumptions.
 
 ## Closing and rejecting
 

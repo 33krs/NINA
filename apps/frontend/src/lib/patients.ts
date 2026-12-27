@@ -454,3 +454,14 @@ export function createPatientFailureMessage(error: unknown): string {
     return 'No se pudo confirmar si el paciente quedó registrado. Búscalo antes de intentarlo de nuevo.';
   return 'No se pudo crear el paciente. Inténtalo de nuevo.';
 }
+
+/** The age on a day, both year-month-day: in months under two years. */
+export function ageText(dateOfBirth: string, today: string): string {
+  const [year, month, day] = dateOfBirth.slice(0, 10).split('-').map(Number);
+  const [thisYear, thisMonth, thisDay] = today.split('-').map(Number);
+  const months =
+    (thisYear - year) * 12 + thisMonth - month - (thisDay < day ? 1 : 0);
+  if (months < 1) return 'Menos de 1 mes';
+  if (months < 24) return months === 1 ? '1 mes' : `${months} meses`;
+  return `${Math.floor(months / 12)} años`;
+}

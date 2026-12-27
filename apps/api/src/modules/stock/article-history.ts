@@ -19,7 +19,8 @@ export interface HistoryBatch {
 /** One recorded change of the units of a lot; positive when they enter it. */
 export interface StockChange {
   readonly id: string;
-  readonly kind: 'RECEPTION' | 'DISPATCH' | 'MOVEMENT' | 'ANNULMENT';
+  readonly kind:
+    'RECEPTION' | 'DISPATCH' | 'REVERSAL' | 'MOVEMENT' | 'ANNULMENT';
   readonly at: Date;
   /** The reception, movement or prescription behind it, by its number. */
   readonly reference: { readonly id: string; readonly number: number };
