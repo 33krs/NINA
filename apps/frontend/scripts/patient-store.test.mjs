@@ -32,3 +32,25 @@ test('the active patient outlives a page load in its tab, by id only, until clea
 
   assert.equal((await load(3)).getState().activePatientId, null);
 });
+
+test('without a usable storage the patient is still chosen and cleared', async () => {
+  const refuse = () => {
+    throw new Error('storage refused');
+  };
+  const cases = [
+    { value: undefined },
+    { get: refuse },
+    { value: { getItem: refuse, setItem: refuse, removeItem: refuse } },
+  ];
+  for (const [index, storage] of cases.entries()) {
+    Object.defineProperty(globalThis, 'sessionStorage', {
+      configurable: true,
+      ...storage,
+    });
+    const store = await load(`refused-${index}`);
+    store.getState().selectPatient('patient-1');
+    assert.equal(store.getState().activePatientId, 'patient-1');
+    store.getState().clearPatient();
+    assert.equal(store.getState().activePatientId, null);
+  }
+});
