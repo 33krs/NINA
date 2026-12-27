@@ -76,13 +76,31 @@ export interface ArticleName {
 export const articleLabel = ({ name, strength, form }: ArticleName) =>
   [name, strength, form].filter(Boolean).join(' ');
 
+/**
+ * Every number with its decimals spelled out, so that text order is number
+ * order: "0,25" and "0.25" are decimals, "600.000" is six hundred thousand.
+ */
+const sortable = (label: string) =>
+  label.replace(/\d+(?:[.,]\d+)*/g, (number) => {
+    const [whole, decimals = ''] = number
+      .replace(/^[1-9]\d{0,2}(?:\.\d{3})+(?!\d)/, (thousands) =>
+        thousands.replaceAll('.', ''),
+      )
+      .split(/[.,]/);
+    return `${whole},${decimals.padEnd(6, '0')}`;
+  });
+
+/** Labels of articles, the lower numbers first. */
+export const compareLabels = (a: string, b: string) =>
+  sortable(a).localeCompare(sortable(b), 'es', { numeric: true });
+
 /** By name and then from the lowest strength: 5 mg goes before 10 mg. */
 export const compareArticles = (
   a: ArticleName & { code: string },
   b: ArticleName & { code: string },
 ) =>
   a.name.localeCompare(b.name, 'es') ||
-  articleLabel(a).localeCompare(articleLabel(b), 'es', { numeric: true }) ||
+  compareLabels(articleLabel(a), articleLabel(b)) ||
   a.code.localeCompare(b.code);
 
 export interface Warehouse {

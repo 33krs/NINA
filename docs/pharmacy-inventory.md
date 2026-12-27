@@ -43,7 +43,7 @@ Errors: `400` for a body that does not validate, that changes nothing or that wo
 
 `Paracetamol 500 mg comprimidos` is stored as the name `Paracetamol`, the strength `500 mg` and the form `comprimidos`, each 1 to 120 characters; the last two are optional and `null` when missing.
 
-Two strengths of one medication share the name, so **a name is never shown alone**. Every answer that names an article carries `name`, `strength` and `form`, and every screen, print and report writes the three together with `articleLabel` (`apps/api/src/common/article-name.ts`, `apps/frontend/src/lib/pharmacy.ts`). Only the catalog table shows them in a column each. Lists go by name and then from the lowest strength, comparing the numbers and not the units (`1 g` goes before `500 mg`).
+Two strengths of one medication share the name, so **a name is never shown alone**. Every answer that names an article carries `name`, `strength` and `form`, and every screen, print and report writes the three together with `articleLabel` (`apps/api/src/common/article-name.ts`, `apps/frontend/src/lib/pharmacy.ts`). Only the catalog table shows them in a column each. Lists go by name and then from the lowest strength, comparing the numbers and not the units (`1 g` goes before `500 mg`). A comma or a point starts the decimals (`0,25 mg` goes before `0,5 mg`), except that points between groups of three digits separate thousands (`600.000 UI`).
 
 Migration `20261231230000_medication_strength` splits a medication only when its whole name is a name without digits, one number with its unit and, at most, a known form. Any other name, such as a combination of two strengths, is left whole for an administrator or instructor to edit.
 

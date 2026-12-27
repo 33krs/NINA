@@ -38,4 +38,24 @@ describe('the name of an article', () => {
       'Losartán 100 mg A',
     ]);
   });
+
+  it('orders strengths with decimals and thousands by their value', () => {
+    const inOrder = [
+      '0,005 mg',
+      '0.125 mg',
+      '0,25 mg',
+      '0,5 mg',
+      '1 mg',
+      '2.5 mg',
+      '600.000 UI',
+      '1.200.000 UI',
+    ];
+    expect(
+      [...inOrder]
+        .reverse()
+        .map((strength) => article('Sintético', strength))
+        .sort(compareArticles)
+        .map((row) => row.strength),
+    ).toEqual(inOrder);
+  });
 });

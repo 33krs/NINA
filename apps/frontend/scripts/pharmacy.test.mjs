@@ -678,6 +678,27 @@ test('an article is always written with its strength and form', () => {
   );
 });
 
+test('strengths with decimals and thousands are ordered by their value', () => {
+  const inOrder = [
+    '0,005 mg',
+    '0.125 mg',
+    '0,25 mg',
+    '0,5 mg',
+    '1 mg',
+    '2.5 mg',
+    '600.000 UI',
+    '1.200.000 UI',
+  ];
+  assert.deepEqual(
+    [...inOrder]
+      .reverse()
+      .map((strength) => ({ name: 'Sintético', strength, code: 'S' }))
+      .sort(compareArticles)
+      .map(({ strength }) => strength),
+    inOrder,
+  );
+});
+
 test('stock is searched by strength too', () => {
   const entry = (strength) => ({
     article: { name: 'Losartán', strength, code: 'L' },

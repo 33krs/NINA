@@ -261,6 +261,18 @@ test('changing the type drops the reason and destination of the other one', () =
   });
 });
 
+test('lots that expire together are listed from the lowest strength', () => {
+  const day = { expirationDate: '2026-12-24' };
+  const strengths = ['0,5 mg', '0,25 mg'].map((strength, index) => ({
+    ...entry('Zinc', [lot(`s${index}`, 'w1', day)]),
+    article: { name: 'Zinc', strength, code: `Z${index}` },
+  }));
+  assert.deepEqual(
+    expiringLots(strengths, '2026-12-24').map(({ article }) => article),
+    ['Zinc 0,25 mg', 'Zinc 0,5 mg'],
+  );
+});
+
 test('expired lots and those of the next 90 days are listed, the oldest first', () => {
   const dated = [
     entry('Zinc', [lot('today', 'w1', { expirationDate: '2026-12-24' })]),
