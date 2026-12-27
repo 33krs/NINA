@@ -149,7 +149,7 @@ export function CalendarView() {
               aria-label="Mes anterior"
               disabled={saving}
               onClick={() => goTo(otherMonth(month, -1))}
-              className="rounded border px-3 py-1 disabled:opacity-60"
+              className="btn-secondary px-3 py-1"
             >
               ‹
             </button>
@@ -158,7 +158,7 @@ export function CalendarView() {
               aria-label="Mes siguiente"
               disabled={saving}
               onClick={() => goTo(otherMonth(month, 1))}
-              className="rounded border px-3 py-1 disabled:opacity-60"
+              className="btn-secondary px-3 py-1"
             >
               ›
             </button>
@@ -175,7 +175,7 @@ export function CalendarView() {
                   setNotice(null);
                   setAsking(true);
                 }}
-                className="ml-auto rounded border px-3 py-1 disabled:opacity-60"
+                className="btn-secondary ml-auto px-3 py-1"
               >
                 {chosen ? '🔓 Desbloquear día' : '🔒 Bloquear día'}
               </button>
@@ -271,7 +271,7 @@ export function CalendarView() {
                       onClick={() =>
                         unblock.mutate(chosen, { onSettled: close })
                       }
-                      className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+                      className="btn-primary"
                     >
                       {saving ? 'Guardando…' : 'Aceptar'}
                     </button>
@@ -279,7 +279,7 @@ export function CalendarView() {
                       type="button"
                       disabled={saving}
                       onClick={close}
-                      className="rounded border px-3 py-2 disabled:opacity-60"
+                      className="btn-secondary"
                     >
                       Cancelar
                     </button>
@@ -458,17 +458,10 @@ function BlockForm({
           </p>
         )}
         <div className="flex gap-2">
-          <button
-            type="submit"
-            className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
-          >
+          <button type="submit" className="btn-primary">
             {saving ? 'Guardando…' : 'Aceptar'}
           </button>
-          <button
-            type="button"
-            onClick={onCancel}
-            className="rounded border px-3 py-2 disabled:opacity-60"
-          >
+          <button type="button" onClick={onCancel} className="btn-secondary">
             Cancelar
           </button>
         </div>

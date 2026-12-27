@@ -50,7 +50,7 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
         <p role="alert">Revisa la conexión y vuelve a intentarlo.</p>
         <button
           type="button"
-          className="rounded bg-blue-700 px-3 py-2 text-white"
+          className="btn-primary"
           onClick={() => {
             setRestoreFailed(false);
             setAttempt((count) => count + 1);
@@ -92,13 +92,13 @@ function SignedInShell({ children }: Readonly<{ children: ReactNode }>) {
           <div className="flex flex-wrap items-center gap-6">
             <strong>NINA</strong>
             <nav aria-label="Principal">
-              <ul className="flex gap-4">
+              <ul className="flex flex-wrap gap-2">
                 {visibleNavItems(account?.role).map((item) => (
                   <li key={item.href}>
                     <a
                       href={item.href}
                       aria-current={pathname === item.href ? 'page' : undefined}
-                      className={pathname === item.href ? 'font-semibold' : ''}
+                      className="nav-link"
                     >
                       {item.label}
                     </a>
@@ -117,7 +117,7 @@ function SignedInShell({ children }: Readonly<{ children: ReactNode }>) {
               type="button"
               disabled={busy}
               onClick={() => void signOut()}
-              className="rounded border px-3 py-1 disabled:opacity-60"
+              className="btn-secondary px-3 py-1"
             >
               Cerrar sesión
             </button>

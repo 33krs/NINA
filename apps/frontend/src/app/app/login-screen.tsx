@@ -67,11 +67,7 @@ export function LoginScreen() {
             className="rounded border px-3 py-2"
           />
         </label>
-        <button
-          type="submit"
-          disabled={busy}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
-        >
+        <button type="submit" disabled={busy} className="btn-primary">
           Ingresar
         </button>
         {failure && (
@@ -84,7 +80,7 @@ export function LoginScreen() {
             type="button"
             disabled={busy}
             onClick={() => void recheck()}
-            className="rounded border px-3 py-2 disabled:opacity-60"
+            className="btn-secondary"
           >
             Comprobar sesión
           </button>

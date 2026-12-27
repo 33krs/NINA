@@ -82,7 +82,7 @@ export function WaitlistSection({
           <button
             type="button"
             onClick={() => void waitlist.refetch()}
-            className="rounded border px-3 py-1"
+            className="btn-secondary px-3 py-1"
           >
             Reintentar
           </button>
@@ -99,7 +99,7 @@ export function WaitlistSection({
                 aria-label={`Quitar de la lista a ${waitingName(entry)}`}
                 disabled={remove.isPending}
                 onClick={() => remove.mutate(entry.id)}
-                className="rounded border px-2 py-0.5 disabled:opacity-60"
+                className="btn-secondary px-2 py-0.5"
               >
                 Quitar
               </button>
@@ -115,7 +115,7 @@ export function WaitlistSection({
           <button
             type="button"
             onClick={() => remove.reset()}
-            className="rounded border px-2 py-0.5"
+            className="btn-secondary px-2 py-0.5"
           >
             Entendido
           </button>
@@ -144,7 +144,7 @@ export function WaitlistSection({
               <button
                 type="submit"
                 disabled={add.isPending || patientId === null}
-                className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+                className="btn-primary"
               >
                 {add.isPending ? 'Agregando…' : 'Agregar a la lista'}
               </button>
@@ -152,7 +152,7 @@ export function WaitlistSection({
                 type="button"
                 disabled={add.isPending}
                 onClick={close}
-                className="rounded border px-3 py-2 disabled:opacity-60"
+                className="btn-secondary"
               >
                 Cerrar
               </button>
@@ -163,7 +163,7 @@ export function WaitlistSection({
         <button
           type="button"
           onClick={() => setAdding(true)}
-          className="rounded border px-3 py-2"
+          className="btn-secondary"
         >
           Agregar paciente
         </button>

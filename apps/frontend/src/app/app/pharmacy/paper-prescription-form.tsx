@@ -197,8 +197,6 @@ export function PaperPrescriptionForm({
         <DiagnosisSearch
           disabled={disabled}
           isChosen={({ code }) => code === fields.diagnosis?.code}
-          chooseLabel="Elegir"
-          chosenLabel="Elegido"
           onChoose={(diagnosis) => set({ diagnosis })}
         />
       </fieldset>
@@ -278,11 +276,7 @@ export function PaperPrescriptionForm({
           disabled={disabled}
           onChange={changeLines}
         />
-        <button
-          type="submit"
-          disabled={disabled}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
-        >
+        <button type="submit" disabled={disabled} className="btn-primary">
           {disabled ? 'Registrando…' : 'Registrar receta'}
         </button>
       </div>

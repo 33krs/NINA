@@ -41,7 +41,7 @@ export function HealthControlRecords({
           type="button"
           aria-pressed={history}
           onClick={() => setHistory(!history)}
-          className="self-start rounded border px-3 py-1"
+          className="btn-secondary self-start px-3 py-1"
         >
           {history ? 'Ver registros' : 'Ver historia'}
         </button>

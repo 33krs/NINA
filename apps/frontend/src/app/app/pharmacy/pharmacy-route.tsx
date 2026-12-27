@@ -27,13 +27,13 @@ function Route() {
     <section className="flex flex-col gap-4">
       <h1 className="text-xl font-semibold">Farmacia</h1>
       <nav aria-label="Farmacia">
-        <ul className="flex flex-wrap gap-4 border-b pb-2">
+        <ul className="flex flex-wrap gap-2 border-b pb-2">
           {PHARMACY_VIEWS.map(({ id, label, href }) => (
             <li key={id}>
               <a
                 href={href}
                 aria-current={view === id ? 'page' : undefined}
-                className={view === id ? 'font-semibold' : 'underline'}
+                className="nav-link"
               >
                 {label}
               </a>

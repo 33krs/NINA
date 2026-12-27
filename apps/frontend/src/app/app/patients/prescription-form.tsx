@@ -79,7 +79,7 @@ export function PrescriptionForm({
         <button
           type="button"
           onClick={() => void medications.refetch()}
-          className="rounded border px-3 py-1"
+          className="btn-secondary px-3 py-1"
         >
           Reintentar
         </button>
@@ -185,11 +185,7 @@ export function PrescriptionForm({
           disabled={save.isPending}
           onChange={change}
         />
-        <button
-          type="submit"
-          disabled={save.isPending}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
-        >
+        <button type="submit" disabled={save.isPending} className="btn-primary">
           {save.isPending ? 'Guardando…' : 'Guardar receta'}
         </button>
       </div>

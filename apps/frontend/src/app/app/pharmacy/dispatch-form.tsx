@@ -191,16 +191,12 @@ export function DispatchForm({
                 ),
               })
             }
-            className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+            className="btn-primary"
           >
             {inFlight ? 'Despachando…' : 'Confirmar despacho'}
           </button>
           {unconfirmed ? (
-            <button
-              type="button"
-              onClick={discard}
-              className="rounded border px-3 py-2"
-            >
+            <button type="button" onClick={discard} className="btn-secondary">
               Descartar este envío
             </button>
           ) : (
@@ -211,7 +207,7 @@ export function DispatchForm({
                 setReviewed(undefined);
                 onRefused();
               }}
-              className="rounded border px-3 py-2 disabled:opacity-60"
+              className="btn-secondary"
             >
               Volver a editar
             </button>
@@ -339,7 +335,7 @@ export function DispatchForm({
       <button
         type="submit"
         disabled={inFlight}
-        className="self-start rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+        className="btn-primary self-start"
       >
         Revisar despacho
       </button>

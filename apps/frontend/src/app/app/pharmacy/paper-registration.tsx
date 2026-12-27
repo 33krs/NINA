@@ -12,7 +12,7 @@ import {
 import { queryKeys } from '@/lib/query-keys';
 import { LoadError } from './load-error';
 import { PaperPrescriptionForm } from './paper-prescription-form';
-import { PatientSearch } from './patient-search';
+import { PatientCombobox } from '../patient-combobox';
 
 /** While a registration is sent, leaving it would lose what became of it. */
 export function useRegistrationInFlight(): boolean {
@@ -55,7 +55,7 @@ export function PaperRegistration({
         type="button"
         disabled={saving}
         onClick={onClose}
-        className="self-start rounded border px-3 py-1 disabled:opacity-60"
+        className="btn-secondary self-start px-3 py-1"
       >
         {source ? 'Volver a la receta' : 'Volver a la cola'}
       </button>
@@ -64,7 +64,14 @@ export function PaperRegistration({
       </h3>
       {!patient ? (
         // A passive patient's record is frozen, so only active ones are offered.
-        <PatientSearch status="ACTIVE" onChoose={setPatient} />
+        <PatientCombobox
+          label="Paciente (nombre o RUT)"
+          name="filterPatient"
+          status="ACTIVE"
+          onChoose={({ id, firstName, lastName }) =>
+            setPatient({ id, name: `${lastName}, ${firstName}` })
+          }
+        />
       ) : (
         <>
           <p className="flex flex-wrap items-center gap-2">
@@ -74,7 +81,7 @@ export function PaperRegistration({
                 type="button"
                 disabled={saving}
                 onClick={() => setPatient(undefined)}
-                className="rounded border px-3 py-1 disabled:opacity-60"
+                className="btn-secondary px-3 py-1"
               >
                 Cambiar paciente
               </button>

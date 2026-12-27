@@ -106,7 +106,7 @@ export function CourseForm({ onCreated }: Readonly<{ onCreated: () => void }>) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="self-start rounded border px-3 py-2"
+        className="btn-secondary self-start"
       >
         Crear curso
       </button>
@@ -148,7 +148,7 @@ export function CourseForm({ onCreated }: Readonly<{ onCreated: () => void }>) {
             <button
               type="button"
               onClick={() => void copy(created)}
-              className="rounded border px-3 py-1"
+              className="btn-secondary px-3 py-1"
             >
               Copiar lista
             </button>
@@ -160,7 +160,7 @@ export function CourseForm({ onCreated }: Readonly<{ onCreated: () => void }>) {
             <button
               type="button"
               onClick={close}
-              className="rounded border px-3 py-1"
+              className="btn-secondary px-3 py-1"
             >
               Listo
             </button>
@@ -223,7 +223,7 @@ export function CourseForm({ onCreated }: Readonly<{ onCreated: () => void }>) {
                     onClick={() =>
                       setRows(rows.filter((other) => other.id !== row.id))
                     }
-                    className="rounded border px-3 py-1"
+                    className="btn-secondary px-3 py-1"
                   >
                     Quitar
                   </button>
@@ -243,7 +243,7 @@ export function CourseForm({ onCreated }: Readonly<{ onCreated: () => void }>) {
             <button
               type="submit"
               disabled={create.isPending || rows.length === 0}
-              className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+              className="btn-primary"
             >
               {create.isPending
                 ? 'Creando…'
@@ -257,7 +257,7 @@ export function CourseForm({ onCreated }: Readonly<{ onCreated: () => void }>) {
                 setErrors({});
                 create.reset();
               }}
-              className="rounded border px-3 py-2"
+              className="btn-secondary"
             >
               Volver a la lista de nombres
             </button>
@@ -321,7 +321,7 @@ export function CourseForm({ onCreated }: Readonly<{ onCreated: () => void }>) {
             <button
               type="submit"
               disabled={propose.isPending}
-              className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+              className="btn-primary"
             >
               Proponer usuarios
             </button>
@@ -330,7 +330,7 @@ export function CourseForm({ onCreated }: Readonly<{ onCreated: () => void }>) {
               type="button"
               disabled={propose.isPending}
               onClick={close}
-              className="rounded border px-3 py-2 disabled:opacity-60"
+              className="btn-secondary"
             >
               Cancelar
             </button>

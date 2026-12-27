@@ -22,8 +22,8 @@ import { ReceptionLinesTable } from './reception-lines-table';
 import { useOrderChange } from './use-order-change';
 
 const field = 'rounded border px-2 py-1';
-const primary = 'rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60';
-const secondary = 'rounded border px-3 py-2 disabled:opacity-60';
+const primary = 'btn-primary';
+const secondary = 'btn-secondary';
 
 type Lots = ReceptionInput['lines'];
 
@@ -184,7 +184,7 @@ export function DispatchOrder({
                   type="button"
                   aria-label={`Quitar el lote ${at + 1} de ${name}`}
                   onClick={() => change(rows.filter((_row, i) => i !== index))}
-                  className="rounded border px-3 py-1"
+                  className="btn-secondary px-3 py-1"
                 >
                   Quitar
                 </button>
@@ -203,7 +203,7 @@ export function DispatchOrder({
                   })),
                 ])
               }
-              className="self-start rounded border px-3 py-1"
+              className="btn-secondary self-start px-3 py-1"
             >
               Añadir lote
             </button>

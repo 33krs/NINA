@@ -30,6 +30,7 @@ import { queryKeys } from '@/lib/query-keys';
 import { Pager } from '../patients/pager';
 import { useKeptPage } from '../patients/use-kept-page';
 import { ExportButton } from '../export-button';
+import { OptionCombobox } from '../option-combobox';
 import { FilterSelect } from './filter-select';
 import { LoadError } from './load-error';
 
@@ -66,11 +67,10 @@ export function HistoryView() {
         />
       )}
       <div className="flex flex-wrap items-end gap-3">
-        <FilterSelect
+        <OptionCombobox
           label="Artículo"
           name="historyArticle"
           value={articleId}
-          all="Elige un artículo"
           options={(articles.data ?? []).map(
             ({ id, code, name, isActive }) =>
               [
@@ -226,10 +226,7 @@ function HistoryTable({ lines }: Readonly<{ lines: readonly HistoryLine[] }>) {
                 <td>{line.at ? formatDateTime(line.at) : '—'}</td>
                 <td>
                   {line.kind === 'DISPATCH' && line.reference ? (
-                    <a
-                      href={dispatchHref(line.reference.id)}
-                      className="underline"
-                    >
+                    <a href={dispatchHref(line.reference.id)} className="link">
                       {historyDetail(line)}
                     </a>
                   ) : (

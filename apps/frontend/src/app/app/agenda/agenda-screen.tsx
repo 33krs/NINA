@@ -95,21 +95,21 @@ function Agenda({
         <button
           type="button"
           onClick={() => goTo(addDays(start, -7))}
-          className="rounded border px-3 py-1"
+          className="btn-secondary px-3 py-1"
         >
           Semana anterior
         </button>
         <button
           type="button"
           onClick={() => goTo(weekStartOf(chileDay(new Date())))}
-          className="rounded border px-3 py-1"
+          className="btn-secondary px-3 py-1"
         >
           Hoy
         </button>
         <button
           type="button"
           onClick={() => goTo(addDays(start, 7))}
-          className="rounded border px-3 py-1"
+          className="btn-secondary px-3 py-1"
         >
           Semana siguiente
         </button>
@@ -131,7 +131,7 @@ function Agenda({
           <button
             type="button"
             onClick={() => void week.refetch()}
-            className="rounded border px-3 py-2"
+            className="btn-secondary"
           >
             Reintentar
           </button>
@@ -183,7 +183,7 @@ function Agenda({
                                 setFreed(null);
                                 setAction({ kind: 'cancel', appointment });
                               }}
-                              className="rounded border px-2 py-0.5"
+                              className="btn-secondary px-2 py-0.5"
                             >
                               Cancelar
                             </button>
@@ -198,7 +198,7 @@ function Agenda({
                               setFreed(null);
                               setAction({ kind: 'reserve', day, slot });
                             }}
-                            className="rounded border px-2 py-0.5 text-gray-600"
+                            className="btn-secondary px-2 py-0.5"
                           >
                             Reservar
                           </button>

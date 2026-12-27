@@ -26,6 +26,7 @@ import { queryKeys } from '@/lib/query-keys';
 import { Pager } from '../patients/pager';
 import { useKeptPage } from '../patients/use-kept-page';
 import { ExpiryAlert } from './expiry-alert';
+import { OptionCombobox } from '../option-combobox';
 import { FilterSelect } from './filter-select';
 import { LoadError } from './load-error';
 import { MovementDetail } from './movement-detail';
@@ -88,7 +89,7 @@ export function MovementsView() {
               setRegistered(undefined);
               setCreating(true);
             }}
-            className="self-start rounded bg-blue-700 px-3 py-2 text-white"
+            className="btn-primary self-start"
           >
             {pending
               ? 'Revisar el movimiento sin confirmar'
@@ -173,7 +174,7 @@ function MovementsTable({
                   type="button"
                   aria-label={`Ver el movimiento ${movement.number}`}
                   onClick={() => onOpen(movement.id)}
-                  className="rounded border px-3 py-1"
+                  className="btn-secondary px-3 py-1"
                 >
                   Ver
                 </button>
@@ -237,11 +238,10 @@ function Filters({
         options={places}
         onChange={(destinationWarehouseId) => set({ destinationWarehouseId })}
       />
-      <FilterSelect
+      <OptionCombobox
         label="Artículo"
         name="filterArticle"
         value={filters.medicationId}
-        all="Todos"
         options={(articles.data ?? []).map(
           ({ id, name }) => [id, name] as const,
         )}

@@ -68,7 +68,7 @@ export function PrescriptionClosure({
         <button
           type="button"
           onClick={() => choose('close')}
-          className="rounded border px-3 py-1"
+          className="btn-secondary px-3 py-1"
         >
           {WORDS.close.action}
         </button>
@@ -76,7 +76,7 @@ export function PrescriptionClosure({
           <button
             type="button"
             onClick={() => choose('reject')}
-            className="rounded border px-3 py-1"
+            className="btn-secondary px-3 py-1"
           >
             {WORDS.reject.action}
           </button>
@@ -118,18 +118,14 @@ export function PrescriptionClosure({
         </p>
       )}
       <div className="flex gap-2">
-        <button
-          type="submit"
-          disabled={end.isPending}
-          className="rounded bg-red-700 px-3 py-2 text-white disabled:opacity-60"
-        >
+        <button type="submit" disabled={end.isPending} className="btn-danger">
           {end.isPending ? 'Guardando…' : WORDS[kind].confirm}
         </button>
         <button
           type="button"
           disabled={end.isPending}
           onClick={() => choose()}
-          className="rounded border px-3 py-2 disabled:opacity-60"
+          className="btn-secondary"
         >
           Volver
         </button>

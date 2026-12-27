@@ -128,7 +128,7 @@ export function OrderDetail({
       <button
         type="button"
         onClick={onClose}
-        className="self-start rounded border px-3 py-1"
+        className="btn-secondary self-start px-3 py-1"
       >
         Cerrar
       </button>
@@ -236,8 +236,8 @@ function Actions({
 }>) {
   const role = useAuthStore((state) => state.account?.role);
   const close = () => onAsk(undefined);
-  const button = 'rounded border px-3 py-1';
-  const primary = 'rounded bg-blue-700 px-3 py-1 text-white';
+  const button = 'btn-secondary px-3 py-1';
+  const primary = 'btn-primary px-3 py-1';
   const waiting = order.status === 'AWAITING_DISPATCH';
   const dispatched =
     order.status === 'DISPATCHED' || order.status === 'PARTIALLY_DISPATCHED';
@@ -331,7 +331,7 @@ function Submission({
           type="button"
           disabled={submit.isPending}
           onClick={() => submit.mutate({ version }, { onSuccess: onClose })}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+          className="btn-primary"
         >
           {submit.isPending ? 'Enviando…' : 'Confirmar envío'}
         </button>
@@ -339,7 +339,7 @@ function Submission({
           type="button"
           disabled={submit.isPending}
           onClick={onClose}
-          className="rounded border px-3 py-2 disabled:opacity-60"
+          className="btn-secondary"
         >
           No enviar
         </button>
@@ -422,7 +422,7 @@ function Annulment({
         <button
           type="submit"
           disabled={annul.isPending}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+          className="btn-primary"
         >
           {annul.isPending ? 'Anulando…' : 'Confirmar anulación'}
         </button>
@@ -430,7 +430,7 @@ function Annulment({
           type="button"
           disabled={annul.isPending}
           onClick={onClose}
-          className="rounded border px-3 py-2 disabled:opacity-60"
+          className="btn-secondary"
         >
           No anular
         </button>

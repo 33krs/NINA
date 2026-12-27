@@ -60,7 +60,7 @@ export function ReceptionsView() {
             setRegistered(undefined);
             setCreating(true);
           }}
-          className="self-start rounded bg-blue-700 px-3 py-2 text-white"
+          className="btn-primary self-start"
         >
           Nueva recepción
         </button>
@@ -111,7 +111,7 @@ export function ReceptionsView() {
                       type="button"
                       aria-label={`Ver la recepción ${reception.number}`}
                       onClick={() => setOpenId(reception.id)}
-                      className="rounded border px-3 py-1"
+                      className="btn-secondary px-3 py-1"
                     >
                       Ver
                     </button>

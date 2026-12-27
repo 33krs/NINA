@@ -126,7 +126,7 @@ export function OrderProposal({
           <button
             type="button"
             onClick={() => onAdd(chosen)}
-            className="rounded bg-blue-700 px-3 py-1 text-white"
+            className="btn-primary px-3 py-1"
           >
             Añadir al pedido
           </button>
@@ -134,7 +134,7 @@ export function OrderProposal({
         <button
           type="button"
           onClick={onClose}
-          className="rounded border px-3 py-1"
+          className="btn-secondary px-3 py-1"
         >
           Cerrar el preliminar
         </button>

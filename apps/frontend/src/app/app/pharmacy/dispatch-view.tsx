@@ -34,7 +34,8 @@ import {
   PaperRegistration,
   useRegistrationInFlight,
 } from './paper-registration';
-import { PatientSearch } from './patient-search';
+import { OptionCombobox } from '../option-combobox';
+import { PatientCombobox } from '../patient-combobox';
 
 const field = 'rounded border px-2 py-1';
 
@@ -109,7 +110,7 @@ export function DispatchView() {
               setRegistering(undefined);
               show(id);
             }}
-            className="rounded border px-3 py-1 disabled:opacity-60"
+            className="btn-secondary px-3 py-1"
           >
             Revisar
           </button>
@@ -127,7 +128,7 @@ export function DispatchView() {
               setRegistering(undefined);
               show(id);
             }}
-            className="rounded border px-3 py-1 disabled:opacity-60"
+            className="btn-secondary px-3 py-1"
           >
             Revisar
           </button>
@@ -170,7 +171,7 @@ export function DispatchView() {
           <button
             type="button"
             onClick={() => setRegistering({})}
-            className="self-start rounded border px-3 py-2"
+            className="btn-secondary self-start"
           >
             Registrar receta en papel
           </button>
@@ -268,7 +269,7 @@ function QueueTable({
                     type="button"
                     aria-label={`${deliverable ? 'Despachar' : 'Ver'} la receta ${prescription.number}`}
                     onClick={() => onOpen(prescription.id)}
-                    className="rounded border px-3 py-1"
+                    className="btn-secondary px-3 py-1"
                   >
                     {deliverable ? 'Despachar' : 'Ver'}
                   </button>
@@ -311,14 +312,21 @@ function Filters({
           <button
             type="button"
             onClick={() => onPatient()}
-            className="rounded border px-3 py-1"
+            className="btn-secondary px-3 py-1"
           >
             Quitar paciente
           </button>
         </p>
       ) : (
         // Passive patients included: their prescriptions can be read.
-        <PatientSearch status="ALL" onChoose={onPatient} />
+        <PatientCombobox
+          label="Paciente (nombre o RUT)"
+          name="filterPatient"
+          status="ALL"
+          onChoose={({ id, firstName, lastName }) =>
+            onPatient({ id, name: `${lastName}, ${firstName}` })
+          }
+        />
       )}
       <label className="flex flex-col gap-1">
         N.º de receta
@@ -330,24 +338,15 @@ function Filters({
           className={`${field} w-32`}
         />
       </label>
-      <label className="flex max-w-full min-w-0 flex-col gap-1">
-        Artículo
-        <select
-          name="filterArticle"
-          value={filters.medicationId}
-          onChange={(event) => set({ medicationId: event.target.value })}
-          className={`${field} max-w-full`}
-        >
-          <option value="">Todos</option>
-          {(articles.data ?? [])
-            .filter((article) => article.kind === 'MEDICATION')
-            .map((article) => (
-              <option key={article.id} value={article.id}>
-                {article.name}
-              </option>
-            ))}
-        </select>
-      </label>
+      <OptionCombobox
+        label="Artículo"
+        name="filterArticle"
+        value={filters.medicationId}
+        options={(articles.data ?? [])
+          .filter((article) => article.kind === 'MEDICATION')
+          .map(({ id, name }) => [id, name] as const)}
+        onChange={(medicationId) => set({ medicationId })}
+      />
       <label className="flex flex-col gap-1">
         Estado
         <select

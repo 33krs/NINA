@@ -93,7 +93,7 @@ function StockItem({ entry }: Readonly<{ entry: StockEntry }>) {
       <a
         href={historyHref(article.id)}
         aria-label={`Ver el historial de ${article.name}`}
-        className="self-start text-sm underline"
+        className="link self-start text-sm"
       >
         Ver historial
       </a>

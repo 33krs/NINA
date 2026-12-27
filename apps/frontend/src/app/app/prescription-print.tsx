@@ -38,7 +38,7 @@ export function PrescriptionPrint({
             type="button"
             aria-label={`Imprimir etiqueta de ${of}`}
             onClick={() => setChosen(all())}
-            className="rounded border px-3 py-1"
+            className="btn-secondary px-3 py-1"
           >
             Imprimir etiqueta
           </button>
@@ -52,7 +52,7 @@ export function PrescriptionPrint({
           <button
             type="button"
             onClick={() => setChosen(chosen.length ? [] : all())}
-            className="rounded border px-3 py-1"
+            className="btn-secondary px-3 py-1"
           >
             {chosen.length ? 'Desmarcar todo' : 'Marcar todo'}
           </button>
@@ -84,7 +84,7 @@ export function PrescriptionPrint({
             <button
               type="button"
               onClick={() => setChosen(undefined)}
-              className="rounded border px-3 py-1"
+              className="btn-secondary px-3 py-1"
             >
               Cerrar etiquetas
             </button>

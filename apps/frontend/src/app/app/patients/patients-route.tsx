@@ -32,7 +32,7 @@ function Route() {
       <p role="alert" className="text-red-700">
         El enlace del paciente no es válido.
       </p>
-      <a href="/app/patients" className="underline">
+      <a href="/app/patients" className="link">
         Volver a pacientes
       </a>
     </section>

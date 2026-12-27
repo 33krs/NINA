@@ -38,18 +38,14 @@ export function CatalogForm({
         </p>
       )}
       <div className="flex gap-2">
-        <button
-          type="submit"
-          disabled={saving}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
-        >
+        <button type="submit" disabled={saving} className="btn-primary">
           {saving ? 'Guardando…' : 'Guardar'}
         </button>
         <button
           type="button"
           disabled={saving}
           onClick={onClose}
-          className="rounded border px-3 py-2 disabled:opacity-60"
+          className="btn-secondary"
         >
           Cancelar
         </button>

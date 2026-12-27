@@ -73,7 +73,7 @@ export function OrdersView() {
         <button
           type="button"
           onClick={() => write()}
-          className="self-start rounded bg-blue-700 px-3 py-2 text-white"
+          className="btn-primary self-start"
         >
           Nuevo pedido
         </button>
@@ -158,7 +158,7 @@ function OrdersTable({
                   type="button"
                   aria-label={`Ver el pedido ${order.number}`}
                   onClick={() => onOpen(order.id)}
-                  className="rounded border px-3 py-1"
+                  className="btn-secondary px-3 py-1"
                 >
                   Ver
                 </button>

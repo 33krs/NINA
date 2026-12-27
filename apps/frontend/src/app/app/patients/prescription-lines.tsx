@@ -24,6 +24,7 @@ import {
   type PrescriptionValidity,
 } from '@/lib/prescriptions';
 import { queryKeys } from '@/lib/query-keys';
+import { OptionCombobox } from '../option-combobox';
 
 /** What to tell the user when saving fails; null when it did not. */
 export function useSaveFailure(
@@ -163,29 +164,17 @@ export function PrescriptionLines({
     );
   return lines.map((line, index) => (
     <div key={index} className="flex flex-wrap items-end gap-2">
-      <label className="flex max-w-full min-w-0 flex-col gap-1">
-        Medicamento {index + 1}
-        <select
-          name={`medication-${index}`}
-          value={line.medicationId}
-          disabled={disabled}
-          onChange={(event) =>
-            // Another article, other units.
-            changeLine(index, {
-              medicationId: event.target.value,
-              units: null,
-            })
-          }
-          className="max-w-full rounded border px-2 py-1"
-        >
-          <option value="">Elige un medicamento</option>
-          {medications.map((medication) => (
-            <option key={medication.id} value={medication.id}>
-              {medication.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <OptionCombobox
+        label={`Medicamento ${index + 1}`}
+        name={`medication-${index}`}
+        value={line.medicationId}
+        disabled={disabled}
+        options={medications.map(({ id, name }) => [id, name] as const)}
+        // Another article, other units.
+        onChange={(medicationId) =>
+          changeLine(index, { medicationId, units: null })
+        }
+      />
       <PosologyFields
         line={line}
         index={index}
@@ -199,7 +188,7 @@ export function PrescriptionLines({
           disabled={disabled}
           aria-label={`Quitar el medicamento ${index + 1}`}
           onClick={() => onChange(lines.filter((_, at) => at !== index))}
-          className="rounded border px-3 py-1 disabled:opacity-60"
+          className="btn-secondary px-3 py-1"
         >
           Quitar
         </button>
@@ -222,7 +211,7 @@ export function AddLineButton({
       type="button"
       disabled={disabled || lines.length >= MAX_PRESCRIPTION_ITEMS}
       onClick={() => onChange([...lines, emptyPrescriptionLine()])}
-      className="rounded border px-3 py-2 disabled:opacity-60"
+      className="btn-secondary"
     >
       Agregar medicamento
     </button>

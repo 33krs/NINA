@@ -77,7 +77,7 @@ export function ReceptionDetail({
       <button
         type="button"
         onClick={onClose}
-        className="self-start rounded border px-3 py-1"
+        className="btn-secondary self-start px-3 py-1"
       >
         Cerrar
       </button>

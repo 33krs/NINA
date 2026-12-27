@@ -93,7 +93,7 @@ function DiagnosisPicker({
                 disabled={disabled}
                 aria-label={`Quitar ${diagnosisLabel(diagnosis)}`}
                 onClick={() => onChange(removeDiagnosis(value, diagnosis.code))}
-                className="rounded border px-3 py-1 disabled:opacity-60"
+                className="btn-secondary px-3 py-1"
               >
                 Quitar
               </button>
@@ -277,18 +277,14 @@ export function EncounterForm({
         )
       )}
       <div className="flex gap-2">
-        <button
-          type="submit"
-          disabled={disabled}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
-        >
+        <button type="submit" disabled={disabled} className="btn-primary">
           {save.isPending ? 'Guardando…' : 'Guardar encuentro'}
         </button>
         <button
           type="button"
           disabled={save.isPending}
           onClick={onDone}
-          className="rounded border px-3 py-2 disabled:opacity-60"
+          className="btn-secondary"
         >
           Cancelar
         </button>

@@ -80,7 +80,7 @@ export function CancelConfirm({
           type="button"
           disabled={cancel.isPending}
           onClick={() => cancel.mutate()}
-          className="rounded bg-red-700 px-3 py-2 text-white disabled:opacity-60"
+          className="btn-danger"
         >
           {cancel.isPending ? 'Cancelando…' : 'Sí, cancelar la cita'}
         </button>
@@ -88,7 +88,7 @@ export function CancelConfirm({
           type="button"
           disabled={cancel.isPending}
           onClick={onDone}
-          className="rounded border px-3 py-2 disabled:opacity-60"
+          className="btn-secondary"
         >
           No, volver
         </button>

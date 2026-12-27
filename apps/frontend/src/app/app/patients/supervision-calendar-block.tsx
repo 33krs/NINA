@@ -72,7 +72,7 @@ export function SupervisionCalendarBlock({
           <button
             type="button"
             onClick={() => void calendar.refetch()}
-            className="rounded border px-3 py-2"
+            className="btn-secondary"
           >
             Reintentar
           </button>
@@ -95,7 +95,7 @@ export function SupervisionCalendarBlock({
               type="button"
               aria-label={`Registrar ${control.name}`}
               onClick={() => setRecording(control.code)}
-              className="rounded border px-2 py-1 text-sm"
+              className="btn-secondary px-2 py-1 text-sm"
             >
               Registrar
             </button>

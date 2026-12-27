@@ -9,13 +9,11 @@ import {
   patientsPath,
   EMPTY_PATIENT_FORM,
   IDENTIFICATION_OPTIONS,
-  motherOptionLabel,
-  motherSearchParams,
+  patientLabel,
   patientIdentification,
   SEX_OPTIONS,
   sexLabel,
   validatePatientForm,
-  offeredPatients,
 } from '../src/lib/patients.ts';
 import {
   ApiError,
@@ -462,18 +460,7 @@ test('a repeated foreign document and a refused mother have their own messages',
   );
 });
 
-test('the mother of a newborn is searched among active and passive patients', () => {
-  assert.deepEqual(motherSearchParams('  ana  '), {
-    search: 'ana',
-    status: 'ALL',
-  });
-  assert.equal(
-    patientsPath(motherSearchParams('ana')),
-    '/patients?search=ana&status=ALL',
-  );
-});
-
-test('a passive mother is offered, and marked as passive', () => {
+test('a patient is offered by name and identifier, and marked when passive', () => {
   const mother = {
     firstName: 'Ana',
     lastName: 'Pérez',
@@ -484,24 +471,11 @@ test('a passive mother is offered, and marked as passive', () => {
     foreignDocumentCountry: null,
   };
   assert.equal(
-    motherOptionLabel({ ...mother, status: 'ACTIVE' }),
+    patientLabel({ ...mother, status: 'ACTIVE' }),
     'Pérez, Ana · RUT 11.111.111-1',
   );
   assert.equal(
-    motherOptionLabel({ ...mother, status: 'PASSIVE' }),
+    patientLabel({ ...mother, status: 'PASSIVE' }),
     'Pérez, Ana · RUT 11.111.111-1 · Pasivo',
   );
-});
-
-test('the active patient is offered first, once, and never when passive', () => {
-  const ana = { id: 'ana', status: 'ACTIVE' };
-  const bea = { id: 'bea', status: 'ACTIVE' };
-  const eva = { id: 'eva', status: 'ACTIVE' };
-
-  assert.deepEqual(offeredPatients([ana, bea], undefined), [ana, bea]);
-  assert.deepEqual(offeredPatients([ana, bea], bea), [bea, ana]);
-  assert.deepEqual(offeredPatients([ana, bea], eva), [eva, ana, bea]);
-  assert.deepEqual(offeredPatients([ana], { ...eva, status: 'PASSIVE' }), [
-    ana,
-  ]);
 });

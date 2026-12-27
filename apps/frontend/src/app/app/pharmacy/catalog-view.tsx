@@ -54,7 +54,7 @@ function Articles({ canManage }: Readonly<{ canManage: boolean }>) {
         <button
           type="button"
           onClick={() => setEditing('new')}
-          className="self-start rounded bg-blue-700 px-3 py-2 text-white"
+          className="btn-primary self-start"
         >
           Nuevo artículo
         </button>
@@ -105,7 +105,7 @@ function Articles({ canManage }: Readonly<{ canManage: boolean }>) {
                         aria-label={`Editar ${article.name}`}
                         disabled={editing !== null}
                         onClick={() => setEditing(article.id)}
-                        className="rounded border px-3 py-1 disabled:opacity-60"
+                        className="btn-secondary px-3 py-1"
                       >
                         Editar
                       </button>
@@ -137,7 +137,7 @@ function Warehouses({ canManage }: Readonly<{ canManage: boolean }>) {
         <button
           type="button"
           onClick={() => setEditing('new')}
-          className="self-start rounded bg-blue-700 px-3 py-2 text-white"
+          className="btn-primary self-start"
         >
           Nueva bodega
         </button>
@@ -186,7 +186,7 @@ function Warehouses({ canManage }: Readonly<{ canManage: boolean }>) {
                         aria-label={`Editar ${warehouse.name}`}
                         disabled={editing !== null}
                         onClick={() => setEditing(warehouse.id)}
-                        className="rounded border px-3 py-1 disabled:opacity-60"
+                        className="btn-secondary px-3 py-1"
                       >
                         Editar
                       </button>

@@ -113,7 +113,7 @@ export function ReserveForm({
           <button
             type="submit"
             disabled={disabled || patientId === null}
-            className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+            className="btn-primary"
           >
             {reserve.isPending ? 'Reservando…' : 'Confirmar reserva'}
           </button>
@@ -121,7 +121,7 @@ export function ReserveForm({
             type="button"
             disabled={reserve.isPending}
             onClick={onDone}
-            className="rounded border px-3 py-2 disabled:opacity-60"
+            className="btn-secondary"
           >
             Cerrar
           </button>

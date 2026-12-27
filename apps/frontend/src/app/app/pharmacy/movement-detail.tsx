@@ -86,7 +86,7 @@ export function MovementDetail({
       <button
         type="button"
         onClick={onClose}
-        className="self-start rounded border px-3 py-1"
+        className="btn-secondary self-start px-3 py-1"
       >
         Cerrar
       </button>
@@ -111,7 +111,7 @@ function Annulment({ id }: Readonly<{ id: string }>) {
       <button
         type="button"
         onClick={() => setAsking(true)}
-        className="self-start rounded border px-3 py-1"
+        className="btn-secondary self-start px-3 py-1"
       >
         Anular movimiento
       </button>
@@ -157,7 +157,7 @@ function Annulment({ id }: Readonly<{ id: string }>) {
         <button
           type="submit"
           disabled={annul.isPending}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+          className="btn-primary"
         >
           {annul.isPending ? 'Anulando…' : 'Confirmar anulación'}
         </button>
@@ -165,7 +165,7 @@ function Annulment({ id }: Readonly<{ id: string }>) {
           type="button"
           disabled={annul.isPending}
           onClick={() => setAsking(false)}
-          className="rounded border px-3 py-2 disabled:opacity-60"
+          className="btn-secondary"
         >
           No anular
         </button>

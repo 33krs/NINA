@@ -95,10 +95,7 @@ export function PatientsScreen() {
             ))}
           </select>
         </label>
-        <button
-          type="submit"
-          className="rounded bg-blue-700 px-3 py-2 text-white"
-        >
+        <button type="submit" className="btn-primary">
           Buscar
         </button>
       </form>
@@ -110,7 +107,7 @@ export function PatientsScreen() {
           <button
             type="button"
             onClick={() => void list.refetch()}
-            className="rounded border px-3 py-2"
+            className="btn-secondary"
           >
             Reintentar
           </button>
@@ -150,7 +147,7 @@ export function PatientsScreen() {
                     <span className="flex items-center gap-2">
                       <a
                         href={patientSheetHref(patient.id)}
-                        className="rounded border px-3 py-1"
+                        className="btn-secondary px-3 py-1"
                       >
                         Abrir ficha
                       </a>
@@ -158,7 +155,7 @@ export function PatientsScreen() {
                         type="button"
                         aria-pressed={active}
                         onClick={() => selectPatient(patient.id)}
-                        className="rounded border px-3 py-1 aria-pressed:bg-blue-700 aria-pressed:text-white"
+                        className="btn-secondary px-3 py-1"
                       >
                         {active ? 'Seleccionado' : 'Seleccionar'}
                       </button>
@@ -211,7 +208,7 @@ function ActivePatient({ id }: Readonly<{ id: string | null }>) {
       <button
         type="button"
         onClick={clearPatient}
-        className="rounded border px-3 py-1"
+        className="btn-secondary px-3 py-1"
       >
         Quitar selección
       </button>

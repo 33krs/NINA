@@ -77,7 +77,7 @@ function AccountList({
           <button
             type="button"
             onClick={() => void list.refetch()}
-            className="rounded border px-3 py-2"
+            className="btn-secondary"
           >
             Reintentar
           </button>
@@ -111,7 +111,7 @@ function AccountList({
                         setChanging(account.id);
                         setChanged(null);
                       }}
-                      className="rounded border px-3 py-1"
+                      className="btn-secondary px-3 py-1"
                     >
                       Cambiar contraseña
                     </button>

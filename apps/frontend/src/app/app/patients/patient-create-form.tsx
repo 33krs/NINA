@@ -1,16 +1,13 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
   createPatientFailureMessage,
   EMPTY_PATIENT_FORM,
   IDENTIFICATION_OPTIONS,
-  motherOptionLabel,
-  motherSearchParams,
-  PATIENT_SEARCH_MAX_LENGTH,
-  patientsPath,
+  patientLabel,
   validatePatientForm,
   type CreatePatientInput,
   type Patient,
@@ -25,6 +22,7 @@ import {
 import { generatePracticeRut } from '@/lib/practice-rut';
 import { queryKeys } from '@/lib/query-keys';
 import { usePatientStore } from '@/stores/patient-store';
+import { PatientCombobox } from '../patient-combobox';
 
 const EMPTY = EMPTY_PATIENT_FORM;
 
@@ -33,7 +31,7 @@ type ChoiceName = 'sex' | 'healthInsurance' | 'fonasaTier';
 
 /**
  * Finds the mother of a newborn without RUN among the simulated patients, active
- * or passive: the first page of a search.
+ * or passive.
  */
 function MotherPicker({
   value,
@@ -46,73 +44,37 @@ function MotherPicker({
   disabled: boolean;
   onChange: (motherId: string) => void;
 }>) {
-  const [text, setText] = useState('');
-  const [search, setSearch] = useState<string | null>(null);
-  const params = motherSearchParams(search ?? '');
-  const found = useQuery({
-    queryKey: queryKeys.patients.list(params),
-    queryFn: () => getApiClient().getPage<Patient>(patientsPath(params)),
-    enabled: search !== null,
-  });
-
+  const [mother, setMother] = useState<Patient | null>(null);
   return (
     <fieldset
-      className="flex flex-col gap-2"
+      className="flex flex-col items-start gap-2"
       aria-describedby={error ? 'motherId-error' : undefined}
     >
       <legend>Madre</legend>
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="flex flex-1 flex-col gap-1">
-          Buscar a la madre por RUT o nombre
-          <input
-            type="search"
-            name="motherSearch"
-            value={text}
-            maxLength={PATIENT_SEARCH_MAX_LENGTH}
+      {mother?.id === value ? (
+        <p className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
             disabled={disabled}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              // Enter searches here instead of submitting the whole form.
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                setSearch(text);
-              }
-            }}
-            className="rounded border px-3 py-2"
-          />
-        </label>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => setSearch(text)}
-          className="rounded border px-3 py-2"
-        >
-          Buscar madre
-        </button>
-      </div>
-      {found.isError && (
-        <p role="alert" className="text-red-700">
-          No se pudieron cargar los pacientes.
+            onClick={() => onChange('')}
+            className="btn-secondary px-3 py-1"
+          >
+            Cambiar madre
+          </button>
+          <strong>{patientLabel(mother)}</strong>
         </p>
+      ) : (
+        <PatientCombobox
+          label="Buscar a la madre por RUT o nombre"
+          name="motherSearch"
+          status="ALL"
+          disabled={disabled}
+          onChoose={(patient) => {
+            setMother(patient);
+            onChange(patient.id);
+          }}
+        />
       )}
-      {found.data &&
-        (found.data.items.length === 0 ? (
-          <p>No hay pacientes que coincidan con la búsqueda.</p>
-        ) : (
-          found.data.items.map((patient) => (
-            <label key={patient.id} className="flex items-center gap-2">
-              <input
-                type="radio"
-                name="motherId"
-                value={patient.id}
-                checked={value === patient.id}
-                disabled={disabled}
-                onChange={() => onChange(patient.id)}
-              />
-              {motherOptionLabel(patient)}
-            </label>
-          ))
-        ))}
       {error && (
         <span id="motherId-error" className="text-sm text-red-700">
           {error}
@@ -285,7 +247,7 @@ export function PatientCreateForm() {
               setErrors({ ...errors, rut: undefined });
               setCreated(null);
             }}
-            className="rounded border px-3 py-2"
+            className="btn-secondary"
           >
             Generar RUT de práctica
           </button>
@@ -311,7 +273,7 @@ export function PatientCreateForm() {
       <button
         type="submit"
         disabled={create.isPending}
-        className="self-start rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+        className="btn-primary self-start"
       >
         {create.isPending ? 'Creando…' : 'Crear paciente'}
       </button>

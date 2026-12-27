@@ -64,7 +64,7 @@ export function DispatchDetail({
     <button
       type="button"
       onClick={onClose}
-      className="self-start rounded border px-3 py-1"
+      className="btn-secondary self-start px-3 py-1"
     >
       Volver a la cola
     </button>
@@ -105,7 +105,7 @@ export function DispatchDetail({
       <p>
         {patient.lastName}, {patient.firstName} · {queueIdentification(patient)}{' '}
         ·{' '}
-        <a href={patientSheetHref(patient.id)} className="underline">
+        <a href={patientSheetHref(patient.id)} className="link">
           Ver ficha
         </a>
       </p>
@@ -170,7 +170,7 @@ export function DispatchDetail({
         <button
           type="button"
           onClick={() => onCopy(prescription)}
-          className="self-start rounded border px-3 py-1"
+          className="btn-secondary self-start px-3 py-1"
         >
           Copiar receta
         </button>

@@ -37,6 +37,7 @@ import {
   type Warehouse,
 } from '@/lib/pharmacy';
 import { queryKeys } from '@/lib/query-keys';
+import { OptionCombobox } from '../option-combobox';
 import { LoadError } from './load-error';
 import { MovementLinesTable } from './movement-lines-table';
 import { refreshMovedStock } from './refresh-moved-stock';
@@ -154,7 +155,7 @@ export function MovementForm({
                 ),
               })
             }
-            className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+            className="btn-primary"
           >
             {save.isPending ? 'Registrando…' : 'Confirmar movimiento'}
           </button>
@@ -164,7 +165,7 @@ export function MovementForm({
                 type="button"
                 disabled={save.isPending}
                 onClick={onClose}
-                className="rounded border px-3 py-2 disabled:opacity-60"
+                className="btn-secondary"
               >
                 Cerrar
               </button>
@@ -172,7 +173,7 @@ export function MovementForm({
                 type="button"
                 disabled={save.isPending}
                 onClick={discard}
-                className="rounded border px-3 py-2 disabled:opacity-60"
+                className="btn-secondary"
               >
                 Descartar este envío
               </button>
@@ -182,7 +183,7 @@ export function MovementForm({
               type="button"
               disabled={save.isPending}
               onClick={() => setReviewed(undefined)}
-              className="rounded border px-3 py-2 disabled:opacity-60"
+              className="btn-secondary"
             >
               Volver a editar
             </button>
@@ -420,7 +421,7 @@ export function MovementForm({
           onClick={() =>
             change({ lines: [...draft.lines, emptyMovementLine()] })
           }
-          className="self-start rounded border px-3 py-1"
+          className="btn-secondary self-start px-3 py-1"
         >
           Agregar lote
         </button>
@@ -431,17 +432,10 @@ export function MovementForm({
         </p>
       )}
       <div className="flex gap-2">
-        <button
-          type="submit"
-          className="rounded bg-blue-700 px-3 py-2 text-white"
-        >
+        <button type="submit" className="btn-primary">
           Revisar movimiento
         </button>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded border px-3 py-2"
-        >
+        <button type="button" onClick={onClose} className="btn-secondary">
           Cancelar
         </button>
       </div>
@@ -467,24 +461,19 @@ function LineFields({
   return (
     <fieldset className="flex min-w-0 flex-wrap items-end gap-3">
       <legend className="sr-only">Lote {index + 1}</legend>
-      <label className="flex max-w-full min-w-0 flex-col gap-1">
-        Lote {index + 1}
-        <select
-          name={`batchId-${index}`}
-          value={line.batchId}
-          onChange={(event) => onChange({ batchId: event.target.value })}
-          className={`${field} max-w-full`}
-        >
-          <option value="">Elige un lote</option>
-          {offered.map((lot) => (
-            <option key={lot.batchId} value={lot.batchId}>
-              {lot.article} · Lote {lot.lotNumber} · vence{' '}
-              {calendarDate(lot.expirationDate)} · {lot.stock} unidades
-              {lot.expired && ' · Vencido'}
-            </option>
-          ))}
-        </select>
-      </label>
+      <OptionCombobox
+        label={`Lote ${index + 1}`}
+        name={`batchId-${index}`}
+        value={line.batchId}
+        options={offered.map(
+          (lot) =>
+            [
+              lot.batchId,
+              `${lot.article} · Lote ${lot.lotNumber} · vence ${calendarDate(lot.expirationDate)} · ${lot.stock} unidades${lot.expired ? ' · Vencido' : ''}`,
+            ] as const,
+        )}
+        onChange={(batchId) => onChange({ batchId })}
+      />
       <label className="flex flex-col gap-1">
         Cantidad{chosen && ` (máximo ${chosen.stock})`}
         <input
@@ -500,7 +489,7 @@ function LineFields({
           type="button"
           aria-label={`Quitar el lote ${index + 1}`}
           onClick={onRemove}
-          className="rounded border px-3 py-1"
+          className="btn-secondary px-3 py-1"
         >
           Quitar
         </button>

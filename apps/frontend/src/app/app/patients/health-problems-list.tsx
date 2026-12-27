@@ -137,7 +137,7 @@ function ActiveProblem({
             type="button"
             aria-label={`Resolver ${problemLabel(problem)}`}
             onClick={() => setResolving(true)}
-            className="rounded border px-3 py-1"
+            className="btn-secondary px-3 py-1"
           >
             Resolver
           </button>
@@ -185,7 +185,7 @@ function ActiveProblem({
             <button
               type="submit"
               disabled={resolve.isPending}
-              className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+              className="btn-primary"
             >
               {resolve.isPending ? 'Resolviendo…' : 'Confirmar resolución'}
             </button>
@@ -197,7 +197,7 @@ function ActiveProblem({
                 setProblemText(null);
                 resolve.reset();
               }}
-              className="rounded border px-3 py-2 disabled:opacity-60"
+              className="btn-secondary"
             >
               Cancelar
             </button>

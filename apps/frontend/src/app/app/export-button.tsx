@@ -42,7 +42,7 @@ export function ExportButton({
         type="button"
         disabled={busy}
         onClick={() => void download()}
-        className="rounded border px-3 py-1 disabled:opacity-60"
+        className="btn-secondary px-3 py-1"
       >
         {busy ? 'Exportando…' : 'Exportar CSV'}
       </button>

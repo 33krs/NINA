@@ -6,7 +6,6 @@ import {
 } from './api-client.ts';
 import {
   DEFAULT_PATIENT_LIST_STATUS,
-  canRecordFor,
   patientStatusLabel,
   type PatientListStatus,
   type PatientStatus,
@@ -138,18 +137,6 @@ export function pageShown<T>(
   return current ?? (lastRead?.scope === scope ? lastRead.page : null);
 }
 
-/**
- * The patients to choose from, the active one first. A passive patient takes no
- * new records, so it is not offered.
- */
-export function offeredPatients<T extends Pick<Patient, 'id' | 'status'>>(
-  found: readonly T[],
-  active: T | undefined,
-): T[] {
-  if (!active || !canRecordFor(active)) return [...found];
-  return [active, ...found.filter(({ id }) => id !== active.id)];
-}
-
 /** ASSUMPTION, as in the API: the values to confirm against the registry NINA imitates. */
 export type Sex = 'FEMALE' | 'MALE' | 'INDETERMINATE';
 
@@ -198,16 +185,8 @@ export function patientIdentification(
   return `RUT ${patient.rut}`;
 }
 
-/**
- * The search for the mother of a newborn without RUN: the first page, among
- * active and passive patients. A passive mother does not stop her newborn from
- * being registered (docs/patient-status.md), so she can be picked too.
- */
-export const motherSearchParams = (search: string): PatientListParams =>
-  patientListParams(search, 1, 'ALL');
-
-/** How a candidate mother is offered; a passive one says so. */
-export function motherOptionLabel(
+/** How a patient is offered in a search; a passive one says so. */
+export function patientLabel(
   patient: Pick<
     Patient,
     | 'firstName'

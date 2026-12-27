@@ -88,8 +88,6 @@ export function HealthProblemForm({
         )}
         <DiagnosisSearch
           disabled={save.isPending}
-          chooseLabel="Elegir"
-          chosenLabel="Elegido"
           isChosen={({ code }) => values.diagnosis?.code === code}
           onChoose={(diagnosis) => setValues({ ...values, diagnosis })}
         />
@@ -126,18 +124,14 @@ export function HealthProblemForm({
         </p>
       )}
       <div className="flex gap-2">
-        <button
-          type="submit"
-          disabled={save.isPending}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
-        >
+        <button type="submit" disabled={save.isPending} className="btn-primary">
           {save.isPending ? 'Guardando…' : 'Agregar problema'}
         </button>
         <button
           type="button"
           disabled={save.isPending}
           onClick={onDone}
-          className="rounded border px-3 py-2 disabled:opacity-60"
+          className="btn-secondary"
         >
           Cancelar
         </button>

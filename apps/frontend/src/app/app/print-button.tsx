@@ -50,7 +50,7 @@ export function PrintButton({
         type="button"
         aria-label={name}
         onClick={print}
-        className="self-start rounded border px-3 py-1"
+        className="btn-secondary self-start px-3 py-1"
       >
         {label}
       </button>
