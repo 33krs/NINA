@@ -17,7 +17,8 @@ None is deleted. An inactive one keeps their appointments, which can still be li
 ## Agenda
 
 - Each professional has one live appointment per slot; two professionals can have one at the same time. The unique index over `(professionalId, startTime, endTime)` decides.
-- The agenda opens with "Todos los profesionales": one day, by hour, with every appointment. Choosing one shows their week and their waitlist.
+- The agenda shows a week, Monday to Sunday, by hour. It opens on the current one with "Todos los profesionales" and every appointment; choosing one professional shows theirs and their waitlist. "Ir al día" opens the week of any day.
+- One request reads at most 1000 appointments: a week of everyone past that does not load.
 - A reservation asks who attends and for whom. A patient who already has an appointment at that time is told, not refused.
 - The grid offers slots from 08:00 to 18:00. An appointment made through the API at another time is shown with its hours, in its slot or under "Otro horario".
 - "Administrar profesionales" is offered to administrators and instructors.

@@ -108,6 +108,20 @@ export function weekStartOf(day: string): string {
   return addDays(day, -sinceMonday);
 }
 
+/**
+ * Whether what the date field holds is a day to jump to. A year being typed
+ * passes through 0002, 0020 and 0202, which are not.
+ */
+export const isPickableDay = (value: string): boolean =>
+  /^(19|20)\d{2}-\d{2}-\d{2}$/.test(value);
+
+/** The appointments that start on a day of Chile. */
+export const appointmentsOn = <T extends { startTime: string }>(
+  appointments: readonly T[],
+  day: string,
+): T[] =>
+  appointments.filter(({ startTime }) => chileDay(new Date(startTime)) === day);
+
 /** The seven days of the week that starts on a Monday. */
 export function weekDays(start: string): string[] {
   return Array.from({ length: 7 }, (_, index) => addDays(start, index));
@@ -135,9 +149,6 @@ const daysRange = (start: string, count: number) => ({
 
 /** The range GET /appointments is asked for a week: Monday midnight to the next. */
 export const weekRange = (start: string) => daysRange(start, 7);
-
-/** The range GET /appointments is asked for one day. */
-export const dayRange = (day: string) => daysRange(day, 1);
 
 /** The slots of a day, earliest first. */
 export function daySlots(day: string): Slot[] {
@@ -311,22 +322,6 @@ export function dayLabel(day: string): string {
 /** The week that starts on a Monday, as its first and last day. */
 export function weekLabel(start: string): string {
   return `Semana del ${formatDay(start)} al ${formatDay(addDays(start, 6))}`;
-}
-
-const LONG_WEEKDAYS = [
-  'Domingo',
-  'Lunes',
-  'Martes',
-  'Miércoles',
-  'Jueves',
-  'Viernes',
-  'Sábado',
-] as const;
-
-/** A day with its whole weekday and its year, for the title of the agenda. */
-export function longDayLabel(day: string): string {
-  const [year, month, date] = parseDay(day);
-  return `${LONG_WEEKDAYS[new Date(Date.UTC(year, month, date)).getUTCDay()]} ${formatDay(day)}`;
 }
 
 /** Whether a slot is over. One that is running still takes who walks in. */

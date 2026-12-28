@@ -9,10 +9,8 @@ import {
   cancelFailureMessage,
   chileDay,
   dayLabel,
-  dayRange,
   daySlots,
   instantAt,
-  longDayLabel,
   outsideSlots,
   overlaps,
   ownHours,
@@ -25,6 +23,8 @@ import {
   weekLabel,
   weekRange,
   weekStartOf,
+  appointmentsOn,
+  isPickableDay,
 } from '../src/lib/agenda.ts';
 import {
   ApiError,
@@ -275,13 +275,26 @@ test('cancel failures: a missing appointment, an unconfirmed answer and the rest
   );
 });
 
-test('the agenda of everyone asks for one day and names no professional', () => {
-  const { from, to } = dayRange('2026-12-14');
+test('the agenda of everyone asks for the week and names no professional', () => {
+  const { from, to } = weekRange('2026-12-14');
   assert.equal(
     appointmentsPath({ from, to }),
-    '/appointments?from=2026-12-14T03%3A00%3A00.000Z&to=2026-12-15T03%3A00%3A00.000Z',
+    '/appointments?from=2026-12-14T03%3A00%3A00.000Z&to=2026-12-21T03%3A00%3A00.000Z',
   );
-  assert.equal(longDayLabel('2026-12-14'), 'Lunes 14-12-2026');
+});
+
+test('a typed day is jumped to only once its year is whole', () => {
+  assert.equal(isPickableDay('2027-03-05'), true);
+  assert.equal(isPickableDay('1999-12-31'), true);
+  for (const partial of ['', '0002-03-05', '0202-03-05', '2027-3-5'])
+    assert.equal(isPickableDay(partial), false, partial);
+});
+
+test('the appointments of a day are those that start on it in Chile', () => {
+  const late = { startTime: '2026-12-15T02:00:00.000Z' };
+  const noon = { startTime: '2026-12-15T15:00:00.000Z' };
+  assert.deepEqual(appointmentsOn([late, noon], '2026-12-14'), [late]);
+  assert.deepEqual(appointmentsOn([late, noon], '2026-12-15'), [noon]);
 });
 
 const [FIRST_SLOT, SECOND_SLOT] = daySlots('2026-12-14');

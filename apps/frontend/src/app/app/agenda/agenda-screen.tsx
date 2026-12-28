@@ -8,8 +8,7 @@ import {
   addDays,
   appointmentsPath,
   chileDay,
-  dayRange,
-  longDayLabel,
+  isPickableDay,
   weekLabel,
   weekRange,
   weekStartOf,
@@ -18,7 +17,6 @@ import {
 } from '@/lib/agenda';
 import {
   agendaBlocks,
-  agendaClosedText,
   weekCalendarPath,
   type InstitutionalCalendar,
 } from '@/lib/institutional-calendar';
@@ -32,7 +30,6 @@ import { queryKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/stores/auth-store';
 import { LoadError } from '../pharmacy/load-error';
 import { CancelConfirm } from './cancel-confirm';
-import { DayTable } from './day-table';
 import { ProfessionalsAdmin } from './professionals-admin';
 import { ReserveForm } from './reserve-form';
 import { WaitlistSection } from './waitlist-section';
@@ -45,12 +42,14 @@ type Action =
   | null;
 
 /**
- * The agenda of the center: one day with everyone's appointments, or the week
- * of the professional chosen.
+ * The agenda of the center, a week at a time: everyone's appointments, or those
+ * of the professional chosen. Any day can be picked to open its week.
  */
 export function AgendaScreen() {
   const role = useAuthStore((state) => state.account?.role);
   const [day, setDay] = useState(() => chileDay(new Date()));
+  // What the date field holds while it is typed; null shows the day.
+  const [typed, setTyped] = useState<string | null>(null);
   // Empty is every professional.
   const [professionalId, setProfessionalId] = useState('');
   const [action, setAction] = useState<Action>(null);
@@ -67,7 +66,7 @@ export function AgendaScreen() {
   const start = weekStartOf(day);
   const everyone = professionalId === '';
   const params = everyone
-    ? dayRange(day)
+    ? weekRange(start)
     : { professionalId, ...weekRange(start) };
   // No placeholder data: the key names the range and the professional, so the
   // appointments of another one are never shown under this one while it loads.
@@ -88,13 +87,13 @@ export function AgendaScreen() {
       getApiClient().get<InstitutionalCalendar>(weekCalendarPath(start)),
   });
   const closed = agendaBlocks(calendar.data?.blocks ?? []);
-  const dayBlock = closed.get(day);
 
   const act = (next: Action) => {
     setFreed(null);
     setAction(next);
   };
   const goTo = (target: string) => {
+    setTyped(null);
     setDay(target);
     act(null);
   };
@@ -102,7 +101,6 @@ export function AgendaScreen() {
     act({ kind: 'reserve', day: on, slot });
   const cancel = (appointment: AgendaAppointment) =>
     act({ kind: 'cancel', appointment });
-  const step = everyone ? 1 : 7;
 
   return (
     <section className="flex flex-col gap-4">
@@ -145,10 +143,10 @@ export function AgendaScreen() {
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={() => goTo(addDays(day, -step))}
+          onClick={() => goTo(addDays(day, -7))}
           className="btn-secondary px-3 py-1"
         >
-          {everyone ? 'Día anterior' : 'Semana anterior'}
+          Semana anterior
         </button>
         <button
           type="button"
@@ -159,13 +157,27 @@ export function AgendaScreen() {
         </button>
         <button
           type="button"
-          onClick={() => goTo(addDays(day, step))}
+          onClick={() => goTo(addDays(day, 7))}
           className="btn-secondary px-3 py-1"
         >
-          {everyone ? 'Día siguiente' : 'Semana siguiente'}
+          Semana siguiente
         </button>
+        <label className="flex items-center gap-2">
+          Ir al día
+          <input
+            type="date"
+            name="agendaDay"
+            value={typed ?? day}
+            onChange={(event) => {
+              const { value } = event.target;
+              if (isPickableDay(value)) goTo(value);
+              setTyped(value);
+            }}
+            className="rounded border px-2 py-1"
+          />
+        </label>
         <span aria-live="polite" className="font-medium">
-          {everyone ? longDayLabel(day) : weekLabel(start)}
+          {weekLabel(start)}
         </span>
       </div>
 
@@ -174,9 +186,6 @@ export function AgendaScreen() {
           No se pudo consultar el calendario institucional: la agenda no muestra
           los días cerrados.
         </p>
-      )}
-      {everyone && dayBlock && (
-        <p className="text-red-800">🔒 {agendaClosedText(dayBlock)}</p>
       )}
       {chosen && !chosen.isActive && (
         <p>Este profesional está inactivo: no toma citas nuevas.</p>
@@ -188,25 +197,18 @@ export function AgendaScreen() {
           onRetry={() => void agenda.refetch()}
         />
       )}
-      {agenda.data &&
-        (everyone ? (
-          <DayTable
-            day={day}
-            appointments={agenda.data}
-            bookable={active.length > 0 && !dayBlock}
-            onReserve={reserve}
-            onCancel={cancel}
-          />
-        ) : (
-          <WeekTable
-            start={start}
-            appointments={agenda.data}
-            closed={closed}
-            bookable={chosen?.isActive === true}
-            onReserve={reserve}
-            onCancel={cancel}
-          />
-        ))}
+      {agenda.data && (
+        <WeekTable
+          start={start}
+          selected={day}
+          everyone={everyone}
+          appointments={agenda.data}
+          closed={closed}
+          bookable={everyone ? active.length > 0 : chosen?.isActive === true}
+          onReserve={reserve}
+          onCancel={cancel}
+        />
+      )}
 
       {action?.kind === 'reserve' && (
         <ReserveForm

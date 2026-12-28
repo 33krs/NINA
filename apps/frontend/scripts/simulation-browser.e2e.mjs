@@ -586,7 +586,7 @@ try {
     if (!(await text(username)) || !(await text('Estudiante')))
       throw new Error('The signed-in account is not shown');
     for (const [label, path, content] of [
-      ['Agenda', '/app/agenda', 'Día siguiente'],
+      ['Agenda', '/app/agenda', 'Semana siguiente'],
       ['Farmacia', '/app/pharmacy', 'Ibuprofeno agotado (práctica)'],
       ['Pacientes', '/app/patients', 'Crear ficha'],
     ]) {
@@ -3193,16 +3193,18 @@ try {
       );
       return value !== '' && fill(name, value);
     };
-    // The agenda opens on the day of the whole center. Two professionals see
+    // The agenda opens on the week of the whole center. Two professionals see
     // patients at the same time; the same patient twice is told, not refused.
-    await seen('the agenda of everyone', 'Día siguiente', 'Agregar cita');
+    await seen('the agenda of everyone', 'Semana siguiente', 'Agregar cita');
     const labelsOf = (prefix) =>
       evalInPage(
         `JSON.stringify([...document.querySelectorAll('button[aria-label^="${prefix} "]')].map((button) => button.getAttribute('aria-label')))`,
       ).then(JSON.parse);
     const addAt = async (professional, ...told) => {
+      // Today's second slot: the first slot of the week is reserved further
+      // down, and must not have been read before.
       await evalInPage(
-        'document.querySelector(\'button[aria-label^="Agregar cita "]\').click()',
+        `(() => { const today = document.querySelector('th[aria-current=date]').textContent.trim(); document.querySelectorAll('button[aria-label^="Agregar cita ' + today + ' "]')[1].click(); })()`,
       );
       await until(
         settled(() => chooseOption('reserveProfessional', professional)),
@@ -3233,9 +3235,43 @@ try {
       new Set(together.map((label) => label.split(' de ')[0])).size !== 1
     )
       throw new Error(`Not two appointments in a slot: ${together}`);
-    const dayWidth = await atWidth(390, 'document.documentElement.scrollWidth');
-    if (dayWidth > 390)
-      throw new Error(`The agenda of the day is ${dayWidth} wide`);
+    const weekWidth = await atWidth(
+      390,
+      'document.documentElement.scrollWidth',
+    );
+    if (weekWidth > 390)
+      throw new Error(`The agenda of everyone is ${weekWidth} wide`);
+    // Everyone's agenda is a whole week, and a day picked opens its own.
+    if (
+      (await evalInPage(
+        "document.querySelectorAll('table thead th').length",
+      )) !== 8
+    )
+      throw new Error('The agenda of everyone is not a week');
+    const shownDay = await evalInPage(
+      "document.querySelector('[name=agendaDay]').value",
+    );
+    const laterDay = new Date(Date.parse(shownDay) + 14 * 864e5)
+      .toISOString()
+      .slice(0, 10);
+    await fill('agendaDay', laterDay);
+    await until(
+      settled(
+        async () =>
+          (await labelsOf('Cancelar cita')).length === 0 &&
+          (
+            await evalInPage(
+              "document.querySelector('th[aria-current=date]')?.textContent ?? ''",
+            )
+          ).includes(`${laterDay.slice(8)}-${laterDay.slice(5, 7)}`),
+      ),
+      'the week of the day picked',
+    );
+    await click('Hoy');
+    await until(
+      settled(async () => (await labelsOf('Cancelar cita')).length === 2),
+      'this week again with its appointments',
+    );
     for (const label of together) {
       await evalInPage(
         `document.querySelector(${JSON.stringify(`button[aria-label="${label}"]`)}).click()`,
@@ -3428,7 +3464,7 @@ try {
     await click('Seleccionar');
     await seen('the active patient', 'Paciente activo: Patient, Synthetic');
     await clickLink('Agenda');
-    await seen('the agenda of the active patient', 'Día siguiente');
+    await seen('the agenda of the active patient', 'Semana siguiente');
     await chooseOption('agendaProfessional', 'Práctica, Profesional');
     await seen('the week of the active patient', 'Semana siguiente');
     const offeredActive = async (label) => {
@@ -4891,7 +4927,7 @@ try {
     if (calendarWidth > 360)
       throw new Error(`The calendar stretches the page to ${calendarWidth}px`);
     await clickLink('Agenda');
-    await seen('the agenda of the instructor', 'Día siguiente');
+    await seen('the agenda of the instructor', 'Semana siguiente');
     // An instructor adds who attends, and changes them.
     await click('Administrar profesionales');
     await click('Nuevo profesional');
