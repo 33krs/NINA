@@ -85,6 +85,10 @@ test('the install stack needs no settings and publishes only the app, to this co
   );
   // A stop waits for the migrations instead of cutting one in half.
   assert.equal(services.app.stop_grace_period, '2m0s');
+  // Docker shutting down stops every container at once: on SIGTERM PostgreSQL
+  // lets the migrating session finish, which its own signal would abort.
+  assert.equal(services.postgres.stop_signal, 'SIGTERM');
+  assert.equal(services.postgres.stop_grace_period, '1m0s');
 });
 
 test('environment variants are ignored while the example remains trackable', () => {

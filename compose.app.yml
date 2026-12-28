@@ -21,6 +21,11 @@ services:
       POSTGRES_USER: nina_admin
       POSTGRES_PASSWORD_FILE: /var/lib/nina/db/password
       POSTGRES_DB: nina_db
+    # SIGTERM lets the open sessions finish, so a migration under way survives
+    # Docker stopping every container at once. Restarted alone, PostgreSQL waits
+    # out the grace period for the app's idle connections.
+    stop_signal: SIGTERM
+    stop_grace_period: 1m
     volumes:
       - pgdata:/var/lib/postgresql/data
       - dbpassword:/var/lib/nina/db:ro
