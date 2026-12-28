@@ -11,8 +11,10 @@ if errorlevel 1 (
 
 rem Picks up a new version. Without internet the installed one still starts.
 echo Preparing NINA. The first time takes several minutes.
-docker compose -f compose.app.yml build
-if errorlevel 1 echo Could not update; starting the version already installed.
+docker compose -f compose.app.yml build || (
+  echo Could not update NINA. Trying the version already installed, if any.
+  timeout /t 10
+)
 
 docker compose -f compose.app.yml up -d --wait
 if errorlevel 1 goto failed
@@ -20,8 +22,11 @@ if errorlevel 1 goto failed
 docker compose -f compose.app.yml cp app:/var/lib/nina/keys/tls-cert.pem nina-cert.pem
 if errorlevel 1 goto failed
 rem Windows asks to confirm a certificate it does not have yet.
-certutil -user -addstore Root nina-cert.pem >nul
-if errorlevel 1 echo The certificate was not trusted: the browser will show a warning.
+rem A cancelled confirmation returns a negative code, which || also catches.
+certutil -user -addstore Root nina-cert.pem >nul || (
+  echo The certificate was not trusted: the browser will show a warning.
+  timeout /t 15
+)
 
 start "" https://localhost:3001/app/patients
 exit /b 0

@@ -76,6 +76,15 @@ test('the install stack needs no settings and publishes only the app, to this co
   for (const service of ['app', 'postgres', 'redis'])
     assert.equal(services[service].network_mode, undefined);
   assert.equal(services.postgres.environment.POSTGRES_PASSWORD, undefined);
+  // Only the app writes its keys, right before serving them.
+  assert.deepEqual(
+    Object.keys(services).filter((service) =>
+      services[service].volumes?.some((volume) => volume.source === 'keys'),
+    ),
+    ['app'],
+  );
+  // A stop waits for the migrations instead of cutting one in half.
+  assert.equal(services.app.stop_grace_period, '2m0s');
 });
 
 test('environment variants are ignored while the example remains trackable', () => {

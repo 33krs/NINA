@@ -33,6 +33,11 @@ default WSL 2 engine: no Node.js, database or settings file.
 | Delete all data         | `docker compose -f compose.app.yml down -v` (cannot be undone)                                  |
 | Untrust the certificate | Open `certmgr.msc` and delete `localhost` from the trusted root authorities                     |
 
+If NINA no longer starts after the computer was switched off during a **first**
+start, delete all data as above and start again. Never delete an installation that
+has data: save the output of `docker compose -f compose.app.yml logs app` and ask
+for help.
+
 The data and the keys live in Docker volumes of the `nina-app` project, not in
 the folder. Only the computer itself reaches NINA: the one port published is
 `127.0.0.1:3001`.

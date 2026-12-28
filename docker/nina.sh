@@ -1,7 +1,7 @@
 #!/bin/sh
 # Entry point of the NINA image (compose.app.yml):
-#   nina init      create the database password and the keys that are missing
-#   nina start     apply the migrations and serve https://localhost:3001
+#   nina init      create the database password, once
+#   nina start     create or renew the keys, migrate, serve https://localhost:3001
 #   nina account   --username <name> --role <ADMIN|INSTRUCTOR|STUDENT>
 #   nina seed      --anchor <YYYY-MM-DD>
 set -eu
@@ -11,17 +11,23 @@ keys=/var/lib/nina/keys
 password_file=/var/lib/nina/db/password
 
 # Each file is written aside and renamed, so an interrupted run leaves no half.
-init() {
+database_password() {
   if [ ! -s "$password_file" ]; then
     openssl rand -hex 24 > "$password_file.tmp"
     mv "$password_file.tmp" "$password_file"
   fi
+}
+
+# Only the app writes its keys, right before serving them: a certificate renewed
+# beside a running server would not be the one it serves.
+application_keys() {
   # Renewed a month before it expires; the computer then has to trust it again.
   if ! openssl x509 -checkend 2592000 -noout -in "$keys/tls-cert.pem" > /dev/null 2>&1; then
     openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
       -subj /CN=localhost -addext subjectAltName=DNS:localhost \
       -addext basicConstraints=critical,CA:FALSE \
-      -keyout "$keys/tls-key.pem" -out "$keys/tls-cert.tmp"
+      -keyout "$keys/tls-key.tmp" -out "$keys/tls-cert.tmp"
+    mv "$keys/tls-key.tmp" "$keys/tls-key.pem"
     mv "$keys/tls-cert.tmp" "$keys/tls-cert.pem"
   fi
   # Signs the sessions; it must not be the certificate's key.
@@ -58,8 +64,9 @@ command=${1:-start}
 [ $# -eq 0 ] || shift
 
 case $command in
-  init) init ;;
+  init) database_password ;;
   start)
+    application_keys
     environment
     exec node /app/docker/start.js
     ;;

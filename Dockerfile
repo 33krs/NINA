@@ -21,8 +21,10 @@ RUN npm --workspace @nina/api exec -- prisma generate --schema prisma/schema.pri
   && npm --workspace @nina/api run build \
   && npm --workspace @nina/frontend run build:static
 
-# What running needs: no frontend dependencies and no npm cache.
+# What running needs: without the frontend's own dependencies and the npm cache.
 FROM base
+# npm runs the migrations and must not call out to look for a newer npm.
+ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/apps/api apps/api

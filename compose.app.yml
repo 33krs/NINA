@@ -4,7 +4,7 @@
 name: nina-app
 
 services:
-  # Creates the database password and the keys, once.
+  # Creates the database password, once.
   init:
     build: .
     image: nina-app
@@ -14,7 +14,6 @@ services:
     network_mode: none
     volumes:
       - dbpassword:/var/lib/nina/db
-      - keys:/var/lib/nina/keys
 
   postgres:
     image: postgres:15-alpine
@@ -54,9 +53,11 @@ services:
       - '127.0.0.1:3001:3001'
     init: true
     restart: on-failure:5
+    # A stop during the migrations waits for them to finish (docker/start.js).
+    stop_grace_period: 2m
     volumes:
       - dbpassword:/var/lib/nina/db:ro
-      - keys:/var/lib/nina/keys:ro
+      - keys:/var/lib/nina/keys
     depends_on:
       postgres:
         condition: service_healthy
