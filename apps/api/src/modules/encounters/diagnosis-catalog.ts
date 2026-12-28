@@ -1,11 +1,13 @@
 import type { ValidationDetail } from '../../common/validation-exception';
+import { CIE10_ADULT_LINES } from './diagnosis-catalog-data';
 
 /**
  * The diagnoses an encounter can carry (docs/encounter-diagnosis.md).
  *
- * ASSUMPTION: a practice subset of frequent primary-care CIE-10 codes, not the
- * whole classification, and the names paraphrase the CIE-10 titles in Spanish.
- * The database only checks the shape of a code; this list says which codes the
+ * The CIE-10 of Chile (MINSAL/DEIS) for adults, with a few codes of children,
+ * and the frequent ones of primary care found first. ASSUMPTION: which codes an
+ * adult can have, and which are frequent, are choices of the practice. The
+ * database only checks the shape of a code; this list says which codes the
  * application accepts.
  */
 export interface Diagnosis {
@@ -19,8 +21,11 @@ export const DIAGNOSIS_CODE_PATTERN = /^[A-Z][0-9]{2}(\.[0-9]{1,2})?$/;
 /** How many diagnoses a search answers at most. */
 export const DIAGNOSIS_SEARCH_LIMIT = 20;
 
-/** Sorted by code: the search answers in this order. */
-export const DIAGNOSIS_CATALOG: readonly Diagnosis[] = [
+/**
+ * The frequent ones of primary care, sorted by code, with names that paraphrase
+ * the CIE-10 titles: they are kept over the titles of the whole list.
+ */
+export const FREQUENT_DIAGNOSES: readonly Diagnosis[] = [
   {
     code: 'A09',
     name: 'Diarrea y gastroenteritis de presunto origen infeccioso',
@@ -84,9 +89,50 @@ export const DIAGNOSIS_CATALOG: readonly Diagnosis[] = [
   { code: 'Z34.9', name: 'Supervisión de embarazo normal, no especificado' },
 ];
 
+const FREQUENT_CODES = new Set(FREQUENT_DIAGNOSES.map(({ code }) => code));
+
+/** Every diagnosis, sorted by code. */
+export const DIAGNOSIS_CATALOG: readonly Diagnosis[] = [
+  ...FREQUENT_DIAGNOSES,
+  ...CIE10_ADULT_LINES.split('\n')
+    .map((line) => {
+      const end = line.indexOf(' ');
+      return { code: line.slice(0, end), name: line.slice(end + 1) };
+    })
+    .filter(({ code }) => !FREQUENT_CODES.has(code)),
+].sort((a, b) => (a.code < b.code ? -1 : 1));
+
 const BY_CODE = new Map(
   DIAGNOSIS_CATALOG.map((diagnosis) => [diagnosis.code, diagnosis]),
 );
+
+/** Lowercase and without accents, so "HIPERTENSIÓN" finds "Hipertensión". */
+const plain = (text: string) =>
+  text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** The CIE-10 category of a code, its condition: `E11` of `E11.2`. */
+export const categoryOf = (code: string) => code.slice(0, 3);
+
+/** What a category is also called: its CIE-10 title says it in other words. */
+const ALSO_CALLED: Readonly<Record<string, string>> = {
+  E10: 'tipo 1',
+  E11: 'tipo 2',
+};
+
+/** The catalog as it is searched, worked out once. */
+const SEARCHABLE = DIAGNOSIS_CATALOG.map((diagnosis) => {
+  const { code, name } = diagnosis;
+  return {
+    diagnosis,
+    code: plain(code),
+    name: plain(name),
+    words: plain(`${name} ${ALSO_CALLED[categoryOf(code)] ?? ''}`),
+    frequent: FREQUENT_CODES.has(code),
+  };
+});
+
+/** Every code and name, as a text written by hand is compared to them. */
+const SPELLINGS = new Set(SEARCHABLE.flatMap(({ code, name }) => [code, name]));
 
 /** The diagnosis with exactly this code, or undefined. */
 export function diagnosisByCode(code: string): Diagnosis | undefined {
@@ -125,12 +171,15 @@ export const namedDiagnosis = (stored: DiagnosisRef | null | undefined) => {
 
 /**
  * What is wrong with the diagnosis a client names by `codeField` or
- * `textField`, or null: one of the two, a code of the list or a short text.
+ * `textField`, or null: one of the two, a code of the list or a short text. A
+ * text already `held` where it is written stays valid: it may be older than the
+ * code that now has that name.
  */
 export function diagnosisRefViolation(
   { code, text }: DiagnosisRef,
   codeField: string,
   textField: string,
+  held: readonly string[] = [],
 ): ValidationDetail | null {
   if ((code == null) === (text == null))
     return {
@@ -152,11 +201,10 @@ export function diagnosisRefViolation(
       field: textField,
       message: `${textField} must have 1 to ${MAX_WRITTEN_DIAGNOSIS} characters`,
     };
+  if (held.includes(written)) return null;
   // Without its code it would count neither for GES nor for the risk.
   const sought = plain(written);
-  return DIAGNOSIS_CATALOG.some(
-    (entry) => plain(entry.code) === sought || plain(entry.name) === sought,
-  )
+  return SPELLINGS.has(sought)
     ? {
         field: textField,
         message: `${textField} must not be a diagnosis of the catalog; send its code`,
@@ -164,29 +212,33 @@ export function diagnosisRefViolation(
     : null;
 }
 
-/** Lowercase and without accents, so "HIPERTENSIÓN" finds "Hipertensión". */
-const plain = (text: string) =>
-  text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-
 /**
  * Searches by the start of the code or by the words of the name (every word
- * must appear, accents and case ignored). The code matches come first. With no
- * text it answers the first diagnoses of the catalog.
+ * must appear, accents and case ignored). First the name written in full, then
+ * the code matches, the frequent ones, the ones where every word starts a word
+ * of the name, and the rest; each group in code order. With no text it answers
+ * the first of the frequent ones.
  */
 export function searchDiagnoses(search?: string): Diagnosis[] {
   const words = plain(search ?? '')
     .split(/\s+/)
     .filter(Boolean);
   if (words.length === 0)
-    return DIAGNOSIS_CATALOG.slice(0, DIAGNOSIS_SEARCH_LIMIT);
+    return FREQUENT_DIAGNOSES.slice(0, DIAGNOSIS_SEARCH_LIMIT);
   const text = words.join(' ');
-  const byCode = DIAGNOSIS_CATALOG.filter((diagnosis) =>
-    plain(diagnosis.code).startsWith(text),
-  );
-  const byName = DIAGNOSIS_CATALOG.filter(
-    (diagnosis) =>
-      !byCode.includes(diagnosis) &&
-      words.every((word) => plain(diagnosis.name).includes(word)),
-  );
-  return [...byCode, ...byName].slice(0, DIAGNOSIS_SEARCH_LIMIT);
+  const groups: Diagnosis[][] = [[], [], [], [], []];
+  for (const entry of SEARCHABLE) {
+    if (entry.name === text) groups[0].push(entry.diagnosis);
+    else if (entry.code.startsWith(text)) groups[1].push(entry.diagnosis);
+    else if (words.every((word) => entry.words.includes(word))) {
+      const starts = ` ${entry.words.replace(/[^\p{L}\p{N}]+/gu, ' ')}`;
+      const group = entry.frequent
+        ? 2
+        : words.every((word) => starts.includes(` ${word}`))
+          ? 3
+          : 4;
+      groups[group].push(entry.diagnosis);
+    }
+  }
+  return groups.flat().slice(0, DIAGNOSIS_SEARCH_LIMIT);
 }

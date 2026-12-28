@@ -29,10 +29,11 @@ export interface DiagnosisView {
  * non-empty list that does not have exactly one principal. Undefined (not
  * sent) and the empty list (clears it) are fine. The database refuses the
  * same lists (a repeated code, a second principal); this answers with a 400
- * that names the field.
+ * that names the field. `held` are the texts the encounter already has.
  */
 export function diagnosisViolations(
   diagnoses: readonly DiagnosisInput[] | undefined,
+  held: readonly string[] = [],
 ): ValidationDetail[] {
   if (!diagnoses || diagnoses.length === 0) return [];
   const violations: ValidationDetail[] = [];
@@ -43,6 +44,7 @@ export function diagnosisViolations(
       diagnosis,
       `${field}.code`,
       `${field}.text`,
+      held,
     );
     if (wrong) violations.push(wrong);
     else if (seen.has(diagnosisKey(diagnosis))) {

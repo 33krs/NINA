@@ -12,9 +12,10 @@ import {
   diagnosisKey,
   namedDiagnosis,
   type DiagnosisRef,
+  categoryOf,
 } from '../encounters/diagnosis-catalog';
 import { ageInYears } from '../health-controls/health-control-definitions';
-import { CHRONIC_GES_CODES, gesProblemFor } from '../health-problems/ges';
+import { CHRONIC_GES_CATEGORIES, gesProblemFor } from '../health-problems/ges';
 import type { ReportPeriodDto } from './report-query.dto';
 import { PATIENT, period } from './report-scope';
 
@@ -77,7 +78,9 @@ export class PatientReportsService {
   async ges(now = new Date()) {
     const chronic = {
       status: 'ACTIVE',
-      code: { in: [...CHRONIC_GES_CODES] },
+      OR: CHRONIC_GES_CATEGORIES.map((category) => ({
+        code: { startsWith: category },
+      })),
     } satisfies Prisma.HealthProblemWhereInput;
     const patients = await this.prisma.patient.findMany({
       where: { status: 'ACTIVE', healthProblems: { some: chronic } },
@@ -115,13 +118,14 @@ export class PatientReportsService {
               last && last > dispensedAt ? last : dispensedAt,
             null,
           );
-        // A code counts once, from the earliest of its problems.
-        const since = new Map<string, Date>();
+        // A condition counts once, from the earliest of its problems.
+        const since = new Map<string, { code: string; startedOn: Date }>();
         for (const { code, startedOn } of healthProblems)
-          if (code && !since.has(code)) since.set(code, startedOn);
-        return [...since]
-          .sort(([a], [b]) => text(a, b))
-          .flatMap(([code, startedOn]) => {
+          if (code && !since.has(categoryOf(code)))
+            since.set(categoryOf(code), { code, startedOn });
+        return [...since.values()]
+          .sort((a, b) => text(a.code, b.code))
+          .flatMap(({ code, startedOn }) => {
             const gesProblem = gesProblemFor(code, age);
             return gesProblem
               ? [

@@ -20,7 +20,7 @@ import {
   diagnosisViolations,
   type DiagnosisInput,
 } from './encounter-diagnoses';
-import { storedDiagnosis } from './diagnosis-catalog';
+import { storedDiagnosis, writtenText } from './diagnosis-catalog';
 
 export const ENCOUNTERS_PAGE_SIZE = 20;
 
@@ -225,6 +225,15 @@ export class EncountersService {
     });
   }
 
+  /** The diagnoses written by hand that an encounter has. */
+  private async writtenTexts(encounterId: string): Promise<string[]> {
+    const rows = await this.prisma.encounterDiagnosis.findMany({
+      where: { encounterId, text: { not: null } },
+      select: { text: true },
+    });
+    return rows.flatMap(({ text }) => text ?? []);
+  }
+
   // One guarded write in a transaction that share-locks the patient first: a
   // passivation waits for it, and a passive patient's encounter is frozen. The
   // filter admits only a non-completed encounter, so a concurrent completion
@@ -233,7 +242,15 @@ export class EncountersService {
   // missing one (404).
   async update(id: string, input: UpdateEncounterDto) {
     const { diagnoses, ...fields } = input;
-    checkDiagnoses(diagnoses);
+    // What is wrong whatever is stored is refused before anything is read. What
+    // is left is a text that is now the name of a code: it stays valid if the
+    // encounter already has it.
+    const sent = diagnoses?.flatMap(({ text }) =>
+      text == null ? [] : writtenText(text),
+    );
+    if (diagnosisViolations(diagnoses, sent).length) checkDiagnoses(diagnoses);
+    else if (diagnosisViolations(diagnoses).length)
+      refuse(diagnosisViolations(diagnoses, await this.writtenTexts(id)));
     // A list sent is known now; one not sent is read below, from the write.
     if (diagnoses !== undefined)
       refuse(completionViolations(fields.status, diagnoses));

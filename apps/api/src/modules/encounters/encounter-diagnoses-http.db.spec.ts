@@ -429,7 +429,7 @@ suite('encounter diagnoses over HTTP against a real database', () => {
     const badCreate = await call('POST', '/encounters', {
       appointmentId,
       status: 'IN_PROGRESS',
-      diagnoses: [principal('Z99.9')],
+      diagnoses: [principal('X99.9')],
     });
 
     expect(badEdit.status).toBe(400);

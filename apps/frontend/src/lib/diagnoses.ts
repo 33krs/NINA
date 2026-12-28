@@ -15,6 +15,9 @@ export interface EncounterDiagnosis extends Diagnosis {
 /** An encounter takes ten diagnoses at most, like the API (an assumption of the practice). */
 export const MAX_ENCOUNTER_DIAGNOSES = 10;
 
+/** GET /diagnoses answers this many at most. */
+export const DIAGNOSIS_SEARCH_LIMIT = 20;
+
 /** The API refuses a longer search with a 400. */
 export const DIAGNOSIS_SEARCH_MAX_LENGTH = 100;
 

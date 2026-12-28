@@ -121,7 +121,7 @@ describe('encounter diagnoses refused over HTTP', () => {
   const SEMANTIC: Array<[string, unknown, string]> = [
     [
       'a code that is not in the catalog',
-      [principal('Z99.9')],
+      [principal('X99.9')],
       'diagnoses.0.code',
     ],
     ['a lowercase code', [principal('i10')], 'diagnoses.0.code'],

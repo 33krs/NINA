@@ -226,6 +226,32 @@ suite('patient reports against a real database', () => {
       expect(rows[2].lastDispensedAt).toBeNull();
       expect(rows[3].patient.rut).toBe(rows[4].patient.rut);
     });
+
+    it('counts the variants of a condition once, from the earliest of its problems', async () => {
+      const vera = await patient('Vera', '1970-01-01');
+      for (const [code, startedOn] of [
+        ['E11.9', '2042-01-01'],
+        ['E11.2', '2041-01-01'],
+        ['I10', '2040-01-01'],
+      ])
+        await prisma.healthProblem.create({
+          data: {
+            patientId: vera,
+            code,
+            startedOn: new Date(startedOn),
+            recordedById: userId,
+          },
+        });
+
+      const rows = own(await reports.ges(now)).filter(
+        (row) => row.patient.firstName === 'Vera',
+      );
+
+      expect(rows.map((row) => [row.code, row.startedOn])).toEqual([
+        ['E11.2', '2041-01-01'],
+        ['I10', '2040-01-01'],
+      ]);
+    });
   });
 
   describe('sentinel and controlled medications', () => {

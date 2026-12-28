@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
+  DIAGNOSIS_SEARCH_LIMIT,
   MAX_WRITTEN_DIAGNOSIS,
   diagnosesPath,
   diagnosisKey,
@@ -74,7 +75,9 @@ export function DiagnosisSearch({
         more={
           written && matches?.length === 0
             ? 'No hay diagnósticos que coincidan con la búsqueda.'
-            : undefined
+            : matches?.length === DIAGNOSIS_SEARCH_LIMIT
+              ? `Se muestran las primeras ${DIAGNOSIS_SEARCH_LIMIT}: escribe más para acotar la búsqueda.`
+              : undefined
         }
         onText={setText}
         onChoose={(key) => {

@@ -4,20 +4,25 @@ An encounter carries a list of diagnoses: one **principal** and the rest **secon
 
 ## The catalog
 
-**Assumption:** the catalog is a practice subset of frequent primary-care CIE-10 codes, kept as a constant in the API (`diagnosis-catalog.ts`), not the whole classification and not a table. The names paraphrase the CIE-10 titles in Spanish. Adding a code is a code change.
+The catalog is the **CIE-10 of Chile** (MINSAL/DEIS, 2018) for adults, about 8,800 codes, kept in the API as constants, not as a table. Adding or changing one is a code change.
+
+- **Source:** the tabular list the R package [`ciecl`](https://cran.r-project.org/package=ciecl) 1.0.0 publishes from the Centro FIC Chile of DEIS (MIT, Copyright 2025 Rodolfo Tasso Suazo). `apps/api/scripts/build-diagnosis-catalog.cjs` turns it into `diagnosis-catalog-data.ts`; it checks the file's SHA-256, and its header says how to run it.
+- **Assumption, what an adult can have:** left out are the perinatal chapter (P), the external causes (V–Y, how something happened), the reserved `U` codes and the codes that only fit children. `COVID-19` (`U07.1`, `U07.2`) and Zika (`U06.9`) are added: they are newer than the source or in a reserved range.
+- **Titles:** the source is in capitals with accents missing here and there. The script writes them in sentence case and restores accents with `scripts/fixtures/diagnosis-spelling.json`. **This is a best effort, not a proofread text**: check a title against the official classification before any real use.
+- **Frequent ones:** the 43 primary-care codes of the practice (`FREQUENT_DIAGNOSES`) keep their own shorter names and are offered first.
 
 `GET /diagnoses?search=` searches it, for the clinical roles:
 
-- by the start of the code (`e11`, `E11.9`) or by the words of the name, accents and case ignored (`hipertension esencial`); every word must appear;
-- the code matches come first, then the name matches, each in code order;
-- at most 20 answers; with no text, the first 20 of the catalog;
+- by the start of the code (`e11`, `E11.9`) or by the words of the name, accents and case ignored (`hipertension esencial`); every word must appear; `E10` and `E11` are also found as `tipo 1` and `tipo 2`;
+- a name written in full comes first, then the code matches, the frequent ones, the names where every word starts a word, and the rest, each group in code order;
+- at most 20 answers; with no text, the first 20 frequent ones;
 - `search` is at most 100 characters; any other parameter, or a repeated `search`, answers 400.
 
 The answer is `{ "data": [{ "code": "I10", "name": "Hipertensión esencial (primaria)" }] }`.
 
 ## One that is not in the catalog
 
-A diagnosis the catalog does not have is **written by hand**: a `text` in place of the `code`, 1 to 200 characters, kept as written except for spaces around it or doubled. One that is the code or the name of a catalog entry, accents and case ignored, is refused: it must be sent as its code. Encounters, patient problems (`docs/health-problems.md`) and paper prescriptions (`docs/prescriptions.md`) take it. It is answered with `code: null` and the text as its `name`, and the database holds exactly one of the two. It has no code, so it never counts for GES nor for the risk; the reports by diagnosis list it as written, taking the same text in any case as one.
+A diagnosis the catalog does not have is **written by hand**: a `text` in place of the `code`, 1 to 200 characters, kept as written except for spaces around it or doubled. One that is the code or the name of a catalog entry, accents and case ignored, is refused: it must be sent as its code. An encounter keeps a written one it already has even if the catalog now has that name. Encounters, patient problems (`docs/health-problems.md`) and paper prescriptions (`docs/prescriptions.md`) take it. It is answered with `code: null` and the text as its `name`, and the database holds exactly one of the two. It has no code, so it never counts for GES nor for the risk; the reports by diagnosis list it as written, taking the same text in any case as one.
 
 ## What the database guarantees
 

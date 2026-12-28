@@ -9,24 +9,21 @@ describe('the diagnosis catalog search, more spellings', () => {
     'hipertensión', // decomposed accent, as some keyboards and pastes produce it
     '  hipertension\t',
   ])('finds hypertension with %p', (search) => {
-    expect(searchDiagnoses(search).map((diagnosis) => diagnosis.code)).toEqual([
-      'I10',
-    ]);
+    // The frequent one comes before every other kind of hypertension.
+    expect(searchDiagnoses(search)[0].code).toBe('I10');
   });
 
   it('finds a name with ñ spelled with or without it', () => {
-    expect(searchDiagnoses('estreñimiento').map((d) => d.code)).toEqual([
-      'K59.0',
-    ]);
-    expect(searchDiagnoses('estrenimiento').map((d) => d.code)).toEqual([
-      'K59.0',
-    ]);
+    expect(searchDiagnoses('estreñimiento')[0].code).toBe('K59.0');
+    expect(searchDiagnoses('estrenimiento')[0].code).toBe('K59.0');
   });
 
   it.each(['.*(', '\\', '[', '%', '_'])(
     'treats %p as plain text, never as a pattern',
     (search) => {
-      expect(searchDiagnoses(search)).toEqual([]);
+      // Some titles hold the character: only those are found.
+      for (const { name } of searchDiagnoses(search))
+        expect(name).toContain(search);
     },
   );
 

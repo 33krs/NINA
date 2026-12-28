@@ -45,7 +45,7 @@ The checks are pinned against a real PostgreSQL 15 by `health-problem.db.spec.ts
 `GET /patients/:patientId/problems?page=` answers `{ "data": [...], "meta": { "total", "page", "pageSize": 50 } }`; each item is `{ "id", "code", "name", "status", "startedOn", "resolvedOn" }` with the days as `YYYY-MM-DD` (`resolvedOn` is `null` while active) and the name from the catalog (empty if a stored code left the catalog).
 
 - The **active** problems come first, the latest start first; then the **resolved** ones, the latest resolution first (ties: the later start, then the id).
-- An active code is unique per patient and the catalog has fewer codes than a page (50; a test keeps it so), so the first page always holds every active problem and a later page holds resolved history only; the resolved history is what can run to more pages.
+- An active code is unique per patient. Active problems come first, so the first page holds up to 50 of them; a patient with more is not expected.
 - A passive patient can still be read. A missing or real patient answers 404 `PATIENT_NOT_FOUND`. `page` follows the rules of every other list (a whole number from 1; anything else, or another parameter, is a 400).
 - All three routes are for the clinical roles (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and answer 401 without a session.
 
@@ -58,7 +58,7 @@ The patient sheet has a **Patologías** block after the background: the active p
 - A failed write says why: the patient is passive, the problem is already active or already resolved, or nothing could be confirmed (look at the list before trying again).
 - Above the list, one line shows the **risk** ([Risk](#risk)): `Riesgo G0 · Sin condiciones crónicas activas`, or the level, how many active chronic conditions it comes from and their names (`Riesgo G2 · 2 condiciones crónicas activas: …`; from three it says `3 o más`). It is shown for a passive patient too, and it refreshes by itself when a problem is added or resolved. A failed read shows `No se pudo cargar el riesgo.`
 - A **passive** patient shows the block read-only: no button to add or resolve. The sheet already says so at the top.
-- The list is one page of 50 like the other blocks, with the same pager. The first page always holds every active problem (see Reading the list).
+- The list is one page of 50 like the other blocks, with the same pager.
 
 ## Risk
 
@@ -73,7 +73,7 @@ The patient sheet has a **Patologías** block after the background: the active p
 | 2                         | `G2`  |
 | 3 or more                 | `G3`  |
 
-The chronic codes are also an assumption, a practice choice (`CHRONIC_CODES` in `apps/api/src/modules/health-problems/patient-risk.ts`): `E03.9` hypothyroidism, `E11.9` type 2 diabetes, `E66.9` obesity, `E78.5` hyperlipidaemia, `F32.0` mild depressive episode, `I10` hypertension, `I25.9` chronic ischaemic heart disease, `I50.9` heart failure, `J44.9` COPD and `J45.9` asthma. Acute, symptom and preventive codes (for example `J06.9` or `Z00.0`) are problems too but never count, and a resolved problem does not count.
+The chronic conditions are also an assumption, a practice choice (`CHRONIC_CATEGORIES` in `apps/api/src/modules/health-problems/patient-risk.ts`). Each is a CIE-10 category, so every variant counts: `E03` hypothyroidism, `E11` type 2 diabetes, `E66` obesity, `E78` hyperlipidaemia (not `E78.6`, `E78.8` nor `E78.9`), `F32` depressive episode, `I10` hypertension, `I25` chronic ischaemic heart disease, `I50` heart failure, `J44` COPD and `J45` asthma. Two codes of one condition count once. Other categories, such as type 1 diabetes or recurrent depression, do **not** count: adding one is a clinical decision. Acute, symptom and preventive codes (for example `J06.9` or `Z00.0`) never count, nor does a resolved problem.
 
 `conditions` lists the counted problems as `{ "code", "name" }`, ordered by code. Only the clinical roles can read it; an unknown or real patient answers 404 `PATIENT_NOT_FOUND`, a malformed id 400, and a **passive** patient can be read. The read takes no lock, so a passivation in flight never holds it back. No existing answer changed: `GET /patients/:id` does not carry the level.
 
@@ -83,15 +83,15 @@ The chronic codes are also an assumption, a practice choice (`CHRONIC_CODES` in 
 
 **ASSUMPTION.** The mapping is a practice subset, **not** the official list of GES problems (87 after the decree of September 2022, 90 in a more recent report), and it carries no GES numbers. The names paraphrase the decree and must be checked against the current one before any real use. Only what the sources found confirm is mapped (`GES_PROBLEMS` in `apps/api/src/modules/health-problems/ges.ts`):
 
-| Code    | GES problem                                                                           | From age         |
-| ------- | ------------------------------------------------------------------------------------- | ---------------- |
-| `I10`   | Hipertensión arterial primaria o esencial en personas de 15 años y más                | 15               |
-| `E11.9` | Diabetes mellitus tipo 2                                                              | no limit modeled |
-| `F32.0` | Depresión en personas de 15 años y más                                                | 15               |
-| `E03.9` | Hipotiroidismo en personas de 15 años y más                                           | 15               |
-| `J18.9` | Neumonía adquirida en la comunidad de manejo ambulatorio en personas de 65 años y más | 65               |
+| Code  | GES problem                                                                           | From age         |
+| ----- | ------------------------------------------------------------------------------------- | ---------------- |
+| `I10` | Hipertensión arterial primaria o esencial en personas de 15 años y más                | 15               |
+| `E11` | Diabetes mellitus tipo 2                                                              | no limit modeled |
+| `F32` | Depresión en personas de 15 años y más                                                | 15               |
+| `E03` | Hipotiroidismo en personas de 15 años y más                                           | 15               |
+| `J18` | Neumonía adquirida en la comunidad de manejo ambulatorio en personas de 65 años y más | 65               |
 
-Asthma (`J45.9`) and COPD (`J44.9`) are **not** mapped: their criteria (severity and age) could not be confirmed. Every other code has no guarantee. The pneumonia assumes outpatient care, since the practice is primary care. Sources consulted: the GES decrees of the Biblioteca del Congreso Nacional (for example [Decreto 22 de 2019](https://www.bcn.cl/leychile/Navegar?idNorma=1135882) and [Decreto 29 de 2026](https://www.bcn.cl/leychile/navegar?idNorma=1220430)) and the [Listado de Prestaciones Específico](https://diprece.minsal.cl/wrdprss_minsal/wp-content/uploads/2018/03/Lep_incluye-Decreto-8-de-2018.pdf) of the Ministerio de Salud.
+Asthma (`J45`) and COPD (`J44`) are **not** mapped: their criteria (severity and age) could not be confirmed. Each row is a CIE-10 category, so every variant of it has the guarantee (`E11.2` too). Every other code has no guarantee. The pneumonia assumes outpatient care, since the practice is primary care. Sources consulted: the GES decrees of the Biblioteca del Congreso Nacional (for example [Decreto 22 de 2019](https://www.bcn.cl/leychile/Navegar?idNorma=1135882) and [Decreto 29 de 2026](https://www.bcn.cl/leychile/navegar?idNorma=1220430)) and the [Listado de Prestaciones Específico](https://diprece.minsal.cl/wrdprss_minsal/wp-content/uploads/2018/03/Lep_incluye-Decreto-8-de-2018.pdf) of the Ministerio de Salud.
 
 The age is the full years of the patient **today on a Chile clock**, counted from the date of birth. Not modeled: the guaranteed times and deadlines, a suspicion versus a confirmed diagnosis, financial protection and the coverage by insurance (FONASA, ISAPRE).
 

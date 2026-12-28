@@ -707,7 +707,7 @@ describe('EncountersService', () => {
         {
           appointmentId: appointment.id,
           status: EncounterStatus.IN_PROGRESS,
-          diagnoses: [{ code: 'Z99.9', isPrincipal: true }],
+          diagnoses: [{ code: 'X99.9', isPrincipal: true }],
         },
         'account-1',
       );
@@ -764,6 +764,24 @@ describe('EncountersService', () => {
         'E11.9',
         'K30',
       ]);
+    });
+
+    it('keeps a written diagnosis that is now the name of a code, and refuses a new one', async () => {
+      const written = [{ text: 'Fibromialgia', isPrincipal: true }];
+      prisma.encounterDiagnosis.findMany.mockResolvedValueOnce([]);
+      await expect(
+        service.update('encounter-1', { diagnoses: written }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+
+      ownedBy();
+      prisma.encounter.update.mockResolvedValue(encounter);
+      prisma.encounterDiagnosis.findMany.mockResolvedValueOnce(written);
+      prisma.encounterDiagnosis.findMany.mockResolvedValueOnce(written);
+
+      const saved = await service.update('encounter-1', { diagnoses: written });
+
+      expect(saved.diagnoses).toMatchObject([{ name: 'Fibromialgia' }]);
     });
 
     it('clears the list with an empty one, writing no row', async () => {

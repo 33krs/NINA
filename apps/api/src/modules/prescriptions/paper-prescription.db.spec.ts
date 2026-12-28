@@ -242,7 +242,7 @@ suite('paper prescriptions in the database', () => {
     ],
     [
       'a diagnosis outside the catalog',
-      () => ({ diagnosisCode: 'Z99.9' }),
+      () => ({ diagnosisCode: 'X99.9' }),
       'diagnosisCode',
     ],
     [

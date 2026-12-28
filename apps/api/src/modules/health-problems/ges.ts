@@ -1,4 +1,4 @@
-import { diagnosisByCode } from '../encounters/diagnosis-catalog';
+import { categoryOf, diagnosisByCode } from '../encounters/diagnosis-catalog';
 
 /** A guarantee of a patient: the problem it comes from and the GES problem it matches. */
 export interface GesGuarantee {
@@ -17,25 +17,26 @@ interface GesProblem {
 /**
  * ASSUMPTION: a practice subset of the GES problems (Garantías Explícitas en
  * Salud), NOT the official list, and without the GES numbers. The names
- * paraphrase the decree; only the codes the sources found confirm are mapped
+ * paraphrase the decree; only the conditions the sources found confirm are mapped,
+ * each by its CIE-10 category, so every variant of it counts
  * (docs/health-problems.md, "GES"). Asthma and COPD are left out because their
  * criteria could not be confirmed. Every other code has no guarantee.
  */
 export const GES_PROBLEMS: ReadonlyMap<string, GesProblem> = new Map([
   [
-    'E03.9',
+    'E03',
     {
       gesProblem: 'Hipotiroidismo en personas de 15 años y más',
       fromAge: 15,
     },
   ],
   [
-    'E11.9',
+    'E11',
     // No age limit is modeled for type 2 diabetes.
     { gesProblem: 'Diabetes mellitus tipo 2', fromAge: 0 },
   ],
   [
-    'F32.0',
+    'F32',
     { gesProblem: 'Depresión en personas de 15 años y más', fromAge: 15 },
   ],
   [
@@ -47,7 +48,7 @@ export const GES_PROBLEMS: ReadonlyMap<string, GesProblem> = new Map([
     },
   ],
   [
-    'J18.9',
+    'J18',
     // ASSUMPTION: the practice is primary care, so the pneumonia is outpatient.
     {
       gesProblem:
@@ -61,11 +62,11 @@ export const GES_PROBLEMS: ReadonlyMap<string, GesProblem> = new Map([
  * The ones of the list above that are followed for life. ASSUMPTION: an acute
  * illness (the pneumonia) and depression are not counted as chronic.
  */
-export const CHRONIC_GES_CODES: readonly string[] = ['E03.9', 'E11.9', 'I10'];
+export const CHRONIC_GES_CATEGORIES: readonly string[] = ['E03', 'E11', 'I10'];
 
 /** The GES problem a diagnosis matches at an age, or null when it has no guarantee. */
 export function gesProblemFor(code: string, ageYears: number): string | null {
-  const found = GES_PROBLEMS.get(code);
+  const found = GES_PROBLEMS.get(categoryOf(code));
   if (!found || ageYears < 0 || ageYears < found.fromAge) return null;
   return found.gesProblem;
 }

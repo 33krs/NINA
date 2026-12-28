@@ -37,7 +37,7 @@ describe('the rules of an encounter diagnosis list', () => {
   });
 
   it('refuses a code that is not in the catalog, with its position', () => {
-    expect(messages([principal('I10'), secondary('Z99.9')])).toEqual([
+    expect(messages([principal('I10'), secondary('X99.9')])).toEqual([
       [
         'diagnoses.1.code',
         'diagnoses.1.code must be a diagnosis of the catalog',
@@ -81,7 +81,7 @@ describe('the rules of an encounter diagnosis list', () => {
 
   it('reports every failure at once', () => {
     expect(
-      messages([secondary('Z99.9'), secondary('I10'), secondary('I10')]).map(
+      messages([secondary('X99.9'), secondary('I10'), secondary('I10')]).map(
         ([field]) => field,
       ),
     ).toEqual(['diagnoses.0.code', 'diagnoses.2.code', 'diagnoses']);
@@ -116,8 +116,8 @@ describe('how an encounter answers its diagnoses', () => {
   });
 
   it('keeps a stored code that left the catalog, with no name', () => {
-    expect(diagnosesView([{ code: 'Z99.9', isPrincipal: true }])).toEqual([
-      { code: 'Z99.9', name: '', isPrincipal: true },
+    expect(diagnosesView([{ code: 'X99.9', isPrincipal: true }])).toEqual([
+      { code: 'X99.9', name: '', isPrincipal: true },
     ]);
   });
 });

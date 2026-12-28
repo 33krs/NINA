@@ -1,4 +1,4 @@
-import { diagnosisByCode } from '../encounters/diagnosis-catalog';
+import { categoryOf, diagnosisByCode } from '../encounters/diagnosis-catalog';
 
 /** The levels of the risk, from none to the highest (docs/health-problems.md, "Risk"). */
 export type RiskLevel = 'G0' | 'G1' | 'G2' | 'G3';
@@ -16,21 +16,28 @@ export interface PatientRisk {
 }
 
 /**
- * ASSUMPTION: the chronic conditions of the catalog, a practice choice and not
- * an official list. Acute, symptom and preventive codes never count.
+ * ASSUMPTION: the chronic conditions, a practice choice and not an official
+ * list, each by its CIE-10 category so every variant of it counts. Acute,
+ * symptom and preventive codes never count.
  */
-export const CHRONIC_CODES: ReadonlySet<string> = new Set([
-  'E03.9', // hypothyroidism
-  'E11.9', // type 2 diabetes
-  'E66.9', // obesity
-  'E78.5', // hyperlipidaemia
-  'F32.0', // mild depressive episode
+export const CHRONIC_CATEGORIES: ReadonlySet<string> = new Set([
+  'E03', // hypothyroidism
+  'E11', // type 2 diabetes
+  'E66', // obesity
+  'E78', // hyperlipidaemia
+  'F32', // depressive episode
   'I10', // essential hypertension
-  'I25.9', // chronic ischaemic heart disease
-  'I50.9', // heart failure
-  'J44.9', // chronic obstructive pulmonary disease
-  'J45.9', // asthma
+  'I25', // chronic ischaemic heart disease
+  'I50', // heart failure
+  'J44', // chronic obstructive pulmonary disease
+  'J45', // asthma
 ]);
+
+/** In the category of hyperlipidaemia, but not one: low or unnamed lipoproteins. */
+const NOT_CHRONIC: ReadonlySet<string> = new Set(['E78.6', 'E78.8', 'E78.9']);
+
+const isChronic = (code: string) =>
+  CHRONIC_CATEGORIES.has(categoryOf(code)) && !NOT_CHRONIC.has(code);
 
 /**
  * ASSUMPTION: a simplified practice rule, not the official MINSAL
@@ -44,20 +51,20 @@ export function riskLevel(chronicConditions: number): RiskLevel {
 }
 
 /**
- * The risk of a patient from the codes of its ACTIVE problems. A code counts
- * once, and a code outside the chronic set (or outside the catalog) never.
+ * The risk of a patient from the codes of its ACTIVE problems. A condition
+ * counts once, by the first of its codes, and one that is not chronic never.
  */
 export function patientRisk(
   activeProblems: readonly { code: string | null }[],
 ): PatientRisk {
-  const counted = [
-    ...new Set(
-      activeProblems
-        // One written by hand has no code, and so never counts.
-        .flatMap(({ code }) => code ?? [])
-        .filter((code) => CHRONIC_CODES.has(code)),
-    ),
-  ].sort();
+  const conditions = new Map<string, string>();
+  // One written by hand has no code, and so never counts.
+  for (const code of activeProblems
+    .flatMap((problem) => problem.code ?? [])
+    .sort())
+    if (isChronic(code) && !conditions.has(categoryOf(code)))
+      conditions.set(categoryOf(code), code);
+  const counted = [...conditions.values()];
   return {
     level: riskLevel(counted.length),
     conditions: counted.map((code) => ({
