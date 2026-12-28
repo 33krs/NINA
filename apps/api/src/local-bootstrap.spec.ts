@@ -86,6 +86,48 @@ describe('local authentication API bootstrap', () => {
     ]);
   });
 
+  it('listens on every address only when a container asks for it', async () => {
+    const listen = jest.fn(async () => undefined);
+    jest.spyOn(configModule, 'loadLocalAuthConfig').mockReturnValue({
+      https: {},
+      browser: {},
+    } as configModule.LocalAuthConfig);
+    jest.spyOn(NestFactory, 'create').mockResolvedValue({
+      get: () => ({}),
+      getHttpAdapter: () => ({ getInstance: () => ({}) }),
+      useBodyParser: () => undefined,
+      listen,
+      close: async () => undefined,
+    } as unknown as NestExpressApplication);
+    jest
+      .spyOn(mountModule, 'mountBrowserSessionRoutes')
+      .mockImplementation(() => undefined);
+    jest
+      .spyOn(simulationMount, 'mountSimulationRoutes')
+      .mockImplementation(() => undefined);
+    jest
+      .spyOn(frontendStatic, 'mountFrontendStatic')
+      .mockImplementation(() => undefined);
+
+    await startLocalApi({ NINA_LISTEN_HOST: '0.0.0.0' });
+    expect(listen).toHaveBeenCalledWith(3001, '0.0.0.0');
+  });
+
+  it.each(['', 'localhost', '192.168.1.10', '::'])(
+    'refuses %j as a listen address before creating the app',
+    async (address) => {
+      jest.spyOn(configModule, 'loadLocalAuthConfig').mockReturnValue({
+        https: {},
+        browser: {},
+      } as configModule.LocalAuthConfig);
+      const create = jest.spyOn(NestFactory, 'create');
+      await expect(
+        startLocalApi({ NINA_LISTEN_HOST: address }),
+      ).rejects.toThrow('Invalid local authentication configuration');
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+
   it('does not create or listen when configuration is invalid', async () => {
     jest.spyOn(configModule, 'loadLocalAuthConfig').mockImplementation(() => {
       throw new Error('Invalid local authentication configuration');
