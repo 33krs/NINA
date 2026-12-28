@@ -12,8 +12,8 @@ import {
 const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
 
 describe('the supervision control definition', () => {
-  it('is registered with the other controls, as the only version', () => {
-    expect(findDefinition('supervision-control', 1)).toBe(SUPERVISION_CONTROL);
+  it('is registered with the other controls, the newest version offered', () => {
+    expect(findDefinition('supervision-control', 2)).toBe(SUPERVISION_CONTROL);
     expect(latestDefinitions().map((definition) => definition.id)).toEqual(
       expect.arrayContaining(['general-control', 'supervision-control']),
     );
@@ -88,7 +88,7 @@ describe('the supervision control definition', () => {
     expect('check' in shown).toBe(false);
     expect(JSON.parse(JSON.stringify(shown))).toMatchObject({
       id: 'supervision-control',
-      version: 1,
+      version: 2,
       minAgeYears: 0,
       maxAgeYears: 9,
     });

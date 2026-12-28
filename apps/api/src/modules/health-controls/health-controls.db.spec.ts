@@ -111,7 +111,7 @@ suite('health controls against a real database', () => {
 
     expect(page.items[0]).toMatchObject({
       id: latest.id,
-      definitionVersion: 1,
+      definitionVersion: 2,
       answers,
       score: null,
     });

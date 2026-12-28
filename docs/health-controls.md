@@ -62,12 +62,14 @@ Records are only added. There is no edit and no delete; a correction is a new re
 
 ## The general control
 
-`general-control` (version 1, any age) records a health control in two answers, both required:
+`general-control` (version 2, any age) records a health control in two answers, both required:
 
 - `performedBy`: who carried it out, one of `PHYSICIAN`, `NURSE`, `MIDWIFE`, `TECHNICIAN` or `OTHER`. The account that recorded it is kept apart, in `recordedById`.
-- `observations`: free text, up to 2000 characters.
+- `observations`: the general information, the one free text of the control, up to 10 000 characters. Version 1 called it observations and took 2000.
 
 The application offers it wherever a control is recorded by hand. The supervision control is recorded only from its calendar.
+
+Wherever a control is filled in, the application shows beside it the general record of the patient, read-only: its [background](patient-background.md) and its active [problems](health-problems.md). Nothing of it is copied into the control.
 
 ## The practice control (retired)
 
@@ -92,4 +94,4 @@ The official instruments (EMPA, EFAM) are out until their official content is pr
 
 ## The supervision control
 
-`supervision-control` (version 1, from birth to 9 full years) records which control of the [health supervision calendar](supervision-calendar.md) was done and the day it was done: the `control` (one of the 19 codes of the calendar, with its names), `performedOn` (required) and `notes`. It has no score. Its `check` refuses a day in the future and a day outside the periods of the chosen control. The calendar reads these records to say which controls are done.
+`supervision-control` (version 2, from birth to 9 full years) records which control of the [health supervision calendar](supervision-calendar.md) was done and the day it was done: the `control` (one of the 19 codes of the calendar, with its names), `performedOn` (required) and `notes`, the general information, up to 10 000 characters (version 1 called it observations and took 1000). It has no score. Its `check` refuses a day in the future and a day outside the periods of the chosen control. The calendar reads these records to say which controls are done.

@@ -15,7 +15,7 @@ const PERFORMED_ON = 'answers.performedOn';
  * its own is another control, so the day must lie inside them; the norm does
  * not say what to do with a control done outside its periods.
  */
-export const SUPERVISION_CONTROL: HealthControlDefinition = {
+export const SUPERVISION_CONTROL_V1: HealthControlDefinition = {
   id: SUPERVISION_CONTROL_ID,
   version: 1,
   title: 'Control de supervisión de salud',
@@ -59,4 +59,19 @@ export const SUPERVISION_CONTROL: HealthControlDefinition = {
       ];
     return [];
   },
+};
+
+/** Version 2: the notes become the general information, with room to write. */
+export const SUPERVISION_CONTROL: HealthControlDefinition = {
+  ...SUPERVISION_CONTROL_V1,
+  version: 2,
+  fields: [
+    ...SUPERVISION_CONTROL_V1.fields.filter(({ key }) => key !== 'notes'),
+    {
+      key: 'notes',
+      label: 'Información general',
+      type: 'text',
+      maxLength: 10_000,
+    },
+  ],
 };

@@ -15,6 +15,7 @@ import {
 import { GENERAL_CONTROL } from './definitions/general-control';
 import { PRACTICE_ADULT_CONTROL } from './definitions/practice-adult';
 import { SUPERVISION_CONTROL } from './definitions/supervision-control';
+import { CONTROL_CHOICES } from '../supervision-calendar/supervision-calendar';
 
 /** One field of every type, to test the engine apart from any real control. */
 const SAMPLE: HealthControlDefinition = {
@@ -403,5 +404,38 @@ describe('the practice control (an assumption, not a clinical instrument)', () =
         notes: 'Sin novedades',
       }).violations,
     ).toEqual([]);
+  });
+});
+
+describe('the single field for general information', () => {
+  const offered = (id: string) =>
+    latestDefinitions().find((definition) => definition.id === id)!;
+  const textFields = (definition: HealthControlDefinition) =>
+    definition.fields.filter(({ type }) => type === 'text');
+
+  it.each([
+    ['general-control', 'observations', { performedBy: 'NURSE' }],
+    [
+      'supervision-control',
+      'notes',
+      { control: CONTROL_CHOICES[0].code, performedOn: '2026-01-02' },
+    ],
+  ])('%s takes it at length, in one field', (id, key, others) => {
+    const definition = offered(id);
+
+    expect(definition.version).toBe(2);
+    expect(textFields(definition)).toMatchObject([
+      { key, label: 'Información general', maxLength: 10_000 },
+    ]);
+    const answer = (length: number) =>
+      validateAnswers(definition, {
+        ...others,
+        [key]: 'x'.repeat(length),
+      }).violations.map(({ field }) => field);
+    expect(answer(10_000)).toEqual([]);
+    expect(answer(10_001)).toEqual([`answers.${key}`]);
+    expect(textFields(findDefinition(id, 1)!)).toMatchObject([
+      { key, label: 'Observaciones' },
+    ]);
   });
 });

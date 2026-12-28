@@ -1,7 +1,10 @@
 import type { HealthControlDefinition } from '../health-control-definitions';
-import { GENERAL_CONTROL } from './general-control';
+import { GENERAL_CONTROL, GENERAL_CONTROL_V1 } from './general-control';
 import { PRACTICE_ADULT_CONTROL } from './practice-adult';
-import { SUPERVISION_CONTROL } from './supervision-control';
+import {
+  SUPERVISION_CONTROL,
+  SUPERVISION_CONTROL_V1,
+} from './supervision-control';
 
 /**
  * Every version of every control, old versions included: a stored record is
@@ -9,8 +12,10 @@ import { SUPERVISION_CONTROL } from './supervision-control';
  * of one, means adding it here with its tests; it needs no migration.
  */
 export const HEALTH_CONTROL_DEFINITIONS: readonly HealthControlDefinition[] = [
+  GENERAL_CONTROL_V1,
   GENERAL_CONTROL,
   PRACTICE_ADULT_CONTROL,
+  SUPERVISION_CONTROL_V1,
   SUPERVISION_CONTROL,
 ];
 

@@ -18,6 +18,7 @@ import {
   type HealthControlRecord,
 } from '@/lib/health-controls';
 import { queryKeys } from '@/lib/query-keys';
+import { GeneralRecord } from './general-record';
 
 /** The controls this patient is offered, shared by the recorder and the list. */
 export function useAvailableHealthControls(patientId: string) {
@@ -102,6 +103,7 @@ export function HealthControlRecorder({
     definitions[0];
   return (
     <div className="mt-2 flex flex-col gap-2">
+      <GeneralRecord patientId={patientId} />
       {definitions.length > 1 && !fixed && (
         <label className="flex flex-col gap-1">
           Control
@@ -328,6 +330,7 @@ function FieldInput({
       ) : field.type === 'text' ? (
         <textarea
           name={field.key}
+          rows={8}
           value={text}
           disabled={disabled}
           aria-invalid={invalid}

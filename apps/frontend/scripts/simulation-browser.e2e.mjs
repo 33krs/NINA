@@ -2304,7 +2304,7 @@ try {
       history !==
       JSON.stringify([
         ['Realizado por', 'Médico/a', 'Enfermero/a'],
-        ['Observaciones', 'Sin novedades', 'Control de prueba'],
+        ['Información general', 'Sin novedades', 'Control de prueba'],
       ])
     )
       throw new Error(
@@ -2567,6 +2567,19 @@ try {
       'No fuma',
       'Penicilina y látex',
     );
+    // A control is filled in with the general record in view, and one field
+    // for the general information.
+    await click('Registrar control de salud');
+    await seen(
+      'the general record beside the control',
+      'Información de la ficha general',
+      'Penicilina y látex',
+      'No fuma',
+      'Diabetes (madre)',
+      'J45',
+      'Información general',
+    );
+    await click('Cancelar');
     browserStage = 'patients';
     // Another patient's sheet must not show the rows of the previous one. Nothing
     // in the application changes `?id` without a page load today (the list links

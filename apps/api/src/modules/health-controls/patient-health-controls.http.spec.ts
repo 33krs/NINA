@@ -241,7 +241,7 @@ describe('patient health controls over HTTP', () => {
             encounterId: null,
             recordedById: ACTOR,
             definitionId: 'general-control',
-            definitionVersion: 1,
+            definitionVersion: 2,
             answers: {
               performedBy: 'NURSE',
               observations: 'Control de prueba',
@@ -257,7 +257,7 @@ describe('patient health controls over HTTP', () => {
           recordedById: ACTOR,
           recordedAt: '2026-12-16T11:00:00.000Z',
           definitionId: 'general-control',
-          definitionVersion: 1,
+          definitionVersion: 2,
           title: 'Control de salud',
           fields: GENERAL_CONTROL.fields,
           answers: {
@@ -287,7 +287,7 @@ describe('patient health controls over HTTP', () => {
             data: expect.objectContaining({
               patientId: BABY,
               definitionId: 'supervision-control',
-              definitionVersion: 1,
+              definitionVersion: 2,
               answers: { control: 'CONTROL_3M', performedOn: three?.from },
             }),
           }),
@@ -464,7 +464,7 @@ describe('patient health controls over HTTP', () => {
         {
           definitionId: 'general-control',
           answers: ANSWERS,
-          definitionVersion: 1,
+          definitionVersion: 2,
         },
         { answers: ANSWERS },
       ]) {
