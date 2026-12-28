@@ -1,0 +1,19 @@
+# Only what the image needs: nothing else enters it, secrets included.
+*
+!package.json
+!package-lock.json
+!turbo.json
+!apps
+!packages
+!docker
+**/node_modules
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/dist
+**/out
+**/.next
+**/.turbo
+**/*.tsbuildinfo
+**/next-env.d.ts

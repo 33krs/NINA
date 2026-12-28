@@ -1,0 +1,4 @@
+# Text is checked out with LF on every system: containers run these files on Linux.
+* text=auto eol=lf
+# Windows runs these.
+*.cmd text eol=crlf
