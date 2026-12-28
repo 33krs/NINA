@@ -1487,7 +1487,7 @@ try {
     const lastDay = await evalInPage(
       "document.querySelector('[name=valid-until]').value",
     );
-    if (lastDay !== '2027-09-09')
+    if (lastDay !== '09-09-2027')
       throw new Error(`The typed last day should be kept: ${lastDay}`);
     await fill('prescription-type', 'CHRONIC');
     await seen(
@@ -1619,7 +1619,7 @@ try {
     await click('Revisar despacho');
     await seen(
       'the half written next date refused',
-      'El próximo despacho va del',
+      'Escribe la fecha completa',
     );
     if (await hasSelector('[aria-label="Confirmar despacho"]'))
       throw new Error('A half written next date was dropped');
@@ -1888,7 +1888,10 @@ try {
       ),
       'the data of the undone dispatch',
     );
-    const keptDate = await attribute('[name=next-dispatch]', 'value');
+    const keptDate = (await attribute('[name=next-dispatch]', 'value'))
+      .split('-')
+      .reverse()
+      .join('-');
     if (keptDate !== leftDate)
       throw new Error(
         `Correcting should keep the next date ${leftDate}, not ${keptDate}`,
@@ -2048,6 +2051,7 @@ try {
     const santiagoToday = await evalInPage(
       "new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date())",
     );
+    const dayFirst = (day) => day.split('-').reverse().join('-');
     const daysAway = (days) =>
       new Date(Date.parse(`${santiagoToday}T00:00:00Z`) + days * 864e5)
         .toISOString()
@@ -2056,7 +2060,8 @@ try {
     await until(
       settled(
         async () =>
-          (await attribute('[name=valid-until]', 'value')) === daysAway(25),
+          (await attribute('[name=valid-until]', 'value')) ===
+          dayFirst(daysAway(25)),
       ),
       'the validity counted from the date on the paper',
     );
@@ -2127,7 +2132,7 @@ try {
     const copied = await evalInPage(
       `['origin', 'paper-date', 'medication-0', 'dose-0', 'duration-0'].map((name) => document.querySelector('[name=' + name + ']')?.value).join('|')`,
     );
-    const expected = `Hospital sintético|${santiagoToday}|${PARACETAMOL}|1|3`;
+    const expected = `Hospital sintético|${santiagoToday.split('-').reverse().join('-')}|${PARACETAMOL}|1|3`;
     if (copied !== expected)
       throw new Error(`The copy should read ${expected}: ${copied}`);
     await evalInPage(
@@ -2337,7 +2342,18 @@ try {
       await fill('rut', practiceRut);
       await fill('firstName', 'Ada');
       await fill('lastName', 'Lovelace');
-      await fill('dateOfBirth', '1990-01-01');
+      // Typed key by key: the year takes its four digits and nothing jumps.
+      await evalInPage("document.querySelector('[name=dateOfBirth]').focus()");
+      for (const digit of '01011990') {
+        await typeKey(digit, `Digit${digit}`, digit.charCodeAt(0), digit);
+        if (await text('Nacimiento (opcional)'))
+          throw new Error('A year half typed asks for the data of a baby');
+      }
+      const born = await evalInPage(
+        "document.querySelector('[name=dateOfBirth]').value",
+      );
+      if (born !== '01-01-1990')
+        throw new Error(`The birth typed at once should be kept: ${born}`);
       await fill('sex', 'FEMALE');
       // The FONASA tier is asked for only once FONASA is chosen.
       await fill('healthInsurance', 'FONASA');
@@ -3249,7 +3265,7 @@ try {
     )
       throw new Error('The agenda of everyone is not a week');
     const shownDay = await evalInPage(
-      "document.querySelector('[name=agendaDay]').value",
+      "document.querySelector('[name=agendaDay]').value.split('-').reverse().join('-')",
     );
     const laterDay = new Date(Date.parse(shownDay) + 14 * 864e5)
       .toISOString()
@@ -5025,6 +5041,8 @@ try {
     shownMonth = calendarToday.slice(0, 7);
     await showMonthOf(nextMonday);
     await pressDay();
+    // The month of next Monday may still be loading.
+    await seen('the block of the day', '🔓 Desbloquear día');
     await click('🔓 Desbloquear día');
     await click('Aceptar');
     await until(

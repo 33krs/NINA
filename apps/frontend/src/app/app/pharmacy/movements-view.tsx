@@ -32,6 +32,7 @@ import { FilterSelect } from './filter-select';
 import { LoadError } from './load-error';
 import { MovementDetail } from './movement-detail';
 import { MovementForm, type Reviewed } from './movement-form';
+import { DateInput } from '../date-input';
 
 export function MovementsView() {
   const [page, setPage] = useState(1);
@@ -250,21 +251,19 @@ function Filters({
       />
       <label className="flex flex-col gap-1">
         Desde
-        <input
-          type="date"
+        <DateInput
           name="filterFrom"
           value={filters.from}
-          onChange={(event) => set({ from: event.target.value })}
+          onChange={(date) => set({ from: date })}
           className={field}
         />
       </label>
       <label className="flex flex-col gap-1">
         Hasta
-        <input
-          type="date"
+        <DateInput
           name="filterTo"
           value={filters.to}
-          onChange={(event) => set({ to: event.target.value })}
+          onChange={(date) => set({ to: date })}
           className={field}
         />
       </label>

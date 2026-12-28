@@ -34,6 +34,7 @@ import { ProfessionalsAdmin } from './professionals-admin';
 import { ReserveForm } from './reserve-form';
 import { WaitlistSection } from './waitlist-section';
 import { WeekTable } from './week-table';
+import { DateInput } from '../date-input';
 
 /** What the user is doing: reserving a slot or confirming a cancellation. */
 type Action =
@@ -164,12 +165,10 @@ export function AgendaScreen() {
         </button>
         <label className="flex items-center gap-2">
           Ir al día
-          <input
-            type="date"
+          <DateInput
             name="agendaDay"
             value={typed ?? day}
-            onChange={(event) => {
-              const { value } = event.target;
+            onChange={(value) => {
               if (isPickableDay(value)) goTo(value);
               setTyped(value);
             }}

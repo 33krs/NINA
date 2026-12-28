@@ -1,3 +1,4 @@
+import { isCalendarDate } from './date-input.ts';
 import {
   ApiError,
   SubmissionUnconfirmedError,
@@ -290,37 +291,27 @@ export type PatientFormResult =
   | { ok: true; input: CreatePatientInput }
   | { ok: false; errors: PatientFormErrors };
 
-const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-
-/**
- * Whether the text is a real calendar day written year-month-day. `Date`
- * cannot say: it turns 2024-02-31 into the 1st of March.
- */
-function isCalendarDate(text: string): boolean {
-  const match = DATE.exec(text);
-  if (!match) return false;
-  const [year, month, day] = [
-    Number(match[1]),
-    Number(match[2]),
-    Number(match[3]),
-  ];
-  if (month < 1 || month > 12 || day < 1) return false;
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  return day <= DAYS_IN_MONTH[month - 1] + (leap && month === 2 ? 1 : 0);
-}
-
 /** Birth data is asked for until this age, in whole years. */
 export const BIRTH_DATA_UNTIL_YEARS = 2;
+
+/** Whether someone born that day, a real one, has not turned that age yet. */
+export function isYoungerThan(
+  dateOfBirth: string,
+  years: number,
+  today: string,
+): boolean {
+  if (!isCalendarDate(dateOfBirth) || dateOfBirth > today) return false;
+  // The days are compared as texts, so the year keeps its four digits.
+  const year = String(Number(dateOfBirth.slice(0, 4)) + years).padStart(4, '0');
+  return today < `${year}${dateOfBirth.slice(4)}`;
+}
 
 /**
  * Whether the day of birth is that of a small child: a real day, not after
  * today, and less than two years ago. Both are YYYY-MM-DD.
  */
 export function asksBirthData(dateOfBirth: string, today: string): boolean {
-  if (!isCalendarDate(dateOfBirth) || dateOfBirth > today) return false;
-  const limit = `${Number(dateOfBirth.slice(0, 4)) + BIRTH_DATA_UNTIL_YEARS}${dateOfBirth.slice(4)}`;
-  return today < limit;
+  return isYoungerThan(dateOfBirth, BIRTH_DATA_UNTIL_YEARS, today);
 }
 
 /**

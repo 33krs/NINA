@@ -40,6 +40,7 @@ import { usePatientStore } from '@/stores/patient-store';
 import { PatientCombobox } from '../patient-combobox';
 import { BackgroundFields } from './background-fields';
 import { DiagnosisSearch } from './diagnosis-search';
+import { DateInput } from '../date-input';
 
 /** The form fields chosen from a list rather than typed. */
 type ChoiceName = 'sex' | 'healthInsurance' | 'fonasaTier';
@@ -156,18 +157,17 @@ function FirstProblems({
                   </button>
                   <label className="flex flex-col gap-1">
                     Desde (opcional, por defecto hoy)
-                    <input
-                      type="date"
+                    <DateInput
                       name={`problemStartedOn-${key}`}
                       value={startedOn}
                       min={born || undefined}
                       max={today}
                       disabled={disabled}
-                      onChange={(event) =>
+                      onChange={(date) =>
                         onChange(
                           value.map((other) =>
                             diagnosisKey(other.diagnosis) === key
-                              ? { ...other, startedOn: event.target.value }
+                              ? { ...other, startedOn: date }
                               : other,
                           ),
                         )
@@ -325,26 +325,35 @@ export function PatientCreateForm() {
     type = 'text',
   ) {
     const error = errors[name];
+    const shared = {
+      name,
+      disabled: create.isPending,
+      'aria-invalid': error ? true : undefined,
+      'aria-describedby': error ? `${name}-error` : undefined,
+      className: 'w-full min-w-0 rounded border px-3 py-2',
+    };
     return (
       <label className="flex flex-col gap-1">
         {label}
-        <input
-          name={name}
-          type={type}
-          value={values[name]}
-          max={type === 'date' ? today : undefined}
-          disabled={create.isPending}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${name}-error` : undefined}
-          onChange={(event) => {
-            if (name !== 'dateOfBirth')
-              return set({ [name]: event.target.value });
-            setValues(withDateOfBirth(values, event.target.value, today));
-            setErrors({});
-            setProblemErrors({});
-          }}
-          className="w-full min-w-0 rounded border px-3 py-2"
-        />
+        {type === 'date' ? (
+          <DateInput
+            {...shared}
+            value={values[name]}
+            max={today}
+            onChange={(date) => {
+              setValues(withDateOfBirth(values, date, today));
+              setErrors({});
+              setProblemErrors({});
+            }}
+          />
+        ) : (
+          <input
+            {...shared}
+            type={type}
+            value={values[name]}
+            onChange={(event) => set({ [name]: event.target.value })}
+          />
+        )}
         {error && (
           <span id={`${name}-error`} className="text-sm text-red-700">
             {error}

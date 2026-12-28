@@ -19,6 +19,7 @@ import {
 } from '@/lib/health-controls';
 import { queryKeys } from '@/lib/query-keys';
 import { GeneralRecord } from './general-record';
+import { DateInput } from '../date-input';
 
 /** The controls this patient is offered, shared by the recorder and the list. */
 export function useAvailableHealthControls(patientId: string) {
@@ -338,10 +339,18 @@ function FieldInput({
           onChange={(event) => onChange(event.target.value)}
           className="rounded border px-3 py-2"
         />
+      ) : field.type === 'date' ? (
+        <DateInput
+          name={field.key}
+          value={text}
+          disabled={disabled}
+          aria-invalid={invalid}
+          onChange={onChange}
+        />
       ) : (
         <input
           name={field.key}
-          type={field.type === 'date' ? 'date' : 'text'}
+          type="text"
           inputMode={
             field.type === 'number'
               ? field.decimals === 0

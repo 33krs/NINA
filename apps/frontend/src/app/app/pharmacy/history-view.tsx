@@ -34,6 +34,7 @@ import { ExportButton } from '../export-button';
 import { OptionCombobox } from '../option-combobox';
 import { FilterSelect } from './filter-select';
 import { LoadError } from './load-error';
+import { DateInput } from '../date-input';
 
 /** The "Bincard" of one article: what entered and left it, with its balance. */
 export function HistoryView() {
@@ -174,21 +175,19 @@ function Filters({
       </label>
       <label className="flex flex-col gap-1">
         Desde
-        <input
-          type="date"
+        <DateInput
           name="historyFrom"
           value={filters.from}
-          onChange={(event) => set({ from: event.target.value })}
+          onChange={(date) => set({ from: date })}
           className={field}
         />
       </label>
       <label className="flex flex-col gap-1">
         Hasta
-        <input
-          type="date"
+        <DateInput
           name="historyTo"
           value={filters.to}
-          onChange={(event) => set({ to: event.target.value })}
+          onChange={(date) => set({ to: date })}
           className={field}
         />
       </label>

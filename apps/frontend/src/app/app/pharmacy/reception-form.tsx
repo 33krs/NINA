@@ -36,6 +36,7 @@ import { OptionCombobox } from '../option-combobox';
 import { Choice } from './choice';
 import { LoadError } from './load-error';
 import { ReceptionLinesTable } from './reception-lines-table';
+import { DateInput } from '../date-input';
 
 /** General data, then the articles, then a confirmation, as RAYEN does. */
 export function ReceptionForm({
@@ -306,13 +307,10 @@ export function ReceptionForm({
           </label>
           <label className="flex flex-col gap-1">
             Vencimiento
-            <input
-              type="date"
+            <DateInput
               name={`expirationDate-${index}`}
               value={line.expirationDate}
-              onChange={(event) =>
-                changeLine(index, { expirationDate: event.target.value })
-              }
+              onChange={(date) => changeLine(index, { expirationDate: date })}
               className={field}
             />
           </label>

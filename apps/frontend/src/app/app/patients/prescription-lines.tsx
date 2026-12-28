@@ -26,6 +26,7 @@ import {
 import { queryKeys } from '@/lib/query-keys';
 import { OptionCombobox } from '../option-combobox';
 import { articleLabel } from '@/lib/pharmacy';
+import { DateInput } from '../date-input';
 
 /** What to tell the user when saving fails; null when it did not. */
 export function useSaveFailure(
@@ -88,14 +89,13 @@ export function ValidityFields({
       </label>
       <label className="flex flex-col gap-1">
         Vigente hasta
-        <input
-          type="date"
+        <DateInput
           name="valid-until"
           min={min}
           max={max}
           value={validity.validUntil}
           disabled={disabled}
-          onChange={(event) => onValidUntil(event.target.value)}
+          onChange={(date) => onValidUntil(date)}
           className="rounded border px-2 py-1"
         />
       </label>

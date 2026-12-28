@@ -42,6 +42,7 @@ import type { Prescription } from '@/lib/prescriptions';
 import { queryKeys } from '@/lib/query-keys';
 import { LoadError } from './load-error';
 import { refreshDispatched } from './refresh-dispatched';
+import { DateInput } from '../date-input';
 
 /** What is confirmed, as it read when it was reviewed. */
 export interface ReviewedDispatch {
@@ -344,15 +345,12 @@ export function DispatchForm({
       {offered.nextDispatch && (
         <label className="flex flex-col gap-1">
           Próximo despacho
-          <input
-            type="date"
+          <DateInput
             name="next-dispatch"
             min={offered.nextDispatch.from}
             max={offered.nextDispatch.to ?? undefined}
             value={draft.nextDispatchDate ?? offered.nextDispatch.date ?? ''}
-            onChange={(event) =>
-              change({ nextDispatchDate: event.target.value })
-            }
+            onChange={(date) => change({ nextDispatchDate: date })}
             className={`${field} self-start`}
           />
         </label>

@@ -45,6 +45,7 @@ import {
 } from './paper-encounter-picker';
 import { refreshDispatched } from './refresh-dispatched';
 import { SameDayPrescriptions } from './same-day-prescriptions';
+import { DateInput } from '../date-input';
 
 /** What the form starts with: nothing, or what it copies. */
 function startOf(
@@ -159,15 +160,13 @@ export function PaperPrescriptionForm({
       )}
       <label className="flex flex-col gap-1 self-start">
         Fecha de la receta
-        <input
-          type="date"
+        <DateInput
           name="paper-date"
           min={addDays(today, -MAX_PAPER_AGE_DAYS)}
           max={today}
           value={fields.date}
           disabled={disabled}
-          onChange={(event) => {
-            const date = event.target.value;
+          onChange={(date) => {
             set({ date });
             // The validity counts from the date; half typed, there is none.
             if (date) setValidity(newPrescriptionValidity(date, validity.type));

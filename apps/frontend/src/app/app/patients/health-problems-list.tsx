@@ -23,6 +23,7 @@ import {
   type GesAnswer,
 } from '@/lib/ges';
 import { queryKeys } from '@/lib/query-keys';
+import { DateInput } from '../date-input';
 
 /**
  * The problems of one page: the active ones first, each with a button to
@@ -159,15 +160,14 @@ function ActiveProblem({
         >
           <label className="flex flex-col gap-1">
             Fecha de resolución (opcional, por defecto hoy)
-            <input
-              type="date"
+            <DateInput
               name="resolvedOn"
               value={day}
               min={problem.startedOn}
               max={today}
               disabled={resolve.isPending}
               aria-invalid={problemText ? true : undefined}
-              onChange={(event) => setDay(event.target.value)}
+              onChange={(date) => setDay(date)}
               className="rounded border px-3 py-2"
             />
             {problemText && (

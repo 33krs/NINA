@@ -21,6 +21,7 @@ import {
 } from '@/lib/pharmacy';
 import { ReceptionLinesTable } from './reception-lines-table';
 import { useOrderChange } from './use-order-change';
+import { DateInput } from '../date-input';
 
 const field = 'rounded border px-2 py-1';
 const primary = 'btn-primary';
@@ -150,13 +151,10 @@ export function DispatchOrder({
                 </label>
                 <label className="flex flex-col gap-1">
                   Vencimiento
-                  <input
-                    type="date"
+                  <DateInput
                     name={`expirationDate-${index}`}
                     value={row.expirationDate}
-                    onChange={(event) =>
-                      set(index, { expirationDate: event.target.value })
-                    }
+                    onChange={(date) => set(index, { expirationDate: date })}
                     className={field}
                   />
                 </label>

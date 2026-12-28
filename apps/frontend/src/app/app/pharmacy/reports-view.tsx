@@ -66,6 +66,7 @@ import { ExportButton } from '../export-button';
 import { PrintButton } from '../print-button';
 import { FilterSelect } from './filter-select';
 import { LoadError } from './load-error';
+import { DateInput } from '../date-input';
 
 /** Reads everything a report is made of. */
 async function readReport(
@@ -193,25 +194,19 @@ export function ReportsView() {
           <>
             <label className="flex flex-col gap-1">
               Desde
-              <input
-                type="date"
+              <DateInput
                 name="reportFrom"
                 value={period.from}
-                onChange={(event) =>
-                  setPeriod({ ...period, from: event.target.value })
-                }
+                onChange={(date) => setPeriod({ ...period, from: date })}
                 className={field}
               />
             </label>
             <label className="flex flex-col gap-1">
               Hasta
-              <input
-                type="date"
+              <DateInput
                 name="reportTo"
                 value={period.to}
-                onChange={(event) =>
-                  setPeriod({ ...period, to: event.target.value })
-                }
+                onChange={(date) => setPeriod({ ...period, to: date })}
                 className={field}
               />
             </label>

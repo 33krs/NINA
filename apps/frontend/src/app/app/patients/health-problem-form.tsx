@@ -17,6 +17,7 @@ import {
 } from '@/lib/health-problems';
 import { queryKeys } from '@/lib/query-keys';
 import { DiagnosisSearch } from './diagnosis-search';
+import { DateInput } from '../date-input';
 
 /**
  * Adds a health problem to the patient: the diagnosis is chosen from the
@@ -102,17 +103,14 @@ export function HealthProblemForm({
       </fieldset>
       <label className="flex flex-col gap-1">
         Fecha de inicio (opcional, por defecto hoy)
-        <input
-          type="date"
+        <DateInput
           name="startedOn"
           value={values.startedOn}
           max={today}
           min={born}
           disabled={save.isPending}
           aria-invalid={errors.startedOn ? true : undefined}
-          onChange={(event) =>
-            setValues({ ...values, startedOn: event.target.value })
-          }
+          onChange={(date) => setValues({ ...values, startedOn: date })}
           className="rounded border px-3 py-2"
         />
         {errors.startedOn && (
