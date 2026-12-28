@@ -8,7 +8,8 @@ services:
   init:
     build: .
     image: nina-app
-    pull_policy: build
+    # Never from a registry. `up` builds it only when it is missing.
+    pull_policy: never
     command: [init]
     network_mode: none
     volumes:

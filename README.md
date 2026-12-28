@@ -11,6 +11,37 @@ machine at `https://localhost:3001`.
 | `apps/frontend` | Next.js app, built as static files                          |
 | `packages/`     | Shared UI and lint and TypeScript settings                  |
 
+## Install with Docker (Windows)
+
+To use NINA, not to change it. The only requirement is
+[Docker Desktop](https://www.docker.com/products/docker-desktop/) with its
+default WSL 2 engine: no Node.js, database or settings file.
+
+1. Install Docker Desktop and open it.
+2. Download this repository (**Code → Download ZIP**) and unzip it.
+3. Double-click `nina-start.cmd`. The first time needs internet and takes several
+   minutes. Windows asks to trust the certificate of `https://localhost:3001`:
+   accept it.
+4. Double-click `nina-account.cmd` to create the administrator, and sign in.
+
+| To                      | Do                                                                                              |
+| ----------------------- | ----------------------------------------------------------------------------------------------- |
+| Start                   | `nina-start.cmd`                                                                                |
+| Stop                    | `nina-stop.cmd`                                                                                 |
+| Update                  | Unzip the new version and run its `nina-start.cmd`; the data stays                              |
+| Add demo data           | `docker compose -f compose.app.yml exec app nina seed --anchor YYYY-MM-DD` (this week's Monday) |
+| Delete all data         | `docker compose -f compose.app.yml down -v` (cannot be undone)                                  |
+| Untrust the certificate | Open `certmgr.msc` and delete `localhost` from the trusted root authorities                     |
+
+The data and the keys live in Docker volumes of the `nina-app` project, not in
+the folder. Only the computer itself reaches NINA: the one port published is
+`127.0.0.1:3001`.
+
+The same stack runs on Linux and macOS with
+`docker compose -f compose.app.yml up -d --wait`; trusting the certificate is
+[up to you](#trust-the-certificate). The sections below run NINA without
+containers for the app, to develop it.
+
 ## Requirements
 
 - Node.js 24 (what CI uses) and npm 11
