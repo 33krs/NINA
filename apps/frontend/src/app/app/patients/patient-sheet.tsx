@@ -7,7 +7,7 @@ import {
   useQueryClient,
   type QueryKey,
 } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { getApiClient } from '@/lib/api';
 import { diagnosisSummary } from '@/lib/diagnoses';
 import { canEditEncounter, encounterBlockReason } from '@/lib/encounter-form';
@@ -329,6 +329,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
                     <VitalSignsForm
                       key={encounter.id}
                       patientId={id}
+                      dateOfBirth={patient.data.dateOfBirth.slice(0, 10)}
                       encounterId={encounter.id}
                     />
                     <HealthControlRecorder
@@ -361,6 +362,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
           passive ? undefined : recordingVitals ? (
             <VitalSignsForm
               patientId={id}
+              dateOfBirth={patient.data.dateOfBirth.slice(0, 10)}
               onDone={() => setRecordingVitals(false)}
             />
           ) : (
@@ -485,7 +487,14 @@ function VitalSignsList({ items }: Readonly<{ items: VitalSignsReading[] }>) {
               </span>
             ))}
           </p>
-          <p>{readingSummary(reading).join(' · ')}</p>
+          <p>
+            {readingSummary(reading).map((part, index) => (
+              <Fragment key={part}>
+                {index > 0 && ' · '}
+                {part.startsWith('IMC ') ? <strong>{part}</strong> : part}
+              </Fragment>
+            ))}
+          </p>
         </li>
       ))}
     </ul>

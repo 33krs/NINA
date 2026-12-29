@@ -1273,6 +1273,10 @@ try {
     await fill('heartRateBpm', '110');
     await fill('weightKg', '70,25');
     await fill('heightCm', '175,5');
+    // Shown while writing; an adult is not asked for the head circumference.
+    await seen('the BMI being written', 'IMC (calculado)', '22,8 kg/m²');
+    if (await hasSelector('[name=headCircumferenceCm]'))
+      throw new Error('An adult was asked for the head circumference');
     // Asked and without pain: 0 is stored, and the waist stays not recorded.
     await fill('painScale', '0');
     await click('Guardar signos vitales');
@@ -2791,6 +2795,22 @@ try {
       'the BCG dose done',
       'Lovelace, Bebé',
       `Aplicada el ${bcgDay.split('-').reverse().join('-')}`,
+    );
+    // A baby is asked for it; nothing is saved here.
+    await click('Registrar signos vitales');
+    await until(
+      settled(() => hasSelector('[name=headCircumferenceCm]')),
+      'the head circumference of a baby',
+    );
+    await fill('weightKg', '6');
+    await fill('heightCm', '62');
+    await seen('the BMI of the baby', '15,6 kg/m²');
+    await evalInPage(
+      `[...document.querySelectorAll('form[aria-label="Signos vitales"] button')].find((button) => button.textContent.trim() === 'Cancelar').click()`,
+    );
+    await until(
+      settled(async () => !(await hasSelector('[name=heightCm]'))),
+      'the vital signs form cancelled',
     );
     await openSheet(patientId);
     await seen(

@@ -37,6 +37,7 @@ const READING_SELECT = {
   oxygenSaturationPct: true,
   capillaryGlucoseMgDl: true,
   waistCm: true,
+  headCircumferenceCm: true,
   painScale: true,
 } as const;
 

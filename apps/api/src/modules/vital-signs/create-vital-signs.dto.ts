@@ -46,6 +46,9 @@ export class CreateVitalSignsDto {
   @Sign('heightCm')
   heightCm?: number | null;
 
+  @Sign('headCircumferenceCm')
+  headCircumferenceCm?: number | null;
+
   @Sign('systolicMmHg')
   systolicMmHg?: number | null;
 

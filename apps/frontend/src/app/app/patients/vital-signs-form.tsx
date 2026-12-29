@@ -2,11 +2,15 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { chileDay } from '@/lib/agenda';
 import { getApiClient } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
 import {
   TEMPERATURE_SITES,
   VITAL_SIGN_FIELDS,
+  asksHeadCircumference,
+  calculatedBmi,
+  decimal,
   emptyVitalSignsForm,
   saveVitalSignsFailureMessage,
   vitalSignsInput,
@@ -35,9 +39,16 @@ const SINGLE_SIGNS = VITAL_SIGN_FIELDS.filter(
  */
 export function VitalSignsForm({
   patientId,
+  dateOfBirth,
   encounterId,
   onDone,
-}: Readonly<{ patientId: string; encounterId?: string; onDone?: () => void }>) {
+}: Readonly<{
+  patientId: string;
+  /** YYYY-MM-DD: says which signs are asked for. */
+  dateOfBirth: string;
+  encounterId?: string;
+  onDone?: () => void;
+}>) {
   const queryClient = useQueryClient();
   const formId = useId();
   const [values, setValues] =
@@ -126,6 +137,29 @@ export function VitalSignsForm({
     </div>
   );
 
+  const signs = asksHeadCircumference(dateOfBirth, chileDay(new Date()))
+    ? SINGLE_SIGNS
+    : SINGLE_SIGNS.filter(({ field }) => field !== 'headCircumferenceCm');
+  const bmi = calculatedBmi(values);
+  // Follows the height, which completes what it is worked out from.
+  const bmiRow = (
+    <div
+      key="bmi"
+      className="grid grid-cols-[8rem_1fr] items-center gap-x-3 border-b py-2 sm:grid-cols-[14rem_1fr]"
+    >
+      <label htmlFor={`${formId}-bmi`}>IMC (calculado)</label>
+      <output
+        id={`${formId}-bmi`}
+        htmlFor={`${formId}-weightKg ${formId}-heightCm`}
+        className={bmi === null ? 'text-gray-600' : 'font-semibold'}
+      >
+        {bmi === null
+          ? 'Se calcula con el peso y la talla.'
+          : `${decimal(bmi)} kg/m²`}
+      </output>
+    </div>
+  );
+
   const sites = (
     <select
       name="temperatureSite"
@@ -179,8 +213,8 @@ export function VitalSignsForm({
             <span>mmHg</span>
           </>,
         )}
-        {SINGLE_SIGNS.map(({ field, label, unit }) =>
-          row(
+        {signs.map(({ field, label, unit }) => {
+          const sign = row(
             label,
             [field],
             <>
@@ -188,8 +222,9 @@ export function VitalSignsForm({
               <span>{unit}</span>
               {field === 'temperatureC' && sites}
             </>,
-          ),
-        )}
+          );
+          return field === 'heightCm' ? [sign, bmiRow] : sign;
+        })}
       </div>
       {errors.form && (
         <p role="alert" className="text-red-700">

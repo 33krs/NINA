@@ -38,6 +38,7 @@ const EMPTY_SIGNS = {
   oxygenSaturationPct: null,
   capillaryGlucoseMgDl: null,
   waistCm: null,
+  headCircumferenceCm: null,
   painScale: null,
 };
 
@@ -257,8 +258,39 @@ describe('patient vital signs over HTTP', () => {
       },
     );
 
+    it('records the head circumference of a baby', async () => {
+      const result = await record(SIMULATED, { headCircumferenceCm: 40.5 });
+
+      expect(result.status).toBe(201);
+      expect(result.body.data).toMatchObject({
+        headCircumferenceCm: 40.5,
+        bmi: null,
+        alerts: [],
+      });
+      expect(prisma.vitalSignsReading.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ headCircumferenceCm: 40.5 }),
+        }),
+      );
+    });
+
     it.each([
       ['an empty body', {}, ['vitalSigns']],
+      [
+        'a head circumference under 20 cm',
+        { headCircumferenceCm: 19.9 },
+        ['headCircumferenceCm'],
+      ],
+      [
+        'a head circumference over 65 cm',
+        { headCircumferenceCm: 65.1 },
+        ['headCircumferenceCm'],
+      ],
+      [
+        'a head circumference with two decimals',
+        { headCircumferenceCm: 40.25 },
+        ['headCircumferenceCm'],
+      ],
       [
         'a saturation above 100',
         { oxygenSaturationPct: 101 },

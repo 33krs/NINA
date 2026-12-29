@@ -186,6 +186,7 @@ describe('PLAUSIBLE_RANGES', () => {
       [
         'capillaryGlucoseMgDl',
         'diastolicMmHg',
+        'headCircumferenceCm',
         'heartRateBpm',
         'heightCm',
         'oxygenSaturationPct',

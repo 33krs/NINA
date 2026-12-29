@@ -34,6 +34,7 @@ export interface PlausibleRange {
 export const PLAUSIBLE_RANGES = {
   weightKg: { min: 0.3, max: 350, decimals: 2 },
   heightCm: { min: 20, max: 250, decimals: 1 },
+  headCircumferenceCm: { min: 20, max: 65, decimals: 1 },
   systolicMmHg: { min: 50, max: 300, decimals: 0 },
   diastolicMmHg: { min: 20, max: 200, decimals: 0 },
   heartRateBpm: { min: 20, max: 300, decimals: 0 },

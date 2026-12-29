@@ -1,6 +1,7 @@
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
 import { isPassiveRefusal, PASSIVE_REFUSAL_MESSAGE } from './patient-status.ts';
 import { patientDetailPath } from './patient-record.ts';
+import { isYoungerThan } from './patients.ts';
 import type { PageParams } from './query-keys.ts';
 
 export type TemperatureSite = 'AXILLARY' | 'RECTAL' | 'ORAL' | 'TYMPANIC';
@@ -95,6 +96,14 @@ export const VITAL_SIGN_FIELDS = [
     decimals: 1,
   },
   {
+    field: 'headCircumferenceCm',
+    label: 'Perímetro craneano',
+    unit: 'cm',
+    min: 20,
+    max: 65,
+    decimals: 1,
+  },
+  {
     field: 'waistCm',
     label: 'Circunferencia de cintura',
     unit: 'cm',
@@ -158,6 +167,7 @@ export function emptyVitalSignsForm(): VitalSignsFormValues {
     capillaryGlucoseMgDl: '',
     weightKg: '',
     heightCm: '',
+    headCircumferenceCm: '',
     waistCm: '',
     painScale: '',
   };
@@ -186,6 +196,37 @@ function parseSign(
       error: `Debe estar entre ${min} y ${max}${field === 'painScale' ? '' : ` ${unit}`}.`,
     };
   return { value };
+}
+
+/** The head circumference is asked for until this age, in whole years. */
+export const HEAD_CIRCUMFERENCE_UNTIL_YEARS = 3;
+
+/** Whether the form asks for it; both days are YYYY-MM-DD. */
+export function asksHeadCircumference(
+  dateOfBirth: string,
+  today: string,
+): boolean {
+  return isYoungerThan(dateOfBirth, HEAD_CIRCUMFERENCE_UNTIL_YEARS, today);
+}
+
+/**
+ * The BMI of the weight and height being written, rounded as the API does with
+ * the stored ones; null until both are valid. It is shown, never sent.
+ */
+export function calculatedBmi({
+  weightKg,
+  heightCm,
+}: VitalSignsFormValues): number | null {
+  const read = (field: VitalSignField, text: string) => {
+    const spec = VITAL_SIGN_FIELDS.find((known) => known.field === field)!;
+    const parsed = parseSign(text.trim(), spec);
+    return 'value' in parsed ? parsed.value : null;
+  };
+  const weight = read('weightKg', weightKg);
+  const height = read('heightCm', heightCm);
+  if (weight === null || height === null) return null;
+  const meters = height / 100;
+  return Math.round((weight / (meters * meters)) * 10) / 10;
 }
 
 /**
@@ -233,7 +274,7 @@ export function vitalSignsInput(
   return { ok: true, input };
 }
 
-const decimal = (value: number) => String(value).replace('.', ',');
+export const decimal = (value: number) => String(value).replace('.', ',');
 
 /** The measured signs of a reading as short text with their units. */
 export function readingSummary(
@@ -257,6 +298,10 @@ export function readingSummary(
   add(reading.capillaryGlucoseMgDl, (v) => `HGT ${v} mg/dL`);
   add(reading.weightKg, (v) => `Peso ${decimal(v)} kg`);
   add(reading.heightCm, (v) => `Talla ${decimal(v)} cm`);
+  add(
+    reading.headCircumferenceCm,
+    (v) => `Perímetro craneano ${decimal(v)} cm`,
+  );
   add(reading.bmi, (v) => `IMC ${decimal(v)}`);
   add(reading.waistCm, (v) => `Cintura ${decimal(v)} cm`);
   // 0 is written: it says that the patient was asked and has no pain.
