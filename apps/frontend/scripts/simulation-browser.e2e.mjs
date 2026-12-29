@@ -1725,6 +1725,19 @@ try {
       'Retiró: Persona Sintética',
       'Sin citas futuras.',
     );
+    await printed(
+      'Imprimir despacho',
+      'Despacho de receta N.º',
+      'Retiró',
+      'Persona Sintética',
+      'Lote',
+      'E2E-LOT',
+      'No entregado',
+      'Sin Stock',
+      'Próximo despacho',
+      'Quien entrega',
+      'Quien recibe',
+    );
     if ((await count(delivered)) !== 1)
       throw new Error('A dispatch sent again was recorded twice');
     if (!(await detailTitle()).endsWith('Pendiente'))

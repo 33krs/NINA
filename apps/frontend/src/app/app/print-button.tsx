@@ -80,7 +80,7 @@ function Page({
   document,
   printedAt,
 }: Readonly<{ document: PrintDocument; printedAt: string }>) {
-  const { title, mark, fields, columns, rows, totals } = document;
+  const { title, mark, fields, columns, rows, totals, signatures } = document;
   return (
     <article
       className={`text-sm ${columns.length > PORTRAIT_COLUMNS ? 'wide' : ''}`}
@@ -136,6 +136,18 @@ function Page({
                   </table>
                 )}
                 {totals && <Pairs pairs={totals} />}
+                {signatures && (
+                  <div className="flex break-inside-avoid gap-12 pt-16">
+                    {signatures.map((who) => (
+                      <p
+                        key={who}
+                        className="flex-1 border-t border-black pt-1 text-center"
+                      >
+                        {who}
+                      </p>
+                    ))}
+                  </div>
+                )}
               </div>
             </td>
           </tr>

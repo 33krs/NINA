@@ -347,9 +347,14 @@ official record.
 | Dispatch guide       | the detail of a dispatched order       |
 | Prescription voucher | the patient's sheet and the dispatch   |
 | Prescription labels  | the same places, one label per article |
+| Dispatch sheet       | each delivery in the dispatch history  |
 
-A voucher and labels identify a foreigner without RUN by the document and its
-country.
+A voucher, labels and a dispatch sheet identify a foreigner without RUN by the
+document and its country.
+
+A dispatch sheet is one delivery: the lots handed over, who delivered and who
+took them, what was left out and why, the next date, and a line to sign for each
+of the two. One that was undone says so in large letters, with its reason.
 
 A report prints from its screen under its name and filters, across the page
 when it has more than eight columns.

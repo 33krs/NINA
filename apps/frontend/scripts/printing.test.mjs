@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  dispatchDocument,
   dispatchGuideDocument,
   labelDocuments,
   movementDocument,
@@ -380,4 +381,120 @@ test('a foreigner is identified on paper by their document', () => {
   );
   const [label] = labelDocuments(prescription, foreigner, ['i1']);
   assert.equal(field(label, 'Identificación'), expected);
+});
+
+const delivery = {
+  id: 'd1',
+  dispensedAt: '2026-03-03T14:00:00.000Z',
+  dispensedBy: { id: 'u', username: 'ana' },
+  warehouse: { id: 'w', code: 'F', name: 'Bodega de farmacia' },
+  recipient: null,
+  homeDelivery: null,
+  pickedUpByPatient: true,
+  nextDispatchDate: null,
+  reversal: null,
+  lines: [
+    {
+      itemId: 'i1',
+      batchId: 'b1',
+      quantity: 10,
+      lotNumber: 'A-1',
+      expirationDate: '2027-12-15',
+    },
+  ],
+  shortages: [],
+};
+
+test('a delivery is printed with who took it, its lots and two signatures', () => {
+  const document = dispatchDocument(prescription, patient, delivery);
+  assert.equal(document.title, 'Despacho de receta N.º 9');
+  assert.equal(document.mark, undefined);
+  assert.deepEqual(document.fields, [
+    ['Paciente', 'Lovelace, Ada'],
+    ['Identificación', 'RUT 30.000.000-0'],
+    ['Fecha de la receta', '02-03-2026 12:30'],
+    ['Fecha del despacho', '03-03-2026 11:00'],
+    ['Bodega', 'Bodega de farmacia'],
+    ['Entregado por', 'ana'],
+    ['Retiró', 'El mismo paciente'],
+  ]);
+  assert.deepEqual(document.columns, [
+    'Artículo',
+    'Lote',
+    'Vencimiento',
+    'Cantidad entregada',
+    'Indicación',
+  ]);
+  assert.equal(document.rows.length, 1);
+  assert.deepEqual(document.rows[0].slice(0, 4), [
+    'Paracetamol',
+    'A-1',
+    '15-12-2027',
+    '10',
+  ]);
+  assert.match(String(document.rows[0][4]), /^1 cada 8 horas por 7 días/);
+  assert.deepEqual(document.totals, []);
+  assert.deepEqual(document.signatures, ['Quien entrega', 'Quien recibe']);
+});
+
+test('what a delivery left out, and when the next one is, go under it', () => {
+  const document = dispatchDocument(prescription, patient, {
+    ...delivery,
+    nextDispatchDate: '2026-04-02',
+    shortages: [{ itemId: 'i2', reason: 'OUT_OF_STOCK' }],
+  });
+  assert.deepEqual(document.totals, [
+    ['No entregado: Sales', 'Sin Stock'],
+    ['Próximo despacho', '02-04-2026'],
+  ]);
+});
+
+test('who picked up a delivery is said as it was recorded', () => {
+  const taken = (over) =>
+    dispatchDocument(prescription, patient, {
+      ...delivery,
+      pickedUpByPatient: null,
+      ...over,
+    });
+  assert.equal(
+    field(
+      taken({
+        recipient: {
+          name: 'Grace Hopper',
+          rut: '11.111.111-1',
+          relationship: 'Hija',
+        },
+      }),
+      'Retiró',
+    ),
+    'Grace Hopper · RUN 11.111.111-1 · Hija',
+  );
+  const home = taken({
+    homeDelivery: { responsible: 'Luis', at: '2026-03-03T18:00:00.000Z' },
+  });
+  assert.equal(field(home, 'Entrega a domicilio'), 'Luis · 03-03-2026 15:00');
+  assert.equal(field(home, 'Retiró'), undefined);
+  assert.equal(field(taken({}), 'Retiró'), 'Sin registrar');
+  const unrecorded = taken({ dispensedBy: null, warehouse: null });
+  assert.equal(field(unrecorded, 'Entregado por'), 'Sin registrar');
+  assert.equal(field(unrecorded, 'Bodega'), 'Sin registrar');
+});
+
+test('an undone delivery says so on paper, with why', () => {
+  const document = dispatchDocument(prescription, patient, {
+    ...delivery,
+    nextDispatchDate: '2026-04-02',
+    reversal: {
+      reason: 'Lote equivocado',
+      createdAt: '2026-03-03T16:00:00.000Z',
+      reversedBy: { id: 'u', username: 'eva' },
+    },
+  });
+  assert.equal(document.mark, 'DESHECHO');
+  assert.equal(
+    field(document, 'Deshecho'),
+    '03-03-2026 13:00 por eva. Motivo: Lote equivocado',
+  );
+  // The date it set no longer stands.
+  assert.deepEqual(document.totals, []);
 });

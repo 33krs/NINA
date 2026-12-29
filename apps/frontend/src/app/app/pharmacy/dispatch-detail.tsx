@@ -15,7 +15,7 @@ import {
   type PrescriptionDetail,
 } from '@/lib/dispatch';
 import { paperLines, prescriptionDate } from '@/lib/paper-prescription';
-import { patientSheetHref } from '@/lib/patient-record';
+import { formatDateTime, patientSheetHref } from '@/lib/patient-record';
 import { PASSIVE_REFUSAL_MESSAGE, canRecordFor } from '@/lib/patient-status';
 import {
   deliveryLine,
@@ -29,11 +29,13 @@ import { DispatchForm, type ReviewedDispatch } from './dispatch-form';
 import { DispatchRecord } from './dispatch-record';
 import { DispatchReversal } from './dispatch-reversal';
 import { DispatchHistory, UpcomingAppointments } from './dispatch-history';
+import { PrintButton } from '../print-button';
 import { PrescriptionPrint } from '../prescription-print';
 import { RenalNotice } from '../renal-notice';
 import { LoadError } from './load-error';
 import { PrescriptionClosure } from './prescription-closure';
 import { articleLabel } from '@/lib/pharmacy';
+import { dispatchDocument } from '@/lib/printing';
 
 /** A send the API refused, and the number of its prescription. */
 export interface Refusal {
@@ -224,27 +226,36 @@ export function DispatchDetail({
       <DispatchHistory
         dispatches={prescription.dispatches}
         names={names}
-        actions={(dispatch) =>
-          dispatch === reversible && (
-            <DispatchReversal
-              prescription={prescription}
-              dispatch={dispatch}
-              correctable={canDeliverAgain(prescription, new Date())}
-              discards={dispatching}
-              onStart={() => setDone('')}
-              onUndone={(toCorrect, left) => {
-                // Correcting a record does not move the schedule: the form
-                // keeps the next date it had left, while that can be chosen.
-                setAgain(
-                  toCorrect
-                    ? { ...dispatch, nextDispatchDate: left }
-                    : undefined,
-                );
-                setDone(toCorrect ? '' : 'Despacho deshecho.');
-              }}
+        actions={(dispatch) => (
+          <>
+            <PrintButton
+              label="Imprimir despacho"
+              name={`Imprimir despacho del ${formatDateTime(dispatch.dispensedAt)}`}
+              documents={() => [
+                dispatchDocument(prescription, patient, dispatch),
+              ]}
             />
-          )
-        }
+            {dispatch === reversible && (
+              <DispatchReversal
+                prescription={prescription}
+                dispatch={dispatch}
+                correctable={canDeliverAgain(prescription, new Date())}
+                discards={dispatching}
+                onStart={() => setDone('')}
+                onUndone={(toCorrect, left) => {
+                  // Correcting a record does not move the schedule: the form
+                  // keeps the next date it had left, while that can be chosen.
+                  setAgain(
+                    toCorrect
+                      ? { ...dispatch, nextDispatchDate: left }
+                      : undefined,
+                  );
+                  setDone(toCorrect ? '' : 'Despacho deshecho.');
+                }}
+              />
+            )}
+          </>
+        )}
       />
       <UpcomingAppointments patientId={patient.id} />
       <div className="flex flex-wrap items-start gap-3">
