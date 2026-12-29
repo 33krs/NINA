@@ -44,8 +44,12 @@ patient anywhere in it.
 ## Brand Commitments
 
 - Name: NINA. There is no logo or other brand asset.
-- The visual identity is to be replaced. Busy screens may be reorganised.
-  Functions and interface texts stay.
+- Busy screens may be reorganised. Functions and interface texts stay.
+- Conventional clinical-software look (user choice, 2026-12-28): white surfaces,
+  one blue for actions, state colours only where they carry clinical meaning.
+  See `DESIGN.md`.
+- A patient's record stays on one page with every section reachable by
+  scrolling; no tabs between sections.
 
 ## Evidence on Hand
 
@@ -62,8 +66,3 @@ photographs, testimonials or institutional logos, and none are to be invented.
 ## Accessibility & Inclusion
 
 AA contrast, visible keyboard focus and reduced motion respected.
-
-## Brand commitments
-
-- Conventional clinical-software look (user choice, 2026-12-28): white surfaces, one blue for actions, state colours only where they carry clinical meaning.
-- A patient's record stays on one page with every section reachable by scrolling; no tabs between sections.
