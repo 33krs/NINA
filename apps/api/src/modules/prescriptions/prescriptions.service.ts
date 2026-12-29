@@ -21,6 +21,7 @@ import {
   diagnosisRefViolation,
   namedDiagnosis,
   storedDiagnosis,
+  writtenText,
 } from '../encounters/diagnosis-catalog';
 import { closedDays } from '../pharmacy/closed-days';
 import {
@@ -426,6 +427,21 @@ export class PrescriptionsService {
     );
   }
 
+  /** Whether a prescription or an encounter of the patient has it written. */
+  private async hasWritten(patientId: string, text: string): Promise<boolean> {
+    if (
+      await this.prisma.prescription.count({
+        where: { patientId, diagnosisText: text },
+      })
+    )
+      return true;
+    return (
+      (await this.prisma.encounterDiagnosis.count({
+        where: { text, encounter: { patientId } },
+      })) > 0
+    );
+  }
+
   /** One typed from paper, which says its own date, diagnosis and origin. */
   async registerFromPaper(
     patientId: string,
@@ -452,12 +468,17 @@ export class PrescriptionsService {
         `date must be from ${MAX_PAPER_AGE_DAYS} days ago to today`,
       );
     const diagnosis = { code: diagnosisCode, text: diagnosisText };
-    const wrong = diagnosisRefViolation(
-      diagnosis,
-      'diagnosisCode',
-      'diagnosisText',
-    );
-    if (wrong) refuse(wrong.field, wrong.message);
+    const check = (held?: string[]) =>
+      diagnosisRefViolation(diagnosis, 'diagnosisCode', 'diagnosisText', held);
+    const wrong = check();
+    if (wrong) {
+      // A copy carries what the patient already has written, which may by now
+      // be the name of a code.
+      const text = writtenText(diagnosisText ?? '');
+      const copied =
+        !!text && !check([text]) && (await this.hasWritten(patientId, text));
+      if (!copied) refuse(wrong.field, wrong.message);
+    }
     if ((encounterId === undefined) === (origin === undefined))
       refuse(
         'origin',
