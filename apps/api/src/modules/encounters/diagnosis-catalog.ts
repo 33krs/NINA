@@ -91,15 +91,18 @@ export const FREQUENT_DIAGNOSES: readonly Diagnosis[] = [
 
 const FREQUENT_CODES = new Set(FREQUENT_DIAGNOSES.map(({ code }) => code));
 
+const CIE10_ADULT = CIE10_ADULT_LINES.split('\n').map((line) => {
+  const end = line.indexOf(' ');
+  return { code: line.slice(0, end), name: line.slice(end + 1) };
+});
+
+/** The CIE-10 title of each code: a frequent one is also known by it. */
+const TITLES = new Map(CIE10_ADULT.map(({ code, name }) => [code, name]));
+
 /** Every diagnosis, sorted by code. */
 export const DIAGNOSIS_CATALOG: readonly Diagnosis[] = [
   ...FREQUENT_DIAGNOSES,
-  ...CIE10_ADULT_LINES.split('\n')
-    .map((line) => {
-      const end = line.indexOf(' ');
-      return { code: line.slice(0, end), name: line.slice(end + 1) };
-    })
-    .filter(({ code }) => !FREQUENT_CODES.has(code)),
+  ...CIE10_ADULT.filter(({ code }) => !FREQUENT_CODES.has(code)),
 ].sort((a, b) => (a.code < b.code ? -1 : 1));
 
 const BY_CODE = new Map(
@@ -117,22 +120,32 @@ export const categoryOf = (code: string) => code.slice(0, 3);
 const ALSO_CALLED: Readonly<Record<string, string>> = {
   E10: 'tipo 1',
   E11: 'tipo 2',
+  F32: 'depresion',
+  F33: 'depresion',
 };
 
 /** The catalog as it is searched, worked out once. */
 const SEARCHABLE = DIAGNOSIS_CATALOG.map((diagnosis) => {
   const { code, name } = diagnosis;
+  const frequent = FREQUENT_CODES.has(code);
+  // Said in other words than its own name, which a frequent one shortens.
+  const title = (frequent && TITLES.get(code)) || name;
   return {
     diagnosis,
     code: plain(code),
     name: plain(name),
-    words: plain(`${name} ${ALSO_CALLED[categoryOf(code)] ?? ''}`),
-    frequent: FREQUENT_CODES.has(code),
+    title: plain(title),
+    words: plain(
+      `${name} ${title === name ? '' : title} ${ALSO_CALLED[categoryOf(code)] ?? ''}`,
+    ),
+    frequent,
   };
 });
 
 /** Every code and name, as a text written by hand is compared to them. */
-const SPELLINGS = new Set(SEARCHABLE.flatMap(({ code, name }) => [code, name]));
+const SPELLINGS = new Set(
+  SEARCHABLE.flatMap(({ code, name, title }) => [code, name, title]),
+);
 
 /** The diagnosis with exactly this code, or undefined. */
 export function diagnosisByCode(code: string): Diagnosis | undefined {
@@ -228,7 +241,8 @@ export function searchDiagnoses(search?: string): Diagnosis[] {
   const text = words.join(' ');
   const groups: Diagnosis[][] = [[], [], [], [], []];
   for (const entry of SEARCHABLE) {
-    if (entry.name === text) groups[0].push(entry.diagnosis);
+    if (entry.name === text || entry.title === text)
+      groups[0].push(entry.diagnosis);
     else if (entry.code.startsWith(text)) groups[1].push(entry.diagnosis);
     else if (words.every((word) => entry.words.includes(word))) {
       const starts = ` ${entry.words.replace(/[^\p{L}\p{N}]+/gu, ' ')}`;

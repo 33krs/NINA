@@ -3,6 +3,7 @@ import {
   DIAGNOSIS_CATALOG,
   DIAGNOSIS_CODE_PATTERN,
   DIAGNOSIS_SEARCH_LIMIT,
+  diagnosisRefViolation,
   FREQUENT_DIAGNOSES,
   diagnosisByCode,
   searchDiagnoses,
@@ -116,5 +117,41 @@ describe('the diagnosis catalog', () => {
     expect(searchDiagnoses('asma')[0].code).toBe('J45.9');
     const gout = searchDiagnoses('gota').map((d) => d.code);
     expect(gout[0].startsWith('M10')).toBe(true);
+  });
+
+  it('names N32.1 as the vesicointestinal fistula, not as the pre-eclampsia of O11', () => {
+    expect(diagnosisByCode('N32.1')?.name).toBe('Fístula vesicointestinal');
+    expect(
+      searchDiagnoses('preeclampsia').map(({ code }) => code),
+    ).not.toContain('N32.1');
+  });
+
+  it('finds a frequent diagnosis by its CIE-10 title too, and takes that title for its code', () => {
+    const title =
+      'Diabetes mellitus no insulinodependiente sin mención de complicación';
+
+    expect(searchDiagnoses(title)[0].code).toBe('E11.9');
+    expect(
+      diagnosisRefViolation({ text: title }, 'code', 'text'),
+    ).not.toBeNull();
+  });
+
+  it('finds depression as it is called', () => {
+    expect(searchDiagnoses('depresión').map(({ code }) => code)).toEqual(
+      expect.arrayContaining(['F32.0', 'F32.9', 'F33.0']),
+    );
+  });
+
+  it('writes the letter of a type, a group or a vitamin in capitals', () => {
+    expect(diagnosisByCode('B16.9')?.name).toContain('tipo B,');
+    expect(diagnosisByCode('A40.0')?.name).toContain('grupo A');
+    expect(diagnosisByCode('E55.9')?.name).toContain('vitamina D');
+    expect(diagnosisByCode('F53.1')?.name).toContain(' graves,');
+    expect(diagnosisByCode('A01.2')?.name).toContain('paratifoidea B');
+    expect(diagnosisByCode('D81.1')?.name).toContain('linfocitopenia T y B');
+    expect(diagnosisByCode('E67.3')?.name).toContain('Hipervitaminosis D');
+    expect(diagnosisByCode('L22')?.name).toBe('Dermatitis del pañal');
+    expect(diagnosisByCode('R62.8')).toBeDefined();
+    expect(diagnosisByCode('C91.6')?.name).toContain('tipo T');
   });
 });

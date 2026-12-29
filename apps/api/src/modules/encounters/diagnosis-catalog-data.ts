@@ -5,9 +5,9 @@ export const CIE10_ADULT_LINES = `A00.0 Cólera debido a Vibrio cholerae o1, bio
 A00.1 Cólera debido a Vibrio cholerae 01, biotipo el tor
 A00.9 Cólera, no especificado
 A01.0 Fiebre tifoidea
-A01.1 Fiebre paratifoidea a
-A01.2 Fiebre paratifoidea b
-A01.3 Fiebre paratifoidea c
+A01.1 Fiebre paratifoidea A
+A01.2 Fiebre paratifoidea B
+A01.3 Fiebre paratifoidea C
 A01.4 Fiebre paratifoidea, no especificada
 A02.0 Enteritis debida a Salmonella
 A02.1 Sepsis debida a Salmonella
@@ -182,9 +182,9 @@ A39.4 Meningococemia, no especificada
 A39.5 Enfermedad cardíaca debida a meningococo
 A39.8 Otras infecciones meningocócicas
 A39.9 Infección meningocócica, no especificada
-A40.0 Sepsis debida a estreptococo, grupo a
-A40.1 Sepsis debida a estreptococo, grupo b
-A40.2 Sepsis debida a estreptococo, grupo d
+A40.0 Sepsis debida a estreptococo, grupo A
+A40.1 Sepsis debida a estreptococo, grupo B
+A40.2 Sepsis debida a estreptococo, grupo D
 A40.3 Sepsis debida a Streptococcus pneumoniae
 A40.8 Otras sepsis estreptocócicas
 A40.9 Sepsis estreptocócica, no especificada
@@ -432,20 +432,20 @@ B08.4 Estomatitis vesicular enteroviral con exantema
 B08.5 Faringitis vesicular enterovírica
 B08.8 Otras infecciones virales especificadas, caracteriz. por lesiones de piel y mucosas
 B09 Infección viral no especificada, caracteriz. por lesiones de piel y mucosas
-B15.0 Hepatitis aguda tipo a, con coma hepático
-B15.9 Hepatitis aguda tipo a, sin coma hepático
-B16.0 Hepatitis aguda tipo b, con agente delta (coinfección), con coma hepático
-B16.1 Hepatitis aguda tipo b, con agente delta (coinfección), sin coma hepático
-B16.2 Hepatitis aguda tipo b, sin agente delta, con coma hepático
-B16.9 Hepatitis aguda tipo b, sin agente delta y sin coma hepático
-B17.0 Infección (superinfección) aguda por agente delta en el portador de hepatitis b
-B17.1 Hepatitis aguda tipo c
-B17.2 Hepatitis aguda tipo e
+B15.0 Hepatitis aguda tipo A, con coma hepático
+B15.9 Hepatitis aguda tipo A, sin coma hepático
+B16.0 Hepatitis aguda tipo B, con agente delta (coinfección), con coma hepático
+B16.1 Hepatitis aguda tipo B, con agente delta (coinfección), sin coma hepático
+B16.2 Hepatitis aguda tipo B, sin agente delta, con coma hepático
+B16.9 Hepatitis aguda tipo B, sin agente delta y sin coma hepático
+B17.0 Infección (superinfección) aguda por agente delta en el portador de hepatitis B
+B17.1 Hepatitis aguda tipo C
+B17.2 Hepatitis aguda tipo E
 B17.8 Otras hepatitis virales agudas especificadas
 B17.9 Hepatitis viral aguda, no especificada
-B18.0 Hepatitis viral tipo b crónica, con agente delta
-B18.1 Hepatitis viral tipo b crónica, sin agente delta
-B18.2 Hepatitis viral tipo c crónica
+B18.0 Hepatitis viral tipo B crónica, con agente delta
+B18.1 Hepatitis viral tipo B crónica, sin agente delta
+B18.2 Hepatitis viral tipo C crónica
 B18.8 Otras hepatitis virales crónicas
 B18.9 Hepatitis viral crónica, sin otra especificación
 B19.0 Hepatitis viral no especificada con coma hepático
@@ -748,9 +748,9 @@ B94.1 Secuelas de encefalitis viral
 B94.2 Secuelas de hepatitis viral
 B94.8 Secuelas de otras enfermedades infecciosas y parasitarias especificadas
 B94.9 Secuelas de enfermedades infecciosas y parasitarias no especificadas
-B95.0 Estreptococo, grupo a, como causa de enfermedades clasificadas en otros capítulos
-B95.1 Estreptococo, grupo b, como causa de enfermedades clasificadas en otros capítulos
-B95.2 Estreptococo, grupo d, como causa de enfermedades clasificadas en otros capítulos
+B95.0 Estreptococo, grupo A, como causa de enfermedades clasificadas en otros capítulos
+B95.1 Estreptococo, grupo B, como causa de enfermedades clasificadas en otros capítulos
+B95.2 Estreptococo, grupo D, como causa de enfermedades clasificadas en otros capítulos
 B95.3 Streptococcus pneumoniae como causa de enfermedades clasificadas en otros capítulos
 B95.4 Otros estreptococos como causa de enfermedades clasificadas en otros capítulos
 B95.5 Estreptococo no especificado como causa de enfermedades clasificadas en otros capítulos
@@ -1208,7 +1208,7 @@ C91.1 Leucemia linfocítica crónica de células de células B
 C91.3 Leucemia prolinfocítica de células B
 C91.4 Leucemia de células vellosas
 C91.5 Leucemia/linfoma de células T adultas (HTLV-1-asociado)
-C91.6 Leucemia prolinfocítica de células tipo t
+C91.6 Leucemia prolinfocítica de células tipo T
 C91.7 Otras leucemias linfoides
 C91.8 Leucemia de células B maduras tipo Burkitt
 C91.9 Leucemia linfoide, sin otra especificación
@@ -1664,8 +1664,8 @@ D80.6 Deficiencia de anticuerpos con inmunoglobulinas casi normales o con hiperi
 D80.8 Otras inmunodeficiencias con predominio de defectos de los anticuerpos
 D80.9 Inmunodeficiencia con predominio de defectos de los anticuerpos, no especificada
 D81.0 Inmunodeficiencia combinada severa (idcs) con disgenesia reticular
-D81.1 Inmunodeficiencia combinada severa (idcs) con linfocitopenia t y b
-D81.2 Inmunodeficiencia combinada severa (idcs) con cifra baja o normal de linfocitos b
+D81.1 Inmunodeficiencia combinada severa (idcs) con linfocitopenia T y B
+D81.2 Inmunodeficiencia combinada severa (idcs) con cifra baja o normal de linfocitos B
 D81.3 Deficiencia de la adenosina deaminasa (ADA)
 D81.4 Síndrome de Nezelof
 D81.5 Deficiencia de la fosforilasa purinonucleosida (FPN)
@@ -1680,8 +1680,8 @@ D82.3 Inmunodeficiencia consecutiva a respta.defectuosa hereditaria contra el vi
 D82.4 Síndrome de hiperinmunoglobulina e (IgE)
 D82.8 Inmunodeficiencia asociada con otros defectos mayores especificados
 D82.9 Inmunodeficiencia asociada con defectos mayores no especificados
-D83.0 Inmunodeficiencia variable común c/ predominio de anormalid.en numero y función de linfoc. b
-D83.1 Inmunodeficiencia variable común c/predominio trast.inmunorreguladores de linfocitos t
+D83.0 Inmunodeficiencia variable común c/ predominio de anormalid.en numero y función de linfoc. B
+D83.1 Inmunodeficiencia variable común c/predominio trast.inmunorreguladores de linfocitos T
 D83.2 Inmunodeficiencia variable común con autoanticuerpos anti-b o anti-t
 D83.8 Otras inmunodeficiencias variables comunes
 D83.9 Inmunodeficiencia variable común, no especificada
@@ -1884,16 +1884,16 @@ E44.0 Desnutrición proteicocalórica moderada
 E44.1 Desnutrición proteicocalórica leve
 E45 Retardo del desarrollo debido a desnutrición proteicocalórica
 E46 Desnutrición proteicocalórica no especificada
-E50.0 Deficiencia de vitamina a con xerosis conjuntival
-E50.1 Deficiencia de vitamina a con mancha de Bitot y xerosis conjuntival
-E50.2 Deficiencia de vitamina a con xerosis corneal
-E50.3 Deficiencia de vitamina a con ulceración corneal y xerosis
-E50.4 Deficiencia de vitamina a con queratomalacia
-E50.5 Deficiencia de vitamina a con ceguera nocturna
-E50.6 Deficiencia de vitamina a con cicatrices xeroftálmicas de la cornea
-E50.7 Otras manifestaciones oculares de deficiencias de vitamina a
-E50.8 Otras manifestaciones de deficiencia de vitamina a
-E50.9 Deficiencia de vitamina a, no especificada
+E50.0 Deficiencia de vitamina A con xerosis conjuntival
+E50.1 Deficiencia de vitamina A con mancha de Bitot y xerosis conjuntival
+E50.2 Deficiencia de vitamina A con xerosis corneal
+E50.3 Deficiencia de vitamina A con ulceración corneal y xerosis
+E50.4 Deficiencia de vitamina A con queratomalacia
+E50.5 Deficiencia de vitamina A con ceguera nocturna
+E50.6 Deficiencia de vitamina A con cicatrices xeroftálmicas de la cornea
+E50.7 Otras manifestaciones oculares de deficiencias de vitamina A
+E50.8 Otras manifestaciones de deficiencia de vitamina A
+E50.9 Deficiencia de vitamina A, no especificada
 E51.1 Beriberi
 E51.2 Encefalopatía de Wernicke
 E51.8 Otras manifestaciones de la deficiencia de tiamina
@@ -1901,13 +1901,13 @@ E51.9 Deficiencia de tiamina, no especificada
 E52 Deficiencia de niacina (pelagra)
 E53.0 Deficiencia de riboflavina
 E53.1 Deficiencia de piridoxina
-E53.8 Deficiencia de otras vitaminas del grupo b
-E53.9 Deficiencia de vitamina b, no especificada
+E53.8 Deficiencia de otras vitaminas del grupo B
+E53.9 Deficiencia de vitamina B, no especificada
 E54 Deficiencia de ácido ascórbico
 E55.0 Raquitismo activo
-E55.9 Deficiencia de vitamina d, no especificada
-E56.0 Deficiencia de vitamina e
-E56.1 Deficiencia de vitamina k
+E55.9 Deficiencia de vitamina D, no especificada
+E56.0 Deficiencia de vitamina E
+E56.1 Deficiencia de vitamina K
 E56.8 Deficiencia de otras vitaminas
 E56.9 Deficiencia de vitamina no especificada
 E58 Deficiencia dietética de calcio
@@ -1928,8 +1928,8 @@ E63.1 Desequilibrio de los constituyentes en la dieta
 E63.8 Otras deficiencias nutricionales especificadas
 E63.9 Deficiencia nutricional, no especificada
 E64.0 Secuelas de la desnutrición proteicocalórica
-E64.1 Secuelas de la deficiencia de vitamina a
-E64.2 Secuelas de la deficiencia de vitamina c
+E64.1 Secuelas de la deficiencia de vitamina A
+E64.2 Secuelas de la deficiencia de vitamina C
 E64.3 Secuelas del raquitismo
 E64.8 Secuelas de otras deficiencias nutricionales
 E64.9 Secuelas de la deficiencia nutricional no especificada
@@ -1939,10 +1939,10 @@ E66.1 Obesidad inducida por drogas
 E66.2 Obesidad extrema con hipoventilación alveolar
 E66.8 Otros tipos de obesidad
 E66.9 Obesidad, no especificada
-E67.0 Hipervitaminosis a
+E67.0 Hipervitaminosis A
 E67.1 Hipercarotinemia
-E67.2 Síndrome de megavitamina b6
-E67.3 Hipervitaminosis d
+E67.2 Síndrome de megavitamina B6
+E67.3 Hipervitaminosis D
 E67.8 Otros tipos de hiperalimentación especificados
 E68 Secuelas de hiperalimentación
 E70.0 Fenilcetonuria clásica
@@ -2327,7 +2327,7 @@ F52.7 Impulso sexual excesivo
 F52.8 Otras disfunciones sexuales, no ocasionadas por trastorno ni por enfermedad orgánicos
 F52.9 Disfunción sexual no ocasionada por trastorno ni por enfermedad orgánicos, no especificada
 F53.0 Trastornos mentales y del comportamiento leves, asociados con el puerperio, ncop
-F53.1 Trastornos mentales y del comportamiento Graves, asociados con el puerperio, ncop
+F53.1 Trastornos mentales y del comportamiento graves, asociados con el puerperio, ncop
 F53.8 Otros trastornos mentales y del comportamiento asociados con el puerperio, ncop
 F53.9 Trastorno mental puerperal, no especificado
 F54 Factores psicológicos y del comportamiento asoc.c/trast.o enf. clasificados en otra parte
@@ -3582,7 +3582,7 @@ J14 Neumonía debida a Haemophilus influenzae
 J15.0 Neumonía debida a Klebsiella pneumoniae
 J15.1 Neumonía debida a Pseudomonas
 J15.2 Neumonía debida a estafilococos
-J15.3 Neumonía debida a estreptococos del grupo b
+J15.3 Neumonía debida a estreptococos del grupo B
 J15.4 Neumonía debida a otros estreptococos
 J15.5 Neumonía debida a Escherichia coli
 J15.6 Neumonía debida a otras bacterias aeróbicas gramnegativas
@@ -4268,6 +4268,7 @@ L20.9 Dermatitis atópica, no especificada
 L21.0 Seborrea capitis
 L21.8 Otras dermatitis seborreicas
 L21.9 Dermatitis seborreica, no especificada
+L22 Dermatitis del pañal
 L23.0 Dermatitis alérgica de contacto debida a metales
 L23.1 Dermatitis alérgica de contacto debida a adhesivos
 L23.2 Dermatitis alérgica de contacto debida a cosméticos
@@ -5247,7 +5248,7 @@ N31.2 Vejiga neuropática flácida, no clasificada en otra parte
 N31.8 Otras disfunciones neuromusculares de la vejiga
 N31.9 Disfunción neuromuscular de la vejiga, no especificada
 N32.0 Obstrucción del cuello de la vejiga
-N32.1 Preeclampsia superpuesta en hipertensión crónica
+N32.1 Fístula vesicointestinal
 N32.2 Fistula de la vejiga, no clasificada en otra parte
 N32.3 Divertículo de la vejiga
 N32.4 Ruptura de la vejiga, no traumática
@@ -6752,6 +6753,7 @@ R60.9 Edema, no especificado
 R61.0 Hiperhidrosis localizada
 R61.1 Hiperhidrosis generalizada
 R61.9 Hiperhidrosis, no especificada
+R62.8 Otras faltas del desarrollo fisiológico normal esperado
 R63.0 Anorexia
 R63.1 Polidipsia
 R63.2 Polifagia
@@ -7847,7 +7849,7 @@ T45.3 Envenenamiento por enzimas, no clasificadas en otra parte
 T45.4 Envenenamiento por hierro y por sus compuestos (derivados)
 T45.5 Envenenamiento por anticoagulantes
 T45.6 Envenenamiento por drogas que afectan la fibrinolisis
-T45.7 Envenenamiento por antagonistas de anticoagulantes, vitamina k y otros coagulantes
+T45.7 Envenenamiento por antagonistas de anticoagulantes, vitamina K y otros coagulantes
 T45.8 Envenenamiento por otros agentes principalmente sistémicos y hematológicos
 T45.9 Envenenamiento por agentes principalmente sistémicos y hematológicos, no especificados
 T46.0 Envenenamiento por glucósidos cardiotónicos y medicamentos de acción similar
