@@ -41,8 +41,12 @@ export function VaccinationScheduleBlock({
   });
   if (schedule.isError && !schedule.data)
     return (
-      <section className="flex flex-col gap-2">
-        <h2 className="text-lg font-medium">Calendario de vacunación</h2>
+      <section
+        id="calendario-vacunacion"
+        data-section="Calendario de vacunación"
+        className="record-section"
+      >
+        <h2 className="text-lg font-semibold">Calendario de vacunación</h2>
         <div role="alert" className="flex flex-col items-start gap-2">
           <p className="text-red-700">{scheduleFailureMessage()}</p>
           <button
@@ -57,8 +61,12 @@ export function VaccinationScheduleBlock({
     );
   if (!schedule.data?.applies) return null;
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-lg font-medium">Calendario de vacunación</h2>
+    <section
+      id="calendario-vacunacion"
+      data-section="Calendario de vacunación"
+      className="record-section"
+    >
+      <h2 className="text-lg font-semibold">Calendario de vacunación</h2>
       <p className="font-medium" aria-live="polite">
         {scheduleSummary(schedule.data)}
       </p>

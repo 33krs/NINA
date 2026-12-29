@@ -63,8 +63,12 @@ export function SupervisionCalendarBlock({
   });
   if (calendar.isError && !calendar.data)
     return (
-      <section className="flex flex-col gap-2">
-        <h2 className="text-lg font-medium">
+      <section
+        id="calendario-controles"
+        data-section="Calendario de controles de salud"
+        className="record-section"
+      >
+        <h2 className="text-lg font-semibold">
           Calendario de controles de salud
         </h2>
         <div role="alert" className="flex flex-col items-start gap-2">
@@ -116,8 +120,14 @@ export function SupervisionCalendarBlock({
     </li>
   );
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-lg font-medium">Calendario de controles de salud</h2>
+    <section
+      id="calendario-controles"
+      data-section="Calendario de controles de salud"
+      className="record-section"
+    >
+      <h2 className="text-lg font-semibold">
+        Calendario de controles de salud
+      </h2>
       <p className="font-medium" aria-live="polite">
         {supervisionSummary(calendar.data)}
       </p>

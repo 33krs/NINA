@@ -1,5 +1,7 @@
 'use client';
 
+/* global document */
+
 import {
   keepPreviousData,
   useMutation,
@@ -67,6 +69,7 @@ import {
   readingSummary,
   type VitalSignsReading,
 } from '@/lib/vital-signs';
+import { RecordIndex } from '../record-index';
 import { BackgroundBlock } from './background-block';
 import { EncounterForm } from './encounter-form';
 import { PrescriptionForm } from './prescription-form';
@@ -76,6 +79,7 @@ import { HealthProblemsList } from './health-problems-list';
 import { HealthControlRecorder } from './health-control-form';
 import { HealthControlRecords } from './health-control-records';
 import { Pager } from './pager';
+import { PatientHeader } from './patient-header';
 import { PatientRiskLine } from './patient-risk-line';
 import { useKeptPage } from './use-kept-page';
 import { VitalSignsForm } from './vital-signs-form';
@@ -123,18 +127,22 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
   // A passive patient's record is read-only until it is reactivated.
   const passive = !canRecordFor(patient.data);
   return (
-    <section className="flex flex-col gap-6">
-      <BackLink />
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">
-          {patient.data.lastName}, {patient.data.firstName}
-        </h1>
-        {passive && (
-          <span className="rounded bg-gray-200 px-2 py-0.5 text-sm text-gray-800">
-            Pasivo
-          </span>
+    <section className="flex flex-col gap-4">
+      <RecordIndex />
+      <PatientHeader patient={patient.data} back={<BackLink />}>
+        {!passive && (
+          <button
+            type="button"
+            onClick={() => {
+              setRecordingVitals(true);
+              document.getElementById('signos-vitales')?.scrollIntoView();
+            }}
+            className="btn-primary"
+          >
+            Registrar signos vitales
+          </button>
         )}
-      </div>
+      </PatientHeader>
       {passive && (
         <p
           role="note"
@@ -144,8 +152,9 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
         </p>
       )}
 
-      <Block title="Datos personales">
+      <Block id="datos-personales" title="Datos personales">
         <Fields
+          columns
           rows={[
             ['Identificación', patientIdentification(patient.data)],
             ['Nombres', patient.data.firstName],
@@ -181,48 +190,56 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
         )}
       </Block>
 
-      <Block title="Antecedentes">
-        <BackgroundBlock patientId={id} passive={passive} />
-      </Block>
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+        <Block id="antecedentes" title="Antecedentes">
+          <BackgroundBlock patientId={id} passive={passive} />
+        </Block>
 
-      <PagedBlock<HealthProblem>
-        title="Patologías"
-        empty="Sin patologías registradas."
-        failure="No se pudieron cargar las patologías."
-        queryKey={(params) => queryKeys.healthProblems.forPatient(id, params)}
-        path={(params) => patientHealthProblemsPath(id, params)}
-        actions={
-          <>
-            <PatientRiskLine patientId={id} />
-            {passive ? null : addingProblem ? (
-              <HealthProblemForm
-                patientId={id}
-                born={patient.data.dateOfBirth.slice(0, 10)}
-                onDone={() => setAddingProblem(false)}
-              />
-            ) : (
+        <PagedBlock<HealthProblem>
+          id="patologias"
+          title="Patologías"
+          empty="Sin patologías registradas."
+          failure="No se pudieron cargar las patologías."
+          queryKey={(params) => queryKeys.healthProblems.forPatient(id, params)}
+          path={(params) => patientHealthProblemsPath(id, params)}
+          action={
+            !passive &&
+            !addingProblem && (
               <button
                 type="button"
                 onClick={() => setAddingProblem(true)}
-                className="btn-secondary self-start px-3 py-1"
+                className="btn-secondary px-3 py-1"
               >
                 Agregar patología
               </button>
-            )}
-          </>
-        }
-      >
-        {(items, page) => (
-          <HealthProblemsList
-            patientId={id}
-            items={items}
-            page={page}
-            passive={passive}
-          />
-        )}
-      </PagedBlock>
+            )
+          }
+          actions={
+            <>
+              <PatientRiskLine patientId={id} />
+              {!passive && addingProblem && (
+                <HealthProblemForm
+                  patientId={id}
+                  born={patient.data.dateOfBirth.slice(0, 10)}
+                  onDone={() => setAddingProblem(false)}
+                />
+              )}
+            </>
+          }
+        >
+          {(items, page) => (
+            <HealthProblemsList
+              patientId={id}
+              items={items}
+              page={page}
+              passive={passive}
+            />
+          )}
+        </PagedBlock>
+      </div>
 
       <PagedBlock<Appointment>
+        id="citas"
         title="Citas"
         empty="Sin citas registradas."
         failure="No se pudieron cargar las citas."
@@ -274,6 +291,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
       </PagedBlock>
 
       <PagedBlock<Encounter>
+        id="historial"
         title="Historial de encuentros"
         empty="Sin encuentros registrados."
         failure="No se pudo cargar el historial de encuentros."
@@ -353,26 +371,32 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
       </PagedBlock>
 
       <PagedBlock<VitalSignsReading>
+        id="signos-vitales"
         title="Signos vitales"
         empty="Sin signos vitales registrados."
         failure="No se pudieron cargar los signos vitales."
         queryKey={(params) => queryKeys.vitalSigns.forPatient(id, params)}
         path={(params) => patientVitalSignsPath(id, params)}
+        action={
+          !passive &&
+          !recordingVitals && (
+            <button
+              type="button"
+              onClick={() => setRecordingVitals(true)}
+              className="btn-secondary px-3 py-1"
+            >
+              Registrar signos vitales
+            </button>
+          )
+        }
         actions={
-          passive ? undefined : recordingVitals ? (
+          !passive &&
+          recordingVitals && (
             <VitalSignsForm
               patientId={id}
               dateOfBirth={patient.data.dateOfBirth.slice(0, 10)}
               onDone={() => setRecordingVitals(false)}
             />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setRecordingVitals(true)}
-              className="btn-secondary self-start px-3 py-1"
-            >
-              Registrar signos vitales
-            </button>
           )
         }
       >
@@ -380,25 +404,31 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
       </PagedBlock>
 
       <PagedBlock<HealthControlRecord>
+        id="controles"
         title="Controles de salud"
         empty="Sin controles de salud registrados."
         failure="No se pudieron cargar los controles de salud."
         queryKey={(params) => queryKeys.healthControls.forPatient(id, params)}
         path={(params) => patientHealthControlsPath(id, params)}
+        action={
+          !passive &&
+          !recordingControl && (
+            <button
+              type="button"
+              onClick={() => setRecordingControl(true)}
+              className="btn-secondary px-3 py-1"
+            >
+              Registrar control de salud
+            </button>
+          )
+        }
         actions={
-          passive ? undefined : recordingControl ? (
+          !passive &&
+          recordingControl && (
             <HealthControlRecorder
               patientId={id}
               onDone={() => setRecordingControl(false)}
             />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setRecordingControl(true)}
-              className="btn-secondary self-start px-3 py-1"
-            >
-              Registrar control de salud
-            </button>
           )
         }
       >
@@ -406,6 +436,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
       </PagedBlock>
 
       <PagedBlock<Prescription>
+        id="recetas"
         title="Recetas"
         empty="Sin recetas registradas."
         failure="No se pudieron cargar las recetas."
@@ -423,6 +454,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
       </PagedBlock>
 
       <PagedBlock<Immunization>
+        id="inmunizaciones"
         title="Inmunizaciones"
         empty="Sin inmunizaciones registradas."
         failure="No se pudieron cargar las inmunizaciones."
@@ -450,9 +482,10 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
 
       <SupervisionCalendarBlock patientId={id} passive={passive} />
 
-      <Block title="Familia">
+      <Block id="familia" title="Familia">
         {family ? (
           <Fields
+            columns
             rows={[
               ['Código', family.code],
               ['Dirección', family.address],
@@ -550,13 +583,33 @@ function BackLink() {
   );
 }
 
+/** One section of the record: a card that the index in the menu lists. */
 function Block({
+  id,
   title,
+  count,
+  action,
   children,
-}: Readonly<{ title: string; children: ReactNode }>) {
+}: Readonly<{
+  id: string;
+  title: string;
+  /** How many the list holds, shown in the index. */
+  count?: number;
+  /** The button that adds to the section, beside its title. */
+  action?: ReactNode;
+  children: ReactNode;
+}>) {
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-lg font-medium">{title}</h2>
+    <section
+      id={id}
+      data-section={title}
+      data-count={count}
+      className="record-section"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">{title}</h2>
+        {action}
+      </div>
       {children}
     </section>
   );
@@ -598,7 +651,25 @@ function correctedAgeRows(
 
 function Fields({
   rows,
-}: Readonly<{ rows: ReadonlyArray<readonly [string, string]> }>) {
+  columns = false,
+}: Readonly<{
+  rows: ReadonlyArray<readonly [string, string]>;
+  /** Short values side by side, each under its label. */
+  columns?: boolean;
+}>) {
+  if (columns)
+    return (
+      <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-sm text-gray-600">{label}</dt>
+            <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    );
   return (
     <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
       {rows.map(([label, value]) => (
@@ -613,19 +684,23 @@ function Fields({
 
 /** A titled list that reads one page of a patient's resource at a time. */
 function PagedBlock<T>({
+  id,
   title,
   empty,
   failure,
   queryKey,
   path,
+  action,
   actions,
   children,
 }: Readonly<{
+  id: string;
   title: string;
   empty: string;
   failure: string;
   queryKey: (params: PageParams) => QueryKey;
   path: (params: PageParams) => string;
+  action?: ReactNode;
   /** Shown above the list whatever its state, such as a form to add an item. */
   actions?: ReactNode;
   /** Receives the items of the page shown and its number (1 for the first). */
@@ -658,7 +733,7 @@ function PagedBlock<T>({
     </div>
   );
   return (
-    <Block title={title}>
+    <Block id={id} title={title} count={shown?.meta.total} action={action}>
       {actions}
       {list.isPending && !shown && <p>Cargando…</p>}
       {failed && retry}

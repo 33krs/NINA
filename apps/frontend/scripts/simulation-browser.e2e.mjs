@@ -3216,6 +3216,49 @@ try {
       ),
       'the resolve button of a reactivated patient',
     );
+    // The menu lists the sections of the record, and who the patient is stays on
+    // screen while one of them is jumped to.
+    const INDEX = 'nav[aria-label="En esta ficha"]';
+    await until(
+      settled(() => hasSelector(`${INDEX} a[href="#familia"]`)),
+      'the index of the record',
+    );
+    const indexed = await evalInPage(
+      `[...document.querySelectorAll('${INDEX} a span:first-child')].map((title) => title.textContent).join()`,
+    );
+    if (
+      indexed !==
+      'Datos personales,Antecedentes,Patologías,Citas,Historial de encuentros,Signos vitales,Controles de salud,Recetas,Inmunizaciones,Familia'
+    )
+      throw new Error(`The index of the record reads: ${indexed}`);
+    // Without motion, so the jump is over as soon as it is made.
+    await dev.call(
+      'Emulation.setEmulatedMedia',
+      { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] },
+      id,
+    );
+    await dev.call(
+      'Emulation.setDeviceMetricsOverride',
+      { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false },
+      id,
+    );
+    await evalInPage(
+      `document.querySelector('${INDEX} a[href="#citas"]').click()`,
+    );
+    // The header stays at the top, the section starts below it, the index marks
+    // it, and the header still says who the patient is.
+    const sheetAt = () =>
+      evalInPage(
+        `(() => { const pinned = document.querySelector('[data-pinned]'); const box = pinned.getBoundingClientRect(); return [Math.round(box.top), document.getElementById('citas').getBoundingClientRect().top >= box.bottom, document.querySelector('${INDEX} [aria-current=location] span')?.textContent, pinned.querySelector('h1').textContent, pinned.textContent.includes('Alergias: ')].join('|'); })()`,
+      );
+    await until(
+      settled(
+        async () => (await sheetAt()) === '0|true|Citas|Lovelace, Ada|true',
+      ),
+      'the jump to a section of the record',
+    );
+    await dev.call('Emulation.clearDeviceMetricsOverride', {}, id);
+    await dev.call('Emulation.setEmulatedMedia', { features: [] }, id);
     // The agenda of the signed-in professional, against the real API: a week of
     // seven days and twenty slots, a reservation for a patient found by name, the
     // same slot taken by someone else while this page still shows it free, and a
@@ -5094,27 +5137,28 @@ try {
       await fill('accountPassword', secret);
       await click('Crear cuenta');
     };
-    // One centred column on every screen, the menu aligned with it, and narrow
-    // forms centred inside it. Each gap is in pixels at a desktop width.
+    // The menu at one side and, on every screen, the content centred in what it
+    // leaves, narrow forms centred inside that. Each gap is in pixels at a
+    // desktop width.
     const gaps = (expression) =>
       atWidth(
         1440,
-        `(() => { const box = (selector) => document.querySelector(selector).getBoundingClientRect(); const page = document.documentElement.clientWidth; const offCentre = (selector) => Math.round(box(selector).left - (page - box(selector).right)); return ${expression}; })()`,
+        `(() => { const box = (selector) => document.querySelector(selector).getBoundingClientRect(); const page = document.documentElement.clientWidth; const menu = box('header').right; const inMain = (selector) => Math.round(box(selector).left - box('main').left - (box('main').right - box(selector).right)); return ${expression}; })()`,
       );
     await clickLink('Farmacia');
     await until(
       settled(() => hasSelector('nav[aria-label=Farmacia]')),
       'the pharmacy page',
     );
-    const [margin, offColumn, offMenu] = await gaps(
-      "[Math.round(box('main').left), offCentre('main'), Math.round(box('main h1').left - box('header strong').left)]",
+    const [menu, beside, offColumn] = await gaps(
+      "[Math.round(menu), Math.round(box('main').left - menu), Math.round(box('main').left - menu - (page - box('main').right))]",
     );
-    if (margin <= 0 || offColumn !== 0 || offMenu !== 0)
+    if (menu <= 0 || menu > 320 || beside < 0 || offColumn !== 0)
       throw new Error(
-        `Pharmacy is not in the centred column: ${margin} ${offColumn} ${offMenu}`,
+        `Pharmacy is not centred beside the menu: ${menu} ${beside} ${offColumn}`,
       );
     await openAccounts();
-    const offForm = await gaps("offCentre('main form')");
+    const offForm = await gaps("inMain('main form')");
     if (Math.abs(offForm) > 1)
       throw new Error(`The account form is off centre by ${offForm}`);
     await createAccount('12345');

@@ -45,7 +45,7 @@ import { DateInput } from '../date-input';
 /** The form fields chosen from a list rather than typed. */
 type ChoiceName = 'sex' | 'healthInsurance' | 'fonasaTier';
 
-const SECTION = 'flex min-w-0 flex-col gap-3 rounded border p-4';
+const SECTION = 'form-section';
 
 /** Finds the mother of a newborn among the patients, active or passive. */
 function MotherPicker({
@@ -114,7 +114,7 @@ function FirstProblems({
   const full = value.length >= PROBLEMS_AT_CREATION_MAX;
   return (
     <fieldset className={SECTION}>
-      <legend className="px-1 font-medium">Patologías (opcional)</legend>
+      <legend>Patologías (opcional)</legend>
       <DiagnosisSearch
         disabled={disabled}
         isChosen={(found) =>
@@ -367,7 +367,7 @@ export function PatientCreateForm() {
     <form
       noValidate
       aria-label="Agregar paciente"
-      className="flex w-full max-w-2xl flex-col gap-4"
+      className="flex w-full max-w-4xl flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
         const person = validatePatientForm(values);
@@ -396,8 +396,8 @@ export function PatientCreateForm() {
         <strong>Usa solo datos ficticios.</strong> No cargues datos de personas
         reales: esta aplicación es de práctica.
       </p>
-      <fieldset className={SECTION}>
-        <legend className="px-1 font-medium">Datos personales</legend>
+      <fieldset className={`${SECTION} md:grid md:grid-cols-2 md:items-start`}>
+        <legend className="md:col-span-2">Datos personales</legend>
         {field('dateOfBirth', 'Fecha de nacimiento', 'date')}
         <label className="flex flex-col gap-1">
           Identificación
@@ -454,7 +454,7 @@ export function PatientCreateForm() {
 
       {values.identificationType === 'NEWBORN_NO_RUN' && (
         <fieldset className={SECTION}>
-          <legend className="px-1 font-medium">Madre</legend>
+          <legend>Madre</legend>
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
@@ -486,7 +486,7 @@ export function PatientCreateForm() {
 
       {birth && (
         <fieldset className={SECTION}>
-          <legend className="px-1 font-medium">Nacimiento (opcional)</legend>
+          <legend>Nacimiento (opcional)</legend>
           <div className="grid gap-3 sm:grid-cols-2">
             {field('gestationalWeeksAtBirth', 'Semanas de gestación', 'number')}
             {field('gestationalDaysAtBirth', 'Días de gestación', 'number')}

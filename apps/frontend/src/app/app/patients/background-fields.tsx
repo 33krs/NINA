@@ -35,10 +35,8 @@ export function BackgroundFields({
 
   return (
     <>
-      <fieldset className="flex min-w-0 flex-col gap-3 rounded border p-4">
-        <legend className="px-1 font-medium">
-          Antecedentes personales (opcional)
-        </legend>
+      <fieldset className="form-section">
+        <legend>Antecedentes personales (opcional)</legend>
         {BACKGROUND_FIELDS.map(({ name, label }) => (
           <label key={name} className="flex flex-col gap-1">
             {label}
@@ -56,10 +54,8 @@ export function BackgroundFields({
           </label>
         ))}
       </fieldset>
-      <fieldset className="flex min-w-0 flex-col items-start gap-3 rounded border p-4">
-        <legend className="px-1 font-medium">
-          Antecedentes familiares (opcional)
-        </legend>
+      <fieldset className="form-section items-start">
+        <legend>Antecedentes familiares (opcional)</legend>
         {rows.map((row, index) => (
           <div
             key={index}

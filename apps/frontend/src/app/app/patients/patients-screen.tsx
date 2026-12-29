@@ -39,8 +39,8 @@ export function PatientsScreen() {
   const [view, setView] = useState<(typeof VIEWS)[number]['id']>('add');
   const activePatientId = usePatientStore((state) => state.activePatientId);
   return (
-    <section className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Pacientes</h1>
+    <section className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+      <h1 className="text-2xl font-bold">Pacientes</h1>
       <ActivePatient id={activePatientId} />
       <div className="flex flex-wrap gap-2">
         {VIEWS.map(({ id, label }) => (
@@ -100,7 +100,7 @@ function PatientSearch({
   const summary = shown ? pageSummary(shown.meta, shown.items.length) : null;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="card flex flex-col gap-4">
       <form
         role="search"
         className="flex flex-wrap items-end gap-2"
@@ -231,9 +231,13 @@ function ActivePatient({ id }: Readonly<{ id: string | null }>) {
     queryFn: () => getApiClient().get<Patient>(`/patients/${id}`),
     enabled: id !== null,
   });
-  if (id === null) return <p>Ningún paciente seleccionado.</p>;
+  if (id === null)
+    return <p className="text-gray-600">Ningún paciente seleccionado.</p>;
   return (
-    <p className="flex flex-wrap items-center gap-3" aria-live="polite">
+    <p
+      className="flex flex-wrap items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 px-5 py-3"
+      aria-live="polite"
+    >
       <span>
         Paciente activo:{' '}
         {patient.data ? (
