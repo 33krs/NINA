@@ -644,6 +644,11 @@ try {
     const printed = async (label, ...expected) => {
       await evalInPage('window.print = () => { window.__printed = true; }');
       await click(label);
+      // A record is read before it is printed.
+      await until(
+        settled(() => evalInPage('Boolean(window.__printed)')),
+        `${label} to print`,
+      );
       await dev.call('Emulation.setEmulatedMedia', { media: 'print' }, id);
       const paper = await evalInPage(
         "window.__printed ? document.body.innerText : ''",
@@ -882,6 +887,37 @@ try {
       'PRACTICE-ONE',
       'Página 1 de 2',
     );
+    // The sheet of the record reads every page, not only the one shown, and
+    // prints nothing when a part of it cannot be read.
+    const sheets = () =>
+      evalInPage("document.querySelectorAll('.print-sheet').length");
+    await evalInPage("window.__failPage = '/immunizations'");
+    await click('Imprimir ficha');
+    await click('Imprimir');
+    await until(
+      settled(() =>
+        text('No se pudo cargar la ficha completa. No se imprimió nada.'),
+      ),
+      'the record that could not be read',
+    );
+    if ((await sheets()) !== 0)
+      throw new Error('An incomplete record was put on paper');
+    await evalInPage('window.__failPage = null');
+    await printed(
+      'Imprimir',
+      'Ficha clínica',
+      'Datos personales',
+      'Antecedentes',
+      'Patologías',
+      'Historial de encuentros',
+      'Signos vitales',
+      'Inmunizaciones',
+      'PRACTICE-ONE',
+      'SEED-01',
+      'Familia',
+    );
+    if (await evalInPage("Boolean(document.querySelector('dialog'))"))
+      throw new Error('The section chooser stayed after printing');
     // One appointment, one encounter, and none on a cancelled one: only the
     // three open appointments offer the button.
     const registerButtons = () =>

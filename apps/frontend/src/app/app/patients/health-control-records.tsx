@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import {
-  answerText,
+  recordRows,
   controlGroups,
   controlHistory,
   scoreText,
@@ -50,23 +50,7 @@ export function HealthControlRecords({
 
 function RecordItem({ record }: Readonly<{ record: HealthControlRecord }>) {
   const score = scoreText(record.score);
-  const rows = record.fields
-    ? record.fields
-        .filter((field) => record.answers[field.key] !== undefined)
-        .map(
-          (field) =>
-            [
-              field.label,
-              answerText(field, record.answers[field.key]),
-            ] as const,
-        )
-    : Object.entries(record.answers).map(
-        ([key, value]) =>
-          [
-            key,
-            Array.isArray(value) ? value.join(', ') : String(value),
-          ] as const,
-      );
+  const rows = recordRows(record);
   return (
     <li className="flex flex-col gap-1 px-3 py-2">
       <p className="flex flex-wrap items-center gap-3">

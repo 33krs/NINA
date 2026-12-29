@@ -29,7 +29,7 @@ patient anywhere in it.
 - Used in class, on a PC with keyboard and mouse.
 - Installed on Windows with Docker and opened at `https://localhost:3001`; it
   works without internet once installed.
-- Prescriptions and reports are printed from the browser.
+- Patient records, prescriptions and reports are printed from the browser.
 - The interface is in neutral Spanish and uses the terms of Chilean primary
   care (ficha, RUN, GES, FONASA).
 

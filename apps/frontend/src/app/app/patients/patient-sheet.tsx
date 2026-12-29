@@ -35,22 +35,11 @@ import {
   patientPrescriptionsPath,
   type Prescription,
 } from '@/lib/prescriptions';
-import { birthWeightLabel } from '@/lib/patient-birth-weight';
-import { correctedAgeLabel, gestationLabel } from '@/lib/patient-gestation';
-import { insuranceLabel } from '@/lib/patient-insurance';
-import { chileDay } from '@/lib/agenda';
-import {
-  asksBirthData,
-  pageSummary,
-  patientIdentification,
-  sexLabel,
-  type Patient,
-} from '@/lib/patients';
+import { pageSummary } from '@/lib/patients';
 import {
   PASSIVE_PATIENT_NOTICE,
   canRecordFor,
   changeStatusFailureMessage,
-  patientStatusLabel,
   patientStatusPath,
   type PatientStatus,
 } from '@/lib/patient-status';
@@ -69,6 +58,7 @@ import {
   readingSummary,
   type VitalSignsReading,
 } from '@/lib/vital-signs';
+import { personalRows } from '@/lib/record-printing';
 import { RecordIndex } from '../record-index';
 import { BackgroundBlock } from './background-block';
 import { EncounterForm } from './encounter-form';
@@ -81,6 +71,7 @@ import { HealthControlRecords } from './health-control-records';
 import { Pager } from './pager';
 import { PatientHeader } from './patient-header';
 import { PatientRiskLine } from './patient-risk-line';
+import { RecordPrint } from './record-print';
 import { useKeptPage } from './use-kept-page';
 import { VitalSignsForm } from './vital-signs-form';
 import { VaccinationScheduleBlock } from './vaccination-schedule-block';
@@ -130,18 +121,21 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
     <section className="flex flex-col gap-4">
       <RecordIndex />
       <PatientHeader patient={patient.data} back={<BackLink />}>
-        {!passive && (
-          <button
-            type="button"
-            onClick={() => {
-              setRecordingVitals(true);
-              document.getElementById('signos-vitales')?.scrollIntoView();
-            }}
-            className="btn-primary"
-          >
-            Registrar signos vitales
-          </button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          <RecordPrint patient={patient.data} />
+          {!passive && (
+            <button
+              type="button"
+              onClick={() => {
+                setRecordingVitals(true);
+                document.getElementById('signos-vitales')?.scrollIntoView();
+              }}
+              className="btn-primary"
+            >
+              Registrar signos vitales
+            </button>
+          )}
+        </div>
       </PatientHeader>
       {passive && (
         <p
@@ -153,32 +147,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
       )}
 
       <Block id="datos-personales" title="Datos personales">
-        <Fields
-          columns
-          rows={[
-            ['Identificación', patientIdentification(patient.data)],
-            ['Nombres', patient.data.firstName],
-            ['Apellidos', patient.data.lastName],
-            ['Fecha de nacimiento', formatDay(patient.data.dateOfBirth)],
-            ['Sexo', sexLabel(patient.data.sex)],
-            ['Previsión', insuranceLabel(patient.data)],
-            ...birthRows(patient.data),
-            ...(patient.data.motherName
-              ? [
-                  [
-                    'Madre',
-                    `${patient.data.motherName} · RUT ${patient.data.motherRut}`,
-                  ] as const,
-                ]
-              : []),
-            [
-              'Estado',
-              passive && patient.data.statusChangedAt
-                ? `${patientStatusLabel(patient.data.status)} desde ${formatDateTime(patient.data.statusChangedAt)}`
-                : patientStatusLabel(patient.data.status),
-            ],
-          ]}
-        />
+        <Fields columns rows={personalRows(patient.data, new Date())} />
         <StatusControl id={id} status={patient.data.status} />
         {patient.data.motherId && (
           <a
@@ -613,40 +582,6 @@ function Block({
       {children}
     </section>
   );
-}
-
-/** The birth data: always for a small child, later only what was recorded. */
-function birthRows(patient: Patient): ReadonlyArray<readonly [string, string]> {
-  const small = asksBirthData(
-    patient.dateOfBirth.slice(0, 10),
-    chileDay(new Date()),
-  );
-  return [
-    ...(small || patient.gestationalWeeksAtBirth !== null
-      ? [['Edad gestacional', gestationLabel(patient)] as const]
-      : []),
-    ...correctedAgeRows(patient),
-    ...(small || patient.birthWeightGrams !== null
-      ? [['Peso al nacer', birthWeightLabel(patient)] as const]
-      : []),
-  ];
-}
-
-/**
- * The corrected age row, only while it applies: a premature patient until the
- * corrected age reaches 24, 12 or 6 months, by gestational age and birth weight.
- */
-function correctedAgeRows(
-  patient: Pick<
-    Patient,
-    | 'dateOfBirth'
-    | 'gestationalWeeksAtBirth'
-    | 'gestationalDaysAtBirth'
-    | 'birthWeightGrams'
-  >,
-): ReadonlyArray<readonly [string, string]> {
-  const label = correctedAgeLabel(patient.dateOfBirth, patient, new Date());
-  return label ? [['Edad corregida', label] as const] : [];
 }
 
 function Fields({

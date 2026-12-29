@@ -435,6 +435,8 @@ test('a delivery is printed with who took it, its lots and two signatures', () =
   assert.match(String(document.rows[0][4]), /^1 cada 8 horas por 7 días/);
   assert.deepEqual(document.totals, []);
   assert.deepEqual(document.signatures, ['Quien entrega', 'Quien recibe']);
+  // A lot and a date are copied by hand: neither is split in two lines.
+  assert.deepEqual(document.unbroken, [1, 2]);
 });
 
 test('what a delivery left out, and when the next one is, go under it', () => {

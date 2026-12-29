@@ -218,6 +218,23 @@ export function answerText(
   }
 }
 
+/** The label and answer of each field a record answered. */
+export function recordRows(
+  record: Pick<HealthControlRecord, 'fields' | 'answers'>,
+): [string, string][] {
+  return record.fields
+    ? record.fields
+        .filter((field) => record.answers[field.key] !== undefined)
+        .map((field) => [
+          field.label,
+          answerText(field, record.answers[field.key]),
+        ])
+    : Object.entries(record.answers).map(([key, value]) => [
+        key,
+        Array.isArray(value) ? value.join(', ') : String(value),
+      ]);
+}
+
 export function scoreText(score: HealthControlScore | null): string | null {
   if (!score) return null;
   return `${score.label}: ${score.value}${score.result ? ` · ${score.result}` : ''}`;

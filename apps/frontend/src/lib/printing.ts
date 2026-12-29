@@ -58,6 +58,25 @@ export interface PrintDocument extends Table {
   totals?: Pairs;
   /** Who signs the sheet, one line each. */
   signatures?: readonly string[];
+  /** Repeated at the top of every page the sheet runs onto. */
+  running?: string;
+  /** The columns whose cells stay on one line, by position. */
+  unbroken?: readonly number[];
+  /** Headed parts, after the table. */
+  sections?: readonly PrintSection[];
+}
+
+export interface PrintEntry {
+  heading?: string;
+  fields?: Pairs;
+  lines?: readonly string[];
+}
+
+export interface PrintSection {
+  title: string;
+  entries: readonly PrintEntry[];
+  /** Said when there are no entries. */
+  empty?: string;
 }
 
 /** Chile's value added tax, which RAYEN adds to the price of the lines. */
@@ -241,7 +260,7 @@ export function dispatchGuideDocument(order: Order): PrintDocument {
 type PrintedPatient = Pick<QueuedPatient, 'firstName' | 'lastName'> &
   Parameters<typeof patientIdentification>[0];
 
-const forPatient = (patient: PrintedPatient): [string, string][] => [
+export const forPatient = (patient: PrintedPatient): [string, string][] => [
   ['Paciente', `${patient.lastName}, ${patient.firstName}`],
   ['Identificación', patientIdentification(patient)],
 ];
@@ -358,6 +377,7 @@ export function dispatchDocument(
         (item && posologyLine(item)) || '—',
       ];
     }),
+    unbroken: [1, 2],
     totals: pending,
     signatures: ['Quien entrega', 'Quien recibe'],
   };
