@@ -122,18 +122,18 @@ export function CourseForm({ onCreated }: Readonly<{ onCreated: () => void }>) {
   }
 
   return (
-    <section aria-label="Crear curso" className="flex w-full flex-col gap-3">
-      <h2 className="text-lg font-medium">Crear curso</h2>
+    <section
+      aria-label="Crear curso"
+      className="card flex w-full flex-col gap-3"
+    >
+      <h2 className="text-lg font-semibold">Crear curso</h2>
       {created ? (
         <>
           <p role="status" className="text-green-800">
             Se crearon {created.length} cuentas. Copia o imprime la lista antes
             de cerrarla: los nombres no se guardan.
           </p>
-          <ul
-            aria-label="Cuentas del curso"
-            className="divide-y rounded border"
-          >
+          <ul aria-label="Cuentas del curso" className="list">
             {created.map((row) => (
               <li
                 key={row.username}
@@ -187,7 +187,7 @@ export function CourseForm({ onCreated }: Readonly<{ onCreated: () => void }>) {
           }}
         >
           <p>Revisa los usuarios antes de crearlos.</p>
-          <ul className="flex flex-col divide-y rounded border">
+          <ul className="list">
             {rows.map((row) => (
               <li key={row.id} className="flex flex-col gap-1 px-3 py-2">
                 <div className="flex flex-wrap items-center gap-2">

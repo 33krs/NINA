@@ -1,9 +1,9 @@
+/* The practice page has no menu: the same page, card, field and button as the
+   rest of the application, in one centred column. */
 .main {
   max-width: 960px;
   margin: 0 auto;
   padding: 2rem 1rem;
-  color: #17243b;
-  font-family: system-ui, sans-serif;
 }
 .header {
   display: flex;
@@ -12,27 +12,45 @@
   gap: 1rem;
   flex-wrap: wrap;
 }
-.eyebrow {
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: #31577d;
+.header h1 {
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+.context {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #4b5563;
+}
+.banner,
+.notice {
+  margin-top: 1rem;
+  border: 1px solid;
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
 }
 .banner {
-  background: #e5f2ff;
-  border-left: 4px solid #2463a2;
-  padding: 1rem;
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1e3a8a;
 }
 .notice {
-  background: #fff6dd;
-  padding: 1rem;
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #78350f;
 }
 .card {
   background: #fff;
-  border: 1px solid #cad7e4;
-  border-radius: 0.6rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.75rem;
   padding: 1.25rem;
   margin: 1rem 0;
+}
+.card h2 {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.card p + button {
+  margin-top: 0.75rem;
 }
 .grid {
   display: grid;
@@ -42,7 +60,7 @@
 .card label {
   display: block;
   margin: 1rem 0;
-  font-weight: 600;
+  font-weight: 500;
 }
 .card input,
 .card select {
@@ -50,27 +68,26 @@
   box-sizing: border-box;
   width: 100%;
   margin-top: 0.4rem;
-  padding: 0.6rem;
-  border: 1px solid #6f8295;
-  border-radius: 0.3rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #848d9c;
+  border-radius: 0.5rem;
   font: inherit;
-  background: white;
-  color: inherit;
+  font-weight: 400;
 }
 .main button {
-  border: 0;
-  border-radius: 0.3rem;
-  background: #174f82;
+  border: 1px solid #2563eb;
+  border-radius: 0.5rem;
+  background: #2563eb;
   color: white;
-  padding: 0.65rem 1rem;
-  font: inherit;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
   cursor: pointer;
+}
+.main button:hover:enabled {
+  background: #1d4ed8;
 }
 .main button:disabled {
   opacity: 0.6;
   cursor: wait;
-}
-.main :is(button, input, select):focus-visible {
-  outline: 3px solid #edaa21;
-  outline-offset: 2px;
 }

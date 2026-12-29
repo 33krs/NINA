@@ -42,7 +42,7 @@ export function MovementDetail({
   return (
     <section
       aria-label="Detalle del movimiento"
-      className="flex flex-col gap-2 rounded border p-3"
+      className="card flex flex-col gap-2"
     >
       {movement.isError && (
         <LoadError
@@ -150,7 +150,7 @@ function Annulment({ id }: Readonly<{ id: string }>) {
             annul.reset();
             setReason(event.target.value);
           }}
-          className="rounded border px-2 py-1"
+          className="rounded border px-3 py-2"
         />
       </label>
       {(invalid || annul.isError) && (

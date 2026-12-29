@@ -34,7 +34,7 @@ export function ReceptionDetail({
   return (
     <section
       aria-label="Detalle de la recepción"
-      className="flex flex-col gap-2 rounded border p-3"
+      className="card flex flex-col gap-2"
     >
       {reception.isError && (
         <LoadError

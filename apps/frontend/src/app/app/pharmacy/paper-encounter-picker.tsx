@@ -74,7 +74,7 @@ export function EncounterPicker({
               options.find(({ id }) => id === event.target.value) ?? null,
             )
           }
-          className="w-full rounded border px-2 py-1"
+          className="w-full rounded border px-3 py-2"
         >
           <option value="">Elige una atención</option>
           {options.map(({ id, label }) => (

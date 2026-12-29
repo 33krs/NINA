@@ -59,7 +59,7 @@ export function ArticleForm({
           : { method: 'post', path: ARTICLES_PATH, body: result.input },
       );
   };
-  const field = 'rounded border px-2 py-1';
+  const field = 'rounded border px-3 py-2';
 
   return (
     <CatalogForm

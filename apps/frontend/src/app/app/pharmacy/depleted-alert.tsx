@@ -18,8 +18,8 @@ export function DepletedAlert() {
   });
 
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="font-semibold">Medicamentos agotados</h2>
+    <section className="card flex flex-col gap-2">
+      <h2 className="text-lg font-semibold">Medicamentos agotados</h2>
       {depleted.isError && (
         <LoadError
           message="No se pudieron cargar los medicamentos agotados."

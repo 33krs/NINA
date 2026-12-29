@@ -146,41 +146,43 @@ export function DispatchDetail({
       {prescription.closureReason && (
         <p>Motivo: {prescription.closureReason}</p>
       )}
-      <table className="w-full text-left text-sm">
-        <caption className="sr-only">Artículos de la receta</caption>
-        <thead>
-          <tr>
-            <th scope="col">Artículo</th>
-            <th scope="col">Recetado</th>
-            <th scope="col">Entregado</th>
-            <th scope="col">Pendiente</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((item) => (
-            <tr key={item.id} className="border-t">
-              <td>
-                {articleLabel(item.medication)}
-                {posologyLine(item) && (
-                  <p className="[overflow-wrap:anywhere]">
-                    {posologyLine(item)}
-                  </p>
-                )}
-                {deliveryLine(item.deliveryQuantity) && (
-                  <p>{deliveryLine(item.deliveryQuantity)}</p>
-                )}
-              </td>
-              <td>{item.quantity}</td>
-              <td>{item.deliveredQuantity}</td>
-              <td>
-                {isOpenPrescription(prescription)
-                  ? item.quantity - item.deliveredQuantity
-                  : '—'}
-              </td>
+      <div className="table-box">
+        <table className="data-table">
+          <caption className="sr-only">Artículos de la receta</caption>
+          <thead>
+            <tr>
+              <th scope="col">Artículo</th>
+              <th scope="col">Recetado</th>
+              <th scope="col">Entregado</th>
+              <th scope="col">Pendiente</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {items.map((item) => (
+              <tr key={item.id} className="border-t">
+                <td>
+                  {articleLabel(item.medication)}
+                  {posologyLine(item) && (
+                    <p className="[overflow-wrap:anywhere]">
+                      {posologyLine(item)}
+                    </p>
+                  )}
+                  {deliveryLine(item.deliveryQuantity) && (
+                    <p>{deliveryLine(item.deliveryQuantity)}</p>
+                  )}
+                </td>
+                <td>{item.quantity}</td>
+                <td>{item.deliveredQuantity}</td>
+                <td>
+                  {isOpenPrescription(prescription)
+                    ? item.quantity - item.deliveredQuantity
+                    : '—'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {done && <p role="status">{done}</p>}
       {detail.isError && (
         <LoadError

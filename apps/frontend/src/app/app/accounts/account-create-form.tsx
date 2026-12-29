@@ -84,7 +84,7 @@ export function AccountCreateForm({
   return (
     <form
       noValidate
-      className="flex flex-col gap-3"
+      className="card flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
         if (create.isPending) return;
@@ -95,7 +95,7 @@ export function AccountCreateForm({
         if (result.ok) create.mutate(result.input);
       }}
     >
-      <h2 className="text-lg font-medium">Nuevo estudiante</h2>
+      <h2 className="text-lg font-semibold">Nuevo estudiante</h2>
       {field('username', 'Usuario')}
       {field('password', 'Contraseña')}
       <button

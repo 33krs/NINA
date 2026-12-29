@@ -67,7 +67,7 @@ export function CancelConfirm({
       ref={panel}
       tabIndex={-1}
       aria-label="Confirmar cancelación"
-      className="flex flex-col gap-3 rounded border p-3"
+      className="card flex flex-col gap-3"
     >
       <p>
         ¿Cancelar la cita de <strong>{appointmentPatient(appointment)}</strong>{' '}

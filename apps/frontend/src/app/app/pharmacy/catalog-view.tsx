@@ -50,7 +50,7 @@ function Articles({ canManage }: Readonly<{ canManage: boolean }>) {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-semibold">Catálogo de artículos</h2>
+      <h2 className="text-lg font-semibold">Catálogo de artículos</h2>
       {canManage && editing === null && (
         <button
           type="button"
@@ -72,8 +72,8 @@ function Articles({ canManage }: Readonly<{ canManage: boolean }>) {
       )}
       {articles.isPending && <p>Cargando…</p>}
       {!!articles.data?.length && (
-        <div className="relative overflow-x-auto">
-          <table className="w-full text-left text-sm">
+        <div className="table-box relative">
+          <table className="data-table">
             <caption className="sr-only">Artículos del catálogo</caption>
             <thead>
               <tr>
@@ -137,7 +137,7 @@ function Warehouses({ canManage }: Readonly<{ canManage: boolean }>) {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-semibold">Bodegas</h2>
+      <h2 className="text-lg font-semibold">Bodegas</h2>
       {canManage && editing === null && (
         <button
           type="button"
@@ -159,8 +159,8 @@ function Warehouses({ canManage }: Readonly<{ canManage: boolean }>) {
       )}
       {warehouses.isPending && <p>Cargando…</p>}
       {!!warehouses.data?.length && (
-        <div className="relative overflow-x-auto">
-          <table className="w-full text-left text-sm">
+        <div className="table-box relative">
+          <table className="data-table">
             <caption className="sr-only">Bodegas registradas</caption>
             <thead>
               <tr>

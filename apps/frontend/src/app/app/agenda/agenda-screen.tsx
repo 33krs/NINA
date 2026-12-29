@@ -113,26 +113,6 @@ export function AgendaScreen() {
           onRetry={() => void professionals.refetch()}
         />
       )}
-      <label className="flex max-w-md flex-col gap-1 font-medium">
-        Profesional
-        <select
-          name="agendaProfessional"
-          value={professionalId}
-          onChange={(event) => {
-            setProfessionalId(event.target.value);
-            act(null);
-          }}
-          className="rounded border px-2 py-2 font-normal"
-        >
-          <option value="">Todos los profesionales</option>
-          {professionals.data?.map((professional) => (
-            <option key={professional.id} value={professional.id}>
-              {professionalLabel(professional)}
-              {professional.isActive ? '' : ' (inactivo)'}
-            </option>
-          ))}
-        </select>
-      </label>
       {professionals.data && active.length === 0 && (
         <p>
           Todavía no hay profesionales que atiendan: un administrador o un
@@ -141,7 +121,27 @@ export function AgendaScreen() {
       )}
       <ProfessionalsAdmin role={role} professionals={professionals.data} />
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="filters">
+        <label className="flex w-full max-w-xs flex-col gap-1 font-medium">
+          Profesional
+          <select
+            name="agendaProfessional"
+            value={professionalId}
+            onChange={(event) => {
+              setProfessionalId(event.target.value);
+              act(null);
+            }}
+            className="rounded border px-2 py-2 font-normal"
+          >
+            <option value="">Todos los profesionales</option>
+            {professionals.data?.map((professional) => (
+              <option key={professional.id} value={professional.id}>
+                {professionalLabel(professional)}
+                {professional.isActive ? '' : ' (inactivo)'}
+              </option>
+            ))}
+          </select>
+        </label>
         <button
           type="button"
           onClick={() => goTo(addDays(day, -7))}
@@ -172,10 +172,10 @@ export function AgendaScreen() {
               if (isPickableDay(value)) goTo(value);
               setTyped(value);
             }}
-            className="rounded border px-2 py-1"
+            className="rounded border px-3 py-2"
           />
         </label>
-        <span aria-live="polite" className="font-medium">
+        <span aria-live="polite" className="font-semibold">
           {weekLabel(start)}
         </span>
       </div>
@@ -231,7 +231,7 @@ export function AgendaScreen() {
         ? freed && (
             <p
               role="status"
-              className="flex flex-wrap items-center gap-2 rounded border border-blue-700 p-2"
+              className="panel flex flex-wrap items-center gap-2 border-blue-600 bg-blue-50"
             >
               Se liberó el horario del {formatDateTime(freed.startTime)} con{' '}
               {freed.professional.name}.

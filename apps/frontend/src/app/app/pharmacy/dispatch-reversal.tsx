@@ -117,7 +117,7 @@ export function DispatchReversal({
       noValidate
       aria-label={correcting ? 'Modificar despacho' : 'Deshacer despacho'}
       onSubmit={submit}
-      className="flex flex-col gap-2 rounded border p-3"
+      className="card flex flex-col gap-2"
     >
       <p>
         {reversalOutcome(correctable)}
@@ -133,7 +133,7 @@ export function DispatchReversal({
           maxLength={MAX_CLOSURE_REASON}
           disabled={undo.isPending}
           onChange={(event) => setText(event.target.value)}
-          className="rounded border px-2 py-1"
+          className="rounded border px-3 py-2"
         />
       </label>
       {error && (

@@ -39,7 +39,7 @@ export function ReceptionsView() {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-semibold">Recepciones de artículos</h2>
+      <h2 className="text-lg font-semibold">Recepciones de artículos</h2>
       {registered !== undefined && (
         <p role="status">Recepción N.º {registered} registrada.</p>
       )}
@@ -74,8 +74,8 @@ export function ReceptionsView() {
       {!shown && receptions.isPending && <p>Cargando…</p>}
       {shown?.items.length === 0 && <p>Todavía no hay recepciones.</p>}
       {!!shown?.items.length && (
-        <div className="relative overflow-x-auto">
-          <table className="w-full text-left text-sm">
+        <div className="table-box relative">
+          <table className="data-table">
             <caption className="sr-only">Recepciones registradas</caption>
             <thead>
               <tr>

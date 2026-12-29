@@ -70,11 +70,11 @@ export function WaitlistSection({
   return (
     <section
       aria-label="Lista de espera"
-      className="flex max-w-2xl flex-col items-start gap-3"
+      className="card flex max-w-2xl flex-col items-start gap-3"
     >
       <h2 className="text-lg font-semibold">Lista de espera</h2>
       {notice && (
-        <p role="status" className="rounded border border-blue-700 p-2">
+        <p role="status" className="panel border-blue-600 bg-blue-50">
           {notice}
         </p>
       )}
@@ -126,7 +126,7 @@ export function WaitlistSection({
       )}
       {/* One who stopped attending meanwhile takes nobody new. */}
       {adding && canAdd ? (
-        <div className="flex flex-col gap-3 rounded border p-3">
+        <div className="flex w-full flex-col gap-3 border-t pt-3">
           <PatientPicker
             name="waitlistPatient"
             selected={patientId}

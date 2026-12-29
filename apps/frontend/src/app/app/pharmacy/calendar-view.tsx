@@ -110,7 +110,7 @@ export function CalendarView() {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-semibold">Calendario Institucional</h2>
+      <h2 className="text-lg font-semibold">Calendario Institucional</h2>
       {!canManage && (
         <p>
           Solo administradores e instructores pueden bloquear y desbloquear
@@ -182,7 +182,7 @@ export function CalendarView() {
             )}
           </div>
           {calendar.isPending && <p>Cargando…</p>}
-          <table className="w-full table-fixed border-collapse text-sm">
+          <table className="w-full table-fixed border-collapse bg-white text-sm">
             <caption className="sr-only">
               Días de {monthLabel(month).toLowerCase()}
             </caption>
@@ -232,7 +232,7 @@ export function CalendarView() {
           {selected && (
             <section
               aria-label="Día elegido"
-              className="flex flex-col gap-2 rounded border p-3"
+              className="card flex flex-col gap-2"
             >
               <h4 className="font-medium">{formatDay(selected)}</h4>
               {calendar.data && (
@@ -432,7 +432,7 @@ function BlockForm({
             onChange={(event) =>
               change({ type: event.target.value as BlockType | '' })
             }
-            className="rounded border px-2 py-1"
+            className="rounded border px-3 py-2"
           >
             <option value="">Elige un tipo</option>
             {BLOCK_TYPES.map(({ type, label }) => (
@@ -449,7 +449,7 @@ function BlockForm({
             value={draft.reason}
             maxLength={200}
             onChange={(event) => change({ reason: event.target.value })}
-            className="rounded border px-2 py-1"
+            className="rounded border px-3 py-2"
           />
         </label>
         {invalid && (

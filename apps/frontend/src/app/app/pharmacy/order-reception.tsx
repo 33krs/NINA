@@ -103,7 +103,7 @@ export function ReceiveOrder({
               onChange={(event) =>
                 change({ documentNumber: event.target.value })
               }
-              className="rounded border px-2 py-1"
+              className="rounded border px-3 py-2"
             />
           </label>
         )}

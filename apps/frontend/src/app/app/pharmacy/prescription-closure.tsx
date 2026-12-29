@@ -98,7 +98,7 @@ export function PrescriptionClosure({
       noValidate
       aria-label={WORDS[kind].action}
       onSubmit={submit}
-      className="flex flex-col gap-2 rounded border p-3"
+      className="card flex flex-col gap-2"
     >
       <label className="flex flex-col gap-1">
         {WORDS[kind].reason}
@@ -108,7 +108,7 @@ export function PrescriptionClosure({
           maxLength={MAX_CLOSURE_REASON}
           disabled={end.isPending}
           onChange={(event) => setText(event.target.value)}
-          className="rounded border px-2 py-1"
+          className="rounded border px-3 py-2"
         />
       </label>
       <p>Se liberará el stock reservado. No se puede deshacer.</p>

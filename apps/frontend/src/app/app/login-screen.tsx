@@ -39,13 +39,13 @@ export function LoginScreen() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-6 p-6">
-      <h1 className="text-2xl font-semibold">NINA</h1>
+    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center gap-6 p-6">
+      <h1 className="text-center text-3xl font-semibold">NINA</h1>
       <form
-        className="flex flex-col gap-4"
+        className="card flex flex-col gap-4"
         onSubmit={(event) => void submit(event)}
       >
-        <h2 className="text-lg font-medium">Iniciar sesión</h2>
+        <h2 className="text-lg font-semibold">Iniciar sesión</h2>
         <label className="flex flex-col gap-1">
           Usuario
           <input

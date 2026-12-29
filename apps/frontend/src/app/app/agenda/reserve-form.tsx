@@ -114,7 +114,7 @@ export function ReserveForm({
       ref={panel}
       tabIndex={-1}
       aria-label="Reservar horario"
-      className="flex flex-col gap-3 rounded border p-3"
+      className="card flex flex-col gap-3"
     >
       <h2 className="text-lg font-semibold">
         Reservar {dayLabel(day)} {slotLabel(slot)}

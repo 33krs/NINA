@@ -50,7 +50,7 @@ export interface Reviewed {
   lines: Parameters<typeof MovementLinesTable>[0]['lines'];
 }
 
-const field = 'rounded border px-2 py-1';
+const field = 'rounded border px-3 py-2';
 
 /**
  * General data, then the lots, then a confirmation, as RAYEN does. A movement
@@ -119,7 +119,7 @@ export function MovementForm({
     return (
       <section
         aria-label="Confirmar movimiento"
-        className="flex flex-col gap-2 rounded border p-3"
+        className="card flex flex-col gap-2"
       >
         <h3 className="font-medium">Revisa antes de confirmar</h3>
         <p>
@@ -284,7 +284,7 @@ export function MovementForm({
       noValidate
       aria-label="Nuevo movimiento"
       onSubmit={review}
-      className="flex flex-col gap-3 rounded border p-3"
+      className="card flex flex-col gap-3"
     >
       <h3 className="font-medium">Datos generales</h3>
       <div className="flex flex-wrap gap-3">

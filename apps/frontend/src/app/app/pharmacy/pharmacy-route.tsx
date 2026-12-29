@@ -3,6 +3,7 @@
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { PHARMACY_VIEWS, pharmacyViewFromSearch } from '@/lib/pharmacy';
+import { SideMenu } from '../side-menu';
 import { CalendarView } from './calendar-view';
 import { CatalogView } from './catalog-view';
 import { DispatchView } from './dispatch-view';
@@ -25,22 +26,20 @@ function Route() {
   const view = pharmacyViewFromSearch(useSearchParams().get('view'));
   return (
     <section className="flex flex-col gap-4">
-      <h1 className="text-xl font-semibold">Farmacia</h1>
-      <nav aria-label="Farmacia">
-        <ul className="flex flex-wrap gap-2 border-b pb-2">
-          {PHARMACY_VIEWS.map(({ id, label, href }) => (
-            <li key={id}>
-              <a
-                href={href}
-                aria-current={view === id ? 'page' : undefined}
-                className="nav-link"
-              >
-                {label}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      <h1 className="text-2xl font-semibold">Farmacia</h1>
+      <SideMenu label="Farmacia" title="En Farmacia" wraps>
+        {PHARMACY_VIEWS.map(({ id, label, href }) => (
+          <li key={id} className="shrink-0">
+            <a
+              href={href}
+              aria-current={view === id ? 'page' : undefined}
+              className="index-link"
+            >
+              {label}
+            </a>
+          </li>
+        ))}
+      </SideMenu>
       {view === 'stock' && <StockView />}
       {view === 'dispatch' && <DispatchView />}
       {view === 'orders' && <OrdersView />}

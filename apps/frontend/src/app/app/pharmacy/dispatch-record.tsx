@@ -38,7 +38,7 @@ export function DispatchRecord({
   return (
     <section
       aria-label="Datos de la ficha"
-      className="flex flex-col gap-2 rounded border bg-slate-50 p-3"
+      className="panel flex flex-col gap-2 bg-slate-50"
     >
       <h5 className="font-semibold">Datos de la ficha</h5>
       {queries.some(({ isError }) => isError) && (

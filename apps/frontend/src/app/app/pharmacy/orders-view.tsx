@@ -56,7 +56,7 @@ export function OrdersView() {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-semibold">Pedidos a Bodega Central</h2>
+      <h2 className="text-lg font-semibold">Pedidos a Bodega Central</h2>
       {saved !== undefined && <p role="status">Pedido N.º {saved} guardado.</p>}
       {writing ? (
         <OrderForm
@@ -123,8 +123,8 @@ function OrdersTable({
   onOpen: (id: string) => void;
 }>) {
   return (
-    <div className="relative overflow-x-auto">
-      <table className="w-full text-left text-sm">
+    <div className="table-box relative">
+      <table className="data-table">
         <caption className="sr-only">Pedidos registrados</caption>
         <thead>
           <tr>
@@ -181,12 +181,12 @@ function Filters({
 }>) {
   const set = (part: Partial<OrderFilters>) =>
     onChange({ ...filters, ...part });
-  const field = 'rounded border px-2 py-1';
+  const field = 'rounded border px-3 py-2';
   const ignored = ignoredDates(filters);
 
   return (
-    <fieldset className="flex flex-wrap items-end gap-3">
-      <legend className="font-medium">Filtros</legend>
+    <fieldset className="filters">
+      <legend>Filtros</legend>
       <FilterSelect
         label="Estado"
         name="filterStatus"

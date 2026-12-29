@@ -53,12 +53,12 @@ export function WeekTable({
       )
     : [];
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto rounded-lg bg-white">
       <table
         className={`w-full border-collapse text-sm ${everyone ? 'min-w-[56rem]' : ''}`}
       >
         <caption className="sr-only">{weekLabel(start)}</caption>
-        <thead>
+        <thead className="bg-slate-100">
           <tr>
             <th scope="col" className="border px-2 py-1">
               Hora
@@ -202,7 +202,7 @@ function Booked({
         return (
           <li
             key={appointment.id}
-            className="flex flex-col items-start gap-1 rounded border-l-4 border-blue-700 bg-blue-50 px-2 py-1"
+            className="flex flex-col items-start gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-1"
           >
             <span className="[overflow-wrap:anywhere]">
               <strong className="block">

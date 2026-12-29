@@ -119,7 +119,7 @@ export function SearchCombobox({
       <div
         className={
           shown
-            ? 'absolute inset-x-0 top-full z-20 mt-1 rounded border bg-white text-left shadow-lg'
+            ? 'absolute inset-x-0 top-full z-20 mt-1 rounded border bg-white text-left shadow-md'
             : 'hidden'
         }
         onMouseDown={(event) => event.preventDefault()}

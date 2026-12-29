@@ -61,7 +61,7 @@ export function OrderDetail({
   return (
     <section
       aria-label="Detalle del pedido"
-      className="flex flex-col gap-2 rounded border p-3"
+      className="card flex flex-col gap-2"
     >
       {order.isError && (
         <LoadError
@@ -145,8 +145,8 @@ function Lines({ order }: Readonly<{ order: Order }>) {
       .reduce((sum, lot) => sum + lot.quantity, 0);
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
+    <div className="table-box">
+      <table className="data-table">
         <caption className="sr-only">Artículos pedidos</caption>
         <thead>
           <tr>
@@ -410,7 +410,7 @@ function Annulment({
               changed();
               setNote(event.target.value);
             }}
-            className="rounded border px-2 py-1"
+            className="rounded border px-3 py-2"
           />
         </label>
       </fieldset>

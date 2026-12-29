@@ -11,8 +11,8 @@ export function MovementLinesTable({
   }[];
 }>) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
+    <div className="table-box">
+      <table className="data-table">
         <caption className="sr-only">Lotes del movimiento</caption>
         <thead>
           <tr>

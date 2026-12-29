@@ -142,7 +142,7 @@ export function PaperPrescriptionForm({
     <form
       noValidate
       aria-label="Receta en papel"
-      className="flex flex-col gap-3 rounded border p-3"
+      className="card flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
         save.reset();
@@ -171,7 +171,7 @@ export function PaperPrescriptionForm({
             // The validity counts from the date; half typed, there is none.
             if (date) setValidity(newPrescriptionValidity(date, validity.type));
           }}
-          className="rounded border px-2 py-1"
+          className="rounded border px-3 py-2"
         />
       </label>
       <ValidityFields
@@ -240,7 +240,7 @@ export function PaperPrescriptionForm({
               value={fields.origin}
               disabled={disabled}
               onChange={(event) => set({ origin: event.target.value })}
-              className="rounded border px-2 py-1"
+              className="rounded border px-3 py-2"
             />
           </label>
         )}

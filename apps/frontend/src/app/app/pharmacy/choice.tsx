@@ -19,7 +19,7 @@ export function Choice<T extends string>({
         name={name}
         value={value}
         onChange={(event) => onChange(event.target.value as T)}
-        className="max-w-full rounded border px-2 py-1"
+        className="max-w-full rounded border px-3 py-2"
       >
         {options.map(([option, text]) => (
           <option key={option} value={option}>

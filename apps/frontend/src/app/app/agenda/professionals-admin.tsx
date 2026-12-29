@@ -48,7 +48,7 @@ export function ProfessionalsAdmin({
       {open && (
         <section
           aria-label="Profesionales"
-          className="flex w-full max-w-2xl flex-col items-start gap-3 rounded border p-3"
+          className="card flex w-full max-w-2xl flex-col items-start gap-3"
         >
           <h2 className="text-lg font-semibold">Profesionales</h2>
           {editing === 'new' && <ProfessionalForm onClose={close} />}
@@ -143,10 +143,11 @@ function ProfessionalForm({
     save.reset();
     setDraft((current) => ({ ...current, ...part }));
   };
-  const field = 'rounded border px-2 py-1';
+  const field = 'rounded border px-3 py-2';
 
   return (
     <CatalogForm
+      inCard
       title={professional ? `Editar ${professional.name}` : 'Nuevo profesional'}
       error={
         invalid || (save.isError ? professionalFailureMessage(save.error) : '')

@@ -61,14 +61,14 @@ export function HistoryView() {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-semibold">Historial de artículos</h2>
+      <h2 className="text-lg font-semibold">Historial de artículos</h2>
       {articles.isError && (
         <LoadError
           message="No se pudo cargar el catálogo."
           onRetry={() => void articles.refetch()}
         />
       )}
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="filters">
         <OptionCombobox
           label="Artículo"
           name="historyArticle"
@@ -147,12 +147,12 @@ function Filters({
   });
   const set = (part: Partial<HistoryFilters>) =>
     onChange({ ...filters, ...part });
-  const field = 'rounded border px-2 py-1';
+  const field = 'rounded border px-3 py-2';
   const ignored = ignoredDates(filters);
 
   return (
-    <fieldset className="flex flex-wrap items-end gap-3">
-      <legend className="font-medium">Filtros</legend>
+    <fieldset className="filters">
+      <legend>Filtros</legend>
       <FilterSelect
         label="Bodega"
         name="historyWarehouse"
@@ -203,8 +203,8 @@ function Filters({
 
 function HistoryTable({ lines }: Readonly<{ lines: readonly HistoryLine[] }>) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
+    <div className="table-box">
+      <table className="data-table">
         <caption className="sr-only">Historial del artículo</caption>
         <thead>
           <tr>

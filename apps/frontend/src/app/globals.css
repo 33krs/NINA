@@ -79,14 +79,51 @@
     @apply block rounded-lg px-3 py-2 font-medium text-gray-700 hover:bg-gray-100 aria-[current=page]:bg-blue-50 aria-[current=page]:font-semibold aria-[current=page]:text-blue-700;
   }
 
-  /* An entry of the index of a record; the section being read is tinted. */
+  /* An entry of the second list of the menu; the one on screen is tinted. */
   .index-link {
-    @apply flex items-baseline justify-between gap-2 rounded-md px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-100 aria-[current=location]:bg-blue-50 aria-[current=location]:font-semibold aria-[current=location]:text-blue-700;
+    @apply flex items-baseline justify-between gap-2 rounded-md px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-100 aria-[current=location]:bg-blue-50 aria-[current=location]:font-semibold aria-[current=location]:text-blue-700 aria-[current=page]:bg-blue-50 aria-[current=page]:font-semibold aria-[current=page]:text-blue-700;
   }
 
   /* A white box on the page: a section of a record, a screen's panel. */
   .card {
     @apply rounded-xl border bg-white p-5;
+  }
+
+  /* A box inside a card or beside a result: one step, one record. */
+  .panel {
+    @apply rounded-lg border bg-white p-4;
+  }
+
+  /* Rows of the same kind in one box. */
+  .list {
+    @apply divide-y rounded-xl border bg-white;
+  }
+
+  /* The filters of a list: one bar above its table. */
+  .filters {
+    @apply flex min-w-0 flex-wrap items-end gap-3 rounded-xl border bg-white p-4;
+  }
+
+  .filters > legend {
+    @apply float-left w-full font-semibold;
+  }
+
+  /* A table of records; on a narrow screen it scrolls inside its own box. */
+  .table-box {
+    @apply overflow-x-auto rounded-xl border bg-white;
+  }
+
+  .data-table {
+    @apply w-full text-left text-sm;
+  }
+
+  /* `:where` keeps these weak, so a utility on one cell still wins. */
+  .data-table :where(thead) {
+    @apply bg-slate-100 text-gray-700;
+  }
+
+  .data-table :where(th, td) {
+    @apply px-3 py-2 align-top;
   }
 
   /* A section of a record: a card the menu can jump to, clear of the header. */

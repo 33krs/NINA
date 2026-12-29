@@ -7,6 +7,7 @@ export function CatalogForm({
   saving,
   onSubmit,
   onClose,
+  inCard = false,
   children,
 }: Readonly<{
   title: string;
@@ -14,6 +15,8 @@ export function CatalogForm({
   saving: boolean;
   onSubmit: () => void;
   onClose: () => void;
+  /** Opened inside a card: a rule divides it, instead of a second box. */
+  inCard?: boolean;
   children: ReactNode;
 }>) {
   const submit = (event: FormEvent) => {
@@ -25,7 +28,7 @@ export function CatalogForm({
       noValidate
       aria-label={title}
       onSubmit={submit}
-      className="flex flex-col gap-3 rounded border p-3"
+      className={`flex flex-col gap-3 ${inCard ? 'w-full border-y py-3' : 'card'}`}
     >
       <h3 className="font-medium">{title}</h3>
       <fieldset disabled={saving} className="flex flex-wrap items-end gap-3">

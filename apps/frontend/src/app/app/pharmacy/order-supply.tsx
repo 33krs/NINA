@@ -23,7 +23,7 @@ import { ReceptionLinesTable } from './reception-lines-table';
 import { useOrderChange } from './use-order-change';
 import { DateInput } from '../date-input';
 
-const field = 'rounded border px-2 py-1';
+const field = 'rounded border px-3 py-2';
 const primary = 'btn-primary';
 const secondary = 'btn-secondary';
 

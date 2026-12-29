@@ -38,7 +38,7 @@ import { OptionCombobox } from '../option-combobox';
 import { PatientCombobox } from '../patient-combobox';
 import { DateInput } from '../date-input';
 
-const field = 'rounded border px-2 py-1';
+const field = 'rounded border px-3 py-2';
 
 /** The record with the key set, or without it when there is no value. */
 function withEntry<T>(
@@ -97,7 +97,7 @@ export function DispatchView() {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-semibold">Despacho de medicamentos</h2>
+      <h2 className="text-lg font-semibold">Despacho de medicamentos</h2>
       {unresolved.map(([id, { number }]) => (
         <div key={id} role="alert" className="flex flex-wrap gap-3">
           <p className="text-red-700">
@@ -223,8 +223,8 @@ function QueueTable({
 }>) {
   // Positioned, so the hidden text of a column does not escape the scroll.
   return (
-    <div className="relative overflow-x-auto">
-      <table className="w-full text-left text-sm [&_td]:py-1 [&_td]:pr-3 [&_th]:pr-3">
+    <div className="table-box relative">
+      <table className="data-table">
         <caption className="sr-only">Recetas de la farmacia</caption>
         <thead>
           <tr>
@@ -305,8 +305,8 @@ function Filters({
   const ignored = ignoredQueueFilters(filters);
 
   return (
-    <fieldset className="flex min-w-0 flex-wrap items-end gap-3">
-      <legend className="font-semibold">Filtros</legend>
+    <fieldset className="filters">
+      <legend>Filtros</legend>
       {filters.patientId ? (
         <p className="flex items-center gap-2">
           Paciente: {patientName}

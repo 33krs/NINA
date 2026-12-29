@@ -57,7 +57,7 @@ export interface ReviewedDispatch {
   closed: string;
 }
 
-const field = 'rounded border px-2 py-1';
+const field = 'rounded border px-3 py-2';
 
 const TAKERS: readonly (readonly [Taker, string])[] = [
   ['PATIENT', 'El mismo paciente'],
@@ -163,7 +163,7 @@ export function DispatchForm({
     return (
       <section
         aria-label="Confirmar despacho"
-        className="flex flex-col gap-2 rounded border p-3"
+        className="card flex flex-col gap-2"
       >
         <h4 className="font-semibold">4. Confirmación</h4>
         <p>Revisa antes de confirmar.</p>
@@ -299,7 +299,7 @@ export function DispatchForm({
       noValidate
       aria-label="Despacho"
       onSubmit={review}
-      className="flex flex-col gap-3 rounded border p-3"
+      className="card flex flex-col gap-3"
     >
       <h4 className="font-semibold">2. Medicamentos</h4>
       {again && (
@@ -409,7 +409,7 @@ function ItemFields({
 }>) {
   const lots = lotsIn(item, draft.warehouseId);
   return (
-    <fieldset className="flex min-w-0 flex-col gap-2 rounded border p-3">
+    <fieldset className="card flex min-w-0 flex-col gap-2">
       <legend className="px-1 font-semibold">
         {name} ·{' '}
         {item.dueQuantity < item.pendingQuantity &&

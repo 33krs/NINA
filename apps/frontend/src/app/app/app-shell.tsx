@@ -9,7 +9,7 @@ import { visibleNavItems } from '@/lib/navigation';
 import { LOGOUT_UNCONFIRMED_MESSAGE, shellView } from '@/lib/session-shell';
 import { useAuthStore } from '@/stores/auth-store';
 import { LoginScreen } from './login-screen';
-import { RecordIndexSlot } from './record-index';
+import { SideMenuSlot } from './side-menu';
 
 /**
  * Asks the API who is signed in, then shows the login screen or the
@@ -43,21 +43,23 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
     );
   if (view === 'unavailable')
     return (
-      <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 p-6">
-        <h1 className="text-xl font-semibold">
-          No se pudo comprobar la sesión
-        </h1>
-        <p role="alert">Revisa la conexión y vuelve a intentarlo.</p>
-        <button
-          type="button"
-          className="btn-primary"
-          onClick={() => {
-            setRestoreFailed(false);
-            setAttempt((count) => count + 1);
-          }}
-        >
-          Reintentar
-        </button>
+      <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center p-6">
+        <div className="card flex flex-col gap-4">
+          <h1 className="text-xl font-semibold">
+            No se pudo comprobar la sesión
+          </h1>
+          <p role="alert">Revisa la conexión y vuelve a intentarlo.</p>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => {
+              setRestoreFailed(false);
+              setAttempt((count) => count + 1);
+            }}
+          >
+            Reintentar
+          </button>
+        </div>
       </main>
     );
   if (view === 'login') return <LoginScreen />;
@@ -70,7 +72,7 @@ function SignedInShell({ children }: Readonly<{ children: ReactNode }>) {
   const pathname = usePathname();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [indexSlot, setIndexSlot] = useState<HTMLElement | null>(null);
+  const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
 
   async function signOut() {
     setBusy(true);
@@ -103,7 +105,7 @@ function SignedInShell({ children }: Readonly<{ children: ReactNode }>) {
             ))}
           </ul>
         </nav>
-        <div ref={setIndexSlot} />
+        <div ref={setMenuSlot} />
         <div className="flex flex-wrap items-center gap-2 lg:mt-auto lg:flex-col lg:items-start">
           {account && (
             <span className="px-3 text-sm text-gray-600 [overflow-wrap:anywhere]">
@@ -127,9 +129,9 @@ function SignedInShell({ children }: Readonly<{ children: ReactNode }>) {
           </p>
         )}
         <main className="mx-auto w-full max-w-7xl px-4 py-6 lg:px-8">
-          <RecordIndexSlot.Provider value={indexSlot}>
+          <SideMenuSlot.Provider value={menuSlot}>
             {children}
-          </RecordIndexSlot.Provider>
+          </SideMenuSlot.Provider>
         </main>
       </div>
     </div>

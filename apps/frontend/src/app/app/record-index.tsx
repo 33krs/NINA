@@ -2,12 +2,9 @@
 
 /* global HTMLElement, MutationObserver, document, window, requestAnimationFrame, cancelAnimationFrame */
 
-import { createContext, useContext, useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useState } from 'react';
 import { currentSection } from '@/lib/record-index';
-
-/** The place in the menu where the screen on show lists its sections. */
-export const RecordIndexSlot = createContext<HTMLElement | null>(null);
+import { SideMenu } from './side-menu';
 
 interface Section {
   id: string;
@@ -21,7 +18,6 @@ interface Section {
  * from the page keeps the menu true to what is shown.
  */
 export function RecordIndex() {
-  const slot = useContext(RecordIndexSlot);
   const [sections, setSections] = useState<Section[]>([]);
   const [current, setCurrent] = useState<string | null>(null);
 
@@ -82,30 +78,23 @@ export function RecordIndex() {
     };
   }, []);
 
-  if (!slot || sections.length === 0) return null;
-  return createPortal(
-    <nav aria-label="En esta ficha" className="border-t pt-3">
-      <p className="px-3 pb-1 text-sm font-semibold text-gray-600">
-        En esta ficha
-      </p>
-      {/* One row on a narrow screen, so the record is not pushed far down. */}
-      <ul className="flex gap-1 overflow-x-auto lg:flex-col lg:gap-0.5 lg:overflow-visible">
-        {sections.map(({ id, title, count }) => (
-          <li key={id} className="shrink-0">
-            <a
-              href={`#${id}`}
-              aria-current={id === current ? 'location' : undefined}
-              className="index-link"
-            >
-              <span>{title}</span>
-              {count !== undefined && (
-                <span className="tabular-nums text-gray-600">{count}</span>
-              )}
-            </a>
-          </li>
-        ))}
-      </ul>
-    </nav>,
-    slot,
+  if (sections.length === 0) return null;
+  return (
+    <SideMenu label="En esta ficha" title="En esta ficha">
+      {sections.map(({ id, title, count }) => (
+        <li key={id} className="shrink-0">
+          <a
+            href={`#${id}`}
+            aria-current={id === current ? 'location' : undefined}
+            className="index-link"
+          >
+            <span>{title}</span>
+            {count !== undefined && (
+              <span className="tabular-nums text-gray-600">{count}</span>
+            )}
+          </a>
+        </li>
+      ))}
+    </SideMenu>
   );
 }
