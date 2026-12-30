@@ -9,6 +9,10 @@ of its sections beside it.
 all of them chosen at first, and prints them with the browser, which also makes
 the PDF. It is offered for passive patients too.
 
+Ctrl+P (Cmd+P on a Mac) does the same on this page: it asks for the sections,
+and pressed again it prints them. The print entry of the browser's own menu
+cannot be taken by a page, so it prints the whole screen whatever was chosen.
+
 - The sheet carries everything recorded in a section, not only the page on
   screen, and reads it when it is printed.
 - A section with nothing says so. The vaccination and supervision calendars say

@@ -1,12 +1,12 @@
 'use client';
 
-/* global HTMLDialogElement */
+/* global HTMLDialogElement, KeyboardEvent */
 
 import { useMutation } from '@tanstack/react-query';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { getApiClient } from '@/lib/api';
 import type { PatientDetail } from '@/lib/patient-record';
-import type { PrintDocument } from '@/lib/printing';
+import { isPrintShortcut, type PrintDocument } from '@/lib/printing';
 import {
   RECORD_SECTIONS,
   readRecord,
@@ -15,10 +15,28 @@ import {
 } from '@/lib/record-printing';
 import { usePrintSheet } from '../print-button';
 
+/**
+ * Takes the browser's print shortcut, which would print the whole screen
+ * whatever was chosen. The browser's own menu cannot be taken.
+ */
+function usePrintShortcut(onPrint: () => void) {
+  const pressed = useEffectEvent((event: KeyboardEvent) => {
+    if (!isPrintShortcut(event)) return;
+    event.preventDefault();
+    if (!event.repeat) onPrint();
+  });
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => pressed(event);
+    globalThis.addEventListener('keydown', listener);
+    return () => globalThis.removeEventListener('keydown', listener);
+  }, []);
+}
+
 /** Prints the record of a patient: the sections are chosen first. */
 export function RecordPrint({ patient }: Readonly<{ patient: PatientDetail }>) {
   const [choosing, setChoosing] = useState(false);
   const { print, sheet } = usePrintSheet();
+  usePrintShortcut(() => setChoosing(true));
 
   return (
     <>
@@ -61,7 +79,9 @@ function SectionChooser({
       readRecord(getApiClient(), patient.id, sections),
   });
 
+  const canPrint = chosen.length > 0 && !read.isPending;
   const print = () => {
+    if (!canPrint) return;
     const sections = new Set(chosen);
     // These callbacks do not run once the dialog is gone, so one closed while
     // reading prints nothing.
@@ -72,6 +92,7 @@ function SectionChooser({
       },
     });
   };
+  usePrintShortcut(print);
 
   return (
     <dialog
@@ -126,7 +147,7 @@ function SectionChooser({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={chosen.length === 0 || read.isPending}
+            disabled={!canPrint}
             onClick={print}
             className="btn-primary"
           >

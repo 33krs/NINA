@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   dispatchDocument,
   dispatchGuideDocument,
+  isPrintShortcut,
   labelDocuments,
   movementDocument,
   orderRequestDocument,
@@ -17,6 +18,24 @@ const medication = (name, code) => ({
   code,
   name,
   kind: 'MEDICATION',
+});
+
+test('the print shortcut is Ctrl+P or Cmd+P, and nothing near it', () => {
+  const key = (over) => ({
+    key: 'p',
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    altKey: false,
+    ...over,
+  });
+  assert.equal(isPrintShortcut(key({ ctrlKey: true })), true);
+  assert.equal(isPrintShortcut(key({ metaKey: true })), true);
+  assert.equal(isPrintShortcut(key({ ctrlKey: true, key: 'P' })), true);
+  assert.equal(isPrintShortcut(key({})), false);
+  assert.equal(isPrintShortcut(key({ ctrlKey: true, shiftKey: true })), false);
+  assert.equal(isPrintShortcut(key({ ctrlKey: true, altKey: true })), false);
+  assert.equal(isPrintShortcut(key({ ctrlKey: true, key: 's' })), false);
 });
 
 const reception = {

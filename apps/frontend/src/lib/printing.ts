@@ -3,6 +3,7 @@
  * component draws any of these, and the browser makes the PDF.
  */
 
+/* global KeyboardEvent */
 import type { Table } from './csv.ts';
 import {
   SHORTAGE_REASONS,
@@ -47,6 +48,19 @@ import {
 import { patientIdentification } from './patients.ts';
 
 type Pairs = readonly (readonly [string, string])[];
+
+/** The keys that print the page: Ctrl+P, or Cmd+P on a Mac. */
+export const isPrintShortcut = ({
+  key,
+  ctrlKey,
+  metaKey,
+  shiftKey,
+  altKey,
+}: Pick<
+  KeyboardEvent,
+  'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'
+>): boolean =>
+  (ctrlKey || metaKey) && !shiftKey && !altKey && key.toLowerCase() === 'p';
 
 /** What is printed: a header of fields and, under it, a table. */
 export interface PrintDocument extends Table {

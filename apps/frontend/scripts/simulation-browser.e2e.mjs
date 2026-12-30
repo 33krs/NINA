@@ -671,6 +671,7 @@ try {
           throw new Error(`${label} does not print ${value}: ${paper}`);
       if (paper.includes('Cerrar sesión'))
         throw new Error(`${label} prints the screen too`);
+      return paper;
     };
     // Exporting, with the file read as the browser hands it to the download.
     const exported = async () => {
@@ -918,6 +919,36 @@ try {
     );
     if (await evalInPage("Boolean(document.querySelector('dialog'))"))
       throw new Error('The section chooser stayed after printing');
+    // Ctrl+P asks for the sections too, instead of printing the whole screen,
+    // and what was not chosen is not on paper.
+    const printKey = {
+      key: 'p',
+      code: 'KeyP',
+      windowsVirtualKeyCode: 80,
+      modifiers: 2,
+    };
+    await dev.call(
+      'Input.dispatchKeyEvent',
+      { ...printKey, type: 'rawKeyDown' },
+      id,
+    );
+    await dev.call(
+      'Input.dispatchKeyEvent',
+      { ...printKey, type: 'keyUp' },
+      id,
+    );
+    await until(
+      settled(() => hasSelector('dialog[open]')),
+      'the sections asked by Ctrl+P',
+    );
+    await click('Desmarcar todo');
+    await evalInPage(
+      "[...document.querySelectorAll('dialog label')].find((label) => label.textContent.trim() === 'Citas').click()",
+    );
+    const chosenPaper = await printed('Imprimir', 'Ficha clínica', 'Citas');
+    for (const value of ['Datos personales', 'Inmunizaciones', 'PRACTICE-ONE'])
+      if (chosenPaper.includes(value))
+        throw new Error(`A section not chosen was printed: ${value}`);
     // One appointment, one encounter, and none on a cancelled one: only the
     // three open appointments offer the button.
     const registerButtons = () =>
