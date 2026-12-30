@@ -1027,10 +1027,11 @@ postgres15(
 
     it('applies the simulated-only rule end to end over HTTP', async () => {
       const ORIGIN = 'https://localhost:3001';
+      const studentId = randomUUID();
       const account = (role: 'ADMIN' | 'STUDENT') => ({
         sessionId: randomUUID(),
         account: {
-          id: randomUUID(),
+          id: role === 'STUDENT' ? studentId : randomUUID(),
           username: `${role.toLowerCase()}-verify`,
           role,
           authVersion: 0,
@@ -1107,6 +1108,15 @@ postgres15(
       const S = 'student.access.token';
       const A = 'admin.access.token';
       try {
+        // A saved encounter records who made it, so the student has to exist.
+        await baselineDb.user.create({
+          data: {
+            id: studentId,
+            username: 'student-verify',
+            passwordHash: 'not-used',
+            role: 'STUDENT',
+          },
+        });
         const real = randomUUID();
         const sim = randomUUID();
         await createPatient(baselineDb, real, false);
