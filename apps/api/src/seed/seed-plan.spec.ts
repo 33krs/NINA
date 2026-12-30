@@ -342,6 +342,10 @@ describe('buildSeedPlan', () => {
             ? deliveryUnits(posology, item.quantity)
             : null,
         );
+        // Held like the app holds it, so the sheet shows no stock shortage.
+        expect(item.reservedQuantity).toBe(
+          item.releasedQuantity ?? item.quantity,
+        );
       }
     }
     expect(DELIVERY_DAYS).toBe(30);
@@ -497,6 +501,10 @@ describe('buildSeedPlan', () => {
     for (const appointment of plan.appointments) {
       const { date } = chileWallClock(appointment.startTime);
       expect([1, 2, 3, 4, 5]).toContain(weekdayOf(date));
+      // Nobody is seen on a public holiday of fixed date.
+      expect(['01-01', '05-01', '09-18', '09-19', '12-25']).not.toContain(
+        date.slice(5),
+      );
       if (appointment.status !== 'CANCELLED') {
         const slot = `${appointment.professionalId}|${appointment.startTime.toISOString()}`;
         expect(slots.has(slot)).toBe(false);
@@ -531,6 +539,11 @@ describe('buildSeedPlan', () => {
         expect(day(batch.expirationDate) > addDays(ANCHOR, 365)).toBe(true);
       }
     }
+  });
+
+  it('numbers its lots apart from the L1 and L2 of the earlier seed', () => {
+    for (const batch of buildSeedPlan({ anchor: ANCHOR }).batches)
+      expect(batch.lotNumber).toMatch(/-P[12]$/);
   });
 
   it('builds the same rows, ids included, for the same day, and other ids for another', () => {

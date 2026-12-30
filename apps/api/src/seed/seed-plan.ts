@@ -177,6 +177,8 @@ export interface PlannedPrescriptionItem {
   readonly quantity: number;
   /** Units come due so far; null when it is delivered whole. */
   readonly releasedQuantity: number | null;
+  /** Held for the current delivery, as prescribing in the app does. */
+  readonly reservedQuantity: number;
   readonly dose?: number;
   readonly every?: number;
   readonly everyUnit?: PosologyUnit;
@@ -250,10 +252,17 @@ const PARTIAL_REASON: ShortageReason = 'PATIENT_HAS_TREATMENT';
 
 const utcDay = (day: string) => new Date(`${day}T00:00:00.000Z`);
 
-/** The next weekday from `day`, going `step` days at a time. */
-function weekday(day: string, step: 1 | -1): string {
+/** Public holidays of fixed date, `MM-DD`, that no visit falls on. */
+const HOLIDAYS = new Set(['01-01', '05-01', '09-18', '09-19', '12-25']);
+
+/** The next working day from `day`, going `step` days at a time. */
+function workingDay(day: string, step: 1 | -1): string {
   let moved = day;
-  while (weekdayOf(moved) === 0 || weekdayOf(moved) === 6)
+  while (
+    weekdayOf(moved) === 0 ||
+    weekdayOf(moved) === 6 ||
+    HOLIDAYS.has(moved.slice(5))
+  )
     moved = addDays(moved, step);
   return moved;
 }
@@ -282,11 +291,16 @@ function prescriptionItem(
   { posology, quantity, instructions }: CaseItem,
 ): PlannedPrescriptionItem {
   const units = posology ? posologyTotal(posology) : quantity!;
+  const releasedQuantity = isSplit(type)
+    ? deliveryUnits(posology, units)
+    : null;
   return {
     id,
     medicationId,
     quantity: units,
-    releasedQuantity: isSplit(type) ? deliveryUnits(posology, units) : null,
+    releasedQuantity,
+    // The seeded stock covers every delivery: all of it can be held.
+    reservedQuantity: releasedQuantity ?? units,
     ...posology,
     ...(instructions !== undefined && { instructions }),
   };
@@ -377,7 +391,7 @@ export function buildSeedPlan({ anchor }: SeedOptions): SeedPlan {
   const planEncounters = (patient: CasePatient, patientId: string) =>
     patient.encounters.map((visit, position) => {
       const key = `${patient.key}:${position}`;
-      const date = weekday(addDays(anchor, -visit.daysAgo), -1);
+      const date = workingDay(addDays(anchor, -visit.daysAgo), -1);
       const appointment = book(patientId, key, visit.by, date, 'CONFIRMED');
       const encounterId = id('encounter', key);
       encounters.push({
@@ -511,7 +525,7 @@ export function buildSeedPlan({ anchor }: SeedOptions): SeedPlan {
           patientId,
           `${patient.key}:upcoming:${position}`,
           by,
-          weekday(addDays(anchor, inDays), 1),
+          workingDay(addDays(anchor, inDays), 1),
           status,
         ),
     );
@@ -539,7 +553,7 @@ export function buildSeedPlan({ anchor }: SeedOptions): SeedPlan {
         addControl(
           patientId,
           `${patient.key}:general:${position}`,
-          weekday(addDays(anchor, -daysAgo), -1),
+          workingDay(addDays(anchor, -daysAgo), -1),
           GENERAL_CONTROL,
           { performedBy, observations },
         ),
@@ -591,7 +605,7 @@ export function buildSeedPlan({ anchor }: SeedOptions): SeedPlan {
         id: id('assignment', `${patient.key}:${code}`),
         patientId,
         vaccineCode: code,
-        plannedOn: weekday(addDays(anchor, inDays), 1),
+        plannedOn: workingDay(addDays(anchor, inDays), 1),
       });
   }
 
@@ -610,7 +624,7 @@ export function buildSeedPlan({ anchor }: SeedOptions): SeedPlan {
     ].map(({ lot, days, spare }) => ({
       id: id('batch', `${medication.code}:${lot}`),
       medicationId: medication.id,
-      lotNumber: `${medication.code}-L${lot}`,
+      lotNumber: `${medication.code}-P${lot}`,
       expirationDate: utcDay(addDays(anchor, days)),
       stock: (prescribed.get(medication.id) ?? 0) + spare,
     })),

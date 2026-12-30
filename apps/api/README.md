@@ -1717,7 +1717,9 @@ immunizations=… assignments=…`, with the rows of the dataset.
 - **Through the app.** Vaccines given are registered like in the app, with their
   RNI payload and audit event, and deliveries go through
   `PharmacyDispatchService` from the default warehouse, so stock, allocations,
-  shortage reasons and the outbox stay consistent.
+  shortage reasons and the outbox stay consistent. What is left to deliver is
+  held reserved, as when prescribing in the app. No visit falls on a weekend or
+  on a public holiday of fixed date.
 
 Live proof: `npm --workspace @nina/api run test:seed:postgres` builds the API
 and runs `scripts/verify-odontogram-postgres.cjs --suite=seed`. In a

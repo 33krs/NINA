@@ -164,11 +164,12 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
       AND NOT EXISTS (SELECT 1 FROM "Encounter" e WHERE (SELECT count(*) FROM "VitalSignsReading" v WHERE v."encounterId" = e."id") <> 1)
       AND (SELECT count(*) FROM "SimulatedImmunization" WHERE "payloadRNI" IS NULL) = 0
       AND (SELECT min("stock") FROM "Batch") >= 0
+      AND NOT EXISTS (SELECT 1 FROM "PrescriptionItem" i WHERE NOT EXISTS (SELECT 1 FROM "PrescriptionDispensingAllocation" a WHERE a."prescriptionItemId" = i."id") AND i."reservedQuantity" <> COALESCE(i."releasedQuantity", i."quantity"))
       AND (SELECT count(*) FROM "PrescriptionDispensing" WHERE "warehouseId" IS NULL OR "dispensedById" IS NULL) = 0
       AND (SELECT count(*) FROM "PrescriptionDispensingShortage") = ${left}
       AND NOT EXISTS (SELECT 1 FROM "PrescriptionDispensing" d JOIN "PrescriptionItem" i ON i."prescriptionId" = d."prescriptionId" WHERE NOT EXISTS (SELECT 1 FROM "PrescriptionDispensingAllocation" a WHERE a."dispensingId" = d."id" AND a."prescriptionItemId" = i."id") AND NOT EXISTS (SELECT 1 FROM "PrescriptionDispensingShortage" s WHERE s."dispensingId" = d."id" AND s."prescriptionItemId" = i."id"))`),
     't',
-    'twenty simulated patients of every age group, one newborn without RUN linked to its mother, no account created, encounters matching their live appointment, each with one principal diagnosis and its vital signs, every dose with its RNI payload, no negative stock, every dispatch from a warehouse and signed, items delivered or left with a reason',
+    'twenty simulated patients of every age group, one newborn without RUN linked to its mother, no account created, encounters matching their live appointment, each with one principal diagnosis and its vital signs, every dose with its RNI payload, no negative stock, every dispatch from a warehouse and signed, items delivered or left with a reason, and what was not delivered held reserved',
   );
 
   assert.equal(
