@@ -88,7 +88,7 @@ A prescription has a `type`, one of RAYEN's, and a `validUntil`: the last day, o
 | `CONTROLLED`             | Controlada             | Parcializada | 180 days  |
 | `RESPONSIBLE_PARENTHOOD` | Paternidad Responsable | Parcializada | 180 days  |
 
-A request that names no type gets `MORBIDITY`. Whoever prescribes may choose another `validUntil`, from today to 365 days ahead. The manual gives no number of days: the defaults and the limit are assumptions. A prescription written before types (the seed's, for instance) has `type` and `validUntil` null and never expires.
+A request that names no type gets `MORBIDITY`. Whoever prescribes may choose another `validUntil`, from today to 365 days ahead. The manual gives no number of days: the defaults and the limit are assumptions. A prescription written before types has `type` and `validUntil` null and never expires.
 
 The day after `validUntil` an issued prescription is expired ("Caducada"). That is worked out when it is read, so no job runs. It is not dispensed, cancelled, closed or rejected, what it held reserved is free again, and what was delivered stays delivered.
 
@@ -193,7 +193,7 @@ Pharmacy delivers all that is due of a prescription (all that is pending, unless
 
 Each of the `dispatches` of `GET /prescriptions/:id`, oldest first, has `dispensedAt`, `dispensedBy`, `warehouse`, `recipient`, `homeDelivery`, `pickedUpByPatient` (`true`, or `null` when it was not said), `nextDispatchDate` (the one pharmacy chose with it, or `null`), `reversal` (see Undoing a dispatch), its `lines` (item, batch, lot number, expiry, quantity) and its `shortages` (item, reason). A delivery of one item made before dispatches is listed too, without warehouse, receiver or reasons. The future appointments of the patient are those of `GET /patients/:patientId/appointments`.
 
-When every item is complete the prescription becomes `DISPENSED` and the `PrescriptionDispensed` event is stored (`docs/prescription-dispensed-events.md`). `dispensedById` records who delivered; deliveries made before it was recorded, and the seed's, have none.
+When every item is complete the prescription becomes `DISPENSED` and the `PrescriptionDispensed` event is stored (`docs/prescription-dispensed-events.md`). `dispensedById` records who delivered; deliveries made before it was recorded have none.
 
 The client chooses `eventId`: sending the same dispatch again, in any letter case, answers without delivering twice. A lock in Redis keeps one delivery of a prescription at a time.
 
@@ -299,7 +299,7 @@ A clinician cancels an `ISSUED`, unexpired prescription whether or not its encou
 
 ## Stored data
 
-`Prescription.encounterId` and `Prescription.recordedById` are empty for prescriptions written before this (the seed's, for instance). `PrescriptionItem.reservedQuantity` is 0 for items written before reservations: they hold nothing. An expired prescription keeps its stored reservation, which nothing counts.
+`Prescription.encounterId` and `Prescription.recordedById` are empty for prescriptions written before this. `PrescriptionItem.reservedQuantity` is 0 for items written before reservations: they hold nothing. An expired prescription keeps its stored reservation, which nothing counts.
 
 ## Not modeled yet
 

@@ -31,4 +31,4 @@ None is deleted. An inactive one keeps their appointments, which can still be li
 
 `20261231220000_professionals` creates a professional for every account that an appointment, an encounter or a waitlist names, **with the same id**, so no row is rewritten: only the foreign keys change. Its name is the username and its profession is `OTHER`: edit them in the agenda. Its rollback is written in the migration file, in one transaction that also removes its row of `_prisma_migrations`; it works only while every professional has an account of the same id.
 
-The seed brings its own professionals. A database seeded with the old `--professional` option holds other ids, so a new run is refused as overlapping: seed an empty database.
+The seed brings its own professionals, the same ones on every load.

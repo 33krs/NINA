@@ -25,10 +25,14 @@ export function rutCheckDigit(body: string): string {
   return digit === 10 ? 'K' : String(digit);
 }
 
-/** The practice RUT, such as `31.234.567-6`, that `value` in [0, 1) selects. */
-export function formatPracticeRut(value: number): string {
-  const size = PRACTICE_RUT_MAX - PRACTICE_RUT_MIN + 1;
-  const offset = Math.min(Math.floor(value * size), size - 1);
-  const body = String(PRACTICE_RUT_MIN + offset);
-  return `${body.slice(0, 2)}.${body.slice(2, 5)}.${body.slice(5)}-${rutCheckDigit(body)}`;
+/** The practice RUT, such as `31.234.567-6`, of a body of eight digits. */
+export function practiceRut(body: number): string {
+  if (
+    !Number.isInteger(body) ||
+    body < PRACTICE_RUT_MIN ||
+    body > PRACTICE_RUT_MAX
+  )
+    throw new RangeError('The body is outside the practice band');
+  const digits = String(body);
+  return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5)}-${rutCheckDigit(digits)}`;
 }

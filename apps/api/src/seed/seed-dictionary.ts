@@ -1,114 +1,7 @@
 /*
- * Word lists of the seed. Names are common dictionary names, addresses name
- * streets and sectors that say they are fictitious, and the clinical texts are
- * generic training cases: nothing here describes a real person.
+ * The medications of the practice pharmacy: what the twenty patients are
+ * prescribed, and a few more to work with.
  */
-
-export const FIRST_NAMES = [
-  'Agustín',
-  'Alonso',
-  'Amanda',
-  'Antonia',
-  'Benjamín',
-  'Camila',
-  'Catalina',
-  'Clara',
-  'Cristóbal',
-  'Daniela',
-  'Diego',
-  'Elena',
-  'Emilia',
-  'Felipe',
-  'Fernanda',
-  'Florencia',
-  'Gabriel',
-  'Ignacia',
-  'Isidora',
-  'Javiera',
-  'Joaquín',
-  'Josefa',
-  'Juan',
-  'Laura',
-  'Lucas',
-  'Lucía',
-  'Magdalena',
-  'Martín',
-  'Mateo',
-  'Matías',
-  'Maximiliano',
-  'Pedro',
-  'Rocío',
-  'Sebastián',
-  'Sofía',
-  'Tomás',
-  'Trinidad',
-  'Valentina',
-  'Vicente',
-  'Victoria',
-] as const;
-
-export const SURNAMES = [
-  'Araya',
-  'Bravo',
-  'Cáceres',
-  'Castillo',
-  'Contreras',
-  'Díaz',
-  'Espinoza',
-  'Flores',
-  'Fuentes',
-  'Gómez',
-  'González',
-  'Gutiérrez',
-  'Hernández',
-  'Herrera',
-  'Jara',
-  'López',
-  'Martínez',
-  'Morales',
-  'Muñoz',
-  'Núñez',
-  'Olivares',
-  'Pérez',
-  'Pizarro',
-  'Reyes',
-  'Riquelme',
-  'Rojas',
-  'Saavedra',
-  'Sánchez',
-  'Sepúlveda',
-  'Silva',
-  'Soto',
-  'Tapia',
-  'Torres',
-  'Valenzuela',
-  'Vargas',
-  'Vega',
-  'Vergara',
-  'Yáñez',
-  'Zamora',
-  'Zúñiga',
-] as const;
-
-export const STREETS = [
-  'Pasaje Ficticio',
-  'Calle Ejemplo',
-  'Avenida Simulación',
-  'Pasaje Práctica',
-  'Calle de Prueba',
-  'Avenida Demostración',
-  'Pasaje Ensayo',
-  'Calle Modelo',
-] as const;
-
-export const SECTORS = [
-  'Villa Práctica',
-  'Población Ejemplo',
-  'Barrio Demostración',
-  'Sector Simulado',
-  'Villa Ensayo',
-  'Población Modelo',
-] as const;
 
 export interface SeedMedication {
   readonly key: string;
@@ -224,154 +117,67 @@ export const MEDICATIONS: readonly SeedMedication[] = [
     form: 'comprimidos',
     activePrinciple: 'Clorfenamina maleato',
   },
-];
-
-export interface SeedCase {
-  readonly subjective: string;
-  readonly objective: string;
-  readonly assessment: string;
-  /** The CIE-10 code of the assessment, a code of the encounter diagnosis catalog. */
-  readonly diagnosis: string;
-  readonly plan: string;
-  /** Medications prescribed for this case, with the units of each. */
-  readonly medications: readonly { key: string; quantity: number }[];
-}
-
-/**
- * Comorbidities some encounters carry as a secondary diagnosis, in the order
- * they are offered: the encounter in position N takes one by its position, with
- * no random draw, skipping the one that is already its principal.
- */
-export const SECONDARY_DIAGNOSES: readonly string[] = [
-  'E78.5',
-  'E66.9',
-  'I10',
-  'K21.9',
-];
-
-export const CASES: readonly SeedCase[] = [
   {
-    subjective: 'Tos y fiebre de tres días',
-    objective:
-      'Temperatura 38,2 °C, faringe congestiva, murmullo pulmonar conservado',
-    assessment: 'Infección respiratoria alta',
-    diagnosis: 'J06.9',
-    plan: 'Paracetamol cada 8 horas por 3 días; consultar si la fiebre persiste',
-    medications: [{ key: 'PARACETAMOL-500', quantity: 9 }],
+    key: 'TAMSULOSINA-0.4',
+    name: 'Tamsulosina',
+    strength: '0,4 mg',
+    form: 'cápsulas',
+    activePrinciple: 'Tamsulosina',
   },
   {
-    subjective: 'Dolor de garganta y fiebre',
-    objective: 'Amígdalas con exudado, adenopatías cervicales sensibles',
-    assessment: 'Faringoamigdalitis bacteriana',
-    diagnosis: 'J03.9',
-    plan: 'Amoxicilina por 10 días y paracetamol si hay fiebre',
-    medications: [
-      { key: 'AMOXICILINA-500', quantity: 30 },
-      { key: 'PARACETAMOL-500', quantity: 9 },
-    ],
+    key: 'HIERRO-200',
+    name: 'Sulfato ferroso',
+    strength: '200 mg',
+    form: 'comprimidos',
+    activePrinciple: 'Sulfato ferroso',
   },
   {
-    subjective: 'Control de hipertensión, sin síntomas',
-    objective: 'Presión arterial 138/86 mmHg, frecuencia cardiaca 72',
-    assessment: 'Hipertensión arterial en control',
-    diagnosis: 'I10',
-    plan: 'Mantener losartán; control en 3 meses',
-    medications: [{ key: 'LOSARTAN-50', quantity: 30 }],
+    key: 'ACIDO-FOLICO-1',
+    name: 'Ácido fólico',
+    strength: '1 mg',
+    form: 'comprimidos',
+    activePrinciple: 'Ácido fólico',
   },
   {
-    subjective: 'Control de diabetes, refiere buena adherencia',
-    objective: 'Glicemia capilar 142 mg/dL, peso estable',
-    assessment: 'Diabetes mellitus tipo 2 en control',
-    diagnosis: 'E11.9',
-    plan: 'Mantener metformina y atorvastatina; exámenes en 3 meses',
-    medications: [
-      { key: 'METFORMINA-850', quantity: 60 },
-      { key: 'ATORVASTATINA-20', quantity: 30 },
-    ],
+    key: 'VITAMINA-D3',
+    name: 'Vitamina D3',
+    strength: '400 UI',
+    form: 'gotas',
+    activePrinciple: 'Colecalciferol',
   },
   {
-    subjective: 'Dolor lumbar después de un esfuerzo',
-    objective: 'Contractura paravertebral, sin déficit neurológico',
-    assessment: 'Lumbago mecánico agudo',
-    diagnosis: 'M54.5',
-    plan: 'Ibuprofeno por 5 días, calor local y reposo relativo',
-    medications: [{ key: 'IBUPROFENO-400', quantity: 15 }],
+    key: 'HIERRO-GOTAS',
+    name: 'Hierro',
+    strength: '25 mg/mL',
+    form: 'gotas',
+    activePrinciple: 'Sulfato ferroso',
   },
   {
-    subjective: 'Estornudos y picazón nasal en primavera',
-    objective: 'Mucosa nasal pálida, sin fiebre',
-    assessment: 'Rinitis alérgica estacional',
-    diagnosis: 'J30.2',
-    plan: 'Loratadina diaria por 30 días',
-    medications: [{ key: 'LORATADINA-10', quantity: 30 }],
+    key: 'PARACETAMOL-GOTAS',
+    name: 'Paracetamol',
+    strength: '100 mg/mL',
+    form: 'gotas',
+    activePrinciple: 'Paracetamol',
   },
   {
-    subjective: 'Silbido al respirar y tos nocturna',
-    objective: 'Sibilancias espiratorias, saturación 96 %',
-    assessment: 'Crisis asmática leve',
-    diagnosis: 'J45.9',
-    plan: 'Salbutamol 2 inhalaciones cada 6 horas; control en 48 horas',
-    medications: [{ key: 'SALBUTAMOL-100', quantity: 1 }],
+    key: 'PARACETAMOL-JARABE',
+    name: 'Paracetamol',
+    strength: '120 mg/5 mL',
+    form: 'jarabe',
+    activePrinciple: 'Paracetamol',
   },
   {
-    subjective: 'Ardor en el estómago después de comer',
-    objective: 'Dolor epigástrico leve a la palpación',
-    assessment: 'Dispepsia',
-    diagnosis: 'K30',
-    plan: 'Omeprazol por 30 días y medidas dietéticas',
-    medications: [{ key: 'OMEPRAZOL-20', quantity: 30 }],
+    key: 'AMOXICILINA-SUSPENSION',
+    name: 'Amoxicilina',
+    strength: '500 mg/5 mL',
+    form: 'suspensión',
+    activePrinciple: 'Amoxicilina',
   },
   {
-    subjective: 'Control de hipotiroidismo',
-    objective: 'Paciente sin signos clínicos de disfunción tiroidea',
-    assessment: 'Hipotiroidismo en tratamiento',
-    diagnosis: 'E03.9',
-    plan: 'Mantener levotiroxina; TSH en 6 meses',
-    medications: [{ key: 'LEVOTIROXINA-100', quantity: 30 }],
-  },
-  {
-    subjective: 'Ánimo bajo y dificultad para dormir hace un mes',
-    objective: 'Afecto disminuido, sin ideación de riesgo',
-    assessment: 'Episodio depresivo leve',
-    diagnosis: 'F32.0',
-    plan: 'Sertralina y derivación a psicología; control en 4 semanas',
-    medications: [{ key: 'SERTRALINA-50', quantity: 30 }],
-  },
-  {
-    subjective: 'Control cardiovascular, sin molestias',
-    objective: 'Presión arterial 128/80 mmHg',
-    assessment: 'Prevención secundaria cardiovascular',
-    diagnosis: 'I25.9',
-    plan: 'Mantener ácido acetilsalicílico, enalapril y amlodipino',
-    medications: [
-      { key: 'AAS-100', quantity: 30 },
-      { key: 'ENALAPRIL-10', quantity: 60 },
-      { key: 'AMLODIPINO-5', quantity: 30 },
-    ],
-  },
-  {
-    subjective: 'Control de niño sano',
-    objective:
-      'Peso y talla en percentiles normales, desarrollo acorde a la edad',
-    assessment: 'Niño sano',
-    diagnosis: 'Z00.1',
-    plan: 'Control según calendario; refuerzo de alimentación saludable',
-    medications: [],
-  },
-  {
-    subjective: 'Control preventivo del adulto',
-    objective: 'Examen físico sin hallazgos',
-    assessment: 'Adulto sano',
-    diagnosis: 'Z00.0',
-    plan: 'Exámenes preventivos y control anual',
-    medications: [],
-  },
-  {
-    subjective: 'Picazón ocular y lagrimeo',
-    objective: 'Conjuntiva levemente hiperémica, sin secreción',
-    assessment: 'Conjuntivitis alérgica',
-    diagnosis: 'H10.1',
-    plan: 'Clorfenamina por 5 días; consultar si hay secreción',
-    medications: [{ key: 'CLORFENAMINA-4', quantity: 15 }],
+    key: 'LORATADINA-JARABE',
+    name: 'Loratadina',
+    strength: '5 mg/5 mL',
+    form: 'jarabe',
+    activePrinciple: 'Loratadina',
   },
 ];

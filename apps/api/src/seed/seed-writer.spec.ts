@@ -5,27 +5,31 @@ import type {
   PharmacyDispatchService,
 } from '../modules/pharmacy/pharmacy-dispatch.service';
 import { DEFAULT_WAREHOUSE_ID } from '../modules/warehouses/warehouses.service';
+import type { SimulatedImmunizationPostgresRepository } from '../modules/immunization/simulated-immunization-postgres';
 import { buildSeedPlan, planCounts } from './seed-plan';
-import { SEED_DEFAULTS } from './seed-options';
 import { SeedRefusedError, writeSeed } from './seed-writer';
 
-const plan = buildSeedPlan({
-  ...SEED_DEFAULTS,
-  families: 4,
-  patients: 15,
-});
+const plan = buildSeedPlan({ anchor: '2026-12-30' });
+const SIGNER = 'administrator-id';
 const TABLES = [
   'professional',
   'family',
   'patient',
+  'patientBackground',
+  'familyHistoryEntry',
+  'healthProblem',
   'appointment',
   'encounter',
   'encounterDiagnosis',
+  'vitalSignsReading',
+  'healthControlRecord',
+  'vaccineAssignment',
   'medication',
   'batch',
   'prescription',
   'prescriptionItem',
   'prescriptionDispensing',
+  'simulatedImmunization',
 ] as const;
 
 type Existing = Partial<Record<(typeof TABLES)[number], object[]>>;
@@ -33,6 +37,7 @@ type Row = Record<string, unknown> & { id: string };
 interface Args {
   where: {
     id: { in: string[] };
+    patientId: { in: string[] };
     medicationId?: string;
   };
   data: Row[];
@@ -48,11 +53,19 @@ interface Call {
 function fakeDatabase(
   existing: Existing = {},
   delivered: ReadonlySet<string> = new Set(),
+  signer: string | null = SIGNER,
 ) {
   const calls: Call[] = [];
   const written = new Map<string, Set<string>>();
   const batches: Row[] = [];
+  const doses: Row[] = [...((existing.simulatedImmunization ?? []) as Row[])];
   const db: Record<string, unknown> = {};
+  db.user = {
+    findFirst: async (args: unknown) => {
+      calls.push({ table: 'user', method: 'findFirst', args: args as Args });
+      return signer === null ? null : { id: signer };
+    },
+  };
   // Which of the items asked for already have units delivered.
   db.prescriptionDispensingAllocation = {
     findMany: async (args: {
@@ -76,19 +89,45 @@ function fakeDatabase(
       },
       createMany: async (args: Args) => {
         calls.push({ table, method: 'createMany', args });
-        for (const row of args.data) written.get(table)!.add(row.id);
+        for (const row of args.data)
+          written.get(table)!.add((row.id ?? row.patientId) as string);
         if (table === 'batch') batches.push(...args.data);
         return { count: args.data.length };
       },
       count: async (args: Args) => {
         calls.push({ table, method: 'count', args });
-        return args.where.id.in.filter((id: string) =>
-          written.get(table)!.has(id),
-        ).length;
+        const ids = args.where.id ?? args.where.patientId;
+        // Each row of the family history counts, not each patient of it.
+        if (table === 'familyHistoryEntry')
+          return plan.familyHistory.filter(
+            (row) =>
+              ids.in.includes(row.patientId) &&
+              written.get(table)!.has(row.patientId),
+          ).length;
+        return ids.in.filter((id: string) => written.get(table)!.has(id))
+          .length;
       },
     };
   }
-  return { db: db as unknown as PrismaClient, calls, written };
+  // The registrations, as the repository below stores them.
+  db.simulatedImmunization = { findMany: async () => doses };
+  return { db: db as unknown as PrismaClient, calls, written, doses };
+}
+
+function fakeImmunizations(doses: Row[] = []) {
+  const requests: unknown[][] = [];
+  const repository = {
+    insert: async (
+      input: Record<string, unknown>,
+      actorId: string,
+      requestKey: string,
+    ) => {
+      requests.push([input, actorId, requestKey]);
+      doses.push({ id: `retry:${requestKey}`, ...input });
+      return { id: `retry:${requestKey}`, ...input, payloadRNI: {} };
+    },
+  } as unknown as SimulatedImmunizationPostgresRepository;
+  return { repository, requests };
 }
 
 function fakeDispatches(written?: Map<string, Set<string>>) {
@@ -102,21 +141,26 @@ function fakeDispatches(written?: Map<string, Set<string>>) {
   return { service, requests };
 }
 
+/** The services the writer goes through; vaccines land nowhere unless told. */
+const services = (dispatches: PharmacyDispatchService, doses: Row[] = []) => ({
+  dispatches,
+  immunizations: fakeImmunizations(doses).repository,
+});
+
 const creates = (calls: Call[]) =>
   calls.filter((call) => call.method === 'createMany');
 
 describe('writeSeed', () => {
   it('refuses a database whose data overlaps the dataset, saying what overlaps, writing nothing', async () => {
     const live = plan.appointments.find((a) => a.status !== 'CANCELLED')!;
-    const { db, calls } = fakeDatabase({
+    const { db, calls, doses } = fakeDatabase({
       family: [{ id: 'another', code: plan.families[0].code }],
       patient: [
-        { id: 'another-1', rut: plan.patients[0].rut },
-        { id: 'another-2', rut: plan.patients[1].rut },
+        { id: 'another-1', rut: plan.patients[1].rut },
+        { id: 'another-2', rut: plan.patients[2].rut },
         // The dataset's own row, written by an earlier run, is no overlap.
-        { id: plan.patients[2].id, rut: plan.patients[2].rut },
+        { id: plan.patients[3].id, rut: plan.patients[3].rut },
       ],
-      medication: [{ id: 'another', code: plan.medications[0].code }],
       appointment: [
         {
           id: 'another',
@@ -126,9 +170,9 @@ describe('writeSeed', () => {
       ],
     });
     const { service, requests } = fakeDispatches();
-    await expect(writeSeed(db, service, plan)).rejects.toEqual(
+    await expect(writeSeed(db, services(service, doses), plan)).rejects.toEqual(
       new SeedRefusedError(
-        'The database already holds other data that overlaps this dataset: 1 family code, 2 patient RUTs, 1 medication code, 1 taken slot. Seed an empty database, or repeat the exact options of the dataset it holds.',
+        'The database already holds other data that overlaps this dataset: 1 family code, 2 patient RUTs, 1 taken slot. Seed an empty database, or repeat the exact options of the dataset it holds.',
       ),
     );
     expect(creates(calls)).toEqual([]);
@@ -136,16 +180,22 @@ describe('writeSeed', () => {
   });
 
   it('writes in the order of the plan, skipping rows that exist, with simulated families and patients', async () => {
-    const { db, calls, written } = fakeDatabase();
+    const { db, calls, written, doses } = fakeDatabase();
     const { service } = fakeDispatches(written);
-    await writeSeed(db, service, plan);
+    await writeSeed(db, services(service, doses), plan);
     expect(creates(calls).map((call) => call.table)).toEqual([
       'professional',
       'family',
       'patient',
+      'patientBackground',
+      'familyHistoryEntry',
+      'healthProblem',
       'appointment',
       'encounter',
       'encounterDiagnosis',
+      'vitalSignsReading',
+      'healthControlRecord',
+      'vaccineAssignment',
       'medication',
       'batch',
       'prescription',
@@ -166,10 +216,103 @@ describe('writeSeed', () => {
     );
   });
 
-  it('writes its professionals and names them in appointments and encounters', async () => {
-    const { db, calls, written } = fakeDatabase();
+  it('signs what needs an author with the administrator', async () => {
+    const { db, calls, written, doses } = fakeDatabase();
+    const { service, requests } = fakeDispatches(written);
+    const immunizations = fakeImmunizations(doses);
+    await writeSeed(
+      db,
+      { dispatches: service, immunizations: immunizations.repository },
+      plan,
+    );
+    const signedBy = (table: string, column: string) =>
+      new Set(
+        creates(calls)
+          .filter((call) => call.table === table)
+          .flatMap((call) => call.args.data)
+          .map((row) => row[column]),
+      );
+    for (const [table, column] of [
+      ['patientBackground', 'updatedById'],
+      ['healthProblem', 'recordedById'],
+      ['encounter', 'recordedById'],
+      ['vitalSignsReading', 'recordedById'],
+      ['healthControlRecord', 'recordedById'],
+      ['vaccineAssignment', 'createdById'],
+      ['prescription', 'recordedById'],
+    ])
+      expect([table, signedBy(table, column)]).toEqual([
+        table,
+        new Set([SIGNER]),
+      ]);
+    expect(requests.every((r) => r.dispensedById === SIGNER)).toBe(true);
+    expect(immunizations.requests).toEqual(
+      plan.immunizations.map(
+        ({ id, patientId, vaccineCode, dateAdministered }) => [
+          { patientId, vaccineCode, dateAdministered },
+          SIGNER,
+          id,
+        ],
+      ),
+    );
+  });
+
+  it('refuses a database without an administrator to sign, writing nothing', async () => {
+    const { db, calls, doses } = fakeDatabase({}, new Set(), null);
+    const { service } = fakeDispatches();
+    await expect(writeSeed(db, services(service, doses), plan)).rejects.toEqual(
+      new SeedRefusedError(
+        'The records of the practice patients are signed by an administrator account: create one first (account:create, or nina account), then run the seed again.',
+      ),
+    );
+    expect(creates(calls)).toEqual([]);
+  });
+
+  it('uses the medications the pharmacy already has under the same codes', async () => {
+    const stored = plan.medications[0];
+    const { db, calls, written, doses } = fakeDatabase({
+      medication: [{ id: 'already-there', code: stored.code }],
+    });
     const { service } = fakeDispatches(written);
-    await writeSeed(db, service, plan);
+    written.get('medication')!.add('already-there');
+    await writeSeed(db, services(service, doses), plan);
+    const rows = (table: string) =>
+      creates(calls)
+        .filter((call) => call.table === table)
+        .flatMap((call) => call.args.data);
+    expect(rows('medication').map((row) => row.code)).not.toContain(
+      stored.code,
+    );
+    for (const table of ['batch', 'prescriptionItem'])
+      expect(rows(table).map((row) => row.medicationId)).not.toContain(
+        stored.id,
+      );
+    expect(rows('batch').map((row) => row.medicationId)).toContain(
+      'already-there',
+    );
+  });
+
+  it('registers no vaccine twice when it runs again', async () => {
+    const { db, written } = fakeDatabase({
+      simulatedImmunization: plan.immunizations.map((dose) => ({
+        ...dose,
+        id: `stored:${dose.id}`,
+      })),
+    });
+    const { service } = fakeDispatches(written);
+    const immunizations = fakeImmunizations();
+    await writeSeed(
+      db,
+      { dispatches: service, immunizations: immunizations.repository },
+      plan,
+    );
+    expect(immunizations.requests).toEqual([]);
+  });
+
+  it('writes its professionals and names them in appointments and encounters', async () => {
+    const { db, calls, written, doses } = fakeDatabase();
+    const { service } = fakeDispatches(written);
+    await writeSeed(db, services(service, doses), plan);
     const rows = (table: string) =>
       creates(calls)
         .filter((call) => call.table === table)
@@ -181,9 +324,9 @@ describe('writeSeed', () => {
   });
 
   it('writes the planned diagnoses of the encounters, with their planned ids', async () => {
-    const { db, calls, written } = fakeDatabase();
+    const { db, calls, written, doses } = fakeDatabase();
     const { service } = fakeDispatches(written);
-    await writeSeed(db, service, plan);
+    await writeSeed(db, services(service, doses), plan);
     const rows = creates(calls)
       .filter((call) => call.table === 'encounterDiagnosis')
       .flatMap((call) => call.args.data);
@@ -197,9 +340,9 @@ describe('writeSeed', () => {
   });
 
   it('dispatches in plan order, from the lot that expires first, with the planned event ids', async () => {
-    const { db, written } = fakeDatabase();
+    const { db, written, doses } = fakeDatabase();
     const { service, requests } = fakeDispatches(written);
-    await writeSeed(db, service, plan);
+    await writeSeed(db, services(service, doses), plan);
     const medications = new Map(
       plan.prescriptions.flatMap((prescription) =>
         prescription.items.map((item) => [item.id, item.medicationId] as const),
@@ -214,6 +357,7 @@ describe('writeSeed', () => {
         prescriptionId,
         eventId,
         warehouseId: DEFAULT_WAREHOUSE_ID,
+        dispensedById: SIGNER,
         items: items.map(({ itemId, quantity, reason }) => {
           if (reason) return { itemId, lots: [], reason };
           const lot = firstToExpire(itemId);
@@ -225,28 +369,27 @@ describe('writeSeed', () => {
   });
 
   /** Runs the seed over a database that already holds every planned event. */
-  async function rerun(seeded: typeof plan, delivered: ReadonlySet<string>) {
-    const { db, written } = fakeDatabase({}, delivered);
-    for (const { eventId } of seeded.dispenses)
+  async function rerun(delivered: ReadonlySet<string>) {
+    const { db, written, doses } = fakeDatabase({}, delivered);
+    for (const { eventId } of plan.dispenses)
       written.get('prescriptionDispensing')!.add(eventId);
     const { service, requests } = fakeDispatches(written);
-    await writeSeed(db, service, seeded);
+    await writeSeed(db, services(service, doses), plan);
     return requests;
   }
-  const deliveredBy = (seeded: typeof plan) =>
-    seeded.dispenses
+  const deliveredItems = () =>
+    plan.dispenses
       .flatMap((dispense) => dispense.items)
       .filter((item) => item.quantity > 0)
       .map((item) => item.itemId);
 
   it('leaves a dispatch that is already stored as it is', async () => {
-    // The default size: it has dispatches that leave items pending.
-    const full = buildSeedPlan(SEED_DEFAULTS);
+    // Some of its dispatches leave items pending.
     expect(
-      full.dispenses.some(({ items }) => items.some((item) => item.reason)),
+      plan.dispenses.some(({ items }) => items.some((item) => item.reason)),
     ).toBe(true);
 
-    await expect(rerun(full, new Set(deliveredBy(full)))).resolves.toEqual([]);
+    await expect(rerun(new Set(deliveredItems()))).resolves.toEqual([]);
   });
 
   // A run made before dispatches delivered one item at a time, under the event
@@ -257,10 +400,10 @@ describe('writeSeed', () => {
     )!;
     const rest = half.items.slice(1).map((item) => item.itemId);
     const delivered = new Set(
-      deliveredBy(plan).filter((itemId) => !rest.includes(itemId)),
+      deliveredItems().filter((itemId) => !rest.includes(itemId)),
     );
 
-    const [request, ...others] = await rerun(plan, delivered);
+    const [request, ...others] = await rerun(delivered);
 
     expect(others).toEqual([]);
     expect(request.prescriptionId).toBe(half.prescriptionId);
@@ -268,21 +411,28 @@ describe('writeSeed', () => {
     expect(request.items.every((item) => item.lots.length > 0)).toBe(true);
     expect(request.eventId).not.toBe(half.eventId);
     // The same options give the same id, so sending it again changes nothing.
-    expect((await rerun(plan, delivered))[0].eventId).toBe(request.eventId);
+    expect((await rerun(delivered))[0].eventId).toBe(request.eventId);
   });
 
   it('returns the counts of the plan once every planned row is in the database', async () => {
-    const { db, written } = fakeDatabase();
+    const { db, written, doses } = fakeDatabase();
     const { service } = fakeDispatches(written);
-    await expect(writeSeed(db, service, plan)).resolves.toEqual(
-      planCounts(plan),
-    );
+    await expect(
+      writeSeed(
+        db,
+        {
+          dispatches: service,
+          immunizations: fakeImmunizations(doses).repository,
+        },
+        plan,
+      ),
+    ).resolves.toEqual(planCounts(plan));
   });
 
   it('fails when a planned row is still missing after writing', async () => {
-    const { db, written } = fakeDatabase();
+    const { db, written, doses } = fakeDatabase();
     const { service } = fakeDispatches(); // deliveries never reach the database
-    await expect(writeSeed(db, service, plan)).rejects.toThrow(
+    await expect(writeSeed(db, services(service, doses), plan)).rejects.toThrow(
       `The seed could not write every planned row: prescriptionDispensing 0 of ${plan.dispenses.length}`,
     );
     expect(written.get('prescriptionItem')!.size).toBeGreaterThan(0);

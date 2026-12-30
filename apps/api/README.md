@@ -1677,73 +1677,59 @@ passwords, roles or deactivate accounts. On success it prints
 The app creates students too, for administrators and instructors:
 see [accounts](../../docs/accounts.md).
 
-## Synthetic population seed
+## Practice patients (seed)
 
-The seed fills a local database with a synthetic population, the dataset that
-BI reads (plan decision D4): families, simulated patients, appointments, SOAP
-encounters with their CIE-10 diagnoses, medications with their batches, prescriptions and deliveries. Build
-the API, then run it; every option has a default:
+The seed loads **twenty fictitious patients written one by one**, of every age
+group, with a story that holds: who they are, their families, and what was
+recorded for each. They are listed in
+[docs/practice-patients.md](../../docs/practice-patients.md). Create an
+administrator account first, then build the API and run it:
 
 ```sh
 npm --workspace @nina/api run build
 npm --workspace @nina/api run seed
 ```
 
-| Option                | Default    | Meaning                                                                                                       |
-| --------------------- | ---------- | ------------------------------------------------------------------------------------------------------------- |
-| `--families N`        | 100        | Families, 1 to 10000.                                                                                         |
-| `--patients N`        | 400        | Patients, 1 to 50000. The first ones give every family a member.                                              |
-| `--seed N`            | 20261214   | Seed of the pseudo-random generator.                                                                          |
-| `--anchor YYYY-MM-DD` | 2026-12-14 | A Monday. The dataset has 8 weeks of history before it and 2 weeks of upcoming agenda from it, in Chile time. |
+| Option                | Default              | Meaning                                                                                              |
+| --------------------- | -------------------- | ---------------------------------------------------------------------------------------------------- |
+| `--anchor YYYY-MM-DD` | today, Chile's clock | The day of loading: ages, past visits and the agenda are counted from it. From today to 7 days back. |
 
 It reads `DATABASE_URL` and refuses any host other than this machine
 (`localhost`, `127.x.x.x` or `::1`), and a `host` query parameter. On success it
 prints one line, `SEED_COMPLETED families=… patients=… appointments=…
 encounters=… medications=… batches=… prescriptions=… prescriptionItems=…
-dispensings=… completedPrescriptions=…`, with the rows of the dataset.
+dispensings=… completedPrescriptions=… problems=… vitals=… controls=…
+immunizations=… assignments=…`, with the rows of the dataset.
 
-- **Deterministic.** The same options always build the same rows, ids included
-  (name-based UUIDs), so a second run with the same options writes nothing new
-  and the counts stay the same. A run with other options builds another dataset.
-- **Professionals.** Six fictitious ones of its own, the same in every dataset.
-  It creates no accounts, and `recordedById` of its encounters is null.
-- **Refusals, before anything is written.** Data already in the database that overlaps the
-  dataset: a family or medication code (`SEED-…`), a patient RUT, or a slot of a
-  professional taken by a live appointment the seed did not write. Seed an empty
-  database, or repeat the exact options of the dataset it holds.
-- **Synthetic data.** Every patient and family is simulated (`isSimulated`), with
-  a practice RUT (the band and check digit of the patient form), dictionary
-  names and addresses on streets that say they are fictitious.
-- **Agenda grid.** Appointments sit on weekdays, in 30-minute slots from 08:00 to
-  17:30, never two live ones in the same slot of a professional. Each live
-  appointment before the anchor has one completed encounter.
-- **Diagnoses.** Each encounter gets the CIE-10 code of its clinical case as the
-  principal diagnosis (for example "Diabetes mellitus tipo 2 en control" gets
-  `E11.9`), and one in three also gets a secondary comorbidity from a short list
-  (`E78.5`, `E66.9`, `I10`, `K21.9`) chosen by its position, never repeating the
-  principal. No random number is drawn for them.
-- **Pharmacy.** Deliveries go through `PharmacyDispatchService`, one dispatch per
-  prescription from the default warehouse, taking the lots that expire first, so
-  stock, allocations, shortage reasons and the outbox stay consistent; some
-  prescriptions are delivered whole, some only their first item with a reason for
-  the rest, some not at all. A delivery already stored is left as it is, and
-  what a run made before dispatches left pending when interrupted is delivered.
-  Expired batches are refused against today's date, and the seed's batches expire
-  one to three years after the anchor: with an old `--anchor`, pass a recent one.
+- **Same day, same rows.** The same `--anchor` always builds the same rows, ids
+  included (name-based UUIDs), so a second run that day writes nothing new. On
+  another day the dataset is another one, and is refused over the first.
+- **Refusals, before anything is written.** No active administrator account to
+  sign the records, or data already in the database that overlaps the dataset:
+  a family code (`SEED-F…`), a patient RUT, or a slot of a professional taken by
+  a live appointment the seed did not write. To load again, delete the practice
+  patients first or use an empty database. Medications already stored under
+  their `SEED-…` codes are used as they are.
+- **Authorship.** Background, problems, vital signs, health controls, pending
+  vaccines, encounters, prescriptions and deliveries are recorded as written by
+  the oldest active administrator. It creates no account. The visits belong to
+  six fictitious professionals of its own.
+- **Through the app.** Vaccines given are registered like in the app, with their
+  RNI payload and audit event, and deliveries go through
+  `PharmacyDispatchService` from the default warehouse, so stock, allocations,
+  shortage reasons and the outbox stay consistent.
 
 Live proof: `npm --workspace @nina/api run test:seed:postgres` builds the API
 and runs `scripts/verify-odontogram-postgres.cjs --suite=seed`. In a
 runner-owned PostgreSQL 15 container with every migration it runs the compiled
-command: an unknown option and a remote `DATABASE_URL` are
-refused and write nothing; a run creates exactly the rows of the plan (every
-patient and family simulated, no account, every
-encounter with exactly one principal diagnosis and some with a secondary, each
-item of a dispatch allocated whole or left with its reason, the stock reduced by
-exactly what was delivered, one
-outbox row per completed prescription); a second run with the same options
-prints the same line and leaves every count and the stock as they were; and a
-run with another `--seed` is refused as overlapping. CI runs this suite in the
-API job, on the API it has already built, after the regression suite.
+command: an unknown option, a remote `DATABASE_URL` and a database without an
+administrator are refused and write nothing; a run creates exactly the rows of
+the plan (twenty simulated patients of every age group, a newborn without RUN
+linked to its mother, every encounter with one principal diagnosis and its vital
+signs, every dose with its payload, no negative stock); a second run prints the
+same line and changes nothing; and a run for another day is refused as
+overlapping. CI runs this suite in the API job, on the API it has already built,
+after the regression suite.
 
 ## Odontogram PostgreSQL 15 regression
 

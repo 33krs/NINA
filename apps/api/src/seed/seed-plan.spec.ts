@@ -1,192 +1,170 @@
 import { describe, expect, it } from '@jest/globals';
+import { addMonths } from '../common/calendar-day';
 import { diagnosisByCode } from '../modules/encounters/diagnosis-catalog';
 import {
-  BIRTH_WEIGHT_GRAMS_MAX,
-  BIRTH_WEIGHT_GRAMS_MIN,
-} from '../patients/patient-birth-weight';
-import { chileWallClock, weekdayOf } from './chile-time';
+  appliesTo,
+  validateAnswers,
+} from '../modules/health-controls/health-control-definitions';
+import { HEALTH_CONTROL_DEFINITIONS } from '../modules/health-controls/definitions';
+import { findVaccine } from '../modules/immunization/vaccine-catalog';
+import { vaccinationSchedule } from '../modules/immunization/vaccination-schedule';
+import {
+  deliveryUnits,
+  DELIVERY_DAYS,
+} from '../modules/pharmacy/delivery-schedule';
+import { isSplit } from '../modules/pharmacy/prescription-validity';
+import { posologyTotal } from '../modules/prescriptions/posology';
+import {
+  crossFieldViolations,
+  PLAUSIBLE_RANGES,
+  VITAL_SIGN_FIELDS,
+} from '../modules/vital-signs/vital-signs-rules';
+import { addDays, chileWallClock, weekdayOf } from './chile-time';
 import { rutCheckDigit } from './practice-rut';
-import { CASES, SECONDARY_DIAGNOSES } from './seed-dictionary';
 import { buildSeedPlan, planCounts, type SeedPlan } from './seed-plan';
-import { SEED_DEFAULTS, type SeedOptions } from './seed-options';
 
-const options: SeedOptions = {
-  ...SEED_DEFAULTS,
-  families: 12,
-  patients: 40,
-};
-const plan = buildSeedPlan(options);
+/** A Wednesday, so the week of the agenda has both past and upcoming days. */
+const ANCHOR = '2026-12-30';
+const plan = buildSeedPlan({ anchor: ANCHOR });
+
 const UUID_V5 =
   /^[\da-f]{8}-[\da-f]{4}-5[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
 
-function ids(value: SeedPlan): string[] {
-  return [
-    ...value.families,
-    ...value.patients,
-    ...value.appointments,
-    ...value.encounters,
-    ...value.encounterDiagnoses,
-    ...value.medications,
-    ...value.batches,
-    ...value.prescriptions,
-    ...value.prescriptions.flatMap((prescription) => prescription.items),
-  ].map((row) => row.id);
-}
+type Patient = SeedPlan['patients'][number];
 
-/** The lines of a plan's dispatches that take units. */
-const delivered = (plan: SeedPlan) =>
-  plan.dispenses
-    .flatMap((dispense) => dispense.items)
-    .filter((line) => line.quantity > 0);
+const day = (date: Date) => date.toISOString().slice(0, 10);
+const name = (patient: Patient) => `${patient.firstName} ${patient.lastName}`;
+
+/** Completed months from the birth to a day. */
+function monthsOld(patient: Patient, on: string): number {
+  let months = 0;
+  while (addMonths(patient.dateOfBirth, months + 1) <= on) months++;
+  return months;
+}
+const yearsOld = (patient: Patient, on: string) =>
+  Math.floor(monthsOld(patient, on) / 12);
+const daysOld = (patient: Patient, on: string) =>
+  Math.round(
+    (Date.parse(on) - patient.dateOfBirth.getTime()) / (24 * 60 * 60 * 1000),
+  );
+
+const AGE_GROUPS: ReadonlyArray<
+  readonly [string, (patient: Patient, on: string) => boolean]
+> = [
+  ['newborn', (p, on) => daysOld(p, on) <= 28],
+  ['infant', (p, on) => daysOld(p, on) > 28 && monthsOld(p, on) < 24],
+  ['preschool', (p, on) => yearsOld(p, on) >= 2 && yearsOld(p, on) <= 5],
+  ['school age', (p, on) => yearsOld(p, on) >= 6 && yearsOld(p, on) <= 12],
+  ['adolescent', (p, on) => yearsOld(p, on) >= 13 && yearsOld(p, on) <= 19],
+  ['young adult', (p, on) => yearsOld(p, on) >= 20 && yearsOld(p, on) <= 39],
+  ['adult', (p, on) => yearsOld(p, on) >= 40 && yearsOld(p, on) <= 64],
+  ['older person', (p, on) => yearsOld(p, on) >= 65],
+];
+
+const patientById = new Map(plan.patients.map((p) => [p.id, p]));
+const of = <Row extends { patientId: string }>(
+  rows: readonly Row[],
+  patient: Patient,
+) => rows.filter((row) => row.patientId === patient.id);
+
+/**
+ * What a diagnosis asks of the patient, by CIE-10 code. Every code of the
+ * dataset is listed here, so a case cannot bring one that nobody checked.
+ */
+const FITS: Readonly<
+  Record<string, { sex?: 'FEMALE' | 'MALE'; min?: number; max?: number }>
+> = {
+  'Z00.0': { min: 18 },
+  'Z00.1': { max: 9 },
+  'Z34.9': { sex: 'FEMALE', min: 15, max: 49 },
+  'Z39.2': { sex: 'FEMALE', min: 15, max: 49 },
+  'O99.0': { sex: 'FEMALE', min: 15, max: 49 },
+  'N94.6': { sex: 'FEMALE', min: 10, max: 55 },
+  'N95.1': { sex: 'FEMALE', min: 45, max: 60 },
+  N40: { sex: 'MALE', min: 50 },
+  'D50.9': {},
+  'E03.9': { min: 12 },
+  'E11.9': { min: 30 },
+  'E66.9': { min: 6 },
+  'E78.5': { min: 30 },
+  'F32.9': { min: 14 },
+  'F41.9': { min: 14 },
+  'G43.9': { min: 10 },
+  'G47.0': { min: 18 },
+  'H66.9': { max: 12 },
+  I10: { min: 30 },
+  'J06.9': {},
+  'J21.9': { max: 1 },
+  'J30.4': { min: 4 },
+  'J44.9': { min: 45 },
+  'J45.9': { min: 4 },
+  'K02.9': { min: 3 },
+  'K21.9': { min: 18 },
+  'L70.0': { min: 11, max: 35 },
+  'M17.9': { min: 50 },
+  'M54.5': { min: 16 },
+  'S93.4': { min: 6 },
+};
+
+/** The presentations a child under 12 can be given. */
+const FOR_CHILDREN = ['gotas', 'jarabe', 'suspensión', 'inhalador'];
+
+/** ASSUMPTION: wide bands, to catch an adult value on a child and back. */
+const VITAL_BANDS = [
+  {
+    untilMonths: 1,
+    weightKg: [2.5, 5],
+    heightCm: [45, 58],
+    heartRateBpm: [100, 180],
+    respiratoryRatePerMin: [30, 60],
+  },
+  {
+    untilMonths: 24,
+    weightKg: [4, 15],
+    heightCm: [52, 92],
+    heartRateBpm: [90, 170],
+    respiratoryRatePerMin: [24, 55],
+  },
+  {
+    untilMonths: 72,
+    weightKg: [10, 28],
+    heightCm: [82, 125],
+    heartRateBpm: [70, 140],
+    respiratoryRatePerMin: [18, 34],
+  },
+  {
+    untilMonths: 156,
+    weightKg: [16, 75],
+    heightCm: [105, 170],
+    heartRateBpm: [60, 120],
+    respiratoryRatePerMin: [14, 26],
+  },
+  {
+    untilMonths: Infinity,
+    weightKg: [40, 140],
+    heightCm: [140, 200],
+    heartRateBpm: [50, 110],
+    respiratoryRatePerMin: [12, 24],
+  },
+] as const;
+
+/** Vaccines of the child calendar, given to nobody past preschool age. */
+const INFANT_VACCINES = [
+  'BCG',
+  'HEPB',
+  'HEXAVALENT',
+  'PCV',
+  'MENB',
+  'MMR',
+  'MENACWY',
+  'HEPA',
+  'VARICELLA',
+];
 
 describe('buildSeedPlan', () => {
-  it('builds the same dataset for the same options', () => {
-    expect(buildSeedPlan(options)).toEqual(plan);
-  });
-
-  it('builds another dataset, with other ids, when an option changes', () => {
-    for (const changed of [
-      { ...options, seed: options.seed + 1 },
-      { ...options, anchor: '2026-12-21' },
-    ]) {
-      const other = buildSeedPlan(changed);
-      expect(ids(other).some((id) => ids(plan).includes(id))).toBe(false);
-    }
-  });
-
-  it('names the same professionals in every dataset, so one agenda holds them all', () => {
-    const other = buildSeedPlan({ ...options, seed: options.seed + 1 });
-    expect(other.professionals).toEqual(plan.professionals);
-    expect(new Set(plan.professionals.map(({ id }) => id)).size).toBe(6);
-  });
-
-  it('keeps the counts of the completion line as they were before the diagnoses', () => {
-    // The SEED_COMPLETED line prints these keys in this order; the diagnoses are not one of them.
-    expect(Object.keys(planCounts(plan))).toEqual([
-      'families',
-      'patients',
-      'appointments',
-      'encounters',
-      'medications',
-      'batches',
-      'prescriptions',
-      'prescriptionItems',
-      'dispensings',
-      'completedPrescriptions',
-    ]);
-  });
-
-  it('creates as many families and patients as asked, and some of everything else', () => {
-    const counts = planCounts(plan);
-    expect(counts.families).toBe(12);
-    expect(counts.patients).toBe(40);
-    for (const key of Object.keys(counts) as (keyof typeof counts)[])
-      expect(counts[key]).toBeGreaterThan(0);
-  });
-
-  it('gives every row its own name-based id', () => {
-    const all = ids(plan);
-    expect(new Set(all).size).toBe(all.length);
-    expect(all.every((id) => UUID_V5.test(id))).toBe(true);
-    const events = plan.dispenses.map((dispense) => dispense.eventId);
-    expect(new Set(events).size).toBe(events.length);
-    expect(events.every((id) => UUID_V5.test(id) && !all.includes(id))).toBe(
-      true,
-    );
-  });
-
-  it('records a sex for every patient, women and men alike', () => {
-    const sexes = plan.patients.map((patient) => patient.sex);
-    expect(new Set(sexes)).toEqual(new Set(['FEMALE', 'MALE']));
-  });
-
-  it('records a previsión for every patient, mostly FONASA, a tier exactly for FONASA', () => {
-    const insurances = plan.patients.map((patient) => patient.healthInsurance);
-    expect(new Set(insurances)).toEqual(
-      new Set(['FONASA', 'ISAPRE', 'CAPREDENA', 'DIPRECA', 'NONE']),
-    );
-    const fonasa = plan.patients.filter(
-      (patient) => patient.healthInsurance === 'FONASA',
-    );
-    expect(fonasa.length * 2).toBeGreaterThan(plan.patients.length);
-    expect(new Set(fonasa.map((patient) => patient.fonasaTier))).toEqual(
-      new Set(['A', 'B', 'C', 'D']),
-    );
-    for (const patient of plan.patients)
-      expect(patient.fonasaTier !== null).toBe(
-        patient.healthInsurance === 'FONASA',
-      );
-  });
-
-  it('records a gestational age for some patients, some of them premature, both numbers or neither', () => {
-    const recorded = plan.patients.filter(
-      (patient) => patient.gestationalWeeksAtBirth !== null,
-    );
-    expect(recorded.length).toBeGreaterThan(0);
-    expect(recorded.length).toBeLessThan(plan.patients.length);
-    expect(
-      recorded.some((patient) => patient.gestationalWeeksAtBirth! < 37),
-    ).toBe(true);
-    expect(
-      recorded.some((patient) => patient.gestationalWeeksAtBirth! >= 37),
-    ).toBe(true);
-    for (const patient of plan.patients) {
-      expect(patient.gestationalDaysAtBirth !== null).toBe(
-        patient.gestationalWeeksAtBirth !== null,
-      );
-      if (patient.gestationalWeeksAtBirth === null) continue;
-      expect(patient.gestationalWeeksAtBirth).toBeGreaterThanOrEqual(22);
-      expect(patient.gestationalWeeksAtBirth).toBeLessThanOrEqual(44);
-      expect(patient.gestationalDaysAtBirth).toBeGreaterThanOrEqual(0);
-      expect(patient.gestationalDaysAtBirth).toBeLessThanOrEqual(6);
-    }
-  });
-
-  it('draws no random number for the gestational age: every other value is unchanged', () => {
-    const { gestationalWeeksAtBirth, gestationalDaysAtBirth } =
-      plan.patients[1];
-    expect([gestationalWeeksAtBirth, gestationalDaysAtBirth]).toEqual([32, 4]);
-    expect(plan.patients[0].gestationalWeeksAtBirth).toBeNull();
-  });
-
-  it('records a birth weight for some patients: low, usual and macrosomia, all in the accepted range', () => {
-    const recorded = plan.patients.filter(
-      (patient) => patient.birthWeightGrams !== null,
-    );
-    expect(recorded.length).toBeGreaterThan(0);
-    expect(recorded.length).toBeLessThan(plan.patients.length);
-    const grams = recorded.map((patient) => patient.birthWeightGrams!);
-    expect(grams.some((value) => value < 2500)).toBe(true);
-    expect(grams.some((value) => value >= 2500 && value < 4000)).toBe(true);
-    expect(grams.some((value) => value >= 4000)).toBe(true);
-    for (const value of grams) {
-      expect(Number.isInteger(value)).toBe(true);
-      expect(value).toBeGreaterThanOrEqual(BIRTH_WEIGHT_GRAMS_MIN);
-      expect(value).toBeLessThanOrEqual(BIRTH_WEIGHT_GRAMS_MAX);
-    }
-  });
-
-  it('keeps the weight plausible for the gestational age: every premature patient weighs under 2500 g', () => {
-    const premature = plan.patients.filter(
-      (patient) =>
-        patient.gestationalWeeksAtBirth !== null &&
-        patient.gestationalWeeksAtBirth < 37,
-    );
-    expect(premature.length).toBeGreaterThan(0);
-    for (const patient of premature) {
-      expect(patient.birthWeightGrams).not.toBeNull();
-      expect(patient.birthWeightGrams!).toBeLessThan(2500);
-    }
-  });
-
-  it('draws no random number for the birth weight: every other value is unchanged', () => {
-    expect(plan.patients[0].birthWeightGrams).toBe(3450);
-    expect(plan.patients[1].birthWeightGrams).toBe(1850);
-    expect(plan.patients[2].birthWeightGrams).toBeNull();
-  });
-
-  it('makes every patient a practice patient with a valid, unique RUT', () => {
-    const ruts = plan.patients.map((patient) => patient.rut);
+  it('has exactly 20 patients, each with a valid practice identification', () => {
+    expect(plan.patients).toHaveLength(20);
+    const ruts = plan.patients.flatMap((p) => (p.rut ? [p.rut] : []));
     expect(new Set(ruts).size).toBe(ruts.length);
     for (const rut of ruts) {
       const match = /^(3\d)\.(\d{3})\.(\d{3})-([\dK])$/.exec(rut);
@@ -194,214 +172,407 @@ describe('buildSeedPlan', () => {
       const [, a, b, c, digit] = match!;
       expect(rutCheckDigit(`${a}${b}${c}`)).toBe(digit);
     }
-    expect(
-      plan.families.every((family) => family.code.startsWith('SEED-')),
-    ).toBe(true);
-    expect(
-      plan.families.every(
-        (family) => family.socialRiskLevel >= 1 && family.socialRiskLevel <= 5,
-      ),
-    ).toBe(true);
+    for (const patient of plan.patients.filter((p) => !p.rut)) {
+      expect(patient.identificationType).toBe('NEWBORN_NO_RUN');
+      expect(patient.motherId).not.toBeNull();
+      expect(daysOld(patient, ANCHOR)).toBeLessThanOrEqual(28);
+    }
   });
 
-  it('puts every family to use and links patients only to planned families', () => {
-    const familyIds = new Set(plan.families.map((family) => family.id));
-    for (const patient of plan.patients)
-      if (patient.familyId !== null)
-        expect(familyIds.has(patient.familyId)).toBe(true);
-    for (const family of plan.families)
+  it.each(['2026-12-30', '2027-05-03'])(
+    'covers every age group and a pregnant woman, counted from %s',
+    (anchor) => {
+      const built = buildSeedPlan({ anchor });
+      for (const [group, is] of AGE_GROUPS)
+        expect([group, built.patients.some((p) => is(p, anchor))]).toEqual([
+          group,
+          true,
+        ]);
+      const pregnant = built.problems.filter(
+        (problem) => problem.code === 'Z34.9' && problem.status === 'ACTIVE',
+      );
+      expect(pregnant.length).toBeGreaterThan(0);
+    },
+  );
+
+  it('gives every patient a background, encounters with symptoms, vital signs, a principal diagnosis and vaccines', () => {
+    for (const patient of plan.patients) {
+      const encounters = of(plan.encounters, patient);
+      expect([name(patient), encounters.length > 0]).toEqual([
+        name(patient),
+        true,
+      ]);
+      expect(of(plan.backgrounds, patient)).toHaveLength(1);
       expect(
-        plan.patients.some((patient) => patient.familyId === family.id),
-      ).toBe(true);
-  });
-
-  it('places appointments on the agenda grid, never two live ones in one slot', () => {
-    const patientIds = new Set(plan.patients.map((patient) => patient.id));
-    const taken = new Set<string>();
-    for (const appointment of plan.appointments) {
-      expect(plan.professionals.map(({ id }) => id)).toContain(
-        appointment.professionalId,
-      );
-      expect(patientIds.has(appointment.patientId)).toBe(true);
-      const { date, minutes } = chileWallClock(appointment.startTime);
-      expect(weekdayOf(date)).toBeGreaterThanOrEqual(1);
-      expect(weekdayOf(date)).toBeLessThanOrEqual(5);
-      expect(minutes % 30).toBe(0);
-      expect(minutes).toBeGreaterThanOrEqual(8 * 60);
-      expect(minutes).toBeLessThanOrEqual(17 * 60 + 30);
-      expect(
-        appointment.endTime.getTime() - appointment.startTime.getTime(),
-      ).toBe(30 * 60 * 1000);
-      if (appointment.status === 'CANCELLED') continue;
-      const slot = `${appointment.professionalId}|${appointment.startTime.toISOString()}`;
-      expect(taken.has(slot)).toBe(false);
-      taken.add(slot);
-    }
-  });
-
-  it('records one completed encounter for each live appointment before the anchor, and none after', () => {
-    const anchor = new Date(`${options.anchor}T00:00:00-03:00`).getTime();
-    const expected = plan.appointments.filter(
-      (appointment) =>
-        appointment.status !== 'CANCELLED' &&
-        appointment.startTime.getTime() < anchor,
-    );
-    expect(plan.appointments.some((a) => a.startTime.getTime() >= anchor)).toBe(
-      true,
-    );
-    expect(plan.encounters.map((encounter) => encounter.appointmentId)).toEqual(
-      expected.map((appointment) => appointment.id),
-    );
-    for (const encounter of plan.encounters) {
-      const appointment = expected.find(
-        (a) => a.id === encounter.appointmentId,
-      )!;
-      expect(encounter).toMatchObject({
-        patientId: appointment.patientId,
-        professionalId: appointment.professionalId,
-        date: appointment.startTime,
-        status: 'COMPLETED',
-      });
-      expect(encounter.soapSubjective.length).toBeGreaterThan(0);
-      expect(encounter.soapPlan.length).toBeGreaterThan(0);
-    }
-  });
-
-  it('gives every encounter the CIE-10 of its clinical case as the principal diagnosis', () => {
-    expect(plan.encounters.length).toBeGreaterThan(0);
-    for (const encounter of plan.encounters) {
-      const chosen = CASES.find(
-        (candidate) => candidate.assessment === encounter.soapAssessment,
-      )!;
-      const rows = plan.encounterDiagnoses.filter(
-        (row) => row.encounterId === encounter.id,
-      );
-      const principals = rows.filter((row) => row.isPrincipal);
-      expect(principals.map((row) => row.code)).toEqual([chosen.diagnosis]);
-      expect(new Set(rows.map((row) => row.code)).size).toBe(rows.length);
-      expect(rows.length).toBeLessThanOrEqual(2);
-    }
-  });
-
-  it('gives some encounters a secondary diagnosis, never the principal again, and not all of them', () => {
-    const secondary = plan.encounterDiagnoses.filter((row) => !row.isPrincipal);
-    const withSecondary = new Set(secondary.map((row) => row.encounterId));
-    expect(withSecondary.size).toBeGreaterThan(0);
-    expect(withSecondary.size).toBeLessThan(plan.encounters.length);
-    for (const row of secondary)
-      expect(SECONDARY_DIAGNOSES).toContain(row.code);
-    expect(plan.encounterDiagnoses.length).toBe(
-      plan.encounters.length + secondary.length,
-    );
-  });
-
-  it('only uses diagnoses of the catalog, and plans rows only for planned encounters', () => {
-    const encounterIds = new Set(plan.encounters.map((row) => row.id));
-    for (const row of plan.encounterDiagnoses) {
-      expect(diagnosisByCode(row.code)).toBeDefined();
-      expect(encounterIds.has(row.encounterId)).toBe(true);
-    }
-    for (const chosen of CASES)
-      expect(diagnosisByCode(chosen.diagnosis)).toBeDefined();
-    for (const code of SECONDARY_DIAGNOSES)
-      expect(diagnosisByCode(code)).toBeDefined();
-  });
-
-  it('draws no random number for the diagnoses: every value after them is unchanged', () => {
-    // The diagnoses are chosen by position: a draw in the encounter loop would
-    // move every prescription and delivery after it. The ids and the slots come
-    // from the six professionals of the seed.
-    expect(plan.encounters).toHaveLength(57);
-    expect(plan.prescriptions).toHaveLength(32);
-    const lines = delivered(plan);
-    expect(lines).toHaveLength(29);
-    expect(lines.reduce((sum, line) => sum + line.quantity, 0)).toBe(707);
-    expect(plan.encounters[0].soapAssessment).toBe('Crisis asmática leve');
-    expect(plan.dispenses.at(-1)!.eventId).toBe(
-      '69b5daa2-e7d9-5cd3-80dd-1305eeac811e',
-    );
-  });
-
-  it('prescribes only after an encounter, with planned medications', () => {
-    const medications = new Set(plan.medications.map((m) => m.id));
-    for (const prescription of plan.prescriptions) {
-      const encounter = plan.encounters.find(
-        (e) =>
-          e.patientId === prescription.patientId &&
-          e.date.getTime() === prescription.date.getTime(),
-      );
-      expect(encounter).toBeDefined();
-      expect(prescription.items.length).toBeGreaterThan(0);
-      for (const item of prescription.items) {
-        expect(medications.has(item.medicationId)).toBe(true);
-        expect(item.quantity).toBeGreaterThan(0);
+        of(plan.immunizations, patient).length +
+          of(plan.assignments, patient).length,
+      ).toBeGreaterThan(0);
+      for (const encounter of encounters) {
+        expect(encounter.symptoms).not.toBe('');
+        expect(
+          plan.vitals.filter((v) => v.encounterId === encounter.id),
+        ).toHaveLength(1);
+        expect(
+          plan.encounterDiagnoses.filter(
+            (d) => d.encounterId === encounter.id && d.isPrincipal,
+          ),
+        ).toHaveLength(1);
       }
     }
   });
 
-  it('keeps more stock than every delivery needs, in batches valid for a year after the anchor', () => {
-    const anchor = new Date(`${options.anchor}T00:00:00Z`).getTime();
-    for (const medication of plan.medications) {
-      const stock = plan.batches
-        .filter((batch) => batch.medicationId === medication.id)
-        .reduce((sum, batch) => sum + batch.stock, 0);
-      const taken = delivered(plan)
-        .filter(
-          (line) =>
-            plan.prescriptions
-              .flatMap((p) => p.items)
-              .find((item) => item.id === line.itemId)!.medicationId ===
-            medication.id,
-        )
-        .reduce((sum, line) => sum + line.quantity, 0);
-      expect(stock).toBeGreaterThan(taken);
+  it('gives no diagnosis or health problem outside the age or sex of the patient', () => {
+    const rows = [
+      ...plan.encounterDiagnoses.map((d) => ({
+        code: d.code,
+        patientId: plan.encounters.find((e) => e.id === d.encounterId)!
+          .patientId,
+      })),
+      ...plan.problems,
+    ].filter((row) => row.code);
+    expect(rows.length).toBeGreaterThan(30);
+    for (const { code, patientId } of rows) {
+      const patient = patientById.get(patientId)!;
+      const age = yearsOld(patient, ANCHOR);
+      expect([code, diagnosisByCode(code!) !== undefined]).toEqual([
+        code,
+        true,
+      ]);
+      const rule = FITS[code!];
+      expect([code, rule !== undefined]).toEqual([code, true]);
+      expect([
+        code,
+        name(patient),
+        (rule.sex ?? patient.sex) === patient.sex,
+        age >= (rule.min ?? 0),
+        age <= (rule.max ?? 200),
+      ]).toEqual([code, name(patient), true, true, true]);
     }
-    for (const batch of plan.batches)
-      expect(batch.expirationDate.getTime() - anchor).toBeGreaterThan(
-        365 * 24 * 60 * 60 * 1000,
-      );
   });
 
-  it('dispatches whole prescriptions, delivering each item or saying why not', () => {
-    // Large enough to hold prescriptions delivered only in part.
-    const large = buildSeedPlan(SEED_DEFAULTS);
-    const prescriptions = new Map(large.prescriptions.map((p) => [p.id, p]));
-    for (const dispense of large.dispenses) {
-      const { items } = prescriptions.get(dispense.prescriptionId)!;
-      expect(dispense.items.map((line) => line.itemId)).toEqual(
-        items.map((item) => item.id),
-      );
-      for (const [index, line] of dispense.items.entries())
-        if (line.reason) expect(line.quantity).toBe(0);
-        else expect(line.quantity).toBe(items[index].quantity);
-      expect(dispense.items.some((line) => line.quantity > 0)).toBe(true);
+  it('dates every health problem within the life of the patient, one active per code', () => {
+    const active = new Set<string>();
+    for (const problem of plan.problems) {
+      const patient = patientById.get(problem.patientId)!;
+      expect(problem.startedOn >= patient.dateOfBirth).toBe(true);
+      expect(day(problem.startedOn) <= ANCHOR).toBe(true);
+      if (problem.status !== 'ACTIVE') continue;
+      const key = `${problem.patientId}:${problem.code}`;
+      expect(active.has(key)).toBe(false);
+      active.add(key);
     }
-    expect(
-      new Set(large.dispenses.map((dispense) => dispense.prescriptionId)).size,
-    ).toBe(large.dispenses.length);
-    const complete = large.dispenses.filter((dispense) =>
-      dispense.items.every((line) => !line.reason),
-    );
-    expect(complete.length).toBeGreaterThan(0);
-    expect(complete.length).toBeLessThan(large.dispenses.length);
-    expect(planCounts(large).completedPrescriptions).toBe(complete.length);
-    expect(
-      new Set(
-        large.dispenses.flatMap((dispense) =>
-          dispense.items.flatMap((line) => line.reason ?? []),
-        ),
+  });
+
+  it('records vital signs the API would accept and that fit the age', () => {
+    for (const reading of plan.vitals) {
+      const patient = patientById.get(reading.patientId)!;
+      const on = chileWallClock(reading.recordedAt).date;
+      const months = monthsOld(patient, on);
+      expect(crossFieldViolations(reading)).toEqual([]);
+      for (const field of VITAL_SIGN_FIELDS) {
+        const value = reading[field];
+        if (value === undefined || value === null) continue;
+        const { min, max } = PLAUSIBLE_RANGES[field];
+        expect([field, value >= min && value <= max]).toEqual([field, true]);
+      }
+      const band = VITAL_BANDS.find((b) => months < b.untilMonths)!;
+      for (const field of [
+        'weightKg',
+        'heightCm',
+        'heartRateBpm',
+        'respiratoryRatePerMin',
+      ] as const) {
+        const value = reading[field];
+        if (value === undefined || value === null) continue;
+        const [min, max] = band[field];
+        expect([name(patient), field, value >= min && value <= max]).toEqual([
+          name(patient),
+          field,
+          true,
+        ]);
+      }
+      // The head is measured in the first three years, pressure after them.
+      if (reading.headCircumferenceCm != null) expect(months).toBeLessThan(36);
+      if (reading.systolicMmHg != null)
+        expect(months).toBeGreaterThanOrEqual(36);
+    }
+  });
+
+  it('prescribes presentations fit for the age, and nothing the patient is allergic to', () => {
+    const medications = new Map(plan.medications.map((m) => [m.id, m]));
+    expect(plan.prescriptions.length).toBeGreaterThan(8);
+    for (const prescription of plan.prescriptions) {
+      const patient = patientById.get(prescription.patientId)!;
+      const [background] = of(plan.backgrounds, patient);
+      const allergies = (background.allergies ?? '').toLowerCase();
+      const given = prescription.items.map((item) => item.medicationId);
+      expect(new Set(given).size).toBe(given.length);
+      for (const item of prescription.items) {
+        const medication = medications.get(item.medicationId)!;
+        if (yearsOld(patient, ANCHOR) < 12)
+          expect([medication.name, FOR_CHILDREN]).toEqual([
+            medication.name,
+            expect.arrayContaining([medication.form]),
+          ]);
+        expect(allergies).not.toContain(
+          medication.activePrinciple.toLowerCase(),
+        );
+        if (allergies.includes('penicilina'))
+          expect(medication.activePrinciple).not.toBe('Amoxicilina');
+        if (item.dose !== undefined && item.dose !== null)
+          expect(item.quantity).toBe(
+            posologyTotal({
+              dose: item.dose,
+              every: item.every!,
+              everyUnit: item.everyUnit!,
+              duration: item.duration!,
+              durationUnit: item.durationUnit!,
+            }),
+          );
+        else expect(item.instructions).not.toBe('');
+        const posology = {
+          dose: item.dose ?? null,
+          every: item.every,
+          everyUnit: item.everyUnit,
+          duration: item.duration ?? null,
+          durationUnit: item.durationUnit ?? null,
+        };
+        expect(item.releasedQuantity).toBe(
+          isSplit(prescription.type)
+            ? deliveryUnits(posology, item.quantity)
+            : null,
+        );
+      }
+    }
+    expect(DELIVERY_DAYS).toBe(30);
+  });
+
+  it('keeps every prescription in force for a week, so it can be dispensed', () => {
+    for (const prescription of plan.prescriptions)
+      expect(day(prescription.validUntil) >= addDays(ANCHOR, 7)).toBe(true);
+    const delivered = new Set(plan.dispenses.map((d) => d.prescriptionId));
+    // Some are already delivered, some wait for the students.
+    expect(delivered.size).toBeGreaterThan(0);
+    expect(delivered.size).toBeLessThan(plan.prescriptions.length);
+  });
+
+  it('dispatches what is due of each item, or says why not', () => {
+    const items = new Map(
+      plan.prescriptions.flatMap((p) =>
+        p.items.map((item) => [item.id, item] as const),
       ),
-    ).toEqual(new Set(['PATIENT_HAS_TREATMENT', 'PATIENT_REFUSES']));
+    );
+    for (const dispense of plan.dispenses) {
+      const prescription = plan.prescriptions.find(
+        (p) => p.id === dispense.prescriptionId,
+      )!;
+      expect(dispense.items.map((i) => i.itemId)).toEqual(
+        prescription.items.map((i) => i.id),
+      );
+      for (const delivery of dispense.items) {
+        const item = items.get(delivery.itemId)!;
+        const due = item.releasedQuantity ?? item.quantity;
+        expect(delivery.quantity).toBe(delivery.reason ? 0 : due);
+      }
+    }
   });
 
-  it('caps appointments well below the free slots, so a small agenda still fits', () => {
-    const crowded = buildSeedPlan({
-      ...options,
-      families: 1,
-      patients: 6000,
+  it('vaccinates with the catalogue, on days within the life of the patient, fit for the age', () => {
+    expect(plan.immunizations.length).toBeGreaterThan(60);
+    for (const dose of plan.immunizations) {
+      const patient = patientById.get(dose.patientId)!;
+      expect([dose.vaccineCode, findVaccine(dose.vaccineCode)?.code]).toEqual([
+        dose.vaccineCode,
+        dose.vaccineCode,
+      ]);
+      expect(dose.dateAdministered >= day(patient.dateOfBirth)).toBe(true);
+      expect(dose.dateAdministered <= ANCHOR).toBe(true);
+      const age = yearsOld(patient, dose.dateAdministered);
+      if (INFANT_VACCINES.includes(dose.vaccineCode))
+        expect([name(patient), dose.vaccineCode, age < 6]).toEqual([
+          name(patient),
+          dose.vaccineCode,
+          true,
+        ]);
+      if (dose.vaccineCode === 'PPSV23') expect(age).toBeGreaterThanOrEqual(65);
+      if (dose.vaccineCode === 'HPV') expect(age).toBeGreaterThanOrEqual(9);
+      if (dose.vaccineCode === 'DTPA' && patient.sex === 'MALE')
+        expect(age).toBeGreaterThanOrEqual(6);
+    }
+    expect(plan.assignments.length).toBeGreaterThan(0);
+    for (const assignment of plan.assignments) {
+      expect(findVaccine(assignment.vaccineCode)).toBeDefined();
+      expect(
+        assignment.plannedOn === null || assignment.plannedOn >= ANCHOR,
+      ).toBe(true);
+    }
+  });
+
+  it('leaves no child dose overdue or due unless it is assigned as pending', () => {
+    let children = 0;
+    for (const patient of plan.patients) {
+      const schedule = vaccinationSchedule(
+        patient,
+        of(plan.immunizations, patient),
+        ANCHOR,
+      );
+      if (!schedule.applies) continue;
+      children++;
+      const pending = of(plan.assignments, patient).map((a) => a.vaccineCode);
+      for (const dose of schedule.doses)
+        if (dose.status === 'OVERDUE' || dose.status === 'DUE')
+          expect([name(patient), dose.code, pending]).toEqual([
+            name(patient),
+            dose.code,
+            expect.arrayContaining([dose.code]),
+          ]);
+    }
+    expect(children).toBeGreaterThanOrEqual(5);
+  });
+
+  it('records health controls the API would accept at that age', () => {
+    expect(plan.controls.length).toBeGreaterThan(20);
+    for (const record of plan.controls) {
+      const patient = patientById.get(record.patientId)!;
+      const on = chileWallClock(record.recordedAt).date;
+      expect(on >= day(patient.dateOfBirth) && on <= ANCHOR).toBe(true);
+      const definition = HEALTH_CONTROL_DEFINITIONS.find(
+        (d) =>
+          d.id === record.definitionId &&
+          d.version === record.definitionVersion,
+      )!;
+      expect(definition).toBeDefined();
+      expect(definition.retired).not.toBe(true);
+      expect(
+        appliesTo(definition, patient.dateOfBirth, new Date(on), patient.sex),
+      ).toBe(true);
+      const { answers, violations } = validateAnswers(
+        definition,
+        record.answers,
+      );
+      expect([name(patient), violations]).toEqual([name(patient), []]);
+      expect(
+        definition.check?.(answers, {
+          dateOfBirth: patient.dateOfBirth,
+          today: on,
+        }) ?? [],
+      ).toEqual([]);
+    }
+  });
+
+  it('builds believable families: mothers are women of fit age, and every member shares a surname with another', () => {
+    for (const patient of plan.patients) {
+      if (!patient.motherId) continue;
+      const mother = patientById.get(patient.motherId)!;
+      expect(mother.sex).toBe('FEMALE');
+      expect(mother.familyId).toBe(patient.familyId);
+      const gap = yearsOld(mother, day(patient.dateOfBirth));
+      expect(gap).toBeGreaterThanOrEqual(15);
+      expect(gap).toBeLessThanOrEqual(49);
+    }
+    expect(plan.families.length).toBeGreaterThanOrEqual(5);
+    for (const family of plan.families) {
+      const members = plan.patients.filter((p) => p.familyId === family.id);
+      expect(members.length).toBeGreaterThanOrEqual(2);
+      for (const member of members) {
+        const surnames = member.lastName.split(' ');
+        expect([
+          name(member),
+          members.some(
+            (other) =>
+              other.id !== member.id &&
+              other.lastName.split(' ').some((s) => surnames.includes(s)),
+          ),
+        ]).toEqual([name(member), true]);
+      }
+    }
+    expect(new Set(plan.families.map((f) => f.address)).size).toBe(
+      plan.families.length,
+    );
+  });
+
+  it('places appointments on weekdays, completed ones in the past and more from the day of loading', () => {
+    const slots = new Set<string>();
+    let upcoming = 0;
+    for (const appointment of plan.appointments) {
+      const { date } = chileWallClock(appointment.startTime);
+      expect([1, 2, 3, 4, 5]).toContain(weekdayOf(date));
+      if (appointment.status !== 'CANCELLED') {
+        const slot = `${appointment.professionalId}|${appointment.startTime.toISOString()}`;
+        expect(slots.has(slot)).toBe(false);
+        slots.add(slot);
+      }
+      const encounters = plan.encounters.filter(
+        (e) => e.appointmentId === appointment.id,
+      );
+      if (date >= ANCHOR) {
+        upcoming++;
+        expect(encounters).toEqual([]);
+      } else if (appointment.status !== 'CANCELLED') {
+        expect(encounters).toHaveLength(1);
+        expect(encounters[0].date).toEqual(appointment.startTime);
+      }
+    }
+    expect(upcoming).toBeGreaterThanOrEqual(8);
+  });
+
+  it('keeps more stock than every delivery needs, in batches valid for a year', () => {
+    for (const medication of plan.medications) {
+      const batches = plan.batches.filter(
+        (b) => b.medicationId === medication.id,
+      );
+      const needed = plan.prescriptions
+        .flatMap((p) => p.items)
+        .filter((item) => item.medicationId === medication.id)
+        .reduce((sum, item) => sum + item.quantity, 0);
+      expect(batches.length).toBeGreaterThan(0);
+      for (const batch of batches) {
+        expect(batch.stock).toBeGreaterThan(needed);
+        expect(day(batch.expirationDate) > addDays(ANCHOR, 365)).toBe(true);
+      }
+    }
+  });
+
+  it('builds the same rows, ids included, for the same day, and other ids for another', () => {
+    expect(buildSeedPlan({ anchor: ANCHOR })).toEqual(plan);
+    const later = buildSeedPlan({ anchor: '2026-12-31' });
+    const ids = (value: SeedPlan) =>
+      [
+        ...value.families,
+        ...value.patients,
+        ...value.appointments,
+        ...value.encounters,
+        ...value.encounterDiagnoses,
+        ...value.batches,
+        ...value.problems,
+        ...value.vitals,
+        ...value.controls,
+        ...value.assignments,
+        ...value.prescriptions,
+        ...value.prescriptions.flatMap((p) => p.items),
+      ].map((row) => row.id);
+    const first = ids(plan);
+    expect(new Set(first).size).toBe(first.length);
+    expect(first.every((id) => UUID_V5.test(id))).toBe(true);
+    expect(ids(later).some((id) => first.includes(id))).toBe(false);
+    // Medications and professionals are the same ones on every day.
+    expect(later.medications).toEqual(plan.medications);
+    expect(later.professionals).toEqual(plan.professionals);
+  });
+
+  it('counts the rows the completion line reports', () => {
+    expect(planCounts(plan)).toMatchObject({
+      families: plan.families.length,
+      patients: 20,
+      appointments: plan.appointments.length,
+      encounters: plan.encounters.length,
+      prescriptions: plan.prescriptions.length,
+      dispensings: plan.dispenses.length,
+      problems: plan.problems.length,
+      vitals: plan.vitals.length,
+      controls: plan.controls.length,
+      immunizations: plan.immunizations.length,
+      assignments: plan.assignments.length,
     });
-    // Six professionals have 10 weeks x 5 days x 20 slots each = 6000 slots.
-    expect(crowded.appointments.length).toBeLessThanOrEqual(3600);
-    expect(crowded.appointments.length).toBeGreaterThan(3000);
   });
 });

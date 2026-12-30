@@ -1,5 +1,7 @@
 import process from 'node:process';
 import console from 'node:console';
+import { SimulatedImmunizationPostgresRepository } from '../modules/immunization/simulated-immunization-postgres';
+import { createSimulatedImmunizationDatabase } from '../modules/immunization/simulated-immunization.module';
 import { PharmacyDispatchService } from '../modules/pharmacy/pharmacy-dispatch.service';
 import type { PharmacyLockService } from '../modules/pharmacy/pharmacy-lock.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -21,9 +23,8 @@ const unlocked = {
 } as Pick<PharmacyLockService, 'withPrescriptionLock'> as PharmacyLockService;
 
 /**
- * Fills a local database with a synthetic population dataset:
- * `node dist/seed/seed [--families N]
- * [--patients N] [--seed N] [--anchor YYYY-MM-DD]`. See the API README.
+ * Loads the twenty practice patients into a local database:
+ * `node dist/seed/seed [--anchor YYYY-MM-DD]`. See the API README.
  */
 async function main(): Promise<void> {
   const options = parseSeedArgs(process.argv.slice(2));
@@ -33,7 +34,12 @@ async function main(): Promise<void> {
     await prisma.$connect();
     const counts = await writeSeed(
       prisma,
-      new PharmacyDispatchService(prisma, unlocked),
+      {
+        dispatches: new PharmacyDispatchService(prisma, unlocked),
+        immunizations: new SimulatedImmunizationPostgresRepository(
+          createSimulatedImmunizationDatabase(prisma),
+        ),
+      },
       buildSeedPlan(options),
     );
     console.log(

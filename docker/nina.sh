@@ -3,7 +3,7 @@
 #   nina init      create the database password, once
 #   nina start     create or renew the keys, migrate, serve https://localhost:3001
 #   nina account   --username <name> --role <ADMIN|INSTRUCTOR|STUDENT>
-#   nina seed      --anchor <YYYY-MM-DD>
+#   nina seed      load the practice patients (after an account)
 set -eu
 umask 077
 

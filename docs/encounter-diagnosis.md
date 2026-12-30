@@ -69,11 +69,6 @@ Every encounter the API answers (`POST /encounters`, `PATCH /encounters/:id`, `G
 
 ## Seed
 
-`npm --workspace @nina/api run seed` (`apps/api/src/seed`) gives every seeded encounter its diagnoses (S8):
-
-- the **principal** is the CIE-10 code of the clinical case that wrote the SOAP text (`SeedCase.diagnosis`, e.g. "Hipertensión arterial en control" → `I10`, "Niño sano" → `Z00.1`);
-- every **third** encounter, by its position in the plan, also gets a secondary from `SECONDARY_DIAGNOSES` (`E78.5`, `E66.9`, `I10`, `K21.9`), rotating, and skipping the one that is already its principal;
-- no random number is drawn, so **every other row and id of the dataset is unchanged** (checked by comparing the plan of three option sets before and after: identical once the new rows are left out). A database seeded before this feature gets just the new rows when the same options run again (`skipDuplicates`, ids by name);
-- the `SEED_COMPLETED` line is unchanged (the diagnoses are not one of its counts), and the isolated PostgreSQL 15 seed suite checks each encounter has exactly one principal, the same assessment has the same principal code, some encounters have a secondary, and a second run writes nothing.
+Each visit of the [practice patients](practice-patients.md) carries its own diagnoses, the first one principal; one is written by hand (a newborn's jaundice), since the catalogue leaves out the perinatal chapter.
 
 **Not modeled:** GES, REM, and the G0-G3 risk derived from the diagnoses.

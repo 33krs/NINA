@@ -11,13 +11,16 @@ export interface SeedProfessional {
   readonly specialty: string | null;
 }
 
+/** The id of the fictitious professional with this key. */
+export const seedProfessionalId = (key: string) => uuidV5(NAMESPACE, key);
+
 const professional = (
   key: string,
   name: string,
   profession: Profession,
   specialty: string | null = null,
 ): SeedProfessional => ({
-  id: uuidV5(NAMESPACE, key),
+  id: seedProfessionalId(key),
   name,
   profession,
   specialty,
