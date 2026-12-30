@@ -3395,6 +3395,16 @@ try {
       'Datos personales,Antecedentes,Patologías,Citas,Historial de encuentros,Signos vitales,Controles de salud,Recetas,Inmunizaciones,Familia'
     )
       throw new Error(`The index of the record reads: ${indexed}`);
+    // Data that arrives after a jump pushes the chosen section down, so every
+    // section has its own before one is jumped to.
+    await until(
+      settled(() =>
+        evalInPage(
+          `!document.querySelector('main').textContent.includes('Cargando')`,
+        ),
+      ),
+      'every section of the record to have its data',
+    );
     // Without motion, so the jump is over as soon as it is made.
     await dev.call(
       'Emulation.setEmulatedMedia',
@@ -3415,12 +3425,16 @@ try {
       evalInPage(
         `(() => { const pinned = document.querySelector('[data-pinned]'); const box = pinned.getBoundingClientRect(); return [Math.round(box.top), document.getElementById('citas').getBoundingClientRect().top >= box.bottom, document.querySelector('${INDEX} [aria-current=location] span')?.textContent, pinned.querySelector('h1').textContent, pinned.textContent.includes('Alergias: ')].join('|'); })()`,
       );
+    let seenSheet = '';
     await until(
       settled(
-        async () => (await sheetAt()) === '0|true|Citas|Lovelace, Ada|true',
+        async () =>
+          (seenSheet = await sheetAt()) === '0|true|Citas|Lovelace, Ada|true',
       ),
       'the jump to a section of the record',
-    );
+    ).catch((error) => {
+      throw new Error(`${error.message}; the sheet read: ${seenSheet}`);
+    });
     await dev.call('Emulation.clearDeviceMetricsOverride', {}, id);
     await dev.call('Emulation.setEmulatedMedia', { features: [] }, id);
     // The agenda of the signed-in professional, against the real API: a week of
