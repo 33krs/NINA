@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ageText,
+  listSearch,
   PATIENT_SEARCH_MAX_LENGTH,
   createPatientFailureMessage,
   pageShown,
@@ -23,6 +24,15 @@ import {
   SessionUnavailableError,
   SubmissionUnconfirmedError,
 } from '../src/lib/api-client.ts';
+
+test('the list holds every patient until there is enough text to search', () => {
+  // Blank, or one character: the whole list, at once.
+  assert.equal(listSearch('', null), '');
+  assert.equal(listSearch(' a ', null), '');
+  // Enough to search: nothing is asked until the typing rests.
+  assert.equal(listSearch('an', null), null);
+  assert.equal(listSearch('an', 'an'), 'an');
+});
 
 test('a list request carries the trimmed search and a page after the first', () => {
   assert.deepEqual(patientListParams('  ana  ', 1), { search: 'ana' });

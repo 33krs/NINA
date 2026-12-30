@@ -1,4 +1,5 @@
 import { isCalendarDate } from './date-input.ts';
+import { liveQuery } from './live-search.ts';
 import {
   ApiError,
   SubmissionUnconfirmedError,
@@ -82,6 +83,15 @@ export function patientListParams(
     ...(Number.isInteger(page) && page > 1 ? { page } : {}),
     ...(status === DEFAULT_PATIENT_LIST_STATUS ? {} : { status }),
   };
+}
+
+/**
+ * What the patient list asks the API for: every patient while the text is too
+ * short to search, then the search once the typing rests. Null meanwhile, so the
+ * matches of another text are never shown under this one.
+ */
+export function listSearch(text: string, rested: string | null): string | null {
+  return liveQuery(text) === null ? '' : rested;
 }
 
 /** The path of GET /patients for these parameters. */

@@ -30,7 +30,7 @@ The pathologies of the patient itself are not here: they are its problems, coded
 
 ## In the app
 
-- **Pacientes** has two parts: **Agregar paciente**, open first, and **Buscar paciente**. Patients are never listed without a search.
+- **Pacientes** has two parts: **Agregar paciente**, open first, and **Buscar paciente**. **Buscar paciente** lists the patients by surname, 20 per page, and narrows them once a RUT or name of at least two characters is typed.
 - The form asks for the day of birth first. Only for a child under two years does it ask for the birth data and offer "Recién nacido sin RUN"; another day of birth drops what had been typed there.
 - Once created, a panel says so and offers **Ir a la ficha** or **Agregar otro paciente**.
 - The sheet shows the background after the personal data, with **Editar antecedentes**. A save over a newer version keeps what was typed and explains what happened.

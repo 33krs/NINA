@@ -708,16 +708,27 @@ try {
         }),
         label,
       );
-    // The page never lists every patient: with nothing typed it shows none. "et"
+    // With nothing typed the page lists every active patient by surname. "et"
     // matches the 21 simulated ones (the fixture one and twenty seeded after it by
     // surname), so that search has a second page. When it cannot be read, the page
     // already read must stay on screen with its pager, and the page must be asked
     // for again from the pager or the retry button.
     const failedRequests = () => evalInPage('window.__failedPageRequests ?? 0');
     await click('Buscar paciente');
-    await seen('the empty search', 'Escribe al menos 2 letras o números.');
-    if (await text('Patient, Synthetic'))
-      throw new Error('Patients are listed before anything is searched');
+    await seen(
+      'the whole list of patients',
+      'Patient, Synthetic',
+      'Zeta, Seed 01',
+      'Página 1 de 2',
+    );
+    // One letter is too short to search: the list stays whole.
+    await fill('search', 'e');
+    await seen(
+      'the list while one letter is typed',
+      'Escribe al menos 2 letras o números para filtrar.',
+      'Zeta, Seed 01',
+      'Página 1 de 2',
+    );
     await fill('search', 'et');
     await seen(
       'the first page of patients',

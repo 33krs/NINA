@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
   PATIENT_SEARCH_MAX_LENGTH,
+  listSearch,
   pageSummary,
   patientIdentification,
   patientListParams,
@@ -66,8 +67,8 @@ export function PatientsScreen() {
 }
 
 /**
- * Finds patients while a RUT or a name is typed, and picks the active one. It
- * never lists them all: with nothing typed there is nothing to show.
+ * Lists the patients by surname, narrows them while a RUT or a name is typed,
+ * and picks the active one.
  */
 function PatientSearch({
   activePatientId,
@@ -77,7 +78,9 @@ function PatientSearch({
   const [status, setStatus] = useState<PatientListStatus>(
     DEFAULT_PATIENT_LIST_STATUS,
   );
-  const search = useLiveSearch(text);
+  const search = listSearch(text, useLiveSearch(text));
+  // Blank is the whole list, not a search.
+  const searching = search !== '';
   const selectPatient = usePatientStore((state) => state.selectPatient);
 
   const params = patientListParams(search ?? '', page, status);
@@ -140,11 +143,14 @@ function PatientSearch({
         </label>
       </form>
 
-      {liveQuery(text) === null && (
-        <p>Escribe al menos {LIVE_SEARCH_MIN_LENGTH} letras o números.</p>
+      {text.trim() !== '' && liveQuery(text) === null && (
+        <p>
+          Escribe al menos {LIVE_SEARCH_MIN_LENGTH} letras o números para
+          filtrar.
+        </p>
       )}
-      {liveQuery(text) !== null && !shown && !list.isError && (
-        <p>Buscando pacientes…</p>
+      {!shown && !list.isError && (
+        <p>{searching ? 'Buscando pacientes…' : 'Cargando pacientes…'}</p>
       )}
       {search !== null && list.isError && !list.data && (
         <div role="alert" className="flex flex-col items-start gap-2">
@@ -164,7 +170,11 @@ function PatientSearch({
           aria-busy={list.isPlaceholderData || list.isPending}
         >
           {shown.items.length === 0 ? (
-            <p>No hay pacientes que coincidan con la búsqueda.</p>
+            <p>
+              {searching
+                ? 'No hay pacientes que coincidan con la búsqueda.'
+                : 'No hay pacientes en esta lista.'}
+            </p>
           ) : (
             <ul className="flex flex-col divide-y rounded border">
               {shown.items.map((patient) => {
