@@ -1,4 +1,5 @@
 import { addDays, addMonths } from '../../common/calendar-day';
+import { vaccineName } from './vaccine-catalog';
 
 /**
  * A practice subset of Chile's national immunization calendar for the first
@@ -36,19 +37,17 @@ const HEPB_BIRTH_DOSE_DAYS = 7;
 /** The modeled calendar ends at 36 months; the doses that follow are school-grade ones. */
 export const VACCINATION_SCHEDULE_UNTIL_MONTHS = 72;
 
-const VACCINE_NAMES = {
-  BCG: 'BCG',
-  HEPB: 'Hepatitis B',
-  HEXAVALENT: 'Hexavalente',
-  PCV: 'Neumocócica conjugada',
-  MENB: 'Meningocócica B',
-  MENACWY: 'Meningocócica tetravalente',
-  MMR: 'Tres Vírica',
-  HEPA: 'Hepatitis A',
-  VARICELLA: 'Varicela',
-} as const;
-
-type VaccineCode = keyof typeof VACCINE_NAMES;
+/** The vaccines of the catalogue that the modeled calendar gives. */
+type VaccineCode =
+  | 'BCG'
+  | 'HEPB'
+  | 'HEXAVALENT'
+  | 'PCV'
+  | 'MENB'
+  | 'MENACWY'
+  | 'MMR'
+  | 'HEPA'
+  | 'VARICELLA';
 
 interface CalendarDose {
   code: VaccineCode;
@@ -185,7 +184,7 @@ export function vaccinationSchedule(
       else status = 'DUE';
       return {
         code,
-        name: VACCINE_NAMES[code],
+        name: vaccineName(code),
         dose,
         ageMonths,
         dueOn,

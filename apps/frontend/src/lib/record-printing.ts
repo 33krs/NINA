@@ -92,6 +92,11 @@ import {
   type VaccinationSchedule,
 } from './vaccination-schedule.ts';
 import {
+  plannedLabel,
+  vaccineAssignmentsPath,
+  type AssignedVaccine,
+} from './vaccines.ts';
+import {
   alertLabel,
   patientVitalSignsPath,
   readingSummary,
@@ -132,6 +137,7 @@ export interface RecordData {
   controls?: HealthControlRecord[];
   prescriptions?: Prescription[];
   immunizations?: Immunization[];
+  assignedVaccines?: AssignedVaccine[];
   schedule?: VaccinationSchedule;
   supervision?: SupervisionCalendar;
 }
@@ -168,6 +174,7 @@ export async function readRecord(
     controls,
     prescriptions,
     immunizations,
+    assignedVaccines,
     schedule,
     supervision,
   ] = await Promise.all([
@@ -181,6 +188,9 @@ export async function readRecord(
     when('controls', () => all<HealthControlRecord>(patientHealthControlsPath)),
     when('prescriptions', () => all<Prescription>(patientPrescriptionsPath)),
     when('immunizations', () => all<Immunization>(patientImmunizationsPath)),
+    when('immunizations', () =>
+      client.get<AssignedVaccine[]>(vaccineAssignmentsPath(patientId)),
+    ),
     when('schedule', () =>
       client.get<VaccinationSchedule>(vaccinationSchedulePath(patientId)),
     ),
@@ -197,6 +207,7 @@ export async function readRecord(
     controls,
     prescriptions,
     immunizations,
+    assignedVaccines,
     schedule,
     supervision,
   };
@@ -435,11 +446,16 @@ function body(
     case 'immunizations':
       return (
         data.immunizations && {
-          entries: data.immunizations.map((record) =>
-            lines(
-              `${record.vaccineCode} · ${formatDay(record.dateAdministered)}`,
+          entries: [
+            ...data.immunizations.map((record) =>
+              lines(
+                `${record.vaccineName} · ${formatDay(record.dateAdministered)}`,
+              ),
             ),
-          ),
+            ...(data.assignedVaccines ?? []).map(({ vaccineName, plannedOn }) =>
+              lines(`Pendiente: ${vaccineName} · ${plannedLabel(plannedOn)}`),
+            ),
+          ],
           empty: 'Sin inmunizaciones registradas.',
         }
       );

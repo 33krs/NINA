@@ -74,6 +74,8 @@ import { PatientRiskLine } from './patient-risk-line';
 import { RecordPrint } from './record-print';
 import { useKeptPage } from './use-kept-page';
 import { VitalSignsForm } from './vital-signs-form';
+import { AssignedVaccines } from './assigned-vaccines';
+import { VaccineForm } from './vaccine-form';
 import { VaccinationScheduleBlock } from './vaccination-schedule-block';
 import { SupervisionCalendarBlock } from './supervision-calendar-block';
 
@@ -86,6 +88,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
   const [recordingVitals, setRecordingVitals] = useState(false);
   const [recordingControl, setRecordingControl] = useState(false);
   const [addingProblem, setAddingProblem] = useState(false);
+  const [addingVaccine, setAddingVaccine] = useState(false);
   const patient = useQuery({
     queryKey: queryKeys.patients.detail(id),
     queryFn: () => getApiClient().get<PatientDetail>(patientDetailPath(id)),
@@ -429,6 +432,34 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
         failure="No se pudieron cargar las inmunizaciones."
         queryKey={(params) => queryKeys.immunizations.forPatient(id, params)}
         path={(params) => patientImmunizationsPath(id, params)}
+        action={
+          !passive &&
+          !addingVaccine && (
+            <button
+              type="button"
+              onClick={() => setAddingVaccine(true)}
+              className="btn-secondary px-3 py-1"
+            >
+              Agregar vacuna
+            </button>
+          )
+        }
+        actions={
+          <>
+            {!passive && addingVaccine && (
+              <VaccineForm
+                patientId={id}
+                born={patient.data.dateOfBirth.slice(0, 10)}
+                onDone={() => setAddingVaccine(false)}
+              />
+            )}
+            <AssignedVaccines
+              patientId={id}
+              born={patient.data.dateOfBirth.slice(0, 10)}
+              passive={passive}
+            />
+          </>
+        }
       >
         {(items) => (
           <ul className="flex flex-col divide-y rounded border">
@@ -437,7 +468,7 @@ export function PatientSheet({ id }: Readonly<{ id: string }>) {
                 key={record.id}
                 className="flex justify-between gap-3 px-3 py-2"
               >
-                <span>{record.vaccineCode}</span>
+                <span>{record.vaccineName}</span>
                 <span className="text-gray-600">
                   {formatDay(record.dateAdministered)}
                 </span>

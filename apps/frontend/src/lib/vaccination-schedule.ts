@@ -118,6 +118,26 @@ export function scheduleNote({ premature }: VaccinationSchedule): string {
     : 'Las edades se cuentan desde el nacimiento.';
 }
 
+/**
+ * The doses the sheet keeps in view (what is overdue, due or deferred, and the
+ * next date there are doses) and the rest, which it folds. Both keep the order
+ * of the calendar.
+ */
+export function splitSchedule<
+  Dose extends Pick<ScheduledDose, 'status' | 'dueOn'>,
+>(doses: readonly Dose[]): { inView: Dose[]; folded: Dose[] } {
+  const next = doses.find((dose) => dose.status === 'UPCOMING')?.dueOn;
+  const seen = ({ status, dueOn }: Dose) =>
+    status === 'OVERDUE' ||
+    status === 'DUE' ||
+    status === 'DEFERRED' ||
+    (status === 'UPCOMING' && dueOn === next);
+  return {
+    inView: doses.filter(seen),
+    folded: doses.filter((dose) => !seen(dose)),
+  };
+}
+
 /** What to tell the user when the calendar cannot be read. */
 export function scheduleFailureMessage(): string {
   return 'No se pudo cargar el calendario de vacunación.';

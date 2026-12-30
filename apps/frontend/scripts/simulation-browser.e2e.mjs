@@ -2759,11 +2759,25 @@ try {
       'the vaccination calendar of the newborn',
       'Calendario de vacunación',
       'Las edades se cuentan desde el nacimiento, también en un prematuro.',
-      'Neumocócica conjugada, dosis 3',
       '3 dosis vencidas · 1 dosis aplazada por el peso al nacer · Próxima: Hexavalente, dosis 2',
       'Vencida: correspondía el',
       'Aplazada: se aplica al alcanzar los 2000 g',
-      'Ya no corresponde: pasaron más de 7 días del nacimiento; se sigue con la hexavalente',
+      'Ver el resto del calendario',
+    );
+    // What asks for nothing now is folded until it is opened.
+    const lapsed =
+      'Ya no corresponde: pasaron más de 7 días del nacimiento; se sigue con la hexavalente';
+    if (await text(lapsed))
+      throw new Error('The rest of the calendar was not folded');
+    const openCalendar = () =>
+      evalInPage(
+        "Boolean((document.querySelector('#calendario-vacunacion details') || {}).open = true)",
+      );
+    await openCalendar();
+    await seen(
+      'the whole calendar of the newborn',
+      'Neumocócica conjugada, dosis 3',
+      lapsed,
     );
     // At 100 days old the control of 3 months corresponds, in its ideal or its
     // late period depending on the day, the controls of the dyad, the first and
@@ -2871,6 +2885,11 @@ try {
     await openSheet(lovelaceId);
     await seen('the adult sheet again', 'Lovelace, Ada');
     await openSheet(newbornId);
+    await until(
+      settled(() => hasSelector('#calendario-vacunacion details')),
+      'the folded calendar after the BCG',
+    );
+    await openCalendar();
     await seen(
       'the BCG dose done',
       'Lovelace, Bebé',
@@ -2892,6 +2911,60 @@ try {
       settled(async () => !(await hasSelector('[name=heightCm]'))),
       'the vital signs form cancelled',
     );
+    // The finder of vaccines (docs/vaccination-schedule.md): one is left
+    // pending and then registered with a button, another is removed, and one is
+    // registered straight away. The calendar and the list follow.
+    const shots = dmy(bcgDay);
+    await click('Agregar vacuna');
+    await pick('vaccineSearch', 'hexaval', 'Hexavalente · 2, 4, 6 y 18 meses');
+    await evalInPage(
+      "[...document.querySelectorAll('label')].find((label) => label.textContent.trim() === 'Asignar para después').querySelector('input').click()",
+    );
+    await click('Guardar vacuna');
+    await seen(
+      'the pending vaccine',
+      'Vacunas pendientes',
+      'Sin fecha prevista',
+    );
+    await pressElement('button[aria-label="Registrar Hexavalente"]');
+    await until(
+      settled(() => fill('assignedVaccineDate', shots)),
+      'the day of the pending vaccine',
+    );
+    await click('Guardar dosis');
+    await until(
+      settled(async () => !(await text('Vacunas pendientes'))),
+      'the vaccine no longer pending',
+    );
+    await seen('the registered dose by name', `Hexavalente`, shots);
+    await click('Agregar vacuna');
+    await pick(
+      'vaccineSearch',
+      'gripe',
+      'Influenza · Campaña: grupos objetivo desde los 6 meses',
+    );
+    await evalInPage(
+      "[...document.querySelectorAll('label')].find((label) => label.textContent.trim() === 'Asignar para después').querySelector('input').click()",
+    );
+    await click('Guardar vacuna');
+    await seen('the second pending vaccine', 'Vacunas pendientes', 'Influenza');
+    await pressElement('button[aria-label="Quitar Influenza"]');
+    await until(
+      settled(async () => !(await text('Vacunas pendientes'))),
+      'the removed vaccine gone',
+    );
+    await click('Agregar vacuna');
+    await pick('vaccineSearch', 'hepatitis a', 'Hepatitis A · 18 meses');
+    await until(
+      settled(() => fill('vaccineDate', shots)),
+      'the day of a vaccine',
+    );
+    await click('Guardar vacuna');
+    await until(
+      settled(async () => !(await hasSelector('[name=vaccineSearch]'))),
+      'the vaccine form closing after its save',
+    );
+    await seen('the vaccine registered straight away', 'Hepatitis A', shots);
     await openSheet(patientId);
     await seen(
       'the first patient sheet again',

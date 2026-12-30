@@ -10,7 +10,7 @@ Prematurity does matter in one place: it adds a dose (see the table). The birth 
 
 ## The calendar
 
-**Assumption** (a practice subset, from a secondary source): the doses and ages come from a news article of 2026-01-13 (13.cl, "Calendario de vacunación 2026") and the Minsal press release of 2026-08-27 about the pneumococcal vaccine. The official pages (`vacunas.minsal.cl`, ChileAtiende) could not be read when this was written, so check them before relying on a dose. The codes are NINA's own.
+**Source.** The doses and ages are those of the [calendar of the Programa Nacional de Inmunizaciones 2026](https://saludresponde.minsal.cl/wp-content/uploads/2025/08/CALENDARIO-INMUNIZACIONES-2026.pdf), published by the Ministerio de Salud and read on 2026-12-30 (the file is dated 2025-11-24). **Assumption:** it is a practice subset, and a change made during 2026 may not be in that file. The codes are NINA's own.
 
 | Code         | Vaccine                    | Doses, in months from birth  |
 | ------------ | -------------------------- | ---------------------------- |
@@ -30,7 +30,7 @@ Prematurity does matter in one place: it adds a dose (see the table). The birth 
 
 ## Which registration covers which dose
 
-Immunizations are registered with a free-text `vaccineCode` (see the API README), and that does not change. A registration counts for the calendar when its code, trimmed and upper-cased, is one of the codes above (`bcg`, `Hexavalent`).
+Immunizations are registered with a free-text `vaccineCode` (see the API README); the sheet sends the codes of the catalogue below, or what was written by hand. A registration counts for the calendar when its code, trimmed and upper-cased, is one of the codes above (`bcg`, `Hexavalent`).
 
 The Nth earliest registration of a code (by `dateAdministered`) covers the Nth dose of that code in the patient's calendar. A registration of another code (`practice-vaccine`, say) and the registrations beyond the doses of the calendar are ignored. A dose given before its due date still counts: the calendar does not judge intervals or minimum ages.
 
@@ -94,8 +94,41 @@ The weight and the gestational age play no part in the window, and only this dos
 
 `status` is one of `DONE`, `UPCOMING`, `DUE`, `OVERDUE`, `DEFERRED` and `LAPSED`, in age order (and within an age, in the order of the table). A real or missing patient answers 404 `PATIENT_NOT_FOUND` and an `id` that is not a UUID answers 400. Nothing is stored: the calendar is computed on every read from the date of birth, the gestational age and the registrations, which are read in one repeatable-read snapshot. A passive patient can be read, like its immunizations, and the read takes no lock.
 
+## Catalogue
+
+`GET /vaccines`, open to every clinical role, answers the whole list as `{ code, name, when, terms }`: the programmatic vaccines and the campaigns of the same calendar. `when` sums up whom the calendar gives it to and `terms` are other names to search by.
+
+| Code                | Vaccine                                              | When                                           |
+| ------------------- | ---------------------------------------------------- | ---------------------------------------------- |
+| `BCG` … `VARICELLA` | the nine of the calendar above                       | see the table above                            |
+| `YELLOW_FEVER`      | Fiebre amarilla                                      | 18 months, only in Rapa Nui                    |
+| `DTPA`              | Difteria, tétanos y tos convulsiva (acelular)        | 1st and 8th grade; pregnant women from week 28 |
+| `HPV`               | Virus papiloma humano (VPH)                          | 4th grade                                      |
+| `PPSV23`            | Neumocócica polisacárida 23 valente                  | 65 years or older                              |
+| `INFLUENZA`         | Influenza                                            | campaign: target groups from 6 months          |
+| `COVID19`           | COVID-19                                             | campaign: target groups from 6 months          |
+| `RSV`               | Virus respiratorio sincicial (anticuerpo monoclonal) | campaign: infants                              |
+| `MPOX`              | Mpox                                                 | campaign: two doses for people at high risk    |
+
+The catalogue does not restrict what can be registered. `GET /patients/:id/immunizations` adds `vaccineName` to each row: the name of its code (case and outer spaces aside), or the stored text.
+
+## Assigned vaccines
+
+A vaccine can be left pending for a patient and registered later. It is not an immunization: it does not count for the calendar and has no RNI payload.
+
+- `GET /patients/:id/vaccine-assignments`: the pending ones, `{ id, patientId, vaccineCode, vaccineName, plannedOn }`, the soonest planned day first and those without one last.
+- `POST /patients/:id/vaccine-assignments` with `vaccineCode` and an optional `plannedOn` (not before the birth).
+- `DELETE /patients/:id/vaccine-assignments/:assignmentId` answers 204.
+- Registering it is `POST /patients/:id/immunizations` with `assignmentId`: the dose is stored and the assignment removed in one transaction. A missing assignment, one of another patient or one of another vaccine answers 404 `VACCINE_ASSIGNMENT_NOT_FOUND` and writes nothing, so it is registered once.
+
+A passive patient's assignments can be read but not changed (409 `PATIENT_PASSIVE`); a real or missing patient answers 404.
+
+`POST /patients/:id/immunizations` refuses (400) a `dateAdministered` in the future (on a Chile clock) or before the birth. The `/simulation` operations are unchanged.
+
 ## In the app
 
-The sheet shows a "Calendario de vacunación" block under the immunizations while the calendar applies. A line sums it up ("Al día", or how many doses are overdue and due) and names the next dose; a note says that the ages count from birth, also for a premature patient, and mentions its extra dose; each dose is listed with its vaccine, dose number, age and status, with the day it was given or was due.
+"Agregar vacuna", in the immunizations block, searches the catalogue by code or name, and offers what was typed as written by hand. The vaccine chosen is registered with its day or left pending, with an optional planned day. The pending ones are listed with "Registrar" and "Quitar"; the registered ones show their name. The printed record carries both.
 
-**Not modeled:** the doses given by school grade, campaigns (influenza, COVID-19), the maternal conditions of the BCG and hepatitis B doses (a mother with hepatitis B surface antigen follows 0-2-4-6), the weight today (so when a deferred BCG becomes due), whether the birth was in a hospital (the 72 hours and the 24 hours of the hepatitis B), a BCG of a child of one year or more, contraindications and minimum intervals, a form to register a dose, a catalog on the registration endpoints, and any change to the RNI payload.
+The sheet shows a "Calendario de vacunación" block under the immunizations while the calendar applies. A line sums it up ("Al día", or how many doses are overdue and due) and names the next dose; a note says that the ages count from birth, also for a premature patient, and mentions its extra dose; what is overdue, due or deferred and the next doses are listed with their vaccine, dose number, age and status, with the day they were due; the rest of the calendar is folded under "Ver el resto del calendario".
+
+**Not modeled in the calendar:** the doses given by school grade, to adults and in campaigns (they are in the catalogue only), the maternal conditions of the BCG and hepatitis B doses (a mother with hepatitis B surface antigen follows 0-2-4-6), the weight today (so when a deferred BCG becomes due), whether the birth was in a hospital (the 72 hours and the 24 hours of the hepatitis B), a BCG of a child of one year or more, contraindications and minimum intervals, the valence of a product, and any change to the RNI payload.

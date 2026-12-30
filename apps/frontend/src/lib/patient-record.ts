@@ -59,6 +59,8 @@ export interface Immunization {
   id: string;
   patientId: string;
   vaccineCode: string;
+  /** Its name in the catalogue, or the code itself when it has none. */
+  vaccineName: string;
   /** A day written YYYY-MM-DD. */
   dateAdministered: string;
   payloadRNI: unknown;

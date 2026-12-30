@@ -105,7 +105,15 @@ export const queryKeys = {
     /** One search of the catalog: the same for every patient, so it is not under a patient. */
     search: (search: string) => ['diagnoses', search] as const,
   },
+  vaccines: {
+    catalog: () => ['vaccines'] as const,
+  },
   immunizations: {
+    /** Everything of them: the registered, the assigned and the calendar. */
+    all: (patientId: string) =>
+      [...patientDetail(patientId), 'immunizations'] as const,
+    assigned: (patientId: string) =>
+      [...patientDetail(patientId), 'immunizations', 'assigned'] as const,
     forPatient: (patientId: string, params: PageParams) =>
       [...patientDetail(patientId), 'immunizations', params] as const,
     /** The vaccination calendar: under the immunizations, so a new registration refreshes it. */

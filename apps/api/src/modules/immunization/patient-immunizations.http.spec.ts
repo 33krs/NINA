@@ -188,7 +188,7 @@ describe('patient immunizations over HTTP', () => {
 
       expect(result.status).toBe(200);
       expect(result.body).toEqual({
-        data: [stored],
+        data: [{ ...stored, vaccineName: 'practice-vaccine' }],
         meta: { total: 21, page: 2, pageSize: 20 },
       });
       expect(prisma.simulatedImmunization.findMany).toHaveBeenCalledWith(

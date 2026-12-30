@@ -54,6 +54,7 @@ const empty = {
   controls: [],
   prescriptions: [],
   immunizations: [],
+  assignedVaccines: [],
   schedule: { applies: false, premature: false, doses: [] },
   supervision: { applies: false, controls: [] },
 };
@@ -232,7 +233,20 @@ test('what was recorded is printed in its section', () => {
         },
       ],
       immunizations: [
-        { id: 'i', vaccineCode: 'BCG', dateAdministered: '2026-01-02' },
+        {
+          id: 'i',
+          vaccineCode: 'MMR',
+          vaccineName: 'Tres Vírica',
+          dateAdministered: '2026-01-02',
+        },
+      ],
+      assignedVaccines: [
+        {
+          id: 'a',
+          vaccineCode: 'HPV',
+          vaccineName: 'Virus papiloma humano (VPH)',
+          plannedOn: '2026-04-05',
+        },
       ],
     },
     now,
@@ -257,7 +271,11 @@ test('what was recorded is printed in its section', () => {
   const control = section(document, 'Controles de salud').entries[0];
   assert.equal(control.heading, '02-03-2026 12:30 · Control cardiovascular');
   assert.deepEqual(control.fields, [['Fuma', 'No']]);
-  assert.match(text(document, 'Inmunizaciones'), /BCG · 02-01-2026/);
+  assert.match(text(document, 'Inmunizaciones'), /Tres Vírica · 02-01-2026/);
+  assert.match(
+    text(document, 'Inmunizaciones'),
+    /Pendiente: Virus papiloma humano \(VPH\) · Prevista el 05-04-2026/,
+  );
   assert.deepEqual(section(document, 'Familia').entries[0].fields, [
     ['Código', 'F-1'],
     ['Dirección', 'Calle 1'],
@@ -341,11 +359,45 @@ test('every page of a list is read, and only of the sections chosen', async () =
   const data = await readRecord(client, 'p', new Set(['immunizations']));
   assert.deepEqual(data.immunizations, [{ id: '1' }, { id: '2' }]);
   assert.equal(data.encounters, undefined);
-  assert.equal(client.asked.length, 2);
-  assert.ok(client.asked.every((path) => path.includes('immunizations')));
+  // The two pages of immunizations, and the pending vaccines.
+  assert.equal(client.asked.length, 3);
+  assert.ok(
+    client.asked.every((path) =>
+      /\/(immunizations|vaccine-assignments)/.test(path),
+    ),
+  );
 });
 
 test('a section that cannot be read leaves no record to print', async () => {
   const client = fakeClient({}, { fail: 'encounters' });
   await assert.rejects(readRecord(client, 'p', every), /down/);
+});
+
+test('immunizations are printed by name, with the ones still to be given', async () => {
+  const client = fakeClient({
+    immunizations: [
+      { id: '1', vaccineName: 'Tres Vírica', dateAdministered: '2026-01-02' },
+    ],
+  });
+  const data = await readRecord(client, 'p', new Set(['immunizations']));
+  assert.ok(
+    client.asked.some((path) => path.endsWith('/vaccine-assignments')),
+    'the pending ones are read too',
+  );
+  const printed = text(
+    recordDocument(
+      patient,
+      new Set(['immunizations']),
+      {
+        ...data,
+        assignedVaccines: [
+          { id: 'a', vaccineName: 'Influenza', plannedOn: null },
+        ],
+      },
+      now,
+    ),
+    'Inmunizaciones',
+  );
+  assert.match(printed, /Tres Vírica · 02-01-2026/);
+  assert.match(printed, /Pendiente: Influenza · Sin fecha prevista/);
 });

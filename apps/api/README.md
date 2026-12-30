@@ -340,9 +340,10 @@ encounters is a data decision, since they are clinical records.
 with simulated patients. They use the same store as
 `/simulation/immunizations/*` and `/practice`, so a record registered through
 one entry point is listed by the other. `POST` takes
-`{ "vaccineCode", "dateAdministered" }` under the same rules as the simulation
-route (vaccine code nonblank, at most 120 characters, no control characters;
-`dateAdministered` a real date as `YYYY-MM-DD`; any other field answers 400
+`{ "vaccineCode", "dateAdministered", "assignmentId"? }`, the first two under the
+same rules as the simulation route (vaccine code nonblank, at most 120
+characters, no control characters; `dateAdministered` a real date as
+`YYYY-MM-DD`; any other field answers 400
 `VALIDATION_FAILED`). It answers 201 with
 `{ "data": { "id", "patientId", "vaccineCode", "dateAdministered", "payloadRNI" } }`.
 The record, its simulated RNI payload (`docs/rni-payload.md`) and the audit
@@ -352,7 +353,11 @@ transaction), newest `dateAdministered` first with ties broken by `id`,
 descending. Records registered before the payload existed list `payloadRNI` as
 `null`. A real or missing patient answers 404 `PATIENT_NOT_FOUND`, and an `id`
 that is not a UUID answers 400. No data is sent to the real RNI. The unused
-`Immunization` model is left untouched. `GET /patients/:id/vaccination-schedule`
+`Immunization` model is left untouched. On this route `dateAdministered` is
+never in the future nor before the birth, an optional `assignmentId` registers
+a pending vaccine, and each listed row carries `vaccineName`; `GET /vaccines`
+and `/patients/:id/vaccine-assignments` are described in
+`docs/vaccination-schedule.md`. `GET /patients/:id/vaccination-schedule`
 answers `{ "applies", "premature", "doses": [{ "code", "name", "dose",
 "ageMonths", "dueOn", "status", "administeredOn" }] }` in `data`: a practice
 subset of the PNI calendar from birth to 36 months, counted from the date of

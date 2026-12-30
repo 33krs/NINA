@@ -6,7 +6,7 @@ import { env } from 'node:process';
 import { URL } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { AppModule } from '../../app.module';
-import { chileDay } from '../../common/calendar-day';
+import { addDays, chileDay } from '../../common/calendar-day';
 import { BrowserRequestPolicy } from '../auth/browser-request-policy';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -147,27 +147,31 @@ suite('the vaccination calendar over HTTP against a real database', () => {
 
   it('marks as done what was registered through the API, the case of the code and the order of registration aside', async () => {
     const id = await patient();
-    await register(id, ' bcg ', '2026-01-02');
-    await register(id, 'Hexavalent', '2026-03-05');
+    // Days after the birth of the ten-month-old patient.
+    const [first, second, third] = [1, 60, 90].map((days) =>
+      addDays(new Date(`${firstOfMonthsAgo(10)}T00:00:00.000Z`), days),
+    );
+    await register(id, ' bcg ', first);
+    await register(id, 'Hexavalent', third);
     const before = await read(id);
     expect(before.pick('BCG', 1)).toMatchObject({
       status: 'DONE',
-      administeredOn: '2026-01-02',
+      administeredOn: first,
     });
     expect(before.pick('HEXAVALENT', 1)?.status).toBe('DONE');
     expect(before.pick('HEXAVALENT', 2)?.status).toBe('OVERDUE');
 
-    await register(id, 'HEXAVALENT', '2026-02-01');
+    await register(id, 'HEXAVALENT', second);
 
     const after = await read(id);
     // The earliest registration covers the first dose, whenever it was made.
-    expect(after.pick('HEXAVALENT', 1)?.administeredOn).toBe('2026-02-01');
-    expect(after.pick('HEXAVALENT', 2)?.administeredOn).toBe('2026-03-05');
+    expect(after.pick('HEXAVALENT', 1)?.administeredOn).toBe(second);
+    expect(after.pick('HEXAVALENT', 2)?.administeredOn).toBe(third);
   });
 
   it('ignores a code of the calendar it does not know, which the registration still accepts', async () => {
     const id = await patient();
-    const stored = await register(id, 'practice-vaccine', '2026-02-02');
+    const stored = await register(id, 'practice-vaccine', firstOfMonthsAgo(1));
 
     const { doses } = await read(id);
 

@@ -7,6 +7,7 @@ import {
   scheduleFailureMessage,
   scheduleNote,
   scheduleSummary,
+  splitSchedule,
   vaccinationSchedulePath,
 } from '../src/lib/vaccination-schedule.ts';
 
@@ -242,4 +243,32 @@ test('a failure says the calendar could not be loaded', () => {
     scheduleFailureMessage(),
     'No se pudo cargar el calendario de vacunación.',
   );
+});
+
+test('in view: what is overdue, due or deferred and the next date; the rest is folded', () => {
+  const dose = (code, status, dueOn) => ({ code, dose: 1, status, dueOn });
+  const doses = [
+    dose('A', 'DONE', '2026-01-01'),
+    dose('B', 'LAPSED', '2026-01-01'),
+    dose('C', 'OVERDUE', '2026-01-01'),
+    dose('D', 'DEFERRED', '2026-01-01'),
+    dose('E', 'DUE', '2026-03-01'),
+    dose('F', 'UPCOMING', '2026-05-01'),
+    dose('G', 'UPCOMING', '2026-05-01'),
+    dose('H', 'UPCOMING', '2026-07-01'),
+  ];
+  const { inView, folded } = splitSchedule(doses);
+  assert.deepEqual(
+    inView.map(({ code }) => code),
+    ['C', 'D', 'E', 'F', 'G'],
+  );
+  assert.deepEqual(
+    folded.map(({ code }) => code),
+    ['A', 'B', 'H'],
+  );
+});
+
+test('with nothing left to give, the whole calendar is folded', () => {
+  const doses = [{ code: 'A', status: 'DONE', dueOn: '2026-01-01' }];
+  assert.deepEqual(splitSchedule(doses), { inView: [], folded: doses });
 });

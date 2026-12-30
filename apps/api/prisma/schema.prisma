@@ -43,6 +43,7 @@ model User {
   closedPrescriptions    Prescription[]                   @relation("PrescriptionCloser")
   dispensings            PrescriptionDispensing[]         @relation("PrescriptionDispenser")
   waitlistEntries        WaitlistEntry[]                  @relation("WaitlistCreatedBy")
+  vaccineAssignments     VaccineAssignment[]              @relation("VaccineAssignmentCreatedBy")
   recordedEncounters     Encounter[]
   calendarBlocks         CalendarBlock[]                  @relation("CalendarBlocker")
   removedCalendarBlocks  CalendarBlock[]                  @relation("CalendarBlockRemover")
@@ -167,6 +168,7 @@ model Patient {
   healthProblems          HealthProblem[]
   background              PatientBackground?
   waitlistEntries         WaitlistEntry[]
+  vaccineAssignments      VaccineAssignment[]
   createdAt               DateTime                @default(now())
   updatedAt               DateTime                @updatedAt
 
@@ -779,6 +781,24 @@ model Immunization {
   vaccineCode      String
   dateAdministered DateTime
   payloadRNI       Json?
+}
+
+/// A vaccine assigned to a patient and not yet given (docs/vaccination-schedule.md).
+model VaccineAssignment {
+  id               String   @id @default(uuid())
+  patientId        String
+  /// Always true: with the composite relation, only a simulated patient has one.
+  patientSimulated Boolean  @default(true)
+  patient          Patient  @relation(fields: [patientId, patientSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
+  vaccineCode      String
+  /// YYYY-MM-DD, or null without a planned day.
+  plannedOn        String?
+  createdById      String   @db.Uuid
+  createdBy        User     @relation("VaccineAssignmentCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([patientId])
+  @@index([createdById])
 }
 
 /// A patient waiting for a free slot of a professional.
