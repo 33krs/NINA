@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
+  articleLabel,
   STOCK_PATH,
   articleKindLabel,
   calendarDate,
@@ -31,25 +32,27 @@ export function StockView() {
     <>
       <DepletedAlert />
       <section className="flex flex-col gap-3">
-        <h2 className="font-semibold">Stock por artículo</h2>
-        <label className="flex max-w-sm flex-col gap-1">
-          Buscar por nombre o código
-          <input
-            name="stockSearch"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            className="rounded border px-2 py-1"
-          />
-        </label>
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            name="stockAlertsOnly"
-            checked={onlyAlerts}
-            onChange={(event) => setOnlyAlerts(event.target.checked)}
-          />
-          Solo críticos o bajo el mínimo
-        </label>
+        <h2 className="text-lg font-semibold">Stock por artículo</h2>
+        <div className="filters">
+          <label className="flex w-full max-w-sm flex-col gap-1">
+            Buscar por nombre o código
+            <input
+              name="stockSearch"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="rounded border px-3 py-2"
+            />
+          </label>
+          <label className="flex items-center gap-2 py-2">
+            <input
+              type="checkbox"
+              name="stockAlertsOnly"
+              checked={onlyAlerts}
+              onChange={(event) => setOnlyAlerts(event.target.checked)}
+            />
+            Solo críticos o bajo el mínimo
+          </label>
+        </div>
         {stock.isError && (
           <LoadError
             message="No se pudo cargar el stock."
@@ -79,8 +82,8 @@ function StockItem({ entry }: Readonly<{ entry: StockEntry }>) {
     .map(([name, level]) => `${name}: ${level}`)
     .join(' · ');
   return (
-    <li className="flex flex-col gap-2 rounded border p-3">
-      <h3 className="font-semibold">{article.name}</h3>
+    <li className="card flex flex-col gap-2">
+      <h3 className="font-semibold">{articleLabel(article)}</h3>
       <p className="text-sm">
         {article.code} · {articleKindLabel(article.kind)}
         {!article.isActive && ' · Inactivo'}
@@ -92,8 +95,8 @@ function StockItem({ entry }: Readonly<{ entry: StockEntry }>) {
       {levels && <p className="text-sm">{levels}</p>}
       <a
         href={historyHref(article.id)}
-        aria-label={`Ver el historial de ${article.name}`}
-        className="self-start text-sm underline"
+        aria-label={`Ver el historial de ${articleLabel(article)}`}
+        className="link self-start text-sm"
       >
         Ver historial
       </a>
@@ -101,9 +104,11 @@ function StockItem({ entry }: Readonly<{ entry: StockEntry }>) {
       {batches.length === 0 ? (
         <p>Sin stock.</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <caption className="sr-only">Lotes de {article.name}</caption>
+        <div className="table-box">
+          <table className="data-table">
+            <caption className="sr-only">
+              Lotes de {articleLabel(article)}
+            </caption>
             <thead>
               <tr>
                 <th scope="col">Bodega</th>

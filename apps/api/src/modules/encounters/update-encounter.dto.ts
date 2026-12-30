@@ -23,6 +23,10 @@ export class UpdateEncounterDto {
 
   @IsOptional()
   @IsString()
+  symptoms?: string;
+
+  @IsOptional()
+  @IsString()
   soapSubjective?: string;
 
   @IsOptional()

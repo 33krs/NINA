@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getApiClient } from '@/lib/api';
 import { formatDateTime } from '@/lib/patient-record';
 import {
+  articleLabel,
   ORIGIN_TYPES,
   RECEPTION_REASONS,
   calendarDate,
@@ -33,7 +34,7 @@ export function ReceptionDetail({
   return (
     <section
       aria-label="Detalle de la recepción"
-      className="flex flex-col gap-2 rounded border p-3"
+      className="card flex flex-col gap-2"
     >
       {reception.isError && (
         <LoadError
@@ -60,7 +61,7 @@ export function ReceptionDetail({
           <ReceptionLinesTable
             lines={data.lines.map((line) => ({
               key: line.id,
-              article: line.medication.name,
+              article: articleLabel(line.medication),
               lotNumber: line.lotNumber,
               expiration: calendarDate(line.expirationDate),
               quantity: line.quantity,
@@ -77,7 +78,7 @@ export function ReceptionDetail({
       <button
         type="button"
         onClick={onClose}
-        className="self-start rounded border px-3 py-1"
+        className="btn-secondary self-start px-3 py-1"
       >
         Cerrar
       </button>

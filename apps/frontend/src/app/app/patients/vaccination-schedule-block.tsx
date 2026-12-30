@@ -10,8 +10,10 @@ import {
   scheduleFailureMessage,
   scheduleNote,
   scheduleSummary,
+  splitSchedule,
   vaccinationSchedulePath,
   type DoseStatus,
+  type ScheduledDose,
   type VaccinationSchedule,
 } from '@/lib/vaccination-schedule';
 
@@ -26,8 +28,9 @@ const STATUS_STYLE: Record<DoseStatus, string> = {
 
 /**
  * The vaccination calendar of a patient (docs/vaccination-schedule.md): a line
- * that sums it up and every dose with its status. Nothing shows from 6 years
- * of age, where the calendar does not apply.
+ * that sums it up, the doses that ask for something and the next ones, and the
+ * whole calendar folded. Nothing shows from 6 years of age, where the calendar
+ * does not apply.
  */
 export function VaccinationScheduleBlock({
   patientId,
@@ -41,14 +44,18 @@ export function VaccinationScheduleBlock({
   });
   if (schedule.isError && !schedule.data)
     return (
-      <section className="flex flex-col gap-2">
-        <h2 className="text-lg font-medium">Calendario de vacunación</h2>
+      <section
+        id="calendario-vacunacion"
+        data-section="Calendario de vacunación"
+        className="record-section"
+      >
+        <h2 className="text-lg font-semibold">Calendario de vacunación</h2>
         <div role="alert" className="flex flex-col items-start gap-2">
           <p className="text-red-700">{scheduleFailureMessage()}</p>
           <button
             type="button"
             onClick={() => void schedule.refetch()}
-            className="rounded border px-3 py-2"
+            className="btn-secondary"
           >
             Reintentar
           </button>
@@ -56,35 +63,56 @@ export function VaccinationScheduleBlock({
       </section>
     );
   if (!schedule.data?.applies) return null;
+  const { inView, folded } = splitSchedule(schedule.data.doses);
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-lg font-medium">Calendario de vacunación</h2>
+    <section
+      id="calendario-vacunacion"
+      data-section="Calendario de vacunación"
+      className="record-section"
+    >
+      <h2 className="text-lg font-semibold">Calendario de vacunación</h2>
       <p className="font-medium" aria-live="polite">
         {scheduleSummary(schedule.data)}
       </p>
       <p className="text-sm text-gray-600">{scheduleNote(schedule.data)}</p>
-      <ul
-        aria-label="Dosis del calendario"
-        className="flex flex-col divide-y rounded border"
-      >
-        {schedule.data.doses.map((dose) => (
-          <li
-            key={`${dose.code}-${dose.dose}`}
-            className="flex flex-wrap justify-between gap-x-3 px-3 py-2"
-          >
-            <span>
-              {doseTitle(dose)}
-              <span className="text-gray-600">
-                {' '}
-                · {doseAgeLabel(dose.ageMonths)}
-              </span>
-            </span>
-            <span className={STATUS_STYLE[dose.status]}>
-              {doseStatusLabel(dose)}
-            </span>
-          </li>
-        ))}
-      </ul>
+      {inView.length > 0 && (
+        <Doses label="Dosis del calendario" doses={inView} />
+      )}
+      {folded.length > 0 && (
+        <details>
+          <summary className="link cursor-pointer">
+            Ver el resto del calendario ({folded.length} dosis)
+          </summary>
+          <Doses label="Resto del calendario" doses={folded} />
+        </details>
+      )}
     </section>
+  );
+}
+
+function Doses({
+  label,
+  doses,
+}: Readonly<{ label: string; doses: ScheduledDose[] }>) {
+  return (
+    <ul aria-label={label} className="flex flex-col divide-y rounded border">
+      {doses.map((dose) => (
+        <li
+          key={`${dose.code}-${dose.dose}`}
+          className="flex flex-wrap justify-between gap-x-3 px-3 py-2"
+        >
+          <span>
+            {doseTitle(dose)}
+            <span className="text-gray-600">
+              {' '}
+              · {doseAgeLabel(dose.ageMonths)}
+            </span>
+          </span>
+          <span className={STATUS_STYLE[dose.status]}>
+            {doseStatusLabel(dose)}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

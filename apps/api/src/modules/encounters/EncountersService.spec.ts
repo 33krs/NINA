@@ -84,7 +84,9 @@ describe('EncountersService', () => {
       soapSubjective: 'Headache',
     };
 
-    await expect(service.create(input)).resolves.toEqual(encounter);
+    await expect(service.create(input, 'account-1')).resolves.toEqual(
+      encounter,
+    );
     expect(prisma.appointment.findUnique).toHaveBeenCalledWith({
       where: { id: appointment.id },
       select: {
@@ -104,6 +106,7 @@ describe('EncountersService', () => {
         appointmentId: appointment.id,
         patientId: appointment.patientId,
         professionalId: appointment.professionalId,
+        recordedById: 'account-1',
         date: appointment.startTime,
         status: EncounterStatus.IN_PROGRESS,
         soapSubjective: 'Headache',
@@ -118,10 +121,13 @@ describe('EncountersService', () => {
     prisma.encounter.findFirst.mockResolvedValue(null);
     prisma.$queryRaw.mockResolvedValue([{ status: 'PASSIVE' }]);
 
-    const failure = service.create({
-      appointmentId: appointment.id,
-      status: EncounterStatus.IN_PROGRESS,
-    });
+    const failure = service.create(
+      {
+        appointmentId: appointment.id,
+        status: EncounterStatus.IN_PROGRESS,
+      },
+      'account-1',
+    );
 
     await expect(failure).rejects.toBeInstanceOf(ConflictException);
     await expect(failure).rejects.toMatchObject({
@@ -139,10 +145,13 @@ describe('EncountersService', () => {
     prisma.patient.findUnique.mockResolvedValue({ id: appointment.patientId });
     prisma.encounter.create.mockResolvedValue(encounter);
 
-    await service.create({
-      appointmentId: appointment.id,
-      status: EncounterStatus.IN_PROGRESS,
-    });
+    await service.create(
+      {
+        appointmentId: appointment.id,
+        status: EncounterStatus.IN_PROGRESS,
+      },
+      'account-1',
+    );
 
     expect(prisma.patient.findUnique).toHaveBeenCalledWith({
       where: { id: appointment.patientId, isSimulated: true },
@@ -154,10 +163,13 @@ describe('EncountersService', () => {
     prisma.appointment.findUnique.mockResolvedValue(appointment);
     prisma.patient.findUnique.mockResolvedValue(null);
 
-    const failure = service.create({
-      appointmentId: appointment.id,
-      status: EncounterStatus.IN_PROGRESS,
-    });
+    const failure = service.create(
+      {
+        appointmentId: appointment.id,
+        status: EncounterStatus.IN_PROGRESS,
+      },
+      'account-1',
+    );
 
     await expect(failure).rejects.toBeInstanceOf(NotFoundException);
     await expect(failure).rejects.toThrow('Appointment not found');
@@ -181,10 +193,13 @@ describe('EncountersService', () => {
       prisma.encounter.create.mockResolvedValue(encounter);
 
       await expect(
-        service.create({
-          appointmentId: appointment.id,
-          status: EncounterStatus.IN_PROGRESS,
-        }),
+        service.create(
+          {
+            appointmentId: appointment.id,
+            status: EncounterStatus.IN_PROGRESS,
+          },
+          'account-1',
+        ),
       ).resolves.toEqual(encounter);
     },
   );
@@ -197,10 +212,13 @@ describe('EncountersService', () => {
     prisma.patient.findUnique.mockResolvedValue({ id: appointment.patientId });
     prisma.encounter.findFirst.mockResolvedValue(null);
 
-    const failure = service.create({
-      appointmentId: appointment.id,
-      status: EncounterStatus.IN_PROGRESS,
-    });
+    const failure = service.create(
+      {
+        appointmentId: appointment.id,
+        status: EncounterStatus.IN_PROGRESS,
+      },
+      'account-1',
+    );
 
     await expect(failure).rejects.toBeInstanceOf(ConflictException);
     await expect(failure).rejects.toMatchObject({
@@ -217,10 +235,13 @@ describe('EncountersService', () => {
     prisma.patient.findUnique.mockResolvedValue({ id: appointment.patientId });
     prisma.encounter.findFirst.mockResolvedValue({ id: encounter.id });
 
-    const failure = service.create({
-      appointmentId: appointment.id,
-      status: EncounterStatus.IN_PROGRESS,
-    });
+    const failure = service.create(
+      {
+        appointmentId: appointment.id,
+        status: EncounterStatus.IN_PROGRESS,
+      },
+      'account-1',
+    );
 
     await expect(failure).rejects.toBeInstanceOf(ConflictException);
     await expect(failure).rejects.toMatchObject({
@@ -248,10 +269,13 @@ describe('EncountersService', () => {
     prisma.appointment.findUnique.mockResolvedValue(appointment);
     prisma.patient.findUnique.mockResolvedValue({ id: appointment.patientId });
     prisma.encounter.findFirst.mockResolvedValue(null);
-    return service.create({
-      appointmentId: appointment.id,
-      status: EncounterStatus.IN_PROGRESS,
-    });
+    return service.create(
+      {
+        appointmentId: appointment.id,
+        status: EncounterStatus.IN_PROGRESS,
+      },
+      'account-1',
+    );
   };
 
   it('answers 409 when the index rejects an encounter written meanwhile', async () => {
@@ -296,10 +320,13 @@ describe('EncountersService', () => {
     prisma.encounter.findFirst.mockResolvedValue({ id: encounter.id });
 
     await expect(
-      service.create({
-        appointmentId: appointment.id,
-        status: EncounterStatus.IN_PROGRESS,
-      }),
+      service.create(
+        {
+          appointmentId: appointment.id,
+          status: EncounterStatus.IN_PROGRESS,
+        },
+        'account-1',
+      ),
     ).rejects.toMatchObject({ response: { code: 'APPOINTMENT_CANCELLED' } });
   });
 
@@ -312,10 +339,13 @@ describe('EncountersService', () => {
     prisma.encounter.findFirst.mockResolvedValue({ id: encounter.id });
 
     await expect(
-      service.create({
-        appointmentId: appointment.id,
-        status: EncounterStatus.IN_PROGRESS,
-      }),
+      service.create(
+        {
+          appointmentId: appointment.id,
+          status: EncounterStatus.IN_PROGRESS,
+        },
+        'account-1',
+      ),
     ).rejects.toMatchObject({ response: { code: 'APPOINTMENT_NOT_FOUND' } });
     expect(prisma.encounter.findFirst).not.toHaveBeenCalled();
   });
@@ -326,10 +356,13 @@ describe('EncountersService', () => {
     prisma.encounter.findFirst.mockRejectedValue(new Error('connection lost'));
 
     await expect(
-      service.create({
-        appointmentId: appointment.id,
-        status: EncounterStatus.IN_PROGRESS,
-      }),
+      service.create(
+        {
+          appointmentId: appointment.id,
+          status: EncounterStatus.IN_PROGRESS,
+        },
+        'account-1',
+      ),
     ).rejects.toThrow('connection lost');
     expect(prisma.encounter.create).not.toHaveBeenCalled();
   });
@@ -341,10 +374,10 @@ describe('EncountersService', () => {
       status: EncounterStatus.IN_PROGRESS,
     };
 
-    await expect(service.create(input)).rejects.toBeInstanceOf(
+    await expect(service.create(input, 'account-1')).rejects.toBeInstanceOf(
       NotFoundException,
     );
-    await expect(service.create(input)).rejects.toMatchObject({
+    await expect(service.create(input, 'account-1')).rejects.toMatchObject({
       response: { code: 'APPOINTMENT_NOT_FOUND' },
     });
     expect(prisma.encounter.create).not.toHaveBeenCalled();
@@ -612,11 +645,14 @@ describe('EncountersService', () => {
         diagnoses: list,
       });
 
-      const created = await service.create({
-        appointmentId: appointment.id,
-        status: EncounterStatus.IN_PROGRESS,
-        diagnoses: list,
-      });
+      const created = await service.create(
+        {
+          appointmentId: appointment.id,
+          status: EncounterStatus.IN_PROGRESS,
+          diagnoses: list,
+        },
+        'account-1',
+      );
 
       expect(prisma.encounter.create).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -644,15 +680,21 @@ describe('EncountersService', () => {
       prisma.encounter.findFirst.mockResolvedValue(null);
       prisma.encounter.create.mockResolvedValue(encounter);
 
-      await service.create({
-        appointmentId: appointment.id,
-        status: EncounterStatus.IN_PROGRESS,
-      });
-      await service.create({
-        appointmentId: appointment.id,
-        status: EncounterStatus.IN_PROGRESS,
-        diagnoses: [],
-      });
+      await service.create(
+        {
+          appointmentId: appointment.id,
+          status: EncounterStatus.IN_PROGRESS,
+        },
+        'account-1',
+      );
+      await service.create(
+        {
+          appointmentId: appointment.id,
+          status: EncounterStatus.IN_PROGRESS,
+          diagnoses: [],
+        },
+        'account-1',
+      );
 
       for (const [call] of prisma.encounter.create.mock.calls as unknown as [
         { data: object },
@@ -661,11 +703,14 @@ describe('EncountersService', () => {
     });
 
     it('refuses a bad list before reading or writing anything', async () => {
-      const failure = service.create({
-        appointmentId: appointment.id,
-        status: EncounterStatus.IN_PROGRESS,
-        diagnoses: [{ code: 'Z99.9', isPrincipal: true }],
-      });
+      const failure = service.create(
+        {
+          appointmentId: appointment.id,
+          status: EncounterStatus.IN_PROGRESS,
+          diagnoses: [{ code: 'X99.9', isPrincipal: true }],
+        },
+        'account-1',
+      );
 
       await expect(failure).rejects.toBeInstanceOf(BadRequestException);
       await expect(
@@ -719,6 +764,24 @@ describe('EncountersService', () => {
         'E11.9',
         'K30',
       ]);
+    });
+
+    it('keeps a written diagnosis that is now the name of a code, and refuses a new one', async () => {
+      const written = [{ text: 'Fibromialgia', isPrincipal: true }];
+      prisma.encounterDiagnosis.findMany.mockResolvedValueOnce([]);
+      await expect(
+        service.update('encounter-1', { diagnoses: written }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+
+      ownedBy();
+      prisma.encounter.update.mockResolvedValue(encounter);
+      prisma.encounterDiagnosis.findMany.mockResolvedValueOnce(written);
+      prisma.encounterDiagnosis.findMany.mockResolvedValueOnce(written);
+
+      const saved = await service.update('encounter-1', { diagnoses: written });
+
+      expect(saved.diagnoses).toMatchObject([{ name: 'Fibromialgia' }]);
     });
 
     it('clears the list with an empty one, writing no row', async () => {
@@ -820,11 +883,14 @@ describe('EncountersService', () => {
 
     it('refuses to create a completed encounter with no diagnosis before reading or writing anything', async () => {
       for (const diagnoses of [undefined, []]) {
-        const failure = service.create({
-          appointmentId: appointment.id,
-          status: EncounterStatus.COMPLETED,
-          diagnoses,
-        });
+        const failure = service.create(
+          {
+            appointmentId: appointment.id,
+            status: EncounterStatus.COMPLETED,
+            diagnoses,
+          },
+          'account-1',
+        );
 
         await expect(failure).rejects.toBeInstanceOf(BadRequestException);
         await expect(failure).rejects.toMatchObject({
@@ -844,11 +910,14 @@ describe('EncountersService', () => {
         diagnoses: list,
       } as never);
 
-      const created = await service.create({
-        appointmentId: appointment.id,
-        status: EncounterStatus.COMPLETED,
-        diagnoses: list,
-      });
+      const created = await service.create(
+        {
+          appointmentId: appointment.id,
+          status: EncounterStatus.COMPLETED,
+          diagnoses: list,
+        },
+        'account-1',
+      );
 
       expect(created.status).toBe(EncounterStatus.COMPLETED);
       expect(created.diagnoses.map(({ code }) => code)).toEqual(['I10']);
@@ -863,7 +932,10 @@ describe('EncountersService', () => {
         EncounterStatus.CANCELLED,
       ])
         await expect(
-          service.create({ appointmentId: appointment.id, status }),
+          service.create(
+            { appointmentId: appointment.id, status },
+            'account-1',
+          ),
         ).resolves.toBeDefined();
       expect(prisma.encounter.create).toHaveBeenCalledTimes(3);
     });

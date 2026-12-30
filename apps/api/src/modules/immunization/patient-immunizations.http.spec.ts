@@ -31,6 +31,8 @@ const PATIENT_ROW = {
   dateOfBirth: new Date('1990-05-20T00:00:00.000Z'),
   identificationType: 'RUN' as const,
   motherId: null,
+  motherName: null,
+  motherRut: null,
   foreignDocumentNumber: null,
   foreignDocumentCountry: null,
 };
@@ -186,7 +188,7 @@ describe('patient immunizations over HTTP', () => {
 
       expect(result.status).toBe(200);
       expect(result.body).toEqual({
-        data: [stored],
+        data: [{ ...stored, vaccineName: 'practice-vaccine' }],
         meta: { total: 21, page: 2, pageSize: 20 },
       });
       expect(prisma.simulatedImmunization.findMany).toHaveBeenCalledWith(

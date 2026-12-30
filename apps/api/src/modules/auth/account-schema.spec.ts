@@ -28,13 +28,14 @@ describe('training account schema foundation', () => {
     expect(userModel).toMatch(/createdAt\s+DateTime\s+@default\(now\(\)\)/);
     expect(userModel).toMatch(/updatedAt\s+DateTime\s+@updatedAt/);
     expect(userModel).toMatch(/^\s*sessions\s+AuthSession\[\]\s*$/m);
-    expect(userModel).not.toMatch(/Patient|professionalId/);
-    // The only named relations are the two of a health problem (who recorded
+    expect(userModel).not.toMatch(/\bPatient\b|professionalId/);
+    // The only named relations are who last saved a patient background, the two
+    // of a health problem (who recorded
     // it and who resolved it), who cancelled a prescription, and the two of a
-    // waitlist, apart from the professional of an appointment and an encounter;
+    // waitlist and who assigned a pending vaccine;
     // the User model never holds a foreign key.
     expect(userModel).not.toMatch(
-      /@relation\((?!"(HealthProblem(Recorded|Resolved)By|PrescriptionCanceller|PrescriptionCloser|(Waitlist|Appointment|Encounter)Professional|WaitlistCreatedBy|PrescriptionDispenser|StockOrder(Creator|Sender|Annuller|Dispatcher|Rejecter)|CalendarBlock(er|Remover))"\))/,
+      /@relation\((?!"(HealthProblem(Recorded|Resolved)By|PatientBackgroundUpdatedBy|PrescriptionCanceller|PrescriptionCloser|WaitlistCreatedBy|VaccineAssignmentCreatedBy|PrescriptionDispenser|StockOrder(Creator|Sender|Annuller|Dispatcher|Rejecter)|CalendarBlock(er|Remover))"\))/,
     );
     // Exact fields prevent another implicit relation from bypassing this guard.
     expect(
@@ -57,12 +58,15 @@ describe('training account schema foundation', () => {
       // Who recorded and who resolved each health problem (HealthProblem, RESTRICT).
       'recordedHealthProblems',
       'resolvedHealthProblems',
+      'updatedBackgrounds',
       'prescriptions',
       'stockReceptions',
       // Who recorded each movement (StockMovement.recordedById, RESTRICT).
       'stockMovements',
       // Who annulled a movement (StockMovementAnnulment.annulledById, RESTRICT).
       'stockAnnulments',
+      // Who undid a dispatch (PrescriptionDispensingReversal.reversedById, RESTRICT).
+      'dispensingReversals',
       // Who created, sent and annulled each order (StockOrder, RESTRICT).
       'createdStockOrders',
       'sentStockOrders',
@@ -76,10 +80,10 @@ describe('training account schema foundation', () => {
       'dispensings',
       // Who added each patient to a waitlist (WaitlistEntry.createdById, RESTRICT).
       'waitlistEntries',
-      // The account as a professional (professionalId, RESTRICT).
-      'waitingFor',
-      'appointments',
-      'encounters',
+      // Who assigned each pending vaccine (VaccineAssignment, RESTRICT).
+      'vaccineAssignments',
+      // Who recorded each encounter (Encounter.recordedById, RESTRICT).
+      'recordedEncounters',
       // Who blocked and who unblocked each day (CalendarBlock, RESTRICT).
       'calendarBlocks',
       'removedCalendarBlocks',

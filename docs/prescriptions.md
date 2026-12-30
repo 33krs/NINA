@@ -6,15 +6,15 @@ A clinician prescribes medications from an open encounter of a simulated patient
 
 All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work on simulated patients only. A real or missing patient answers 404 `PATIENT_NOT_FOUND`.
 
-| Route                                                                | Result                                                                                                                                                                                                                         |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /medications`                                                   | The medications that can be prescribed (`id`, `code`, `name`, `activePrinciple`), by name: the active ones, never a supply. The catalog is data: the seed loads it, and `/articles` manages it (`docs/pharmacy-inventory.md`). |
-| `GET /medications/depleted`                                          | The depleted medications (see Stock), by name: the logistic alert.                                                                                                                                                             |
-| `GET /patients/:patientId/prescriptions?page=`                       | The prescriptions of the patient, newest first, 20 a page, each with its items.                                                                                                                                                |
-| `POST /patients/:patientId/prescriptions`                            | Creates an `ISSUED` prescription, records who wrote it and reserves stock.                                                                                                                                                     |
-| `POST /patients/:patientId/prescriptions/paper`                      | Registers one written on paper (see Paper prescriptions) and reserves stock like the one above.                                                                                                                                |
-| `POST /patients/:patientId/prescriptions/:prescriptionId/cancel`     | Cancels an `ISSUED` prescription and frees its reservation. Body `{}`.                                                                                                                                                         |
-| `POST /patients/:patientId/prescriptions/:prescriptionId/dispatches` | Delivers what is due of the prescription (see Dispatching) and answers it with its deliveries.                                                                                                                                 |
+| Route                                                                | Result                                                                                                                                                                                                                                                          |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /medications`                                                   | The medications that can be prescribed (`id`, `code`, `name`, `strength`, `form`, `activePrinciple`), by name and strength: the active ones, never a supply. The catalog is data: the seed loads it, and `/articles` manages it (`docs/pharmacy-inventory.md`). |
+| `GET /medications/depleted`                                          | The depleted medications (see Stock), by name: the logistic alert.                                                                                                                                                                                              |
+| `GET /patients/:patientId/prescriptions?page=`                       | The prescriptions of the patient, newest first, 20 a page, each with its items.                                                                                                                                                                                 |
+| `POST /patients/:patientId/prescriptions`                            | Creates an `ISSUED` prescription, records who wrote it and reserves stock.                                                                                                                                                                                      |
+| `POST /patients/:patientId/prescriptions/paper`                      | Registers one written on paper (see Paper prescriptions) and reserves stock like the one above.                                                                                                                                                                 |
+| `POST /patients/:patientId/prescriptions/:prescriptionId/cancel`     | Cancels an `ISSUED` prescription and frees its reservation. Body `{}`.                                                                                                                                                                                          |
+| `POST /patients/:patientId/prescriptions/:prescriptionId/dispatches` | Delivers what is due of the prescription (see Dispatching) and answers it with its deliveries.                                                                                                                                                                  |
 
 ```json
 {
@@ -39,19 +39,19 @@ All of them require a clinical role (`ADMIN`, `INSTRUCTOR`, `STUDENT`) and work 
 
 `type` and `validUntil` are optional (see Type and validity). Each item takes a `posology` (see Posology) or a `quantity`; both only with `TIMES`.
 
-| Refusal                                                                                                                                                                                | Answer                        |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| No items, more than 10, an unknown medication, a supply or deactivated one, a medication twice, a quantity that is not a whole number from 1 to 1000                                   | 400 `VALIDATION_FAILED`       |
-| The patient has no encounter with that id                                                                                                                                              | 404 `ENCOUNTER_NOT_FOUND`     |
-| The encounter is completed                                                                                                                                                             | 409 `ENCOUNTER_COMPLETED`     |
-| Cancelling a prescription the patient does not have                                                                                                                                    | 404 `PRESCRIPTION_NOT_FOUND`  |
-| Cancelling one that is not issued                                                                                                                                                      | 409 `PRESCRIPTION_NOT_ISSUED` |
-| A medication of the prescription is depleted (see Stock)                                                                                                                               | 409 `MEDICATION_DEPLETED`     |
-| An unknown type, a `validUntil` that is not a day from today to 365 days ahead, or a `null`                                                                                            | 400 `VALIDATION_FAILED`       |
-| On a paper prescription: a `date` outside its limits, no diagnosis of the catalog, both or neither of `encounterId` and `origin`, or a `validUntil` past or over 365 days after `date` | 400 `VALIDATION_FAILED`       |
-| An item with neither `quantity` nor `posology`, or with both and not `TIMES`, a posology out of its limits or over 1000 units, or blank or too long `instructions`                     | 400 `VALIDATION_FAILED`       |
-| Cancelling an expired prescription                                                                                                                                                     | 409 `PRESCRIPTION_EXPIRED`    |
-| The patient is passive                                                                                                                                                                 | 409 `PATIENT_PASSIVE`         |
+| Refusal                                                                                                                                                                                                                                                  | Answer                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| No items, more than 10, an unknown medication, a supply or deactivated one, a medication twice, a quantity that is not a whole number from 1 to 1000                                                                                                     | 400 `VALIDATION_FAILED`       |
+| The patient has no encounter with that id                                                                                                                                                                                                                | 404 `ENCOUNTER_NOT_FOUND`     |
+| The encounter is completed                                                                                                                                                                                                                               | 409 `ENCOUNTER_COMPLETED`     |
+| Cancelling a prescription the patient does not have                                                                                                                                                                                                      | 404 `PRESCRIPTION_NOT_FOUND`  |
+| Cancelling one that is not issued                                                                                                                                                                                                                        | 409 `PRESCRIPTION_NOT_ISSUED` |
+| A medication of the prescription is depleted (see Stock)                                                                                                                                                                                                 | 409 `MEDICATION_DEPLETED`     |
+| An unknown type, a `validUntil` that is not a day from today to 365 days ahead, or a `null`                                                                                                                                                              | 400 `VALIDATION_FAILED`       |
+| On a paper prescription: a `date` outside its limits, a diagnosis that is neither a code of the catalog nor a text of 1 to 200 characters (or both), both or neither of `encounterId` and `origin`, or a `validUntil` past or over 365 days after `date` | 400 `VALIDATION_FAILED`       |
+| An item with neither `quantity` nor `posology`, or with both and not `TIMES`, a posology out of its limits or over 1000 units, or blank or too long `instructions`                                                                                       | 400 `VALIDATION_FAILED`       |
+| Cancelling an expired prescription                                                                                                                                                                                                                       | 409 `PRESCRIPTION_EXPIRED`    |
+| The patient is passive                                                                                                                                                                                                                                   | 409 `PATIENT_PASSIVE`         |
 
 The limits of 10 items and 1000 units are assumptions of this simulation.
 
@@ -88,7 +88,7 @@ A prescription has a `type`, one of RAYEN's, and a `validUntil`: the last day, o
 | `CONTROLLED`             | Controlada             | Parcializada | 180 days  |
 | `RESPONSIBLE_PARENTHOOD` | Paternidad Responsable | Parcializada | 180 days  |
 
-A request that names no type gets `MORBIDITY`. Whoever prescribes may choose another `validUntil`, from today to 365 days ahead. The manual gives no number of days: the defaults and the limit are assumptions. A prescription written before types (the seed's, for instance) has `type` and `validUntil` null and never expires.
+A request that names no type gets `MORBIDITY`. Whoever prescribes may choose another `validUntil`, from today to 365 days ahead. The manual gives no number of days: the defaults and the limit are assumptions. A prescription written before types has `type` and `validUntil` null and never expires.
 
 The day after `validUntil` an issued prescription is expired ("Caducada"). That is worked out when it is read, so no job runs. It is not dispensed, cancelled, closed or rejected, what it held reserved is free again, and what was delivered stays delivered.
 
@@ -99,7 +99,8 @@ Pharmacy types a prescription written on paper (RAYEN's "Registro de Receta Emit
 | Field           | Takes                                                                                 |
 | --------------- | ------------------------------------------------------------------------------------- |
 | `date`          | The day written on it (`YYYY-MM-DD`), from 365 days ago to today; today when left out |
-| `diagnosisCode` | Required: a CIE-10 code of `GET /diagnoses`                                           |
+| `diagnosisCode` | A CIE-10 code of `GET /diagnoses`, or `diagnosisText`: one of the two                 |
+| `diagnosisText` | What is written of a diagnosis the catalog does not have, 1 to 200 characters         |
 | `encounterId`   | An encounter of the patient, in any state                                             |
 | `origin`        | When there is no encounter, where it comes from, up to 200 characters                 |
 
@@ -182,7 +183,7 @@ Pharmacy delivers all that is due of a prescription (all that is pending, unless
 }
 ```
 
-`recipient` (a third party) and `homeDelivery` are optional; each is whole or absent. So is `nextDispatchDate` (see Periodic delivery). It is all or nothing:
+`recipient` (a third party) and `homeDelivery` are optional; each is whole or absent. `pickedUpByPatient: true` says that the patient took it, and goes without the other two; with none of the three, who took it is not known. The screen asks for one of them. So is `nextDispatchDate` (see Periodic delivery). It is all or nothing:
 
 - Every item with something due (all that is pending, unless it is delivered by periods) is delivered up to that, combining any lots of the warehouse, or says why it is delivered short: `OUT_OF_STOCK` ("Sin Stock"), `PATIENT_REFUSES` ("Paciente rechaza fármacos") or `PATIENT_HAS_TREATMENT` ("Paciente aún posee tratamiento"). The rest stays pending and owed, and what was reserved for it stays reserved.
 - At least one unit must be delivered. With nothing to deliver the prescription is rejected or closed instead. The manual does not say: it is an assumption.
@@ -190,9 +191,9 @@ Pharmacy delivers all that is due of a prescription (all that is pending, unless
 
 `GET /prescriptions/:id/dispatch-options` answers what an issued, unexpired prescription can take: the `warehouses` that dispense and, per item, its `pendingQuantity`, its `dueQuantity`, how much of that each warehouse can deliver today (`deliverableByWarehouse`; a dispatch takes from one, so the amounts are not added up) and its `lots` in those warehouses, the first to expire first. On a prescription delivered by periods, while a dispatch made now would leave a delivery to come, `nextDispatch` holds the `date` a dispatch made now would set (`null` past the validity) and the days pharmacy may choose, `from` and `to`; otherwise it is `null`. The dispatch checks everything again.
 
-Each of the `dispatches` of `GET /prescriptions/:id`, oldest first, has `dispensedAt`, `dispensedBy`, `warehouse`, `recipient`, `homeDelivery`, its `lines` (item, batch, lot number, expiry, quantity) and its `shortages` (item, reason). A delivery of one item made before dispatches is listed too, without warehouse, receiver or reasons. The future appointments of the patient are those of `GET /patients/:patientId/appointments`.
+Each of the `dispatches` of `GET /prescriptions/:id`, oldest first, has `dispensedAt`, `dispensedBy`, `warehouse`, `recipient`, `homeDelivery`, `pickedUpByPatient` (`true`, or `null` when it was not said), `nextDispatchDate` (the one pharmacy chose with it, or `null`), `reversal` (see Undoing a dispatch), its `lines` (item, batch, lot number, expiry, quantity) and its `shortages` (item, reason). A delivery of one item made before dispatches is listed too, without warehouse, receiver or reasons. The future appointments of the patient are those of `GET /patients/:patientId/appointments`.
 
-When every item is complete the prescription becomes `DISPENSED` and the `PrescriptionDispensed` event is stored (`docs/prescription-dispensed-events.md`). `dispensedById` records who delivered; deliveries made before it was recorded, and the seed's, have none.
+When every item is complete the prescription becomes `DISPENSED` and the `PrescriptionDispensed` event is stored (`docs/prescription-dispensed-events.md`). `dispensedById` records who delivered; deliveries made before it was recorded have none.
 
 The client chooses `eventId`: sending the same dispatch again, in any letter case, answers without delivering twice. A lock in Redis keeps one delivery of a prescription at a time.
 
@@ -218,6 +219,35 @@ The client chooses `eventId`: sending the same dispatch again, in any letter cas
 | The stored history is inconsistent, or stock changed under the dispatch                                                            | 409 `DISPENSING_FAILED`              |
 | The patient is passive (a repeated dispatch made before is still answered)                                                         | 409 `PATIENT_PASSIVE`                |
 | The lock service is down, or the stock stayed locked too long                                                                      | 503 `DISPENSING_SERVICE_UNAVAILABLE` |
+
+## Undoing a dispatch
+
+`POST /patients/:patientId/prescriptions/:prescriptionId/dispatches/:dispatchId/reversal` with `{ "reason": "..." }` (1 to 500 characters) undoes the latest dispatch that stands, however old, and answers 201 with the prescription as `GET /prescriptions/:id` does. Once it is undone the one before can be undone too. In one transaction, with the locks of a dispatch:
+
+- Its units go back to the same lots, expired or not.
+- They are reserved again for the prescription, up to what it is owed and what is free. What was held for a delivery period given back is let go. An expired prescription reserves nothing.
+- A `DISPENSED` prescription is `ISSUED` again: to dispatch, pending, or expired if its validity is over.
+- The next date and what periodic deliveries released are again those the dispatch found, so a delivery that is undone and not made again does not add to the following one, as a missed month does not. A dispatch made before this was kept leaves both as they are.
+- The pending `PrescriptionDispensed` event is deleted (`docs/prescription-dispensed-events.md`).
+
+The dispatch is never deleted: it stays listed with `reversal` (`reason`, `createdAt`, `reversedBy`; `null` on one that stands), kept in `PrescriptionDispensingReversal`, which only takes new rows. What the prescription delivered, its state, the reports of what was delivered and the right to reject leave it out; the article history and the stock balance report show both the exit and the return. Sending the `eventId` of an undone dispatch again delivers nothing: a new delivery takes a new one.
+
+"Modificar" on the screen undoes the dispatch and opens the form with its data. They are two steps: leaving in between keeps it undone. It is not offered once the validity is over. The form keeps the next date the dispatch had left, so correcting a record does not move the schedule. A date that passed meanwhile is not kept: the calculated one is offered, and pharmacy may choose from tomorrow on.
+
+| Refusal                                                       | Answer                               |
+| ------------------------------------------------------------- | ------------------------------------ |
+| No reason, or a malformed body                                | 400 `VALIDATION_FAILED`              |
+| The patient has no such prescription                          | 404 `PRESCRIPTION_NOT_FOUND`         |
+| The prescription has no such dispatch                         | 404 `DISPENSING_NOT_FOUND`           |
+| It was already undone, also by a request sent twice           | 409 `DISPENSING_ALREADY_REVERSED`    |
+| There is a later dispatch that stands                         | 409 `DISPENSING_NOT_LATEST`          |
+| The prescription was closed, cancelled or rejected            | 409 `PRESCRIPTION_NOT_ISSUED`        |
+| A lot would hold more units than the limit                    | 409 `DISPENSING_STOCK_LIMIT`         |
+| The patient is passive                                        | 409 `PATIENT_PASSIVE`                |
+| Another delivery of the prescription is in progress           | 409 `DISPENSING_IN_PROGRESS`         |
+| The lock service is down, or the stock stayed locked too long | 503 `DISPENSING_SERVICE_UNAVAILABLE` |
+
+The manual describes no undoing of a dispatch: these rules are assumptions.
 
 ## Closing and rejecting
 
@@ -269,7 +299,7 @@ A clinician cancels an `ISSUED`, unexpired prescription whether or not its encou
 
 ## Stored data
 
-`Prescription.encounterId` and `Prescription.recordedById` are empty for prescriptions written before this (the seed's, for instance). `PrescriptionItem.reservedQuantity` is 0 for items written before reservations: they hold nothing. An expired prescription keeps its stored reservation, which nothing counts.
+`Prescription.encounterId` and `Prescription.recordedById` are empty for prescriptions written before this. `PrescriptionItem.reservedQuantity` is 0 for items written before reservations: they hold nothing. An expired prescription keeps its stored reservation, which nothing counts.
 
 ## Not modeled yet
 

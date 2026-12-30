@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { addDays, chileDay } from '@/lib/agenda';
 import { getApiClient } from '@/lib/api';
 import { SubmissionUnconfirmedError } from '@/lib/api-client';
-import { diagnosisLabel } from '@/lib/diagnoses';
+import { diagnosisKey, diagnosisLabel } from '@/lib/diagnoses';
 import type { PrescriptionDetail } from '@/lib/dispatch';
 import {
   MAX_ORIGIN,
@@ -45,6 +45,7 @@ import {
 } from './paper-encounter-picker';
 import { refreshDispatched } from './refresh-dispatched';
 import { SameDayPrescriptions } from './same-day-prescriptions';
+import { DateInput } from '../date-input';
 
 /** What the form starts with: nothing, or what it copies. */
 function startOf(
@@ -141,7 +142,7 @@ export function PaperPrescriptionForm({
     <form
       noValidate
       aria-label="Receta en papel"
-      className="flex flex-col gap-3 rounded border p-3"
+      className="card flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
         save.reset();
@@ -159,20 +160,18 @@ export function PaperPrescriptionForm({
       )}
       <label className="flex flex-col gap-1 self-start">
         Fecha de la receta
-        <input
-          type="date"
+        <DateInput
           name="paper-date"
           min={addDays(today, -MAX_PAPER_AGE_DAYS)}
           max={today}
           value={fields.date}
           disabled={disabled}
-          onChange={(event) => {
-            const date = event.target.value;
+          onChange={(date) => {
             set({ date });
             // The validity counts from the date; half typed, there is none.
             if (date) setValidity(newPrescriptionValidity(date, validity.type));
           }}
-          className="rounded border px-2 py-1"
+          className="rounded border px-3 py-2"
         />
       </label>
       <ValidityFields
@@ -196,9 +195,10 @@ export function PaperPrescriptionForm({
         </p>
         <DiagnosisSearch
           disabled={disabled}
-          isChosen={({ code }) => code === fields.diagnosis?.code}
-          chooseLabel="Elegir"
-          chosenLabel="Elegido"
+          isChosen={(found) =>
+            !!fields.diagnosis &&
+            diagnosisKey(fields.diagnosis) === diagnosisKey(found)
+          }
           onChoose={(diagnosis) => set({ diagnosis })}
         />
       </fieldset>
@@ -240,7 +240,7 @@ export function PaperPrescriptionForm({
               value={fields.origin}
               disabled={disabled}
               onChange={(event) => set({ origin: event.target.value })}
-              className="rounded border px-2 py-1"
+              className="rounded border px-3 py-2"
             />
           </label>
         )}
@@ -278,11 +278,7 @@ export function PaperPrescriptionForm({
           disabled={disabled}
           onChange={changeLines}
         />
-        <button
-          type="submit"
-          disabled={disabled}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
-        >
+        <button type="submit" disabled={disabled} className="btn-primary">
           {disabled ? 'Registrando…' : 'Registrar receta'}
         </button>
       </div>

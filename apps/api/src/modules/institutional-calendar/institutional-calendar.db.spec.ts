@@ -11,7 +11,7 @@ import { env } from 'node:process';
 import { URL } from 'node:url';
 import { addDays, chileDay } from '../../common/calendar-day';
 import { PrismaService } from '../../prisma/prisma.service';
-import { seedProfessional } from '../../testing/professional.fixture';
+import { seedAccount } from '../../testing/professional.fixture';
 import { storedDay } from '../pharmacy/prescription-validity';
 import { InstitutionalCalendarService } from './institutional-calendar.service';
 
@@ -40,7 +40,7 @@ suite('institutional calendar against a real database', () => {
   beforeAll(async () => {
     prisma = new PrismaService({ datasourceUrl: url });
     await prisma.$connect();
-    actorId = await seedProfessional(prisma, randomUUID());
+    actorId = await seedAccount(prisma, randomUUID());
     calendar = new InstitutionalCalendarService(prisma);
   });
 

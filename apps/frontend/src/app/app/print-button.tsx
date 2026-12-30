@@ -3,15 +3,52 @@
 import { useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { formatDateTime } from '@/lib/patient-record';
-import type { PrintDocument } from '@/lib/printing';
+import type { PrintDocument, PrintSection } from '@/lib/printing';
 
 // Only one sheet at a time, also where the browser never says it has printed.
 let takeDown = () => {};
 
 /**
- * Prints what `documents` answers, a page each. The sheet hangs from the body,
- * where the print styles leave nothing else; the browser makes the PDF.
+ * The sheet to hang from the body, where the print styles leave nothing else,
+ * and how to print documents on it, a page each; the browser makes the PDF.
  */
+export function usePrintSheet() {
+  const [printing, setPrinting] = useState<{
+    documents: PrintDocument[];
+    printedAt: string;
+  }>();
+  const print = (documents: PrintDocument[]) => {
+    takeDown();
+    const remove = () => setPrinting(undefined);
+    globalThis.addEventListener('afterprint', remove, { once: true });
+    takeDown = () => {
+      globalThis.removeEventListener('afterprint', remove);
+      remove();
+    };
+    // On the page before the browser reads it.
+    flushSync(() =>
+      setPrinting({ documents, printedAt: new Date().toISOString() }),
+    );
+    globalThis.print();
+  };
+  const sheet =
+    printing &&
+    createPortal(
+      <div className="print-sheet">
+        {printing.documents.map((document, index) => (
+          <Page
+            key={index}
+            document={document}
+            printedAt={printing.printedAt}
+          />
+        ))}
+      </div>,
+      globalThis.document.body,
+    );
+  return { print, sheet };
+}
+
+/** Prints what `documents` answers. */
 export function PrintButton({
   label,
   name,
@@ -22,51 +59,19 @@ export function PrintButton({
   name?: string;
   documents: () => PrintDocument[];
 }>) {
-  const [sheet, setSheet] = useState<{
-    documents: PrintDocument[];
-    printedAt: string;
-  }>();
-  const print = () => {
-    takeDown();
-    const remove = () => setSheet(undefined);
-    globalThis.addEventListener('afterprint', remove, { once: true });
-    takeDown = () => {
-      globalThis.removeEventListener('afterprint', remove);
-      remove();
-    };
-    // On the page before the browser reads it.
-    flushSync(() =>
-      setSheet({
-        documents: documents(),
-        printedAt: new Date().toISOString(),
-      }),
-    );
-    globalThis.print();
-  };
+  const { print, sheet } = usePrintSheet();
 
   return (
     <>
       <button
         type="button"
         aria-label={name}
-        onClick={print}
-        className="self-start rounded border px-3 py-1"
+        onClick={() => print(documents())}
+        className="btn-secondary self-start px-3 py-1"
       >
         {label}
       </button>
-      {sheet &&
-        createPortal(
-          <div className="print-sheet">
-            {sheet.documents.map((document, index) => (
-              <Page
-                key={index}
-                document={document}
-                printedAt={sheet.printedAt}
-              />
-            ))}
-          </div>,
-          globalThis.document.body,
-        )}
+      {sheet}
     </>
   );
 }
@@ -80,7 +85,8 @@ function Page({
   document,
   printedAt,
 }: Readonly<{ document: PrintDocument; printedAt: string }>) {
-  const { title, mark, fields, columns, rows, totals } = document;
+  const { title, mark, fields, columns, rows, totals, signatures } = document;
+  const { running, sections, unbroken } = document;
   return (
     <article
       className={`text-sm ${columns.length > PORTRAIT_COLUMNS ? 'wide' : ''}`}
@@ -96,6 +102,7 @@ function Page({
                   Simulación: no es un registro oficial
                 </p>
                 <p>Impreso el {formatDateTime(printedAt)}</p>
+                {running && <p className="font-medium">{running}</p>}
               </header>
             </td>
           </tr>
@@ -125,7 +132,13 @@ function Page({
                             <td
                               key={columns[at]}
                               // Words stay whole unless one cannot fit anyway.
-                              className={`pr-2 ${LONG_WORD.test(String(cell)) ? '[overflow-wrap:anywhere]' : ''}`}
+                              className={`pr-2 ${
+                                LONG_WORD.test(String(cell))
+                                  ? '[overflow-wrap:anywhere]'
+                                  : unbroken?.includes(at)
+                                    ? 'whitespace-nowrap'
+                                    : ''
+                              }`}
                             >
                               {cell}
                             </td>
@@ -136,6 +149,21 @@ function Page({
                   </table>
                 )}
                 {totals && <Pairs pairs={totals} />}
+                {sections?.map((section) => (
+                  <Section key={section.title} section={section} />
+                ))}
+                {signatures && (
+                  <div className="flex break-inside-avoid gap-12 pt-16">
+                    {signatures.map((who) => (
+                      <p
+                        key={who}
+                        className="flex-1 border-t border-black pt-1 text-center"
+                      >
+                        {who}
+                      </p>
+                    ))}
+                  </div>
+                )}
               </div>
             </td>
           </tr>
@@ -145,13 +173,38 @@ function Page({
   );
 }
 
+function Section({ section }: Readonly<{ section: PrintSection }>) {
+  const { title, entries, empty } = section;
+  return (
+    <section className="flex flex-col gap-1">
+      <h2 className="break-after-avoid border-b border-black font-bold">
+        {title}
+      </h2>
+      {entries.length === 0 && <p>{empty}</p>}
+      {entries.map(({ heading, fields, lines }, index) => (
+        <div key={index} className="break-inside-avoid">
+          {heading && <p className="font-semibold">{heading}</p>}
+          {fields && <Pairs pairs={fields} />}
+          {lines?.map((line, at) => (
+            <p key={at} className="[overflow-wrap:anywhere]">
+              {line}
+            </p>
+          ))}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function Pairs({ pairs }: Readonly<{ pairs: PrintDocument['fields'] }>) {
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3">
       {pairs.map(([term, value], index) => (
         <div key={index} className="contents">
           <dt className="font-medium">{term}</dt>
-          <dd className="[overflow-wrap:anywhere]">{value}</dd>
+          <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {value}
+          </dd>
         </div>
       ))}
     </dl>

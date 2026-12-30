@@ -21,9 +21,12 @@ import { PatientPicker } from './patient-picker';
  */
 export function WaitlistSection({
   professionalId,
+  canAdd,
   freed,
 }: Readonly<{
   professionalId: string;
+  /** Whether the professional takes new patients. */
+  canAdd: boolean;
   /** When the slot just cancelled started, or null. */
   freed: string | null;
 }>) {
@@ -67,11 +70,11 @@ export function WaitlistSection({
   return (
     <section
       aria-label="Lista de espera"
-      className="flex max-w-2xl flex-col items-start gap-3"
+      className="card flex max-w-2xl flex-col items-start gap-3"
     >
       <h2 className="text-lg font-semibold">Lista de espera</h2>
       {notice && (
-        <p role="status" className="rounded border border-blue-700 p-2">
+        <p role="status" className="panel border-blue-600 bg-blue-50">
           {notice}
         </p>
       )}
@@ -82,7 +85,7 @@ export function WaitlistSection({
           <button
             type="button"
             onClick={() => void waitlist.refetch()}
-            className="rounded border px-3 py-1"
+            className="btn-secondary px-3 py-1"
           >
             Reintentar
           </button>
@@ -99,7 +102,7 @@ export function WaitlistSection({
                 aria-label={`Quitar de la lista a ${waitingName(entry)}`}
                 disabled={remove.isPending}
                 onClick={() => remove.mutate(entry.id)}
-                className="rounded border px-2 py-0.5 disabled:opacity-60"
+                className="btn-secondary px-2 py-0.5"
               >
                 Quitar
               </button>
@@ -115,14 +118,15 @@ export function WaitlistSection({
           <button
             type="button"
             onClick={() => remove.reset()}
-            className="rounded border px-2 py-0.5"
+            className="btn-secondary px-2 py-0.5"
           >
             Entendido
           </button>
         </div>
       )}
-      {adding ? (
-        <div className="flex flex-col gap-3 rounded border p-3">
+      {/* One who stopped attending meanwhile takes nobody new. */}
+      {adding && canAdd ? (
+        <div className="flex w-full flex-col gap-3 border-t pt-3">
           <PatientPicker
             name="waitlistPatient"
             selected={patientId}
@@ -144,7 +148,7 @@ export function WaitlistSection({
               <button
                 type="submit"
                 disabled={add.isPending || patientId === null}
-                className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+                className="btn-primary"
               >
                 {add.isPending ? 'Agregando…' : 'Agregar a la lista'}
               </button>
@@ -152,7 +156,7 @@ export function WaitlistSection({
                 type="button"
                 disabled={add.isPending}
                 onClick={close}
-                className="rounded border px-3 py-2 disabled:opacity-60"
+                className="btn-secondary"
               >
                 Cerrar
               </button>
@@ -160,13 +164,15 @@ export function WaitlistSection({
           </PatientPicker>
         </div>
       ) : (
-        <button
-          type="button"
-          onClick={() => setAdding(true)}
-          className="rounded border px-3 py-2"
-        >
-          Agregar paciente
-        </button>
+        canAdd && (
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className="btn-secondary"
+          >
+            Agregar paciente
+          </button>
+        )
       )}
     </section>
   );

@@ -46,6 +46,12 @@ describe('ImmunizationService', () => {
   });
 
   describe('register', () => {
+    beforeEach(() => {
+      findUnique.mockResolvedValue({
+        dateOfBirth: new Date('1990-05-20T00:00:00.000Z'),
+      });
+    });
+
     it('stores the record with its payload through the shared repository and returns it', async () => {
       const created = await service.register(
         PATIENT,
@@ -61,6 +67,9 @@ describe('ImmunizationService', () => {
           dateAdministered: '2026-03-14',
         },
         ACTOR,
+        // No request key, and no pending assignment to fulfil.
+        undefined,
+        undefined,
       );
     });
 
@@ -82,7 +91,7 @@ describe('ImmunizationService', () => {
       const page = await service.listForPatient(PATIENT, 3);
 
       expect(page).toEqual({
-        items: [record],
+        items: [{ ...record, vaccineName: 'practice-vaccine' }],
         meta: { total: 41, page: 3, pageSize: IMMUNIZATIONS_PAGE_SIZE },
       });
       expect(IMMUNIZATIONS_PAGE_SIZE).toBe(20);

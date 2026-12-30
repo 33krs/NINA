@@ -18,7 +18,7 @@ import {
 } from '@/lib/dispatch';
 import { prescriptionDate } from '@/lib/paper-prescription';
 import { pageSummary } from '@/lib/patients';
-import { ARTICLES_PATH, type Article } from '@/lib/pharmacy';
+import { articleLabel, ARTICLES_PATH, type Article } from '@/lib/pharmacy';
 import {
   isOpenPrescription,
   prescriptionTypeLine,
@@ -34,9 +34,11 @@ import {
   PaperRegistration,
   useRegistrationInFlight,
 } from './paper-registration';
-import { PatientSearch } from './patient-search';
+import { OptionCombobox } from '../option-combobox';
+import { PatientCombobox } from '../patient-combobox';
+import { DateInput } from '../date-input';
 
-const field = 'rounded border px-2 py-1';
+const field = 'rounded border px-3 py-2';
 
 /** The record with the key set, or without it when there is no value. */
 function withEntry<T>(
@@ -95,7 +97,7 @@ export function DispatchView() {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-semibold">Despacho de medicamentos</h2>
+      <h2 className="text-lg font-semibold">Despacho de medicamentos</h2>
       {unresolved.map(([id, { number }]) => (
         <div key={id} role="alert" className="flex flex-wrap gap-3">
           <p className="text-red-700">
@@ -109,7 +111,7 @@ export function DispatchView() {
               setRegistering(undefined);
               show(id);
             }}
-            className="rounded border px-3 py-1 disabled:opacity-60"
+            className="btn-secondary px-3 py-1"
           >
             Revisar
           </button>
@@ -127,7 +129,7 @@ export function DispatchView() {
               setRegistering(undefined);
               show(id);
             }}
-            className="rounded border px-3 py-1 disabled:opacity-60"
+            className="btn-secondary px-3 py-1"
           >
             Revisar
           </button>
@@ -170,7 +172,7 @@ export function DispatchView() {
           <button
             type="button"
             onClick={() => setRegistering({})}
-            className="self-start rounded border px-3 py-2"
+            className="btn-secondary self-start"
           >
             Registrar receta en papel
           </button>
@@ -221,8 +223,8 @@ function QueueTable({
 }>) {
   // Positioned, so the hidden text of a column does not escape the scroll.
   return (
-    <div className="relative overflow-x-auto">
-      <table className="w-full text-left text-sm [&_td]:py-1 [&_td]:pr-3 [&_th]:pr-3">
+    <div className="table-box relative">
+      <table className="data-table">
         <caption className="sr-only">Recetas de la farmacia</caption>
         <thead>
           <tr>
@@ -257,7 +259,7 @@ function QueueTable({
                 <td>{queueIdentification(patient)}</td>
                 <td>
                   {prescription.items
-                    .map((item) => item.medication.name)
+                    .map((item) => articleLabel(item.medication))
                     .join(', ')}
                 </td>
                 <td className="whitespace-nowrap">
@@ -268,7 +270,7 @@ function QueueTable({
                     type="button"
                     aria-label={`${deliverable ? 'Despachar' : 'Ver'} la receta ${prescription.number}`}
                     onClick={() => onOpen(prescription.id)}
-                    className="rounded border px-3 py-1"
+                    className="btn-secondary px-3 py-1"
                   >
                     {deliverable ? 'Despachar' : 'Ver'}
                   </button>
@@ -303,22 +305,29 @@ function Filters({
   const ignored = ignoredQueueFilters(filters);
 
   return (
-    <fieldset className="flex min-w-0 flex-wrap items-end gap-3">
-      <legend className="font-semibold">Filtros</legend>
+    <fieldset className="filters">
+      <legend>Filtros</legend>
       {filters.patientId ? (
         <p className="flex items-center gap-2">
           Paciente: {patientName}
           <button
             type="button"
             onClick={() => onPatient()}
-            className="rounded border px-3 py-1"
+            className="btn-secondary px-3 py-1"
           >
             Quitar paciente
           </button>
         </p>
       ) : (
         // Passive patients included: their prescriptions can be read.
-        <PatientSearch status="ALL" onChoose={onPatient} />
+        <PatientCombobox
+          label="Paciente (nombre o RUT)"
+          name="filterPatient"
+          status="ALL"
+          onChoose={({ id, firstName, lastName }) =>
+            onPatient({ id, name: `${lastName}, ${firstName}` })
+          }
+        />
       )}
       <label className="flex flex-col gap-1">
         N.º de receta
@@ -330,24 +339,15 @@ function Filters({
           className={`${field} w-32`}
         />
       </label>
-      <label className="flex max-w-full min-w-0 flex-col gap-1">
-        Artículo
-        <select
-          name="filterArticle"
-          value={filters.medicationId}
-          onChange={(event) => set({ medicationId: event.target.value })}
-          className={`${field} max-w-full`}
-        >
-          <option value="">Todos</option>
-          {(articles.data ?? [])
-            .filter((article) => article.kind === 'MEDICATION')
-            .map((article) => (
-              <option key={article.id} value={article.id}>
-                {article.name}
-              </option>
-            ))}
-        </select>
-      </label>
+      <OptionCombobox
+        label="Artículo"
+        name="filterArticle"
+        value={filters.medicationId}
+        options={(articles.data ?? [])
+          .filter((article) => article.kind === 'MEDICATION')
+          .map((article) => [article.id, articleLabel(article)] as const)}
+        onChange={(medicationId) => set({ medicationId })}
+      />
       <label className="flex flex-col gap-1">
         Estado
         <select
@@ -368,21 +368,19 @@ function Filters({
       </label>
       <label className="flex flex-col gap-1">
         Desde
-        <input
-          type="date"
+        <DateInput
           name="filterFrom"
           value={filters.from}
-          onChange={(event) => set({ from: event.target.value })}
+          onChange={(date) => set({ from: date })}
           className={field}
         />
       </label>
       <label className="flex flex-col gap-1">
         Hasta
-        <input
-          type="date"
+        <DateInput
           name="filterTo"
           value={filters.to}
-          onChange={(event) => set({ to: event.target.value })}
+          onChange={(date) => set({ to: date })}
           className={field}
         />
       </label>

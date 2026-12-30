@@ -4,6 +4,7 @@ import {
   notExpired,
   storedDay,
 } from '../pharmacy/prescription-validity';
+import { LIVE_DISPENSING } from '../pharmacy/dispensing-history';
 import { chileDay } from '../../common/calendar-day';
 
 /**
@@ -40,7 +41,9 @@ export const prescriptionState = (
   return hasDeliveries ? 'PARTIAL' : 'TO_DISPATCH';
 };
 
-const DELIVERED = { some: { dispensingAllocations: { some: {} } } };
+const DELIVERED = {
+  some: { dispensingAllocations: { some: { dispensing: LIVE_DISPENSING } } },
+};
 
 /** The prescriptions of pharmacy in a state. */
 export function inState(

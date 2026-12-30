@@ -21,20 +21,12 @@ test('nests every patient resource under the patient detail key', () => {
   const detail = queryKeys.patients.detail(PATIENT);
   for (const key of [
     queryKeys.encounters.forPatient(PATIENT, { page: 1 }),
-    queryKeys.odontogram.current(PATIENT),
-    queryKeys.odontogram.history(PATIENT, { limit: 20 }),
     queryKeys.immunizations.forPatient(PATIENT, { page: 2 }),
     queryKeys.appointments.forPatient(PATIENT, { page: 3 }),
   ]) {
     assert.ok(startsWith(key, detail), JSON.stringify(key));
     assert.ok(key.length > detail.length);
   }
-  assert.ok(
-    startsWith(
-      queryKeys.odontogram.history(PATIENT, {}),
-      queryKeys.odontogram.current(PATIENT),
-    ),
-  );
 });
 
 test("keeps the pages of a patient's appointments apart", () => {

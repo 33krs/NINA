@@ -14,38 +14,39 @@ enum UserRole {
 }
 
 model User {
-  id                     String                   @id @default(uuid()) @db.Uuid
-  username               String                   @unique @db.VarChar(32)
+  id                     String                           @id @default(uuid()) @db.Uuid
+  username               String                           @unique @db.VarChar(32)
   passwordHash           String
   role                   UserRole
-  isActive               Boolean                  @default(true)
-  authVersion            Int                      @default(0)
-  createdAt              DateTime                 @default(now()) @db.Timestamp(3)
-  updatedAt              DateTime                 @updatedAt @db.Timestamp(3)
+  isActive               Boolean                          @default(true)
+  authVersion            Int                              @default(0)
+  createdAt              DateTime                         @default(now()) @db.Timestamp(3)
+  updatedAt              DateTime                         @updatedAt @db.Timestamp(3)
   sessions               AuthSession[]
   simulationAuditEvents  SimulationAuditEvent[]
   vitalSignsReadings     VitalSignsReading[]
   healthControlRecords   HealthControlRecord[]
-  recordedHealthProblems HealthProblem[]          @relation("HealthProblemRecordedBy")
-  resolvedHealthProblems HealthProblem[]          @relation("HealthProblemResolvedBy")
+  recordedHealthProblems HealthProblem[]                  @relation("HealthProblemRecordedBy")
+  resolvedHealthProblems HealthProblem[]                  @relation("HealthProblemResolvedBy")
+  updatedBackgrounds     PatientBackground[]              @relation("PatientBackgroundUpdatedBy")
   prescriptions          Prescription[]
   stockReceptions        StockReception[]
   stockMovements         StockMovement[]
   stockAnnulments        StockMovementAnnulment[]
-  createdStockOrders     StockOrder[]             @relation("StockOrderCreator")
-  sentStockOrders        StockOrder[]             @relation("StockOrderSender")
-  annulledStockOrders    StockOrder[]             @relation("StockOrderAnnuller")
-  dispatchedStockOrders  StockOrder[]             @relation("StockOrderDispatcher")
-  rejectedStockOrders    StockOrder[]             @relation("StockOrderRejecter")
-  cancelledPrescriptions Prescription[]           @relation("PrescriptionCanceller")
-  closedPrescriptions    Prescription[]           @relation("PrescriptionCloser")
-  dispensings            PrescriptionDispensing[] @relation("PrescriptionDispenser")
-  waitlistEntries        WaitlistEntry[]          @relation("WaitlistCreatedBy")
-  waitingFor             WaitlistEntry[]          @relation("WaitlistProfessional")
-  appointments           Appointment[]            @relation("AppointmentProfessional")
-  encounters             Encounter[]              @relation("EncounterProfessional")
-  calendarBlocks         CalendarBlock[]          @relation("CalendarBlocker")
-  removedCalendarBlocks  CalendarBlock[]          @relation("CalendarBlockRemover")
+  dispensingReversals    PrescriptionDispensingReversal[]
+  createdStockOrders     StockOrder[]                     @relation("StockOrderCreator")
+  sentStockOrders        StockOrder[]                     @relation("StockOrderSender")
+  annulledStockOrders    StockOrder[]                     @relation("StockOrderAnnuller")
+  dispatchedStockOrders  StockOrder[]                     @relation("StockOrderDispatcher")
+  rejectedStockOrders    StockOrder[]                     @relation("StockOrderRejecter")
+  cancelledPrescriptions Prescription[]                   @relation("PrescriptionCanceller")
+  closedPrescriptions    Prescription[]                   @relation("PrescriptionCloser")
+  dispensings            PrescriptionDispensing[]         @relation("PrescriptionDispenser")
+  waitlistEntries        WaitlistEntry[]                  @relation("WaitlistCreatedBy")
+  vaccineAssignments     VaccineAssignment[]              @relation("VaccineAssignmentCreatedBy")
+  recordedEncounters     Encounter[]
+  calendarBlocks         CalendarBlock[]                  @relation("CalendarBlocker")
+  removedCalendarBlocks  CalendarBlock[]                  @relation("CalendarBlockRemover")
 }
 
 model AuthSession {
@@ -128,6 +129,9 @@ model Patient {
   motherId                String?
   mother                  Patient?                @relation("PatientMother", fields: [motherId, isSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
   children                Patient[]               @relation("PatientMother")
+  /// Only for NEWBORN_NO_RUN without motherId, both together: a mother who is not a patient.
+  motherName              String?
+  motherRut               String?
   /// Only for FOREIGN_NO_RUN, both together.
   foreignDocumentNumber   String?
   /// ISO 3166-1 alpha-2.
@@ -162,13 +166,59 @@ model Patient {
   vitalSignsReadings      VitalSignsReading[]
   healthControlRecords    HealthControlRecord[]
   healthProblems          HealthProblem[]
+  background              PatientBackground?
   waitlistEntries         WaitlistEntry[]
+  vaccineAssignments      VaccineAssignment[]
   createdAt               DateTime                @default(now())
   updatedAt               DateTime                @updatedAt
 
   @@unique([id, isSimulated])
   @@unique([foreignDocumentCountry, foreignDocumentNumber])
   @@index([motherId])
+}
+
+/// What a patient brings to every encounter (docs/patient-background.md): one
+/// per patient, shared by whoever attends. No row is the same as nothing recorded.
+model PatientBackground {
+  patientId          String               @id
+  /// Always true: with the composite relation, only a simulated patient can own it.
+  patientSimulated   Boolean              @default(true)
+  patient            Patient              @relation(fields: [patientId, patientSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
+  surgeries          String?
+  allergies          String?
+  regularMedications String?
+  habits             String?
+  other              String?
+  /// Grows by one with every save; a save names the one it read.
+  version            Int                  @default(1)
+  updatedById        String               @db.Uuid
+  updatedBy          User                 @relation("PatientBackgroundUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updatedAt          DateTime             @default(now()) @db.Timestamptz(3)
+  familyHistory      FamilyHistoryEntry[]
+
+  @@unique([patientId, patientSimulated])
+  @@index([updatedById])
+}
+
+enum FamilyRelationship {
+  MOTHER
+  FATHER
+  SIBLING
+  CHILD
+  GRANDPARENT
+  UNCLE_AUNT
+  OTHER
+}
+
+/// A condition of a relative, in the order it was written.
+model FamilyHistoryEntry {
+  patientId    String
+  background   PatientBackground  @relation(fields: [patientId], references: [patientId], onDelete: Cascade)
+  position     Int
+  condition    String
+  relationship FamilyRelationship
+
+  @@id([patientId, position])
 }
 
 model Family {
@@ -189,9 +239,14 @@ model Encounter {
   appointmentId  String?
   appointment    Appointment?          @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   professionalId String                @db.Uuid
-  professional   User                  @relation("EncounterProfessional", fields: [professionalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  professional   Professional          @relation(fields: [professionalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// The account that recorded it. Null when it was recorded before this was kept.
+  recordedById   String?               @db.Uuid
+  recordedBy     User?                 @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   date           DateTime
   status         EncounterStatus
+  /// What the patient reports, before the SOAP note. Free text.
+  symptoms       String?
   soapSubjective String?
   soapObjective  String?
   soapAssessment String?
@@ -202,6 +257,7 @@ model Encounter {
   diagnoses      EncounterDiagnosis[]
 
   @@index([appointmentId])
+  @@index([recordedById])
 }
 
 /// A CIE-10 diagnosis of an encounter (docs/encounter-diagnosis.md). One
@@ -211,7 +267,10 @@ model EncounterDiagnosis {
   id          String    @id @default(uuid())
   encounterId String
   encounter   Encounter @relation(fields: [encounterId], references: [id], onDelete: Cascade)
-  code        String
+  /// One of the two (database CHECK): a code of the list, or what was written
+  /// of a diagnosis that is not in it.
+  code        String?
+  text        String?
   isPrincipal Boolean
 
   @@unique([encounterId, code])
@@ -233,7 +292,9 @@ model HealthProblem {
   /// Always true: with the composite relation, only a simulated patient can own a problem.
   patientSimulated Boolean             @default(true)
   patient          Patient             @relation(fields: [patientId, patientSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
-  code             String
+  /// As in EncounterDiagnosis: a code or a written text.
+  code             String?
+  text             String?
   status           HealthProblemStatus @default(ACTIVE)
   /// A calendar day, answered as YYYY-MM-DD.
   startedOn        DateTime            @db.Date
@@ -283,6 +344,11 @@ model VitalSignsReading {
   temperatureSite       TemperatureSite?
   oxygenSaturationPct   Int?
   capillaryGlucoseMgDl  Int?
+  waistCm               Float?
+  /// Asked for in small children only.
+  headCircumferenceCm   Float?
+  /// From 0 to 10. 0 is a measured "no pain"; null is not recorded.
+  painScale             Int?
 
   @@index([patientId, recordedAt])
   @@index([encounterId])
@@ -350,11 +416,38 @@ model OdontogramRevision {
 // Scheduling Module
 // ==========================================
 
+enum Profession {
+  PHYSICIAN
+  NURSE
+  MIDWIFE
+  DENTIST
+  PSYCHOLOGIST
+  NUTRITIONIST
+  PHYSIOTHERAPIST
+  SOCIAL_WORKER
+  TECHNICIAN
+  OTHER
+}
+
+/// A fictitious professional of the center, apart from the accounts that sign
+/// in (docs/professionals.md). Never deleted: one who leaves is deactivated.
+model Professional {
+  id           String          @id @default(uuid()) @db.Uuid
+  name         String
+  profession   Profession
+  specialty    String?
+  isActive     Boolean         @default(true)
+  createdAt    DateTime        @default(now()) @db.Timestamptz(3)
+  appointments Appointment[]
+  encounters   Encounter[]
+  waitingFor   WaitlistEntry[]
+}
+
 model Appointment {
   id             String            @id @default(uuid())
   patientId      String
   professionalId String            @db.Uuid
-  professional   User              @relation("AppointmentProfessional", fields: [professionalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  professional   Professional      @relation(fields: [professionalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   startTime      DateTime
   endTime        DateTime
   status         AppointmentStatus
@@ -387,7 +480,12 @@ enum MedicationKind {
 model Medication {
   id                 String                   @id @default(uuid())
   code               String                   @unique
+  /// Without its strength: two strengths of one medication share the name, so
+  /// it is never shown alone (src/common/article-name.ts).
   name               String
+  /// Such as "500 mg", and what it comes as, such as "comprimidos".
+  strength           String?
+  form               String?
   /// Empty only for a supply: the database checks that a medication has one.
   activePrinciple    String?
   kind               MedicationKind           @default(MEDICATION)
@@ -446,32 +544,32 @@ model Batch {
 }
 
 model Prescription {
-  id           String                   @id @default(uuid())
+  id               String                   @id @default(uuid())
   /// Correlative: increasing, and a prescription that rolled back leaves a gap.
-  number       Int                      @unique @default(autoincrement())
-  patientId    String
-  patient      Patient                  @relation(fields: [patientId], references: [id])
-  date         DateTime                 @default(now())
-  items        PrescriptionItem[]
-  status       PrescriptionStatus
-  dispensings  PrescriptionDispensing[]
+  number           Int                      @unique @default(autoincrement())
+  patientId        String
+  patient          Patient                  @relation(fields: [patientId], references: [id])
+  date             DateTime                 @default(now())
+  items            PrescriptionItem[]
+  status           PrescriptionStatus
+  dispensings      PrescriptionDispensing[]
   /// Bought outside: written in an encounter, it holds no stock and is never
   /// dispatched (database CHECK).
-  isExternal   Boolean                  @default(false)
+  isExternal       Boolean                  @default(false)
   /// "Con problemas renales": it warns of the marked medications, no more.
-  renalImpairment Boolean                  @default(false)
+  renalImpairment  Boolean                  @default(false)
   /// Null, with validUntil, for one written before types: it never expires (database CHECK).
-  type         PrescriptionType?
+  type             PrescriptionType?
   /// The last day, on the Chile clock, it can be dispensed.
-  validUntil   DateTime?                @db.Date
+  validUntil       DateTime?                @db.Date
   /// From this day the next delivery of a split one can be made; null until its
   /// first dispatch.
-  nextDispatchDate DateTime?            @db.Date
+  nextDispatchDate DateTime?                @db.Date
   /// Null for a prescription written before prescribing from an encounter.
-  encounterId  String?
-  encounter    Encounter?               @relation(fields: [encounterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  recordedById String?                  @db.Uuid
-  recordedBy   User?                    @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  encounterId      String?
+  encounter        Encounter?               @relation(fields: [encounterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recordedById     String?                  @db.Uuid
+  recordedBy       User?                    @relation(fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   /// Set when pharmacy registered it from paper; `date` is then the day written
   /// on it, and it says its diagnosis and either an encounter or an origin
@@ -479,6 +577,8 @@ model Prescription {
   paperRegisteredAt DateTime?
   /// A CIE-10 code of the application's catalog.
   diagnosisCode     String?
+  /// Or what was written of one that is not in it.
+  diagnosisText     String?
   /// Where it comes from, when no encounter says so.
   origin            String?
 
@@ -530,19 +630,39 @@ model PrescriptionDispensing {
   shortages      PrescriptionDispensingShortage[]
 
   /// Set by a dispatch of the whole prescription, not by a delivery of one item.
-  warehouseId           String?
-  warehouse             Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  warehouseId              String?
+  warehouse                Warehouse?                      @relation(fields: [warehouseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// A third party who received it: all three or none (database CHECK).
-  recipientRut          String?
-  recipientName         String?
-  recipientRelationship String?
+  recipientRut             String?
+  recipientName            String?
+  recipientRelationship    String?
   /// A home delivery: both or neither (database CHECK).
-  homeDeliveryBy        String?
-  homeDeliveryAt        DateTime?
+  homeDeliveryBy           String?
+  homeDeliveryAt           DateTime?
   /// The next date pharmacy chose with this dispatch, if it chose one.
-  nextDispatchDate      DateTime?  @db.Date
+  nextDispatchDate         DateTime?                       @db.Date
+  /// True when the patient took it; null when nobody said who did. Never false,
+  /// nor together with a third party or a home delivery (database CHECK).
+  pickedUpByPatient        Boolean?
+  /// What it found of the delivery periods, for its undoing to give back: the
+  /// next date, and the units released by item id. Both empty when nothing is
+  /// delivered by periods, and on a dispatch made before this was kept.
+  previousNextDispatchDate DateTime?                       @db.Date
+  previousReleased         Json?
+  reversal                 PrescriptionDispensingReversal?
 
   @@index([prescriptionId, dispensedAt])
+}
+
+/// The undoing of a dispatch, which keeps its rows: whatever counts deliveries
+/// leaves out those that have one (LIVE_DISPENSING). Append-only.
+model PrescriptionDispensingReversal {
+  dispensingId String                 @id
+  dispensing   PrescriptionDispensing @relation(fields: [dispensingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reason       String
+  reversedById String                 @db.Uuid
+  reversedBy   User                   @relation(fields: [reversedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt    DateTime               @default(now())
 }
 
 enum DispensingShortageReason {
@@ -663,18 +783,36 @@ model Immunization {
   payloadRNI       Json?
 }
 
-/// A patient waiting for a free slot of a professional.
-model WaitlistEntry {
+/// A vaccine assigned to a patient and not yet given (docs/vaccination-schedule.md).
+model VaccineAssignment {
   id               String   @id @default(uuid())
   patientId        String
-  /// Always true: with the composite relation, only a simulated patient can wait.
+  /// Always true: with the composite relation, only a simulated patient has one.
   patientSimulated Boolean  @default(true)
   patient          Patient  @relation(fields: [patientId, patientSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
-  professionalId   String   @db.Uuid
-  professional     User     @relation("WaitlistProfessional", fields: [professionalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  vaccineCode      String
+  /// YYYY-MM-DD, or null without a planned day.
+  plannedOn        String?
   createdById      String   @db.Uuid
-  createdBy        User     @relation("WaitlistCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdBy        User     @relation("VaccineAssignmentCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([patientId])
+  @@index([createdById])
+}
+
+/// A patient waiting for a free slot of a professional.
+model WaitlistEntry {
+  id               String       @id @default(uuid())
+  patientId        String
+  /// Always true: with the composite relation, only a simulated patient can wait.
+  patientSimulated Boolean      @default(true)
+  patient          Patient      @relation(fields: [patientId, patientSimulated], references: [id, isSimulated], onDelete: Restrict, onUpdate: Restrict)
+  professionalId   String       @db.Uuid
+  professional     Professional @relation(fields: [professionalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdById      String       @db.Uuid
+  createdBy        User         @relation("WaitlistCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt        DateTime     @default(now()) @db.Timestamptz(3)
 
   @@unique([professionalId, patientId])
   @@index([patientId])

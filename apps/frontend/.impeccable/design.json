@@ -1,0 +1,383 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-29T11:04:43+00:00",
+  "title": "Design System: NINA",
+  "extensions": {
+    "colorMeta": {
+      "page": {
+        "role": "neutral",
+        "displayName": "Page",
+        "canonical": "#f8fafc",
+        "tonalRamp": [
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#cbd5e1",
+          "#e2e8f0",
+          "#f8fafc"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#cbd5e1",
+          "#e2e8f0",
+          "#f8fafc"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#111827",
+        "tonalRamp": [
+          "#030712",
+          "#111827",
+          "#374151",
+          "#4b5563",
+          "#6b7280",
+          "#d1d5db",
+          "#e5e7eb",
+          "#f9fafb"
+        ]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Ink soft",
+        "canonical": "#374151",
+        "tonalRamp": [
+          "#030712",
+          "#111827",
+          "#374151",
+          "#4b5563",
+          "#6b7280",
+          "#d1d5db",
+          "#e5e7eb",
+          "#f9fafb"
+        ]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Ink muted",
+        "canonical": "#4b5563",
+        "tonalRamp": [
+          "#030712",
+          "#111827",
+          "#374151",
+          "#4b5563",
+          "#6b7280",
+          "#d1d5db",
+          "#e5e7eb",
+          "#f9fafb"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "#e5e7eb",
+        "tonalRamp": [
+          "#030712",
+          "#111827",
+          "#374151",
+          "#4b5563",
+          "#6b7280",
+          "#d1d5db",
+          "#e5e7eb",
+          "#f9fafb"
+        ]
+      },
+      "field-edge": {
+        "role": "neutral",
+        "displayName": "Field edge",
+        "canonical": "#848d9c",
+        "tonalRamp": [
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#cbd5e1",
+          "#e2e8f0",
+          "#f8fafc"
+        ]
+      },
+      "action": {
+        "role": "primary",
+        "displayName": "Action blue",
+        "canonical": "#2563eb",
+        "tonalRamp": [
+          "#172554",
+          "#1e3a8a",
+          "#1d4ed8",
+          "#2563eb",
+          "#60a5fa",
+          "#bfdbfe",
+          "#dbeafe",
+          "#eff6ff"
+        ]
+      },
+      "action-strong": {
+        "role": "primary",
+        "displayName": "Action blue strong",
+        "canonical": "#1d4ed8",
+        "tonalRamp": [
+          "#172554",
+          "#1e3a8a",
+          "#1d4ed8",
+          "#2563eb",
+          "#60a5fa",
+          "#bfdbfe",
+          "#dbeafe",
+          "#eff6ff"
+        ]
+      },
+      "action-edge": {
+        "role": "primary",
+        "displayName": "Action edge",
+        "canonical": "#bfdbfe",
+        "tonalRamp": [
+          "#172554",
+          "#1e3a8a",
+          "#1d4ed8",
+          "#2563eb",
+          "#60a5fa",
+          "#bfdbfe",
+          "#dbeafe",
+          "#eff6ff"
+        ]
+      },
+      "action-tint": {
+        "role": "primary",
+        "displayName": "Action tint",
+        "canonical": "#eff6ff",
+        "tonalRamp": [
+          "#172554",
+          "#1e3a8a",
+          "#1d4ed8",
+          "#2563eb",
+          "#60a5fa",
+          "#bfdbfe",
+          "#dbeafe",
+          "#eff6ff"
+        ]
+      },
+      "table-head": {
+        "role": "neutral",
+        "displayName": "Table head",
+        "canonical": "#f1f5f9",
+        "tonalRamp": [
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#cbd5e1",
+          "#e2e8f0",
+          "#f8fafc"
+        ]
+      },
+      "alert-tint": {
+        "role": "state",
+        "displayName": "Alert tint",
+        "canonical": "#fee2e2",
+        "tonalRamp": [
+          "#450a0a",
+          "#7f1d1d",
+          "#991b1b",
+          "#b91c1c",
+          "#ef4444",
+          "#fca5a5",
+          "#fee2e2",
+          "#fef2f2"
+        ]
+      },
+      "alert-ink": {
+        "role": "state",
+        "displayName": "Alert ink",
+        "canonical": "#991b1b",
+        "tonalRamp": [
+          "#450a0a",
+          "#7f1d1d",
+          "#991b1b",
+          "#b91c1c",
+          "#ef4444",
+          "#fca5a5",
+          "#fee2e2",
+          "#fef2f2"
+        ]
+      },
+      "error-ink": {
+        "role": "state",
+        "displayName": "Error ink",
+        "canonical": "#b91c1c",
+        "tonalRamp": [
+          "#450a0a",
+          "#7f1d1d",
+          "#991b1b",
+          "#b91c1c",
+          "#ef4444",
+          "#fca5a5",
+          "#fee2e2",
+          "#fef2f2"
+        ]
+      },
+      "warn-tint": {
+        "role": "state",
+        "displayName": "Warn tint",
+        "canonical": "#fef3c7",
+        "tonalRamp": [
+          "#451a03",
+          "#78350f",
+          "#92400e",
+          "#b45309",
+          "#f59e0b",
+          "#fcd34d",
+          "#fef3c7",
+          "#fffbeb"
+        ]
+      },
+      "warn-ink": {
+        "role": "state",
+        "displayName": "Warn ink",
+        "canonical": "#78350f",
+        "tonalRamp": [
+          "#451a03",
+          "#78350f",
+          "#92400e",
+          "#b45309",
+          "#f59e0b",
+          "#fcd34d",
+          "#fef3c7",
+          "#fffbeb"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "The title of a screen."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "The title of a card or block."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Text, labels and fields."
+      },
+      "data": {
+        "displayName": "Data",
+        "purpose": "Tables, menu entries and counts."
+      }
+    },
+    "shadows": [
+      {
+        "name": "floating-list",
+        "value": "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)",
+        "purpose": "A list of suggestions over the page."
+      }
+    ],
+    "motion": [],
+    "breakpoints": [
+      {
+        "name": "lg",
+        "value": "1024px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "description": "The one main action of a task.",
+      "html": "<button class=\"ds-btn-primary\">Guardar</button>",
+      "css": ".ds-btn-primary { border-radius: .5rem; border: 1px solid; padding: .5rem .75rem; font: 600 .875rem/1.25rem Inter, system-ui, sans-serif; background: #2563eb; border-color: #2563eb; color: #fff; } .ds-btn-primary:hover { background: #1d4ed8; } .ds-btn-primary:active { background: #1e40af; } .ds-btn-primary:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }",
+      "refersTo": "button-primary"
+    },
+    {
+      "name": "Secondary button",
+      "kind": "button",
+      "description": "Every other action.",
+      "html": "<button class=\"ds-btn-secondary\">Cancelar</button>",
+      "css": ".ds-btn-secondary { border-radius: .5rem; border: 1px solid; padding: .5rem .75rem; font: 600 .875rem/1.25rem Inter, system-ui, sans-serif; background: #fff; border-color: #bfdbfe; color: #1d4ed8; } .ds-btn-secondary:hover { background: #eff6ff; } .ds-btn-secondary:active { background: #dbeafe; } .ds-btn-secondary:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }",
+      "refersTo": "button-secondary"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "description": "A labelled input.",
+      "html": "<label class=\"ds-field\">Nombres<input></label>",
+      "css": ".ds-field { display: flex; flex-direction: column; gap: .25rem; font: 500 1rem Inter, system-ui, sans-serif; color: #111827; } .ds-field input { border: 1px solid #848d9c; border-radius: .5rem; padding: .5rem .75rem; background: #fff; font: inherit; font-weight: 400; } .ds-field input:hover { border-color: #848d9c; } .ds-field input:active { border-color: #2563eb; } .ds-field input:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }"
+    },
+    {
+      "name": "Menu entry",
+      "kind": "nav",
+      "description": "A view or section listed in the side menu; the current one is tinted.",
+      "html": "<a class=\"ds-entry\" href=\"#\" aria-current=\"page\">Despacho</a>",
+      "css": ".ds-entry { display: block; border-radius: .5rem; padding: .375rem .75rem; font: 400 .875rem/1.25rem Inter, system-ui, sans-serif; color: #374151; text-decoration: none; } .ds-entry:hover { background: #f3f4f6; } .ds-entry:active { background: #dbeafe; } .ds-entry[aria-current=page] { background: #eff6ff; color: #1d4ed8; font-weight: 600; } .ds-entry:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }",
+      "refersTo": "nav-entry-current"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "description": "A section of a record, a form or a result.",
+      "html": "<section class=\"ds-card\"><h2>Antecedentes</h2><p>Sin registrar</p></section>",
+      "css": ".ds-card { background: #fff; border: 1px solid #e5e7eb; border-radius: .75rem; padding: 1.25rem; font: 400 1rem/1.5 Inter, system-ui, sans-serif; color: #111827; } .ds-card h2 { margin: 0 0 .75rem; font-size: 1.125rem; font-weight: 600; }",
+      "refersTo": "card"
+    },
+    {
+      "name": "Alert badge",
+      "kind": "chip",
+      "description": "A clinical state that must not be missed; its words say it.",
+      "html": "<span class=\"ds-badge\">Alergias: penicilina</span>",
+      "css": ".ds-badge { display: inline-block; border-radius: 9999px; padding: .25rem .75rem; background: #fee2e2; color: #991b1b; font: 600 .875rem/1.25rem Inter, system-ui, sans-serif; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The record on one sheet",
+    "overview": "A conventional clinical application that a nursing student can read at a glance: white boxes on a near-white page, near-black text and one blue. The menu stays at the side, and what a screen holds is listed there, not in a row of tabs. Nothing decorates; colour says what can be pressed, where you are, or what must not be missed.",
+    "keyCharacteristics": [
+      "A side menu with the areas of the application and, under them, the sections of a record or the views of the pharmacy.",
+      "A patient header that stays on screen, with identity, allergies and risk.",
+      "One card per section; lists and filters in their own boxes.",
+      "Everything is served locally: the font ships with the application."
+    ],
+    "rules": [
+      {
+        "name": "The One Blue Rule",
+        "body": "Blue means \"press this\" or \"you are here\". It is not used to decorate.",
+        "section": "colors"
+      },
+      {
+        "name": "The Words First Rule",
+        "body": "A state is never told by colour alone.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "**Do** add a new screen as cards under one headline, with its own views or sections in the side menu.",
+      "**Do** keep a patient's record on one page.",
+      "**Do** write the state in words and add the badge colour on top."
+    ],
+    "donts": [
+      "**Don't** add a row of tabs inside a screen.",
+      "**Don't** put a card inside a card.",
+      "**Don't** mark a box with a coloured bar down one side.",
+      "**Don't** load a font, image or script from another server.",
+      "**Don't** change what prints (`print-button.tsx`) as part of a screen change."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "538339e74fe5d6a3bcb197f92b2267ef22b966e28534770c83bbab79d77fa6a7"
+  }
+}

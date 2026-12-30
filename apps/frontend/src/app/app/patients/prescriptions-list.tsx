@@ -90,7 +90,7 @@ function PrescriptionEntry({
           <a
             href={dispatchHref(prescription.id)}
             aria-label={`Entregar la receta del ${date}`}
-            className="rounded border px-3 py-1"
+            className="btn-secondary px-3 py-1"
           >
             Entregar
           </a>
@@ -100,7 +100,7 @@ function PrescriptionEntry({
             type="button"
             aria-label={`Anular receta del ${date}`}
             onClick={() => setConfirming(true)}
-            className="rounded border px-3 py-1"
+            className="btn-secondary px-3 py-1"
           >
             Anular receta
           </button>
@@ -157,7 +157,7 @@ function PrescriptionEntry({
               type="button"
               disabled={cancel.isPending}
               onClick={() => cancel.mutate()}
-              className="rounded bg-red-700 px-3 py-2 text-white disabled:opacity-60"
+              className="btn-danger"
             >
               {cancel.isPending ? 'Anulando…' : 'Confirmar anulación'}
             </button>
@@ -168,7 +168,7 @@ function PrescriptionEntry({
                 setConfirming(false);
                 cancel.reset();
               }}
-              className="rounded border px-3 py-2 disabled:opacity-60"
+              className="btn-secondary"
             >
               Volver
             </button>

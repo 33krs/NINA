@@ -1,3 +1,5 @@
+import { isCalendarDate } from './date-input.ts';
+import { liveQuery } from './live-search.ts';
 import {
   ApiError,
   SubmissionUnconfirmedError,
@@ -6,7 +8,6 @@ import {
 } from './api-client.ts';
 import {
   DEFAULT_PATIENT_LIST_STATUS,
-  canRecordFor,
   patientStatusLabel,
   type PatientListStatus,
   type PatientStatus,
@@ -35,8 +36,10 @@ export interface Patient {
   identificationType: IdentificationType;
   /** Only a RUN patient has one. */
   rut: string | null;
-  /** The mother of a newborn without RUN. */
+  /** The mother of a newborn without RUN, linked or written by hand. */
   motherId: string | null;
+  motherName: string | null;
+  motherRut: string | null;
   foreignDocumentNumber: string | null;
   foreignDocumentCountry: string | null;
   /** Null for patients created before the sex was recorded. */
@@ -80,6 +83,15 @@ export function patientListParams(
     ...(Number.isInteger(page) && page > 1 ? { page } : {}),
     ...(status === DEFAULT_PATIENT_LIST_STATUS ? {} : { status }),
   };
+}
+
+/**
+ * What the patient list asks the API for: every patient while the text is too
+ * short to search, then the search once the typing rests. Null meanwhile, so the
+ * matches of another text are never shown under this one.
+ */
+export function listSearch(text: string, rested: string | null): string | null {
+  return liveQuery(text) === null ? '' : rested;
 }
 
 /** The path of GET /patients for these parameters. */
@@ -138,18 +150,6 @@ export function pageShown<T>(
   return current ?? (lastRead?.scope === scope ? lastRead.page : null);
 }
 
-/**
- * The patients to choose from, the active one first. A passive patient takes no
- * new records, so it is not offered.
- */
-export function offeredPatients<T extends Pick<Patient, 'id' | 'status'>>(
-  found: readonly T[],
-  active: T | undefined,
-): T[] {
-  if (!active || !canRecordFor(active)) return [...found];
-  return [active, ...found.filter(({ id }) => id !== active.id)];
-}
-
 /** ASSUMPTION, as in the API: the values to confirm against the registry NINA imitates. */
 export type Sex = 'FEMALE' | 'MALE' | 'INDETERMINATE';
 
@@ -198,16 +198,8 @@ export function patientIdentification(
   return `RUT ${patient.rut}`;
 }
 
-/**
- * The search for the mother of a newborn without RUN: the first page, among
- * active and passive patients. A passive mother does not stop her newborn from
- * being registered (docs/patient-status.md), so she can be picked too.
- */
-export const motherSearchParams = (search: string): PatientListParams =>
-  patientListParams(search, 1, 'ALL');
-
-/** How a candidate mother is offered; a passive one says so. */
-export function motherOptionLabel(
+/** How a patient is offered in a search; a passive one says so. */
+export function patientLabel(
   patient: Pick<
     Patient,
     | 'firstName'
@@ -230,6 +222,10 @@ export interface PatientFormValues {
   identificationType: IdentificationType;
   rut: string;
   motherId: string;
+  /** The mother is not a patient: her name and RUT are sent instead. */
+  motherByHand: boolean;
+  motherName: string;
+  motherRut: string;
   foreignDocumentNumber: string;
   foreignDocumentCountry: string;
   firstName: string;
@@ -251,6 +247,9 @@ export const EMPTY_PATIENT_FORM: PatientFormValues = {
   identificationType: 'RUN',
   rut: '',
   motherId: '',
+  motherByHand: false,
+  motherName: '',
+  motherRut: '',
   foreignDocumentNumber: '',
   foreignDocumentCountry: '',
   firstName: '',
@@ -283,6 +282,11 @@ export type CreatePatientInput = PersonInput &
     | { rut: string }
     | { identificationType: 'NEWBORN_NO_RUN'; motherId: string }
     | {
+        identificationType: 'NEWBORN_NO_RUN';
+        motherName: string;
+        motherRut: string;
+      }
+    | {
         identificationType: 'FOREIGN_NO_RUN';
         foreignDocumentNumber: string;
         foreignDocumentCountry: string;
@@ -297,24 +301,63 @@ export type PatientFormResult =
   | { ok: true; input: CreatePatientInput }
   | { ok: false; errors: PatientFormErrors };
 
-const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+/** Birth data is asked for until this age, in whole years. */
+export const BIRTH_DATA_UNTIL_YEARS = 2;
+
+/** Whether someone born that day, a real one, has not turned that age yet. */
+export function isYoungerThan(
+  dateOfBirth: string,
+  years: number,
+  today: string,
+): boolean {
+  if (!isCalendarDate(dateOfBirth) || dateOfBirth > today) return false;
+  // The days are compared as texts, so the year keeps its four digits.
+  const year = String(Number(dateOfBirth.slice(0, 4)) + years).padStart(4, '0');
+  return today < `${year}${dateOfBirth.slice(4)}`;
+}
 
 /**
- * Whether the text is a real calendar day written year-month-day. `Date`
- * cannot say: it turns 2024-02-31 into the 1st of March.
+ * Whether the day of birth is that of a small child: a real day, not after
+ * today, and less than two years ago. Both are YYYY-MM-DD.
  */
-function isCalendarDate(text: string): boolean {
-  const match = DATE.exec(text);
-  if (!match) return false;
-  const [year, month, day] = [
-    Number(match[1]),
-    Number(match[2]),
-    Number(match[3]),
-  ];
-  if (month < 1 || month > 12 || day < 1) return false;
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  return day <= DAYS_IN_MONTH[month - 1] + (leap && month === 2 ? 1 : 0);
+export function asksBirthData(dateOfBirth: string, today: string): boolean {
+  return isYoungerThan(dateOfBirth, BIRTH_DATA_UNTIL_YEARS, today);
+}
+
+/**
+ * The form with another day of birth. One that is not a small child's drops
+ * what only a baby has, so nothing hidden is ever sent.
+ */
+export function withDateOfBirth(
+  values: PatientFormValues,
+  dateOfBirth: string,
+  today: string,
+): PatientFormValues {
+  if (asksBirthData(dateOfBirth, today)) return { ...values, dateOfBirth };
+  const {
+    motherId,
+    motherByHand,
+    motherName,
+    motherRut,
+    gestationalWeeksAtBirth,
+    gestationalDaysAtBirth,
+    birthWeightGrams,
+  } = EMPTY_PATIENT_FORM;
+  return {
+    ...values,
+    dateOfBirth,
+    identificationType:
+      values.identificationType === 'NEWBORN_NO_RUN'
+        ? 'RUN'
+        : values.identificationType,
+    motherId,
+    motherByHand,
+    motherName,
+    motherRut,
+    gestationalWeeksAtBirth,
+    gestationalDaysAtBirth,
+    birthWeightGrams,
+  };
 }
 
 /**
@@ -332,6 +375,16 @@ export function validatePatientForm(
   if (type === 'RUN') {
     identification = { rut: values.rut.trim() };
     if (!identification.rut) errors.rut = 'Ingresa el RUT.';
+  } else if (type === 'NEWBORN_NO_RUN' && values.motherByHand) {
+    identification = {
+      identificationType: type,
+      motherName: values.motherName.trim(),
+      motherRut: values.motherRut.trim(),
+    };
+    if (!identification.motherName)
+      errors.motherName = 'Ingresa el nombre de la madre.';
+    if (!identification.motherRut)
+      errors.motherRut = 'Ingresa el RUT de la madre.';
   } else if (type === 'NEWBORN_NO_RUN') {
     identification = { identificationType: type, motherId: values.motherId };
     if (!values.motherId) errors.motherId = 'Elige a la madre.';
@@ -401,4 +454,15 @@ export function createPatientFailureMessage(error: unknown): string {
   if (error instanceof SubmissionUnconfirmedError)
     return 'No se pudo confirmar si el paciente quedó registrado. Búscalo antes de intentarlo de nuevo.';
   return 'No se pudo crear el paciente. Inténtalo de nuevo.';
+}
+
+/** The age on a day, both year-month-day: in months under two years. */
+export function ageText(dateOfBirth: string, today: string): string {
+  const [year, month, day] = dateOfBirth.slice(0, 10).split('-').map(Number);
+  const [thisYear, thisMonth, thisDay] = today.split('-').map(Number);
+  const months =
+    (thisYear - year) * 12 + thisMonth - month - (thisDay < day ? 1 : 0);
+  if (months < 1) return 'Menos de 1 mes';
+  if (months < 24) return months === 1 ? '1 mes' : `${months} meses`;
+  return `${Math.floor(months / 12)} años`;
 }

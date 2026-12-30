@@ -1,7 +1,13 @@
 /** Movements of stock and the expiry alert (docs/pharmacy-inventory.md). */
 
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
-import type { ArticleKind, StockEntry } from './pharmacy.ts';
+import {
+  articleLabel,
+  compareLabels,
+  type ArticleKind,
+  type ArticleName,
+  type StockEntry,
+} from './pharmacy.ts';
 
 export const MOVEMENTS_PATH = '/movements';
 
@@ -101,7 +107,7 @@ export interface Movement extends Omit<
   lines: {
     id: string;
     quantity: number;
-    medication: { id: string; code: string; name: string; kind: ArticleKind };
+    medication: ArticleName & { id: string; code: string; kind: ArticleKind };
     lotNumber: string;
     expirationDate: string;
   }[];
@@ -189,7 +195,7 @@ export function offeredLots(
         )
         .map((lot) => ({
           batchId: lot.id,
-          article: article.name,
+          article: articleLabel(article),
           lotNumber: lot.lotNumber,
           expirationDate: lot.expirationDate,
           stock: lot.stock,
@@ -198,7 +204,7 @@ export function offeredLots(
     )
     .sort(
       (a, b) =>
-        a.article.localeCompare(b.article, 'es') ||
+        compareLabels(a.article, b.article) ||
         a.expirationDate.localeCompare(b.expirationDate) ||
         a.lotNumber.localeCompare(b.lotNumber),
     );
@@ -358,7 +364,7 @@ export function expiringLots(
       batches.map((lot) => ({
         batchId: lot.id,
         warehouse: lot.warehouse.name,
-        article: article.name,
+        article: articleLabel(article),
         lotNumber: lot.lotNumber,
         expirationDate: lot.expirationDate,
         stock: lot.stock,
@@ -369,7 +375,7 @@ export function expiringLots(
     .sort(
       (a, b) =>
         a.days - b.days ||
-        a.article.localeCompare(b.article, 'es') ||
+        compareLabels(a.article, b.article) ||
         a.lotNumber.localeCompare(b.lotNumber),
     );
 }

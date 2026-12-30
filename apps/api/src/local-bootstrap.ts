@@ -32,12 +32,25 @@ export function localStartupFailureMessage(error: unknown): string {
   return 'Unable to start the local API';
 }
 
-/** Starts the API on loopback only, using operator-provided TLS and auth material. */
+/**
+ * Loopback unless a container opts in: Docker cannot reach a loopback listener
+ * inside it, so the install stack limits access by publishing the port on the
+ * computer's own 127.0.0.1.
+ */
+function listenHost(env: Readonly<Record<string, string | undefined>>): string {
+  const host = env.NINA_LISTEN_HOST ?? '127.0.0.1';
+  if (host !== '127.0.0.1' && host !== '0.0.0.0')
+    throw new Error('Invalid local authentication configuration');
+  return host;
+}
+
+/** Starts the API, on loopback by default, with operator-provided TLS and auth material. */
 export async function startLocalApi(
   env: Readonly<Record<string, string | undefined>>,
   listenPort = 3001,
 ): Promise<NestExpressApplication> {
   const config = loadLocalAuthConfig(env);
+  const host = listenHost(env);
   const app = await NestFactory.create<NestExpressApplication>(
     AppModule.withAccessBoundary((prisma) =>
       createAccessBoundary(prisma, config.browser),
@@ -69,7 +82,7 @@ export async function startLocalApi(
     );
     app.useBodyParser('json');
     app.useBodyParser('urlencoded', { extended: true });
-    await app.listen(listenPort, '127.0.0.1');
+    await app.listen(listenPort, host);
     return app;
   } catch (error) {
     await app.close().catch(() => undefined);

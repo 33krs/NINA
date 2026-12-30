@@ -11,8 +11,17 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 
 const TABLES = [
+  'Professional',
   'Family',
   'Patient',
+  'PatientBackground',
+  'FamilyHistoryEntry',
+  'HealthProblem',
+  'VitalSignsReading',
+  'HealthControlRecord',
+  'SimulatedImmunization',
+  'SimulationAuditEvent',
+  'VaccineAssignment',
   'Appointment',
   'Encounter',
   'EncounterDiagnosis',
@@ -24,9 +33,6 @@ const TABLES = [
   'PrescriptionDispensingAllocation',
   'PrescriptionDispensedOutbox',
 ];
-const VOLUME = ['--families', '6', '--patients', '30'];
-const ACTIVE = 'seed_pro_active';
-const INACTIVE = 'seed_pro_inactive';
 
 /** Row counts of every seeded table, the stock left and the delivered prescriptions. */
 async function snapshot(psql) {
@@ -57,39 +63,28 @@ async function refused(runSeed, args, env, message) {
 }
 
 async function verifySeed({ psql, runSeed, apiRoot }) {
-  // The seed never creates accounts: the professionals already exist. Their
-  // password hash is unusable on purpose; the seed only reads the username.
-  await psql(
-    `INSERT INTO "User" ("id","username","passwordHash","role","isActive","updatedAt") VALUES (gen_random_uuid(),'${ACTIVE}','!','INSTRUCTOR',true,now()),(gen_random_uuid(),'${INACTIVE}','!','INSTRUCTOR',false,now())`,
-  );
   const empty = await snapshot(psql);
   assert.ok(
     Object.values(empty).every((value) => value === 0),
     'the database must start without seeded rows',
   );
 
+  await refused(runSeed, ['--patients', '30'], {}, /Unknown option --patients/);
   await refused(
     runSeed,
-    ['--professional', 'nobody', ...VOLUME],
-    {},
-    /not found or inactive: nobody/,
-  );
-  await refused(
-    runSeed,
-    ['--professional', INACTIVE, ...VOLUME],
-    {},
-    /not found or inactive: seed_pro_inactive/,
-  );
-  await refused(
-    runSeed,
-    ['--professional', ACTIVE, ...VOLUME],
+    [],
     { DATABASE_URL: 'postgresql://nina@db.example.com:5432/nina' },
     /only runs against a database on this machine/,
   );
+  await refused(runSeed, [], {}, /signed by an administrator account/);
   assert.deepEqual(
     await snapshot(psql),
     empty,
     'a refused run must write nothing',
+  );
+  // The seed creates no account: it signs with the one that is there.
+  await psql(
+    `INSERT INTO "User" ("id", "username", "passwordHash", "role", "updatedAt") VALUES (gen_random_uuid(), 'seed-proof', 'no-login', 'ADMIN', now())`,
   );
 
   // The expected rows come from the same compiled plan the command uses.
@@ -99,7 +94,11 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
   const { parseSeedArgs } = require(
     path.join(apiRoot, 'dist/seed/seed-options.js'),
   );
-  const args = ['--professional', ACTIVE, ...VOLUME];
+  const { chileWallClock, addDays } = require(
+    path.join(apiRoot, 'dist/seed/chile-time.js'),
+  );
+  const today = chileWallClock(new Date()).date;
+  const args = ['--anchor', today];
   const plan = buildSeedPlan(parseSeedArgs(args));
   const counts = planCounts(plan);
   const completed = `SEED_COMPLETED ${Object.entries(counts)
@@ -108,11 +107,6 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
 
   assert.equal(await runSeed(args), completed);
   const first = await snapshot(psql);
-  const principalCodes = new Set(
-    plan.encounterDiagnoses
-      .filter((diagnosis) => diagnosis.isPrincipal)
-      .map((diagnosis) => diagnosis.code),
-  ).size;
   const stock = plan.batches.reduce((sum, batch) => sum + batch.stock, 0);
   const delivered = plan.dispenses
     .flatMap((dispense) => dispense.items)
@@ -121,8 +115,17 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
     .flatMap((dispense) => dispense.items)
     .filter((item) => item.reason).length;
   assert.deepEqual(first, {
+    Professional: plan.professionals.length,
     Family: counts.families,
     Patient: counts.patients,
+    PatientBackground: plan.backgrounds.length,
+    FamilyHistoryEntry: plan.familyHistory.length,
+    HealthProblem: counts.problems,
+    VitalSignsReading: counts.vitals,
+    HealthControlRecord: counts.controls,
+    SimulatedImmunization: counts.immunizations,
+    SimulationAuditEvent: counts.immunizations,
+    VaccineAssignment: counts.assignments,
     Appointment: counts.appointments,
     Encounter: counts.encounters,
     EncounterDiagnosis: plan.encounterDiagnoses.length,
@@ -140,54 +143,51 @@ async function verifySeed({ psql, runSeed, apiRoot }) {
     stock: stock - delivered,
     dispensedPrescriptions: counts.completedPrescriptions,
   });
+  const age = `date_part('year', age(date '${today}', "dateOfBirth"))`;
   assert.equal(
     await psql(`SELECT
-      (SELECT bool_and("isSimulated") FROM "Patient")
+      (SELECT count(*) FROM "Patient") = 20
+      AND (SELECT bool_and("isSimulated") FROM "Patient")
       AND (SELECT bool_and("isSimulated") FROM "Family")
-      AND (SELECT count(*) FROM "Appointment" a JOIN "User" u ON u."id" = a."professionalId" WHERE u."username" = '${ACTIVE}') = (SELECT count(*) FROM "Appointment")
+      AND (SELECT count(*) FROM "User") = 1
+      AND (SELECT count(*) FROM "Patient" WHERE "dateOfBirth" >= date '${today}' - 28) = 1
+      AND (SELECT count(*) FROM "Patient" p JOIN "Patient" m ON m."id" = p."motherId" WHERE p."rut" IS NULL AND m."sex" = 'FEMALE') = 1
+      AND (SELECT count(*) FROM "Patient" WHERE ${age} < 2) >= 3
+      AND (SELECT count(*) FROM "Patient" WHERE ${age} BETWEEN 2 AND 5) >= 1
+      AND (SELECT count(*) FROM "Patient" WHERE ${age} BETWEEN 6 AND 12) >= 1
+      AND (SELECT count(*) FROM "Patient" WHERE ${age} BETWEEN 13 AND 19) >= 1
+      AND (SELECT count(*) FROM "Patient" WHERE ${age} BETWEEN 20 AND 39) >= 1
+      AND (SELECT count(*) FROM "Patient" WHERE ${age} BETWEEN 40 AND 64) >= 1
+      AND (SELECT count(*) FROM "Patient" WHERE ${age} >= 65) >= 1
       AND NOT EXISTS (SELECT 1 FROM "Encounter" e JOIN "Appointment" a ON a."id" = e."appointmentId" WHERE a."status" = 'CANCELLED' OR a."professionalId" <> e."professionalId" OR a."patientId" <> e."patientId" OR a."startTime" <> e."date")
-      AND NOT EXISTS (SELECT 1 FROM "PrescriptionItem" i JOIN (SELECT "prescriptionItemId", sum("quantity") AS delivered FROM "PrescriptionDispensingAllocation" GROUP BY 1) d ON d."prescriptionItemId" = i."id" WHERE d.delivered <> i."quantity")
-      AND (SELECT min("stock") FROM "Batch") >= 0
-      AND (SELECT count(*) FROM "PrescriptionDispensing" WHERE "warehouseId" IS NULL) = 0
-      AND (SELECT count(*) FROM "PrescriptionDispensingShortage") = ${left}
-      AND NOT EXISTS (SELECT 1 FROM "PrescriptionDispensing" d JOIN "PrescriptionItem" i ON i."prescriptionId" = d."prescriptionId" WHERE NOT EXISTS (SELECT 1 FROM "PrescriptionDispensingAllocation" a WHERE a."dispensingId" = d."id" AND a."prescriptionItemId" = i."id") AND NOT EXISTS (SELECT 1 FROM "PrescriptionDispensingShortage" s WHERE s."dispensingId" = d."id" AND s."prescriptionItemId" = i."id"))
-      AND (SELECT count(*) FROM "Patient" WHERE "healthInsurance" IS NULL) = 0
-      AND (SELECT count(DISTINCT "healthInsurance") FROM "Patient") = 5
-      AND (SELECT count(*) FROM "Patient" WHERE "gestationalWeeksAtBirth" IS NOT NULL AND "gestationalWeeksAtBirth" < 37) > 0
-      AND (SELECT count(*) FROM "Patient" WHERE "gestationalWeeksAtBirth" >= 37) > 0
-      AND (SELECT count(*) FROM "Patient" WHERE "gestationalWeeksAtBirth" IS NULL) > 0
-      AND (SELECT count(*) FROM "Patient" WHERE ("gestationalWeeksAtBirth" IS NULL) <> ("gestationalDaysAtBirth" IS NULL)) = 0
-      AND (SELECT count(*) FROM "Patient" WHERE "birthWeightGrams" IS NULL) > 0
-      AND (SELECT count(*) FROM "Patient" WHERE "birthWeightGrams" < 2500) > 0
-      AND (SELECT count(*) FROM "Patient" WHERE "birthWeightGrams" >= 2500 AND "birthWeightGrams" < 4000) > 0
-      AND (SELECT count(*) FROM "Patient" WHERE "birthWeightGrams" >= 4000) > 0
-      AND (SELECT count(*) FROM "Patient" WHERE "gestationalWeeksAtBirth" < 37 AND ("birthWeightGrams" IS NULL OR "birthWeightGrams" >= 2500)) = 0
       AND NOT EXISTS (SELECT 1 FROM "Encounter" e WHERE (SELECT count(*) FROM "EncounterDiagnosis" d WHERE d."encounterId" = e."id" AND d."isPrincipal") <> 1)
-      AND NOT EXISTS (SELECT 1 FROM "EncounterDiagnosis" d LEFT JOIN "Encounter" e ON e."id" = d."encounterId" WHERE e."id" IS NULL)
-      AND (SELECT count(*) FROM "EncounterDiagnosis" WHERE NOT "isPrincipal") > 0
-      AND (SELECT count(*) FROM "EncounterDiagnosis" WHERE NOT "isPrincipal") < (SELECT count(*) FROM "Encounter")
-      AND NOT EXISTS (SELECT 1 FROM "Encounter" e JOIN "EncounterDiagnosis" d ON d."encounterId" = e."id" AND d."isPrincipal" GROUP BY e."soapAssessment" HAVING count(DISTINCT d."code") > 1)
-      AND (SELECT count(DISTINCT d."code") FROM "EncounterDiagnosis" d WHERE d."isPrincipal") = ${principalCodes}`),
+      AND NOT EXISTS (SELECT 1 FROM "Encounter" e WHERE (SELECT count(*) FROM "VitalSignsReading" v WHERE v."encounterId" = e."id") <> 1)
+      AND (SELECT count(*) FROM "SimulatedImmunization" WHERE "payloadRNI" IS NULL) = 0
+      AND (SELECT min("stock") FROM "Batch") >= 0
+      AND NOT EXISTS (SELECT 1 FROM "PrescriptionItem" i WHERE NOT EXISTS (SELECT 1 FROM "PrescriptionDispensingAllocation" a WHERE a."prescriptionItemId" = i."id") AND i."reservedQuantity" <> COALESCE(i."releasedQuantity", i."quantity"))
+      AND (SELECT count(*) FROM "PrescriptionDispensing" WHERE "warehouseId" IS NULL OR "dispensedById" IS NULL) = 0
+      AND (SELECT count(*) FROM "PrescriptionDispensingShortage") = ${left}
+      AND NOT EXISTS (SELECT 1 FROM "PrescriptionDispensing" d JOIN "PrescriptionItem" i ON i."prescriptionId" = d."prescriptionId" WHERE NOT EXISTS (SELECT 1 FROM "PrescriptionDispensingAllocation" a WHERE a."dispensingId" = d."id" AND a."prescriptionItemId" = i."id") AND NOT EXISTS (SELECT 1 FROM "PrescriptionDispensingShortage" s WHERE s."dispensingId" = d."id" AND s."prescriptionItemId" = i."id"))`),
     't',
-    'every patient and family simulated, appointments of the named account, encounters matching their live appointment, items delivered whole or left with a reason, every dispatch from a warehouse, no negative stock, every patient with a previsión and all five present, a gestational age on some (premature and term) and both numbers or neither, a birth weight on some (low, usual and macrosomia, none for others, every premature one under 2500 g), every encounter with exactly one principal diagnosis (the same code for the same assessment, as many codes as the plan has) and some with a secondary, none without its encounter',
+    'twenty simulated patients of every age group, one newborn without RUN linked to its mother, no account created, encounters matching their live appointment, each with one principal diagnosis and its vital signs, every dose with its RNI payload, no negative stock, every dispatch from a warehouse and signed, items delivered or left with a reason, and what was not delivered held reserved',
   );
 
   assert.equal(
     await runSeed(args),
     completed,
-    'a second run with the same options reports the same dataset',
+    'a second run for the same day reports the same dataset',
   );
   assert.deepEqual(
     await snapshot(psql),
     first,
-    'a second run with the same options writes nothing new',
+    'a second run for the same day writes nothing new',
   );
 
   await refused(
     runSeed,
-    ['--professional', ACTIVE, ...VOLUME, '--seed', '1'],
+    ['--anchor', addDays(today, -1)],
     {},
-    /overlaps this dataset: .*medication codes/,
+    /overlaps this dataset: .*patient RUTs/,
   );
   assert.deepEqual(
     await snapshot(psql),

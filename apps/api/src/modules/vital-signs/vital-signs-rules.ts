@@ -34,6 +34,7 @@ export interface PlausibleRange {
 export const PLAUSIBLE_RANGES = {
   weightKg: { min: 0.3, max: 350, decimals: 2 },
   heightCm: { min: 20, max: 250, decimals: 1 },
+  headCircumferenceCm: { min: 20, max: 65, decimals: 1 },
   systolicMmHg: { min: 50, max: 300, decimals: 0 },
   diastolicMmHg: { min: 20, max: 200, decimals: 0 },
   heartRateBpm: { min: 20, max: 300, decimals: 0 },
@@ -41,6 +42,9 @@ export const PLAUSIBLE_RANGES = {
   temperatureC: { min: 30, max: 45, decimals: 1 },
   oxygenSaturationPct: { min: 50, max: 100, decimals: 0 },
   capillaryGlucoseMgDl: { min: 10, max: 1000, decimals: 0 },
+  waistCm: { min: 40, max: 200, decimals: 1 },
+  /** 0 is a measured "no pain", never the same as not recorded. */
+  painScale: { min: 0, max: 10, decimals: 0 },
 } as const satisfies Record<string, PlausibleRange>;
 
 export type VitalSignField = keyof typeof PLAUSIBLE_RANGES;

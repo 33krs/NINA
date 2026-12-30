@@ -1,6 +1,7 @@
 import { ApiError, SubmissionUnconfirmedError } from './api-client.ts';
 import { isPassiveRefusal, PASSIVE_REFUSAL_MESSAGE } from './patient-status.ts';
 import { formatDay, type AppointmentStatus } from './patient-record.ts';
+import type { Profession } from './professionals.ts';
 import type { AppointmentRangeParams } from './query-keys.ts';
 
 /**
@@ -24,6 +25,8 @@ export interface AgendaAppointment {
   startTime: string;
   endTime: string;
   status: AppointmentStatus;
+  professional: { id: string; name: string; profession: Profession };
+  patient: { id: string; firstName: string; lastName: string };
 }
 
 /** A slot of the grid: two ISO 8601 instants, always in UTC. */
@@ -105,6 +108,20 @@ export function weekStartOf(day: string): string {
   return addDays(day, -sinceMonday);
 }
 
+/**
+ * Whether what the date field holds is a day to jump to. A year being typed
+ * passes through 0002, 0020 and 0202, which are not.
+ */
+export const isPickableDay = (value: string): boolean =>
+  /^(19|20)\d{2}-\d{2}-\d{2}$/.test(value);
+
+/** The appointments that start on a day of Chile. */
+export const appointmentsOn = <T extends { startTime: string }>(
+  appointments: readonly T[],
+  day: string,
+): T[] =>
+  appointments.filter(({ startTime }) => chileDay(new Date(startTime)) === day);
+
 /** The seven days of the week that starts on a Monday. */
 export function weekDays(start: string): string[] {
   return Array.from({ length: 7 }, (_, index) => addDays(start, index));
@@ -125,13 +142,13 @@ export function instantAt(day: string, hour: number, minute: number): Date {
   return new Date(instant);
 }
 
+const daysRange = (start: string, count: number) => ({
+  from: instantAt(start, 0, 0).toISOString(),
+  to: instantAt(addDays(start, count), 0, 0).toISOString(),
+});
+
 /** The range GET /appointments is asked for a week: Monday midnight to the next. */
-export function weekRange(start: string): { from: string; to: string } {
-  return {
-    from: instantAt(start, 0, 0).toISOString(),
-    to: instantAt(addDays(start, 7), 0, 0).toISOString(),
-  };
-}
+export const weekRange = (start: string) => daysRange(start, 7);
 
 /** The slots of a day, earliest first. */
 export function daySlots(day: string): Slot[] {
@@ -175,6 +192,93 @@ export function appointmentIn<
 }
 
 /**
+ * Every appointment that starts within a slot, by professional: the agenda of
+ * the whole center shows several in the same one.
+ */
+export function appointmentsStartingIn<
+  T extends {
+    startTime: string;
+    status: string;
+    professional: { name: string };
+  },
+>(appointments: readonly T[], slot: Slot): T[] {
+  const start = Date.parse(slot.start);
+  const end = Date.parse(slot.end);
+  return appointments
+    .filter(({ startTime, status }) => {
+      const at = Date.parse(startTime);
+      return status !== 'CANCELLED' && at >= start && at < end;
+    })
+    .sort((a, b) =>
+      a.professional.name.localeCompare(b.professional.name, 'es'),
+    );
+}
+
+/** Whether an appointment that is not cancelled takes part of the slot. */
+export const overlaps = (
+  appointment: { startTime: string; endTime: string; status: string },
+  slot: Slot,
+) =>
+  appointment.status !== 'CANCELLED' &&
+  Date.parse(appointment.startTime) < Date.parse(slot.end) &&
+  Date.parse(appointment.endTime) > Date.parse(slot.start);
+
+/** The live appointments that start in none of these slots, earliest first. */
+export const outsideSlots = <T extends { startTime: string; status: string }>(
+  appointments: readonly T[],
+  slots: readonly Slot[],
+): T[] =>
+  appointments.filter(
+    ({ startTime, status }) =>
+      status !== 'CANCELLED' &&
+      !slots.some(
+        ({ start, end }) =>
+          Date.parse(startTime) >= Date.parse(start) &&
+          Date.parse(startTime) < Date.parse(end),
+      ),
+  );
+
+/** The hours of an appointment, or '' when they are those of the slot. */
+export function ownHours(
+  { startTime, endTime }: { startTime: string; endTime: string },
+  slot?: Slot,
+): string {
+  if (
+    slot &&
+    Date.parse(startTime) === Date.parse(slot.start) &&
+    Date.parse(endTime) === Date.parse(slot.end)
+  )
+    return '';
+  const at = (start: string) => slotLabel({ start, end: start });
+  return `${at(startTime)} a ${at(endTime)}`;
+}
+
+/** Another appointment of the patient that overlaps the slot, if any. */
+export function patientClash<
+  T extends {
+    patientId: string;
+    startTime: string;
+    endTime: string;
+    status: string;
+  },
+>(
+  appointments: readonly T[],
+  patientId: string | null,
+  slot: Slot,
+): T | undefined {
+  return appointments.find(
+    (appointment) =>
+      appointment.patientId === patientId && overlaps(appointment, slot),
+  );
+}
+
+/** Whose appointment it is, as the agenda writes a name. */
+export const appointmentPatient = ({
+  patient,
+}: Pick<AgendaAppointment, 'patient'>) =>
+  `${patient.lastName}, ${patient.firstName}`;
+
+/**
  * The body of a reservation. The API asks for a status and has no way to
  * confirm an appointment later, so a reservation is made confirmed.
  */
@@ -192,13 +296,17 @@ export function reserveInput(
   };
 }
 
-/** The path of GET /appointments for a professional and a range. */
+/** The path of GET /appointments for a range, of one professional or of all. */
 export function appointmentsPath({
   professionalId,
   from,
   to,
 }: AppointmentRangeParams): string {
-  const query = new globalThis.URLSearchParams({ professionalId, from, to });
+  const query = new globalThis.URLSearchParams({
+    ...(professionalId ? { professionalId } : {}),
+    from,
+    to,
+  });
   return `/appointments?${query.toString()}`;
 }
 
@@ -232,11 +340,13 @@ export function reserveFailureMessage(error: unknown): string {
   if (isPassiveRefusal(error)) return PASSIVE_REFUSAL_MESSAGE;
   if (error instanceof ApiError) {
     if (error.code === 'APPOINTMENT_SLOT_TAKEN')
-      return 'Slot tomado: otra persona reservó ese horario. Se actualizó la semana.';
+      return 'Slot tomado: otra persona reservó ese horario. Se actualizó la agenda.';
     if (error.code === 'APPOINTMENT_SLOT_BEING_RESERVED')
       return 'Ese horario se está reservando en este momento. Inténtalo de nuevo en unos segundos.';
     if (error.code === 'APPOINTMENT_DAY_BLOCKED')
-      return 'Ese día tiene la agenda cerrada en el calendario institucional. Se actualizó la semana.';
+      return 'Ese día tiene la agenda cerrada en el calendario institucional. Se actualizó la agenda.';
+    if (error.code === 'PROFESSIONAL_NOT_FOUND')
+      return 'Ese profesional ya no atiende. Elige otro.';
     if (error.code === 'PATIENT_NOT_FOUND')
       return 'No se encontró el paciente.';
     if (error.code === 'RESERVATION_SERVICE_UNAVAILABLE')
@@ -245,7 +355,7 @@ export function reserveFailureMessage(error: unknown): string {
       return 'Revisa los datos de la reserva e inténtalo de nuevo.';
   }
   if (error instanceof SubmissionUnconfirmedError)
-    return 'No se pudo confirmar si la reserva quedó hecha. Revisa la semana antes de intentarlo de nuevo.';
+    return 'No se pudo confirmar si la reserva quedó hecha. Revisa la agenda antes de intentarlo de nuevo.';
   return 'No se pudo reservar el horario. Inténtalo de nuevo.';
 }
 
@@ -256,6 +366,6 @@ export function cancelFailureMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === 'ENCOUNTER_ALREADY_RECORDED')
     return 'La cita ya tiene una atención registrada: no se puede cancelar.';
   if (error instanceof SubmissionUnconfirmedError)
-    return 'No se pudo confirmar si la cita quedó cancelada. Revisa la semana antes de intentarlo de nuevo.';
+    return 'No se pudo confirmar si la cita quedó cancelada. Revisa la agenda antes de intentarlo de nuevo.';
   return 'No se pudo cancelar la cita. Inténtalo de nuevo.';
 }

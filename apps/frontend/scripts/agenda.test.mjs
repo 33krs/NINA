@@ -5,11 +5,16 @@ import {
   addDays,
   appointmentIn,
   appointmentsPath,
+  appointmentsStartingIn,
   cancelFailureMessage,
   chileDay,
   dayLabel,
   daySlots,
   instantAt,
+  outsideSlots,
+  overlaps,
+  ownHours,
+  patientClash,
   reserveFailureMessage,
   reserveInput,
   slotIsPast,
@@ -18,6 +23,8 @@ import {
   weekLabel,
   weekRange,
   weekStartOf,
+  appointmentsOn,
+  isPickableDay,
 } from '../src/lib/agenda.ts';
 import {
   ApiError,
@@ -265,5 +272,85 @@ test('cancel failures: a missing appointment, an unconfirmed answer and the rest
   assert.equal(
     cancelFailureMessage(new SessionUnavailableError()),
     'No se pudo cancelar la cita. Inténtalo de nuevo.',
+  );
+});
+
+test('the agenda of everyone asks for the week and names no professional', () => {
+  const { from, to } = weekRange('2026-12-14');
+  assert.equal(
+    appointmentsPath({ from, to }),
+    '/appointments?from=2026-12-14T03%3A00%3A00.000Z&to=2026-12-21T03%3A00%3A00.000Z',
+  );
+});
+
+test('a typed day is jumped to only once its year is whole', () => {
+  assert.equal(isPickableDay('2027-03-05'), true);
+  assert.equal(isPickableDay('1999-12-31'), true);
+  for (const partial of ['', '0002-03-05', '0202-03-05', '2027-3-5'])
+    assert.equal(isPickableDay(partial), false, partial);
+});
+
+test('the appointments of a day are those that start on it in Chile', () => {
+  const late = { startTime: '2026-12-15T02:00:00.000Z' };
+  const noon = { startTime: '2026-12-15T15:00:00.000Z' };
+  assert.deepEqual(appointmentsOn([late, noon], '2026-12-14'), [late]);
+  assert.deepEqual(appointmentsOn([late, noon], '2026-12-15'), [noon]);
+});
+
+const [FIRST_SLOT, SECOND_SLOT] = daySlots('2026-12-14');
+const booking = (id, name, slot, extra = {}) => ({
+  id,
+  patientId: PATIENT,
+  startTime: slot.start,
+  endTime: slot.end,
+  status: 'CONFIRMED',
+  professional: { name },
+  ...extra,
+});
+
+test('a slot of everyone holds all of its live appointments, by professional', () => {
+  const rows = [
+    booking('a', 'Zoe', FIRST_SLOT),
+    booking('b', 'Ángela', FIRST_SLOT),
+    booking('c', 'Bruno', FIRST_SLOT, { status: 'CANCELLED' }),
+    booking('d', 'Bruno', SECOND_SLOT),
+  ];
+  assert.deepEqual(
+    appointmentsStartingIn(rows, FIRST_SLOT).map(({ id }) => id),
+    ['b', 'a'],
+  );
+});
+
+test('a patient clashes only with a live appointment of theirs at that time', () => {
+  const live = booking('a', 'Zoe', FIRST_SLOT);
+  assert.equal(patientClash([live], PATIENT, FIRST_SLOT), live);
+  assert.equal(patientClash([live], PATIENT, SECOND_SLOT), undefined);
+  assert.equal(patientClash([live], 'other', FIRST_SLOT), undefined);
+  assert.equal(patientClash([live], null, FIRST_SLOT), undefined);
+  assert.equal(
+    patientClash([{ ...live, status: 'CANCELLED' }], PATIENT, FIRST_SLOT),
+    undefined,
+  );
+});
+
+test('an appointment off the grid is kept, with its own hours', () => {
+  const slots = daySlots('2026-12-14');
+  const at = (from, to) => ({
+    startTime: from,
+    endTime: to,
+    status: 'CONFIRMED',
+  });
+  const evening = at('2026-12-14T22:00:00.000Z', '2026-12-14T22:30:00.000Z');
+  const late = at('2026-12-14T11:15:00.000Z', '2026-12-14T11:45:00.000Z');
+  const exact = at(slots[0].start, slots[0].end);
+
+  assert.deepEqual(outsideSlots([evening, late, exact], slots), [evening]);
+  assert.equal(ownHours(evening), '19:00 a 19:30');
+  assert.equal(ownHours(late, slots[0]), '08:15 a 08:45');
+  assert.equal(ownHours(exact, slots[0]), '');
+  // It takes both slots it touches, and no other.
+  assert.deepEqual(
+    slots.slice(0, 3).map((slot) => overlaps(late, slot)),
+    [true, true, false],
   );
 });

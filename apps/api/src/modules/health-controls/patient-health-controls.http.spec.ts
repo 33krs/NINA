@@ -14,6 +14,7 @@ import { AppModule } from '../../app.module';
 import { PrismaService } from '../../prisma/prisma.service';
 import { BrowserRequestPolicy } from '../auth/browser-request-policy';
 import { publicDefinition } from './health-control-definitions';
+import { GENERAL_CONTROL } from './definitions/general-control';
 import { PRACTICE_ADULT_CONTROL } from './definitions/practice-adult';
 import { SUPERVISION_CONTROL } from './definitions/supervision-control';
 import { addDays, chileDay } from '../../common/calendar-day';
@@ -41,10 +42,8 @@ const BABY_BORN = new Date(
 );
 
 const ANSWERS = {
-  smoker: true,
-  physicalActivity: 'NONE',
-  symptoms: ['DYSPNEA'],
-  notes: '  Control de prueba  ',
+  performedBy: 'NURSE',
+  observations: '  Control de prueba  ',
 };
 
 /**
@@ -187,21 +186,24 @@ describe('patient health controls over HTTP', () => {
   ];
 
   describe('GET /patients/:id/health-controls/available', () => {
-    it('offers an adult the latest version of the controls for adults', async () => {
+    it('offers an adult the general control', async () => {
       const result = await get(`/patients/${ADULT}/health-controls/available`);
 
       expect(result.status).toBe(200);
       expect(result.body).toEqual({
-        data: [publicDefinition(PRACTICE_ADULT_CONTROL)],
+        data: [publicDefinition(GENERAL_CONTROL)],
       });
     });
 
-    it('offers a child none of the controls for adults, only the one for children, without its check', async () => {
+    it('offers a child the supervision control too, without its check', async () => {
       const result = await get(`/patients/${CHILD}/health-controls/available`);
 
       expect(result.status).toBe(200);
       expect(result.body).toEqual({
-        data: [publicDefinition(SUPERVISION_CONTROL)],
+        data: [
+          publicDefinition(GENERAL_CONTROL),
+          publicDefinition(SUPERVISION_CONTROL),
+        ],
       });
       expect(JSON.stringify(result.body)).not.toContain('check');
     });
@@ -225,9 +227,9 @@ describe('patient health controls over HTTP', () => {
   });
 
   describe('POST /patients/:id/health-controls', () => {
-    it('stores validated answers with the definition version and returns the derived score', async () => {
+    it('stores validated answers with the definition version and returns it with its fields', async () => {
       const result = await record(ADULT, {
-        definitionId: 'practice-adult',
+        definitionId: 'general-control',
         answers: ANSWERS,
       });
 
@@ -238,13 +240,11 @@ describe('patient health controls over HTTP', () => {
             patientId: ADULT,
             encounterId: null,
             recordedById: ACTOR,
-            definitionId: 'practice-adult',
-            definitionVersion: 1,
+            definitionId: 'general-control',
+            definitionVersion: 2,
             answers: {
-              smoker: true,
-              physicalActivity: 'NONE',
-              symptoms: ['DYSPNEA'],
-              notes: 'Control de prueba',
+              performedBy: 'NURSE',
+              observations: 'Control de prueba',
             },
           },
         }),
@@ -256,21 +256,15 @@ describe('patient health controls over HTTP', () => {
           encounterId: null,
           recordedById: ACTOR,
           recordedAt: '2026-12-16T11:00:00.000Z',
-          definitionId: 'practice-adult',
-          definitionVersion: 1,
-          title: 'Control de práctica: adulto',
+          definitionId: 'general-control',
+          definitionVersion: 2,
+          title: 'Control de salud',
+          fields: GENERAL_CONTROL.fields,
           answers: {
-            smoker: true,
-            physicalActivity: 'NONE',
-            symptoms: ['DYSPNEA'],
-            notes: 'Control de prueba',
+            performedBy: 'NURSE',
+            observations: 'Control de prueba',
           },
-          score: {
-            label: 'Puntaje de práctica',
-            value: 5,
-            code: 'HIGH',
-            result: 'Riesgo alto (práctica)',
-          },
+          score: null,
         },
       });
     });
@@ -293,7 +287,7 @@ describe('patient health controls over HTTP', () => {
             data: expect.objectContaining({
               patientId: BABY,
               definitionId: 'supervision-control',
-              definitionVersion: 1,
+              definitionVersion: 2,
               answers: { control: 'CONTROL_3M', performedOn: three?.from },
             }),
           }),
@@ -357,7 +351,7 @@ describe('patient health controls over HTTP', () => {
       lock.status = 'PASSIVE';
 
       const result = await record(ADULT, {
-        definitionId: 'practice-adult',
+        definitionId: 'general-control',
         answers: ANSWERS,
       });
 
@@ -379,7 +373,7 @@ describe('patient health controls over HTTP', () => {
       for (const role of ROLES) {
         const result = await record(
           ADULT,
-          { definitionId: 'practice-adult', answers: ANSWERS },
+          { definitionId: 'general-control', answers: ANSWERS },
           role,
         );
         expect(result.status).toBe(201);
@@ -389,7 +383,7 @@ describe('patient health controls over HTTP', () => {
     it('answers 401 without a session and never writes', async () => {
       const result = await record(
         ADULT,
-        { definitionId: 'practice-adult', answers: ANSWERS },
+        { definitionId: 'general-control', answers: ANSWERS },
         null,
       );
 
@@ -399,12 +393,23 @@ describe('patient health controls over HTTP', () => {
 
     it('answers 404 for a real patient and never writes', async () => {
       const result = await record(REAL, {
-        definitionId: 'practice-adult',
+        definitionId: 'general-control',
         answers: ANSWERS,
       });
 
       expect(result.status).toBe(404);
       expect(errorOf(result.body).code).toBe('PATIENT_NOT_FOUND');
+      expect(writes()).toBe(0);
+    });
+
+    it('refuses a retired control', async () => {
+      const result = await record(ADULT, {
+        definitionId: 'practice-adult',
+        answers: { smoker: true, physicalActivity: 'NONE' },
+      });
+
+      expect(result.status).toBe(400);
+      expect(fields(result.body)).toEqual(['definitionId']);
       expect(writes()).toBe(0);
     });
 
@@ -421,16 +426,16 @@ describe('patient health controls over HTTP', () => {
     });
 
     it('refuses a control the patient is not offered', async () => {
-      const result = await record(CHILD, {
-        definitionId: 'practice-adult',
-        answers: ANSWERS,
+      const result = await record(ADULT, {
+        definitionId: 'supervision-control',
+        answers: { control: 'CONTROL_3M', performedOn: TODAY },
       });
 
       expect(result.status).toBe(400);
       expect(errorOf(result.body).details).toEqual([
         {
           field: 'definitionId',
-          message: 'practice-adult is not offered to this patient',
+          message: 'supervision-control is not offered to this patient',
         },
       ]);
       expect(writes()).toBe(0);
@@ -438,29 +443,28 @@ describe('patient health controls over HTTP', () => {
 
     it('names every invalid answer and never writes', async () => {
       const result = await record(ADULT, {
-        definitionId: 'practice-adult',
-        answers: { physicalActivity: 'SOME', waistCm: 300, extra: true },
+        definitionId: 'general-control',
+        answers: { performedBy: 'BOSS', extra: true },
       });
 
       expect(result.status).toBe(400);
       expect(fields(result.body)).toEqual([
         'answers.extra',
-        'answers.smoker',
-        'answers.physicalActivity',
-        'answers.waistCm',
+        'answers.performedBy',
+        'answers.observations',
       ]);
       expect(writes()).toBe(0);
     });
 
     it('refuses a body without answers or with unexpected properties', async () => {
       for (const body of [
-        { definitionId: 'practice-adult' },
-        { definitionId: 'practice-adult', answers: [] },
-        { definitionId: 'practice-adult', answers: ANSWERS, score: 0 },
+        { definitionId: 'general-control' },
+        { definitionId: 'general-control', answers: [] },
+        { definitionId: 'general-control', answers: ANSWERS, score: 0 },
         {
-          definitionId: 'practice-adult',
+          definitionId: 'general-control',
           answers: ANSWERS,
-          definitionVersion: 1,
+          definitionVersion: 2,
         },
         { answers: ANSWERS },
       ]) {
@@ -475,7 +479,7 @@ describe('patient health controls over HTTP', () => {
       encounterRows.mockImplementation(async () => [{ status: 'IN_PROGRESS' }]);
 
       const result = await record(ADULT, {
-        definitionId: 'practice-adult',
+        definitionId: 'general-control',
         encounterId: ENCOUNTER,
         answers: ANSWERS,
       });
@@ -490,7 +494,7 @@ describe('patient health controls over HTTP', () => {
       encounterRows.mockImplementation(async () => [{ status: 'COMPLETED' }]);
 
       const result = await record(ADULT, {
-        definitionId: 'practice-adult',
+        definitionId: 'general-control',
         encounterId: ENCOUNTER,
         answers: ANSWERS,
       });
@@ -502,7 +506,7 @@ describe('patient health controls over HTTP', () => {
 
     it('answers 404 for an encounter of another patient and never writes', async () => {
       const result = await record(ADULT, {
-        definitionId: 'practice-adult',
+        definitionId: 'general-control',
         encounterId: ENCOUNTER,
         answers: ANSWERS,
       });
@@ -514,7 +518,7 @@ describe('patient health controls over HTTP', () => {
 
     it('refuses an encounter id that is not a UUID', async () => {
       const result = await record(ADULT, {
-        definitionId: 'practice-adult',
+        definitionId: 'general-control',
         encounterId: 'e1',
         answers: ANSWERS,
       });
@@ -542,6 +546,7 @@ describe('patient health controls over HTTP', () => {
           {
             ...stored,
             title: 'Control de práctica: adulto',
+            fields: PRACTICE_ADULT_CONTROL.fields,
             score: {
               label: 'Puntaje de práctica',
               value: 1,

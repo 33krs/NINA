@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
-import { diagnosisByCode } from '../encounters/diagnosis-catalog';
-import { CHRONIC_CODES, patientRisk, riskLevel } from './patient-risk';
+import { DIAGNOSIS_CATALOG } from '../encounters/diagnosis-catalog';
+import { CHRONIC_CATEGORIES, patientRisk, riskLevel } from './patient-risk';
 
 const codes = (...list: string[]) => list.map((code) => ({ code }));
 
@@ -14,22 +14,33 @@ describe('riskLevel', () => {
   });
 });
 
-describe('CHRONIC_CODES', () => {
-  it('is the chronic set the docs state, and every code is a diagnosis of the catalog', () => {
-    expect([...CHRONIC_CODES].sort()).toEqual([
-      'E03.9',
-      'E11.9',
-      'E66.9',
-      'E78.5',
-      'F32.0',
+describe('CHRONIC_CATEGORIES', () => {
+  it('is the chronic set the docs state, each of them in the catalog', () => {
+    expect([...CHRONIC_CATEGORIES].sort()).toEqual([
+      'E03',
+      'E11',
+      'E66',
+      'E78',
+      'F32',
       'I10',
-      'I25.9',
-      'I50.9',
-      'J44.9',
-      'J45.9',
+      'I25',
+      'I50',
+      'J44',
+      'J45',
     ]);
-    for (const code of CHRONIC_CODES)
-      expect(diagnosisByCode(code)).toBeDefined();
+    for (const category of CHRONIC_CATEGORIES)
+      expect(
+        DIAGNOSIS_CATALOG.some(({ code }) => code.startsWith(category)),
+      ).toBe(true);
+  });
+
+  it('counts a variant of a condition, and two of one condition only once', () => {
+    expect(patientRisk(codes('E11.2')).level).toBe('G1');
+    expect(patientRisk(codes('E11.9', 'E11.2', 'I25.1'))).toMatchObject({
+      level: 'G2',
+      conditions: [{ code: 'E11.2' }, { code: 'I25.1' }],
+    });
+    expect(patientRisk(codes('E78.6', 'E78.9', 'E10.9')).level).toBe('G0');
   });
 });
 

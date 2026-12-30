@@ -6,6 +6,7 @@ import { getApiClient } from '@/lib/api';
 import {
   MAX_ENCOUNTER_DIAGNOSES,
   addDiagnosis,
+  diagnosisKey,
   diagnosisLabel,
   makePrincipal,
   removeDiagnosis,
@@ -33,6 +34,7 @@ type Target =
   | Readonly<{ encounter: Encounter; appointmentId?: undefined }>;
 
 const SECTIONS = [
+  ['symptoms', 'Síntomas'],
   ['soapSubjective', 'Subjetivo'],
   ['soapObjective', 'Objetivo'],
   ['soapAssessment', 'Evaluación'],
@@ -71,18 +73,18 @@ function DiagnosisPicker({
         <ul className="flex flex-col gap-1">
           {value.map((diagnosis) => (
             <li
-              key={diagnosis.code}
+              key={diagnosisKey(diagnosis)}
               className="flex flex-wrap items-center gap-3"
             >
               <label className="flex items-center gap-2">
                 <input
                   type="radio"
                   name="principalDiagnosis"
-                  value={diagnosis.code}
+                  value={diagnosisKey(diagnosis)}
                   checked={diagnosis.isPrincipal}
                   disabled={disabled}
                   onChange={() =>
-                    onChange(makePrincipal(value, diagnosis.code))
+                    onChange(makePrincipal(value, diagnosisKey(diagnosis)))
                   }
                 />
                 {diagnosisLabel(diagnosis)}
@@ -92,8 +94,10 @@ function DiagnosisPicker({
                 type="button"
                 disabled={disabled}
                 aria-label={`Quitar ${diagnosisLabel(diagnosis)}`}
-                onClick={() => onChange(removeDiagnosis(value, diagnosis.code))}
-                className="rounded border px-3 py-1 disabled:opacity-60"
+                onClick={() =>
+                  onChange(removeDiagnosis(value, diagnosisKey(diagnosis)))
+                }
+                className="btn-secondary px-3 py-1"
               >
                 Quitar
               </button>
@@ -103,8 +107,10 @@ function DiagnosisPicker({
       )}
       <DiagnosisSearch
         disabled={disabled}
-        isChosen={({ code }) =>
-          value.some((diagnosis) => diagnosis.code === code)
+        isChosen={(found) =>
+          value.some(
+            (diagnosis) => diagnosisKey(diagnosis) === diagnosisKey(found),
+          )
         }
         isBlocked={full}
         notice={
@@ -131,7 +137,7 @@ function DiagnosisPicker({
 
 /**
  * Registers an encounter from an appointment, or edits one that exists: the
- * status, the four SOAP sections and the diagnoses. Saving refreshes the
+ * status, the symptoms, the four SOAP sections and the diagnoses. Saving refreshes the
  * patient's history.
  */
 export function EncounterForm({
@@ -277,18 +283,14 @@ export function EncounterForm({
         )
       )}
       <div className="flex gap-2">
-        <button
-          type="submit"
-          disabled={disabled}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
-        >
+        <button type="submit" disabled={disabled} className="btn-primary">
           {save.isPending ? 'Guardando…' : 'Guardar encuentro'}
         </button>
         <button
           type="button"
           disabled={save.isPending}
           onClick={onDone}
-          className="rounded border px-3 py-2 disabled:opacity-60"
+          className="btn-secondary"
         >
           Cancelar
         </button>

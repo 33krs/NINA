@@ -43,7 +43,7 @@ export function OrderProposal({
   return (
     <section
       aria-label="Pedido preliminar"
-      className="flex flex-col gap-2 rounded border p-3"
+      className="flex flex-col gap-2 border-y py-3"
       // This sits inside the order form: Enter in one of its fields would save
       // the order without what is still being picked.
       onKeyDown={(event) => {
@@ -64,8 +64,8 @@ export function OrderProposal({
       {stock.isFetching && <p>Cargando…</p>}
       {rows?.length === 0 && <p>No hay artículos bajo su stock mínimo.</p>}
       {!!rows?.length && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+        <div className="table-box">
+          <table className="data-table">
             <caption className="sr-only">Artículos bajo el mínimo</caption>
             <thead>
               <tr>
@@ -126,7 +126,7 @@ export function OrderProposal({
           <button
             type="button"
             onClick={() => onAdd(chosen)}
-            className="rounded bg-blue-700 px-3 py-1 text-white"
+            className="btn-primary px-3 py-1"
           >
             Añadir al pedido
           </button>
@@ -134,7 +134,7 @@ export function OrderProposal({
         <button
           type="button"
           onClick={onClose}
-          className="rounded border px-3 py-1"
+          className="btn-secondary px-3 py-1"
         >
           Cerrar el preliminar
         </button>

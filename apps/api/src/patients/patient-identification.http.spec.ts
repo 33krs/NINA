@@ -387,6 +387,8 @@ describe('patient identification and sex over HTTP', () => {
         rut: '23.456.789-6',
         identificationType: 'RUN',
         motherId: null,
+        motherName: null,
+        motherRut: null,
         foreignDocumentNumber: null,
         foreignDocumentCountry: null,
       });

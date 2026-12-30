@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
 import { env } from 'node:process';
 import { addDays, chileDay } from '../../common/calendar-day';
+import { diagnosisByCode } from '../encounters/diagnosis-catalog';
 import { PrismaService } from '../../prisma/prisma.service';
 import { seedProfessional } from '../../testing/professional.fixture';
 import type { CreatePaperPrescriptionDto } from './create-prescription.dto';
@@ -134,6 +135,18 @@ suite('paper prescriptions in the database', () => {
     expect(chileDay(written.paperRegisteredAt!)).toBe(today);
   });
 
+  it('keeps a diagnosis written by hand, without a code', async () => {
+    const written = await register({
+      diagnosisCode: undefined,
+      diagnosisText: ' Dolor  de mochila ',
+    });
+
+    expect((await service.get(written.id)).diagnosis).toEqual({
+      code: null,
+      name: 'Dolor de mochila',
+    });
+  });
+
   it('keeps the text it comes from, dated today unless said', async () => {
     const before = Date.now();
 
@@ -215,6 +228,31 @@ suite('paper prescriptions in the database', () => {
     });
   });
 
+  it('accepts the copy of a diagnosis the patient had written before the catalog had that name', async () => {
+    const copy = (text: string) =>
+      register({ diagnosisCode: undefined, diagnosisText: text });
+    const refused = { response: { details: [{ field: 'diagnosisText' }] } };
+    const onPaper = diagnosisByCode('M79.7')!.name;
+    const inEncounter = diagnosisByCode('E11.2')!.name;
+    await expect(copy(onPaper)).rejects.toMatchObject(refused);
+    await expect(copy(inEncounter)).rejects.toMatchObject(refused);
+
+    // As they were stored when the catalog did not have them yet.
+    const earlier = await copy('Dolor difuso');
+    await prisma.prescription.update({
+      where: { id: earlier.id },
+      data: { diagnosisText: onPaper },
+    });
+    await prisma.encounterDiagnosis.create({
+      data: { encounterId, text: inEncounter, isPrincipal: false },
+    });
+
+    for (const text of [onPaper, inEncounter])
+      await expect(copy(text)).resolves.toMatchObject({
+        diagnosis: { code: null, name: text },
+      });
+  });
+
   it.each<[string, () => Partial<CreatePaperPrescriptionDto>, string]>([
     ['a date to come', () => ({ date: daysFromToday(1) }), 'date'],
     ['a date over a year old', () => ({ date: daysFromToday(-366) }), 'date'],
@@ -230,8 +268,23 @@ suite('paper prescriptions in the database', () => {
     ],
     [
       'a diagnosis outside the catalog',
-      () => ({ diagnosisCode: 'Z99.9' }),
+      () => ({ diagnosisCode: 'X99.9' }),
       'diagnosisCode',
+    ],
+    [
+      'a diagnosis both coded and written',
+      () => ({ diagnosisText: 'Mareo' }),
+      'diagnosisCode',
+    ],
+    [
+      'no diagnosis at all',
+      () => ({ diagnosisCode: undefined }),
+      'diagnosisCode',
+    ],
+    [
+      'a blank written diagnosis',
+      () => ({ diagnosisCode: undefined, diagnosisText: ' ' }),
+      'diagnosisText',
     ],
     ['both an encounter and a text', () => ({ encounterId }), 'origin'],
     [

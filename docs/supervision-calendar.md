@@ -49,7 +49,7 @@ The norm gives no period for these, so they are not in the calendar: the oral he
 
 ## Recording a control
 
-A control is recorded as a record of the health control `supervision-control` (version 1, offered from birth to 9 full years): `POST /patients/:patientId/health-controls` with
+A control is recorded as a record of the health control `supervision-control` (version 2, offered from birth to 9 full years): `POST /patients/:patientId/health-controls` with
 
 ```json
 {

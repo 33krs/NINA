@@ -205,6 +205,31 @@ suite('health problems over HTTP against a real database', () => {
     expect(row.startedOn.toISOString()).toBe('2026-03-01T00:00:00.000Z');
   });
 
+  it('keeps one written by hand, once while active, with no guarantee nor risk', async () => {
+    const id = await patient();
+
+    const added = await add(id, { text: ' Hipertensión  mal controlada ' });
+
+    expect(added.status).toBe(201);
+    expect(added.body.data).toMatchObject({
+      code: null,
+      name: 'Hipertensión mal controlada',
+      status: 'ACTIVE',
+    });
+    expect(
+      (await add(id, { text: 'HIPERTENSIÓN mal controlada' })).status,
+    ).toBe(409);
+    expect((await add(id, { code: 'I10', text: 'x' })).status).toBe(400);
+    expect((await add(id, {})).status).toBe(400);
+    expect((await call('GET', `/patients/${id}/risk`)).body.data).toEqual({
+      level: 'G0',
+      conditions: [],
+    });
+    expect((await call('GET', `/patients/${id}/ges`)).body.data).toEqual({
+      guarantees: [],
+    });
+  });
+
   it('starts the problem today on a Chile clock when no day is sent', async () => {
     const id = await patient();
     const before = chileDay(new Date());

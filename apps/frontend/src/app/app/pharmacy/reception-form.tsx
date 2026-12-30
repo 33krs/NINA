@@ -5,6 +5,7 @@ import { useState, type FormEvent, type RefObject } from 'react';
 import { chileDay } from '@/lib/agenda';
 import { getApiClient } from '@/lib/api';
 import {
+  articleLabel,
   ARTICLES_PATH,
   DOCUMENT_TYPES,
   MAX_RECEPTION_LINES,
@@ -31,9 +32,11 @@ import {
   type Warehouse,
 } from '@/lib/pharmacy';
 import { queryKeys } from '@/lib/query-keys';
+import { OptionCombobox } from '../option-combobox';
 import { Choice } from './choice';
 import { LoadError } from './load-error';
 import { ReceptionLinesTable } from './reception-lines-table';
+import { DateInput } from '../date-input';
 
 /** General data, then the articles, then a confirmation, as RAYEN does. */
 export function ReceptionForm({
@@ -119,11 +122,13 @@ export function ReceptionForm({
 
   if (reviewed) {
     const articleName = (id: string) =>
-      activeArticles.find((article) => article.id === id)?.name ?? id;
+      articleLabel(
+        activeArticles.find((article) => article.id === id) ?? { name: id },
+      );
     return (
       <section
         aria-label="Confirmar recepción"
-        className="flex flex-col gap-2 rounded border p-3"
+        className="card flex flex-col gap-2"
       >
         <h3 className="font-medium">Revisa antes de confirmar</h3>
         <p>
@@ -171,7 +176,7 @@ export function ReceptionForm({
                 ),
               })
             }
-            className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+            className="btn-primary"
           >
             {save.isPending ? 'Registrando…' : 'Confirmar recepción'}
           </button>
@@ -179,7 +184,7 @@ export function ReceptionForm({
             type="button"
             disabled={save.isPending}
             onClick={() => setReviewed(undefined)}
-            className="rounded border px-3 py-2 disabled:opacity-60"
+            className="btn-secondary"
           >
             Volver a editar
           </button>
@@ -188,13 +193,13 @@ export function ReceptionForm({
     );
   }
 
-  const field = 'rounded border px-2 py-1';
+  const field = 'rounded border px-3 py-2';
   return (
     <form
       noValidate
       aria-label="Nueva recepción"
       onSubmit={review}
-      className="flex flex-col gap-3 rounded border p-3"
+      className="card flex flex-col gap-3"
     >
       <h3 className="font-medium">Datos generales</h3>
       <div className="flex flex-wrap gap-3">
@@ -276,24 +281,19 @@ export function ReceptionForm({
           className="flex min-w-0 flex-wrap items-end gap-3"
         >
           <legend className="sr-only">Artículo {index + 1}</legend>
-          <label className="flex max-w-full min-w-0 flex-col gap-1">
-            Artículo {index + 1}
-            <select
-              name={`medicationId-${index}`}
-              value={line.medicationId}
-              onChange={(event) =>
-                changeLine(index, { medicationId: event.target.value })
-              }
-              className={`${field} max-w-full`}
-            >
-              <option value="">Elige un artículo</option>
-              {activeArticles.map((article) => (
-                <option key={article.id} value={article.id}>
-                  {article.name} ({article.code})
-                </option>
-              ))}
-            </select>
-          </label>
+          <OptionCombobox
+            label={`Artículo ${index + 1}`}
+            name={`medicationId-${index}`}
+            value={line.medicationId}
+            options={activeArticles.map(
+              (article) =>
+                [
+                  article.id,
+                  `${articleLabel(article)} (${article.code})`,
+                ] as const,
+            )}
+            onChange={(medicationId) => changeLine(index, { medicationId })}
+          />
           <label className="flex flex-col gap-1">
             Lote
             <input
@@ -307,13 +307,10 @@ export function ReceptionForm({
           </label>
           <label className="flex flex-col gap-1">
             Vencimiento
-            <input
-              type="date"
+            <DateInput
               name={`expirationDate-${index}`}
               value={line.expirationDate}
-              onChange={(event) =>
-                changeLine(index, { expirationDate: event.target.value })
-              }
+              onChange={(date) => changeLine(index, { expirationDate: date })}
               className={field}
             />
           </label>
@@ -350,7 +347,7 @@ export function ReceptionForm({
                   lines: draft.lines.filter((_line, at) => at !== index),
                 })
               }
-              className="rounded border px-3 py-1"
+              className="btn-secondary px-3 py-1"
             >
               Quitar
             </button>
@@ -363,7 +360,7 @@ export function ReceptionForm({
           onClick={() =>
             change({ lines: [...draft.lines, emptyReceptionLine()] })
           }
-          className="self-start rounded border px-3 py-1"
+          className="btn-secondary self-start px-3 py-1"
         >
           Agregar artículo
         </button>
@@ -374,17 +371,10 @@ export function ReceptionForm({
         </p>
       )}
       <div className="flex gap-2">
-        <button
-          type="submit"
-          className="rounded bg-blue-700 px-3 py-2 text-white"
-        >
+        <button type="submit" className="btn-primary">
           Revisar recepción
         </button>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded border px-3 py-2"
-        >
+        <button type="button" onClick={onClose} className="btn-secondary">
           Cancelar
         </button>
       </div>

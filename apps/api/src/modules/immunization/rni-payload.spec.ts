@@ -40,6 +40,8 @@ const patient = {
   dateOfBirth: new Date('1990-05-20T00:00:00.000Z'),
   identificationType: 'RUN' as const,
   motherId: null,
+  motherName: null,
+  motherRut: null,
   foreignDocumentNumber: null,
   foreignDocumentCountry: null,
 };
@@ -50,6 +52,12 @@ const newborn = {
   identificationType: 'NEWBORN_NO_RUN' as const,
   motherId: MOTHER,
   dateOfBirth: new Date('2026-03-01T00:00:00.000Z'),
+};
+const handwritten = {
+  ...newborn,
+  motherId: null,
+  motherName: 'Rosa Quispe',
+  motherRut: '22.222.222-2',
 };
 const foreigner = {
   ...patient,
@@ -211,5 +219,21 @@ describe('the schema documented in docs/rni-payload.md', () => {
     change(payload);
 
     expect(validate(payload)).toBe(false);
+  });
+
+  it('identifies a newborn by a mother written by hand', () => {
+    const payload = buildRniPayload(immunization, handwritten);
+
+    expect(payload).toMatchObject({
+      schema: RNI_PAYLOAD_SCHEMA_V2,
+      patient: {
+        identification: {
+          type: 'NEWBORN_NO_RUN',
+          motherName: 'Rosa Quispe',
+          motherRut: '22.222.222-2',
+        },
+      },
+    });
+    expect(validateV2(payload)).toBe(true);
   });
 });

@@ -155,6 +155,8 @@ suite('stock against a real database', () => {
         id,
         code: expect.any(String),
         name: `Break ${run}`,
+        strength: null,
+        form: null,
         kind: 'MEDICATION',
         isActive: true,
         minimumStock: null,

@@ -2,11 +2,9 @@
 import { join } from 'node:path';
 import { describe, expect, it, jest } from '@jest/globals';
 import { chileInstant, chileWallClock, addDays, weekdayOf } from './chile-time';
-import { createRandom } from './prng';
-import { formatPracticeRut, rutCheckDigit } from './practice-rut';
+import { practiceRut, rutCheckDigit } from './practice-rut';
 import { seedIds, uuidV5 } from './seed-ids';
 import {
-  SEED_DEFAULTS,
   SeedUsageError,
   assertLocalDatabaseUrl,
   parseSeedArgs,
@@ -23,81 +21,43 @@ const frontendRut = jest.requireActual<FrontendPracticeRut>(
 );
 
 describe('parseSeedArgs', () => {
-  it('takes the professionals and falls back to the fixed defaults', () => {
-    expect(parseSeedArgs(['--professional', 'ana'])).toEqual({
-      professionals: ['ana'],
-      ...SEED_DEFAULTS,
-    });
+  const TODAY = '2026-12-30';
+
+  it('loads as of today without options', () => {
+    expect(parseSeedArgs([], TODAY)).toEqual({ anchor: TODAY });
   });
 
-  it('reads every option, in both spellings, and drops repeated professionals', () => {
-    expect(
-      parseSeedArgs([
-        '--professional=ana',
-        '--professional',
-        'bruno',
-        '--professional',
-        'ana',
-        '--families',
-        '3',
-        '--patients=12',
-        '--seed',
-        '7',
-        '--anchor=2026-07-06',
-      ]),
-    ).toEqual({
-      professionals: ['ana', 'bruno'],
-      families: 3,
-      patients: 12,
-      seed: 7,
-      anchor: '2026-07-06',
+  it('takes a recent day, in both spellings', () => {
+    for (const args of [['--anchor', '2026-12-28'], ['--anchor=2026-12-28']])
+      expect(parseSeedArgs(args, TODAY)).toEqual({ anchor: '2026-12-28' });
+    expect(parseSeedArgs(['--anchor', '2026-12-23'], TODAY)).toEqual({
+      anchor: '2026-12-23',
     });
   });
 
   it.each([
-    [[], 'At least one --professional <username> is required'],
-    [['--professional'], 'Option --professional needs a value'],
+    // The seed brings its own professionals and its own twenty patients.
+    [['--professional', 'ana'], 'Unknown option --professional'],
+    [['--patients', '400'], 'Unknown option --patients'],
+    [['--families', '100'], 'Unknown option --families'],
+    [['--seed', '1'], 'Unknown option --seed'],
+    [['extra'], 'Unknown option extra'],
+    [['--anchor'], 'Option --anchor needs a value'],
+    [['--anchor', '--anchor'], 'Option --anchor needs a value'],
+    [['--anchor', '2026-02-30'], '--anchor must be a date written YYYY-MM-DD'],
+    [['--anchor', 'monday'], '--anchor must be a date written YYYY-MM-DD'],
     [
-      ['--professional', '--patients=12'],
-      'Option --professional needs a value',
+      ['--anchor', '2026-12-31'],
+      '--anchor must be from 2026-12-23 to 2026-12-30',
     ],
     [
-      ['--professional', 'ana', '--families', '--patients', '5'],
-      'Option --families needs a value',
+      ['--anchor', '2026-12-22'],
+      '--anchor must be from 2026-12-23 to 2026-12-30',
     ],
-    [['--professional', ''], 'A professional username has 1 to 32 characters'],
-    [
-      ['--professional', 'x'.repeat(33)],
-      'A professional username has 1 to 32 characters',
-    ],
-    [
-      ['--professional', 'ana', '--families', '0'],
-      '--families must be a whole number from 1 to 10000',
-    ],
-    [
-      ['--professional', 'ana', '--families', '1.5'],
-      '--families must be a whole number from 1 to 10000',
-    ],
-    [
-      ['--professional', 'ana', '--patients', '50001'],
-      '--patients must be a whole number from 1 to 50000',
-    ],
-    [
-      ['--professional', 'ana', '--seed', '-1'],
-      '--seed must be a whole number from 0 to 4294967295',
-    ],
-    [
-      ['--professional', 'ana', '--anchor', '2026-12-15'],
-      '--anchor must be a Monday written YYYY-MM-DD',
-    ],
-    [
-      ['--professional', 'ana', '--anchor', '2026-02-30'],
-      '--anchor must be a Monday written YYYY-MM-DD',
-    ],
-    [['--professional', 'ana', '--weeks', '3'], 'Unknown option --weeks'],
-    [['--professional', 'ana', 'extra'], 'Unknown option extra'],
   ])('refuses %j', (args, message) => {
-    expect(() => parseSeedArgs(args)).toThrow(new SeedUsageError(message));
+    expect(() => parseSeedArgs(args, TODAY)).toThrow(
+      new SeedUsageError(message),
+    );
   });
 });
 
@@ -135,24 +95,6 @@ describe('assertLocalDatabaseUrl', () => {
   });
 });
 
-describe('createRandom', () => {
-  it('repeats the same sequence for the same seed and differs for another', () => {
-    const first = createRandom(42);
-    const second = createRandom(42);
-    const other = createRandom(43);
-    const a = Array.from({ length: 5 }, () => first.next());
-    expect(Array.from({ length: 5 }, () => second.next())).toEqual(a);
-    expect(Array.from({ length: 5 }, () => other.next())).not.toEqual(a);
-    expect(a.every((value) => value >= 0 && value < 1)).toBe(true);
-  });
-
-  it('draws whole numbers inside the bounds, both included', () => {
-    const random = createRandom(1);
-    const values = new Set(Array.from({ length: 400 }, () => random.int(2, 4)));
-    expect([...values].sort()).toEqual([2, 3, 4]);
-  });
-});
-
 describe('uuidV5', () => {
   it('matches the reference values of RFC 4122 name-based UUIDs', () => {
     expect(
@@ -165,51 +107,40 @@ describe('uuidV5', () => {
 });
 
 describe('seedIds', () => {
-  const shape = {
-    version: 1,
-    professionals: ['ana', 'beto'],
-    families: 3,
-    patients: 5,
-    seed: 7,
-    anchor: '2026-12-14',
-  } as const;
+  const shape = { version: 2, anchor: '2026-12-30' } as const;
 
-  it('keeps the ids of the datasets already seeded', () => {
-    const id = seedIds(shape);
-    expect(id('patient', 0)).toBe('3c0cd014-7554-5cf2-a199-107090647135');
-    expect(id('family', 2)).toBe('c3bd2b85-91fb-563d-a0ed-44d68339586a');
-  });
-
-  it('does not depend on the order the shape was written in', () => {
-    const reordered = {
-      anchor: shape.anchor,
-      seed: shape.seed,
-      patients: shape.patients,
-      families: shape.families,
-      professionals: shape.professionals,
-      version: shape.version,
-    };
-    expect(seedIds(reordered)('patient', 0)).toBe(seedIds(shape)('patient', 0));
+  it('gives the same ids to the same shape, and others to another day', () => {
+    expect(seedIds(shape)('patient', 'ana')).toBe(
+      seedIds({ anchor: shape.anchor, version: shape.version })(
+        'patient',
+        'ana',
+      ),
+    );
+    expect(
+      seedIds({ ...shape, anchor: '2026-12-31' })('patient', 'ana'),
+    ).not.toBe(seedIds(shape)('patient', 'ana'));
   });
 });
 
 describe('practice RUT', () => {
   it('computes the same check digit as the frontend generator', () => {
-    const random = createRandom(9);
     for (let index = 0; index < 500; index++) {
-      const body = String(random.int(1, 39_999_999));
+      const body = String(1 + index * 79_999);
       expect(rutCheckDigit(body)).toBe(frontendRut.rutCheckDigit(body));
     }
   });
 
   it('writes a body of the practice band the way the frontend does', () => {
-    const random = createRandom(10);
     for (let index = 0; index < 200; index++) {
-      const value = random.next();
-      expect(formatPracticeRut(value)).toBe(
-        frontendRut.generatePracticeRut(() => value),
-      );
+      const written = frontendRut.generatePracticeRut(() => index / 200);
+      const body = Number(written.slice(0, -2).replaceAll('.', ''));
+      expect(practiceRut(body)).toBe(written);
     }
+  });
+
+  it('refuses a body outside the practice band', () => {
+    for (const body of [29_999_999, 40_000_000, 30_000_000.5])
+      expect(() => practiceRut(body)).toThrow(RangeError);
   });
 });
 

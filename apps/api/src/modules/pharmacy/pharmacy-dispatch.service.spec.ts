@@ -216,6 +216,7 @@ describe('PharmacyDispatchService (transaction dependency double)', () => {
             { dispensing: { prescriptionId: request.prescriptionId } },
             { prescriptionItem: { prescriptionId: request.prescriptionId } },
           ],
+          dispensing: { reversal: null },
         },
       }),
     );

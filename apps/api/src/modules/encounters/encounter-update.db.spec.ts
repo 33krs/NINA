@@ -138,6 +138,7 @@ suite('encounter edit guard against a real database', () => {
         professionalId: professionalIdOf(`enc-${run}`),
         date: new Date('2035-03-01T10:00:00Z'),
         status: 'IN_PROGRESS',
+        symptoms: 'symptoms',
         soapSubjective: 'subjective',
         soapObjective: 'objective',
         soapAssessment: 'assessment',
@@ -151,6 +152,7 @@ suite('encounter edit guard against a real database', () => {
 
     expect(updated).toMatchObject({
       status: 'IN_PROGRESS',
+      symptoms: 'symptoms',
       soapSubjective: 'subjective',
       soapObjective: 'objective, edited',
       soapAssessment: 'assessment',

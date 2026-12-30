@@ -18,6 +18,7 @@ import {
 } from '@/lib/orders';
 import { formatDateTime } from '@/lib/patient-record';
 import {
+  articleLabel,
   articleKindLabel,
   calendarDate,
   documentText,
@@ -60,7 +61,7 @@ export function OrderDetail({
   return (
     <section
       aria-label="Detalle del pedido"
-      className="flex flex-col gap-2 rounded border p-3"
+      className="card flex flex-col gap-2"
     >
       {order.isError && (
         <LoadError
@@ -128,7 +129,7 @@ export function OrderDetail({
       <button
         type="button"
         onClick={onClose}
-        className="self-start rounded border px-3 py-1"
+        className="btn-secondary self-start px-3 py-1"
       >
         Cerrar
       </button>
@@ -144,8 +145,8 @@ function Lines({ order }: Readonly<{ order: Order }>) {
       .reduce((sum, lot) => sum + lot.quantity, 0);
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
+    <div className="table-box">
+      <table className="data-table">
         <caption className="sr-only">Artículos pedidos</caption>
         <thead>
           <tr>
@@ -158,7 +159,7 @@ function Lines({ order }: Readonly<{ order: Order }>) {
         <tbody>
           {order.lines.map((line) => (
             <tr key={line.id} className="border-t">
-              <td>{line.medication.name}</td>
+              <td>{articleLabel(line.medication)}</td>
               <td>{line.medication.code}</td>
               <td>{line.quantity}</td>
               {dispatched && <td>{sent(line.medication.id)}</td>}
@@ -189,7 +190,7 @@ function Supply({
               caption="Lotes despachados"
               lines={order.dispatchLines.map((line) => ({
                 key: line.id,
-                article: line.medication.name,
+                article: articleLabel(line.medication),
                 lotNumber: line.lotNumber,
                 expiration: calendarDate(line.expirationDate),
                 quantity: line.quantity,
@@ -236,8 +237,8 @@ function Actions({
 }>) {
   const role = useAuthStore((state) => state.account?.role);
   const close = () => onAsk(undefined);
-  const button = 'rounded border px-3 py-1';
-  const primary = 'rounded bg-blue-700 px-3 py-1 text-white';
+  const button = 'btn-secondary px-3 py-1';
+  const primary = 'btn-primary px-3 py-1';
   const waiting = order.status === 'AWAITING_DISPATCH';
   const dispatched =
     order.status === 'DISPATCHED' || order.status === 'PARTIALLY_DISPATCHED';
@@ -331,7 +332,7 @@ function Submission({
           type="button"
           disabled={submit.isPending}
           onClick={() => submit.mutate({ version }, { onSuccess: onClose })}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+          className="btn-primary"
         >
           {submit.isPending ? 'Enviando…' : 'Confirmar envío'}
         </button>
@@ -339,7 +340,7 @@ function Submission({
           type="button"
           disabled={submit.isPending}
           onClick={onClose}
-          className="rounded border px-3 py-2 disabled:opacity-60"
+          className="btn-secondary"
         >
           No enviar
         </button>
@@ -409,7 +410,7 @@ function Annulment({
               changed();
               setNote(event.target.value);
             }}
-            className="rounded border px-2 py-1"
+            className="rounded border px-3 py-2"
           />
         </label>
       </fieldset>
@@ -422,7 +423,7 @@ function Annulment({
         <button
           type="submit"
           disabled={annul.isPending}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+          className="btn-primary"
         >
           {annul.isPending ? 'Anulando…' : 'Confirmar anulación'}
         </button>
@@ -430,7 +431,7 @@ function Annulment({
           type="button"
           disabled={annul.isPending}
           onClick={onClose}
-          className="rounded border px-3 py-2 disabled:opacity-60"
+          className="btn-secondary"
         >
           No anular
         </button>

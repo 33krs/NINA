@@ -1,4 +1,4 @@
-import { instantAt } from './agenda.ts';
+import { chileDay, instantAt } from './agenda.ts';
 import type { Diagnosis } from './diagnoses.ts';
 import {
   ApiError,
@@ -7,6 +7,7 @@ import {
 } from './api-client.ts';
 import { searchableDay, submissionOutcome } from './movements.ts';
 import {
+  formatDateTime,
   formatDay,
   patientDetailPath,
   patientIdFromSearch,
@@ -36,6 +37,9 @@ export interface QueuedPrescription extends Prescription {
   patient: QueuedPatient;
 }
 
+/** Who takes a dispatch. */
+export type Taker = 'PATIENT' | 'THIRD_PARTY' | 'HOME';
+
 /** A delivery already made; one made item by item has no warehouse. */
 export interface Dispatch {
   id: string;
@@ -44,6 +48,16 @@ export interface Dispatch {
   warehouse: { id: string; code: string; name: string } | null;
   recipient: Receiver | null;
   homeDelivery: HomeDelivery | null;
+  /** Null when it was not said: only the older ones, or one taken otherwise. */
+  pickedUpByPatient: true | null;
+  /** The next date pharmacy chose with it, if it chose one. */
+  nextDispatchDate: string | null;
+  /** Null while it stands. */
+  reversal: {
+    reason: string;
+    createdAt: string;
+    reversedBy: { id: string; username: string };
+  } | null;
   lines: {
     itemId: string;
     batchId: string;
@@ -116,9 +130,8 @@ export interface DispatchDraft {
   quantities: Record<string, string>;
   /** Per item delivered short. */
   reasons: Record<string, ShortageReason | ''>;
-  thirdParty: boolean;
+  taker: Taker;
   recipient: Receiver;
-  atHome: boolean;
   /** `at` as a datetime field writes it, on the Chile clock. */
   home: HomeDelivery;
   /** The next date as the field holds it; null follows the calculated one. */
@@ -134,6 +147,7 @@ export interface DispatchInput {
   }[];
   recipient?: Receiver;
   homeDelivery?: HomeDelivery;
+  pickedUpByPatient?: true;
   nextDispatchDate?: string;
 }
 
@@ -176,6 +190,13 @@ const ownedPrescriptionPath = (patientId: string, id: string) =>
 
 export const dispatchPath = (patientId: string, id: string) =>
   `${ownedPrescriptionPath(patientId, id)}/dispatches`;
+
+export const reversalPath = (
+  patientId: string,
+  id: string,
+  dispatchId: string,
+) =>
+  `${dispatchPath(patientId, id)}/${encodeURIComponent(dispatchId)}/reversal`;
 
 export const closurePath = (patientId: string, id: string, kind: ClosureKind) =>
   `${ownedPrescriptionPath(patientId, id)}/${kind}`;
@@ -290,9 +311,8 @@ export const emptyDispatchDraft = (): DispatchDraft => ({
   warehouseId: '',
   quantities: {},
   reasons: {},
-  thirdParty: false,
+  taker: 'PATIENT',
   recipient: { rut: '', name: '', relationship: '' },
-  atHome: false,
   home: { responsible: '', at: '' },
   nextDispatchDate: null,
 });
@@ -323,6 +343,60 @@ export function suggestedWarehouse({
     items.some((item) => deliverableIn(item, id) > 0),
   );
   return able.length === 1 ? able[0].id : '';
+}
+
+/** An instant as a datetime field writes it, on the Chile clock. */
+function writtenTime(instant: string): string {
+  const [day, time] = formatDateTime(instant).split(' ');
+  return `${day.split('-').reverse().join('-')}T${time}`;
+}
+
+/**
+ * What an undone dispatch delivered, to correct it: what is no longer offered
+ * is left out.
+ */
+export function draftAgain(
+  options: DispatchOptions,
+  dispatch: Dispatch,
+): DispatchDraft {
+  const { recipient, homeDelivery, nextDispatchDate } = dispatch;
+  const warehouseId =
+    options.warehouses.find(({ id }) => id === dispatch.warehouse?.id)?.id ??
+    suggestedWarehouse(options);
+  const offered = new Set(
+    options.items.flatMap((item) =>
+      lotsIn(item, warehouseId).map(({ batchId }) => batchId),
+    ),
+  );
+  const { nextDispatch } = options;
+  const draft = emptyDispatchDraft();
+  return {
+    warehouseId,
+    quantities: Object.fromEntries(
+      dispatch.lines
+        .filter(({ batchId }) => offered.has(batchId))
+        .map(({ batchId, quantity }) => [batchId, String(quantity)]),
+    ),
+    reasons: Object.fromEntries(
+      dispatch.shortages.map(({ itemId, reason }) => [itemId, reason]),
+    ),
+    taker: homeDelivery ? 'HOME' : recipient ? 'THIRD_PARTY' : 'PATIENT',
+    recipient: recipient ?? draft.recipient,
+    home: homeDelivery
+      ? {
+          responsible: homeDelivery.responsible,
+          at: writtenTime(homeDelivery.at),
+        }
+      : draft.home,
+    nextDispatchDate:
+      nextDispatch &&
+      nextDispatchDate &&
+      nextDispatchDate !== nextDispatch.date &&
+      nextDispatchDate >= nextDispatch.from &&
+      (nextDispatch.to === null || nextDispatchDate <= nextDispatch.to)
+        ? nextDispatchDate
+        : null,
+  };
 }
 
 /** The units typed for an item in the warehouse chosen. */
@@ -401,7 +475,8 @@ export function dispatchInput(
     );
 
   const input: DispatchInput = { warehouseId, items };
-  if (draft.thirdParty) {
+  if (draft.taker === 'PATIENT') input.pickedUpByPatient = true;
+  if (draft.taker === 'THIRD_PARTY') {
     const rut = draft.recipient.rut.trim();
     const name = draft.recipient.name.trim();
     const relationship = draft.recipient.relationship.trim();
@@ -411,7 +486,7 @@ export function dispatchInput(
       );
     input.recipient = { rut, name, relationship };
   }
-  if (draft.atHome) {
+  if (draft.taker === 'HOME') {
     const responsible = draft.home.responsible.trim();
     if (!responsible || !draft.home.at)
       return fail(
@@ -489,6 +564,71 @@ export function dispatchFailureMessage(error: unknown): string {
     return DISPATCH_REFUSALS[error.code];
   if (error instanceof SubmissionUnconfirmedError) return UNCONFIRMED_DISPATCH;
   return 'No se pudo registrar el despacho. Inténtalo de nuevo.';
+}
+
+/**
+ * The dispatch that can be undone: the latest that stands, listed the oldest
+ * first, unless the prescription was ended or its patient is passive.
+ */
+export const reversibleDispatch = (
+  { state, dispatches }: Pick<PrescriptionDetail, 'state' | 'dispatches'>,
+  passive: boolean,
+): Dispatch | undefined =>
+  passive || !['PARTIAL', 'DISPENSED', 'EXPIRED'].includes(state)
+    ? undefined
+    : dispatches.findLast(({ reversal }) => !reversal);
+
+/** Whether it can be delivered again once undone: not past its validity. */
+export const canDeliverAgain = (
+  { state, validUntil }: Pick<Prescription, 'state' | 'validUntil'>,
+  now: Date,
+): boolean =>
+  state !== 'EXPIRED' && (validUntil === null || validUntil >= chileDay(now));
+
+/** What an undoing leaves behind, told before it is confirmed. */
+export const reversalOutcome = (deliverable: boolean): string =>
+  deliverable
+    ? 'Las unidades vuelven a sus lotes y la receta queda por despachar.'
+    : 'Las unidades vuelven a sus lotes. La receta venció y no se puede volver a despachar.';
+
+/** The reason of an undoing to send, or what to correct. */
+export function reversalReason(
+  text: string,
+): { ok: true; reason: string } | { ok: false; error: string } {
+  const reason = text.trim();
+  if (!reason) return { ok: false, error: 'Escribe el motivo.' };
+  if (reason.length > MAX_CLOSURE_REASON)
+    return {
+      ok: false,
+      error: `El motivo admite hasta ${MAX_CLOSURE_REASON} caracteres.`,
+    };
+  return { ok: true, reason };
+}
+
+const REVERSAL_REFUSALS: Record<string, string> = {
+  DISPENSING_NOT_FOUND: 'No se encontró el despacho.',
+  DISPENSING_ALREADY_REVERSED: 'Este despacho ya estaba deshecho.',
+  DISPENSING_NOT_LATEST:
+    'Hay un despacho más reciente: solo se puede deshacer el último.',
+  DISPENSING_STOCK_LIMIT:
+    'Un lote no admite recibir de vuelta tantas unidades.',
+  DISPENSING_IN_PROGRESS:
+    'Hay una entrega en curso de esta receta. Inténtalo de nuevo.',
+  DISPENSING_SERVICE_UNAVAILABLE:
+    'El servicio de entregas no está disponible. Inténtalo más tarde.',
+  PRESCRIPTION_NOT_ISSUED:
+    'La receta ya terminó: sus despachos no se pueden deshacer.',
+  PRESCRIPTION_NOT_FOUND: 'No se encontró la receta.',
+};
+
+/** What to tell the user when a dispatch is not undone. */
+export function reversalFailureMessage(error: unknown): string {
+  if (isPassiveRefusal(error)) return PASSIVE_REFUSAL_MESSAGE;
+  if (error instanceof ApiError && REVERSAL_REFUSALS[error.code])
+    return REVERSAL_REFUSALS[error.code];
+  if (error instanceof SubmissionUnconfirmedError)
+    return 'No se pudo confirmar si el despacho quedó deshecho. Revisa los despachos anteriores antes de intentarlo de nuevo.';
+  return 'No se pudo deshacer el despacho. Inténtalo de nuevo.';
 }
 
 export type ClosureKind = 'close' | 'reject';

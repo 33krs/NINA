@@ -3,8 +3,13 @@
  * component draws any of these, and the browser makes the PDF.
  */
 
+/* global KeyboardEvent */
 import type { Table } from './csv.ts';
-import type { QueuedPatient } from './dispatch.ts';
+import {
+  SHORTAGE_REASONS,
+  type Dispatch,
+  type QueuedPatient,
+} from './dispatch.ts';
 import {
   MOVEMENT_TYPES,
   movementDestination,
@@ -20,8 +25,10 @@ import {
   type OrderStatus,
 } from './orders.ts';
 import { paperLines, prescriptionDate } from './paper-prescription.ts';
-import { formatDateTime } from './patient-record.ts';
+import { formatDateTime, formatDay } from './patient-record.ts';
 import {
+  articleLabel,
+  type ArticleName,
   articleKindLabel,
   calendarDate,
   formatPesos,
@@ -42,20 +49,55 @@ import { patientIdentification } from './patients.ts';
 
 type Pairs = readonly (readonly [string, string])[];
 
+/** The keys that print the page: Ctrl+P, or Cmd+P on a Mac. */
+export const isPrintShortcut = ({
+  key,
+  ctrlKey,
+  metaKey,
+  shiftKey,
+  altKey,
+}: Pick<
+  KeyboardEvent,
+  'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'
+>): boolean =>
+  (ctrlKey || metaKey) && !shiftKey && !altKey && key.toLowerCase() === 'p';
+
 /** What is printed: a header of fields and, under it, a table. */
 export interface PrintDocument extends Table {
   title: string;
   /** What voids it or must not be missed: annulled, rejected… */
   mark?: string;
   fields: Pairs;
+  /** What is summed up or still pending, under the table. */
   totals?: Pairs;
+  /** Who signs the sheet, one line each. */
+  signatures?: readonly string[];
+  /** Repeated at the top of every page the sheet runs onto. */
+  running?: string;
+  /** The columns whose cells stay on one line, by position. */
+  unbroken?: readonly number[];
+  /** Headed parts, after the table. */
+  sections?: readonly PrintSection[];
+}
+
+export interface PrintEntry {
+  heading?: string;
+  fields?: Pairs;
+  lines?: readonly string[];
+}
+
+export interface PrintSection {
+  title: string;
+  entries: readonly PrintEntry[];
+  /** Said when there are no entries. */
+  empty?: string;
 }
 
 /** Chile's value added tax, which RAYEN adds to the price of the lines. */
 const VAT = 0.19;
 
 interface PricedLine {
-  medication: { code: string; name: string };
+  medication: ArticleName & { code: string };
   lotNumber: string;
   expirationDate: string;
   quantity: number;
@@ -81,7 +123,7 @@ function priced(lines: readonly PricedLine[]) {
   return {
     columns: PRICED_COLUMNS,
     rows: lines.map((line) => [
-      line.medication.name,
+      articleLabel(line.medication),
       line.medication.code,
       line.lotNumber,
       calendarDate(line.expirationDate),
@@ -157,7 +199,7 @@ export function movementDocument(movement: Movement): PrintDocument {
     fields,
     columns: ['Artículo', 'Código', 'Lote', 'Vencimiento', 'Cantidad'],
     rows: movement.lines.map((line) => [
-      line.medication.name,
+      articleLabel(line.medication),
       line.medication.code,
       line.lotNumber,
       calendarDate(line.expirationDate),
@@ -203,7 +245,7 @@ export function orderRequestDocument(order: Order): PrintDocument {
     ],
     columns: ['Artículo', 'Código', 'Cantidad solicitada'],
     rows: order.lines.map((line) => [
-      line.medication.name,
+      articleLabel(line.medication),
       line.medication.code,
       String(line.quantity),
     ]),
@@ -232,7 +274,7 @@ export function dispatchGuideDocument(order: Order): PrintDocument {
 type PrintedPatient = Pick<QueuedPatient, 'firstName' | 'lastName'> &
   Parameters<typeof patientIdentification>[0];
 
-const forPatient = (patient: PrintedPatient): [string, string][] => [
+export const forPatient = (patient: PrintedPatient): [string, string][] => [
   ['Paciente', `${patient.lastName}, ${patient.firstName}`],
   ['Identificación', patientIdentification(patient)],
 ];
@@ -266,12 +308,92 @@ export function voucherDocument(
     fields,
     columns: ['Artículo', 'Cantidad', 'Indicación'],
     rows: prescription.items.map((item) => [
-      item.medication.name,
+      articleLabel(item.medication),
       String(item.quantity),
       [posologyLine(item), deliveryLine(item.deliveryQuantity)]
         .filter(Boolean)
         .join(' · ') || '—',
     ]),
+  };
+}
+
+/** Who took a delivery away, or who brought it home. */
+function takenBy({ recipient, homeDelivery, pickedUpByPatient }: Dispatch) {
+  const taken: [string, string][] = [];
+  if (pickedUpByPatient) taken.push(['Retiró', 'El mismo paciente']);
+  if (recipient)
+    taken.push([
+      'Retiró',
+      `${recipient.name} · RUN ${recipient.rut} · ${recipient.relationship}`,
+    ]);
+  if (homeDelivery)
+    taken.push([
+      'Entrega a domicilio',
+      `${homeDelivery.responsible} · ${formatDateTime(homeDelivery.at)}`,
+    ]);
+  return taken.length
+    ? taken
+    : [['Retiró', 'Sin registrar'] as [string, string]];
+}
+
+/** One delivery of a prescription, to sign when it is handed over. */
+export function dispatchDocument(
+  prescription: Prescription,
+  patient: PrintedPatient,
+  dispatch: Dispatch,
+): PrintDocument {
+  const { reversal, warehouse, dispensedBy, nextDispatchDate } = dispatch;
+  const items = new Map(prescription.items.map((item) => [item.id, item]));
+  const name = (itemId: string) => {
+    const item = items.get(itemId);
+    return item ? articleLabel(item.medication) : '—';
+  };
+  const fields: [string, string][] = [
+    ...forPatient(patient),
+    ['Fecha de la receta', prescriptionDate(prescription)],
+    ['Fecha del despacho', formatDateTime(dispatch.dispensedAt)],
+    ['Bodega', warehouse?.name ?? 'Sin registrar'],
+    ['Entregado por', dispensedBy?.username ?? 'Sin registrar'],
+    ...takenBy(dispatch),
+  ];
+  if (reversal)
+    fields.push([
+      'Deshecho',
+      `${formatDateTime(reversal.createdAt)} por ${reversal.reversedBy.username}. Motivo: ${reversal.reason}`,
+    ]);
+  const pending: [string, string][] = dispatch.shortages.map(
+    ({ itemId, reason }) => [
+      `No entregado: ${name(itemId)}`,
+      optionLabel(SHORTAGE_REASONS, reason),
+    ],
+  );
+  // An undone delivery set no date that still stands.
+  if (nextDispatchDate && !reversal)
+    pending.push(['Próximo despacho', formatDay(nextDispatchDate)]);
+  return {
+    title: `Despacho de receta N.º ${prescription.number}`,
+    ...(reversal ? { mark: 'DESHECHO' } : {}),
+    fields,
+    columns: [
+      'Artículo',
+      'Lote',
+      'Vencimiento',
+      'Cantidad entregada',
+      'Indicación',
+    ],
+    rows: dispatch.lines.map((line) => {
+      const item = items.get(line.itemId);
+      return [
+        name(line.itemId),
+        line.lotNumber,
+        formatDay(line.expirationDate),
+        String(line.quantity),
+        (item && posologyLine(item)) || '—',
+      ];
+    }),
+    unbroken: [1, 2],
+    totals: pending,
+    signatures: ['Quien entrega', 'Quien recibe'],
   };
 }
 
@@ -296,7 +418,7 @@ export function labelDocuments(
       const delivery = deliveryLine(item.deliveryQuantity);
       if (delivery) fields.push(['Entrega', delivery]);
       return {
-        title: item.medication.name,
+        title: articleLabel(item.medication),
         ...voided(prescription),
         fields,
         columns: [],

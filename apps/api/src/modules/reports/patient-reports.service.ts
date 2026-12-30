@@ -1,10 +1,21 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { chileDay } from '../../common/calendar-day';
+import {
+  ARTICLE_NAME,
+  articleLabel,
+  compareArticles,
+} from '../../common/article-name';
+import { LIVE_DISPENSING } from '../pharmacy/dispensing-history';
 import { PrismaService } from '../../prisma/prisma.service';
-import { namedDiagnosis } from '../encounters/diagnosis-catalog';
+import {
+  diagnosisKey,
+  namedDiagnosis,
+  type DiagnosisRef,
+  categoryOf,
+} from '../encounters/diagnosis-catalog';
 import { ageInYears } from '../health-controls/health-control-definitions';
-import { CHRONIC_GES_CODES, gesProblemFor } from '../health-problems/ges';
+import { CHRONIC_GES_CATEGORIES, gesProblemFor } from '../health-problems/ges';
 import type { ReportPeriodDto } from './report-query.dto';
 import { PATIENT, period } from './report-scope';
 
@@ -15,9 +26,13 @@ const ageAt = (dateOfBirth: Date, instant: Date) =>
 /** What says what a prescription was for. */
 const PURPOSE = {
   diagnosisCode: true,
+  diagnosisText: true,
   encounter: {
     select: {
-      diagnoses: { where: { isPrincipal: true }, select: { code: true } },
+      diagnoses: {
+        where: { isPrincipal: true },
+        select: { code: true, text: true },
+      },
     },
   },
 } satisfies Prisma.PrescriptionSelect;
@@ -25,9 +40,14 @@ const PURPOSE = {
 /** Typed from paper it says its own; else it is that of its encounter. */
 const purposeOf = ({
   diagnosisCode,
+  diagnosisText,
   encounter,
-}: Prisma.PrescriptionGetPayload<{ select: typeof PURPOSE }>) =>
-  diagnosisCode ?? encounter?.diagnoses[0]?.code ?? null;
+}: Prisma.PrescriptionGetPayload<{
+  select: typeof PURPOSE;
+}>): DiagnosisRef | null =>
+  diagnosisCode || diagnosisText
+    ? { code: diagnosisCode, text: diagnosisText }
+    : (encounter?.diagnoses[0] ?? null);
 
 const AGE_GROUPS: readonly { fromAge: number; toAge: number | null }[] = [
   { fromAge: 0, toAge: 9 },
@@ -58,7 +78,9 @@ export class PatientReportsService {
   async ges(now = new Date()) {
     const chronic = {
       status: 'ACTIVE',
-      code: { in: [...CHRONIC_GES_CODES] },
+      OR: CHRONIC_GES_CATEGORIES.map((category) => ({
+        code: { startsWith: category },
+      })),
     } satisfies Prisma.HealthProblemWhereInput;
     const patients = await this.prisma.patient.findMany({
       where: { status: 'ACTIVE', healthProblems: { some: chronic } },
@@ -74,6 +96,7 @@ export class PatientReportsService {
         prescriptions: {
           select: {
             dispensings: {
+              where: LIVE_DISPENSING,
               select: { dispensedAt: true },
               orderBy: { dispensedAt: 'desc' },
               take: 1,
@@ -95,13 +118,14 @@ export class PatientReportsService {
               last && last > dispensedAt ? last : dispensedAt,
             null,
           );
-        // A code counts once, from the earliest of its problems.
-        const since = new Map<string, Date>();
+        // A condition counts once, from the earliest of its problems.
+        const since = new Map<string, { code: string; startedOn: Date }>();
         for (const { code, startedOn } of healthProblems)
-          if (!since.has(code)) since.set(code, startedOn);
-        return [...since]
-          .sort(([a], [b]) => text(a, b))
-          .flatMap(([code, startedOn]) => {
+          if (code && !since.has(categoryOf(code)))
+            since.set(categoryOf(code), { code, startedOn });
+        return [...since.values()]
+          .sort((a, b) => text(a.code, b.code))
+          .flatMap(({ code, startedOn }) => {
             const gesProblem = gesProblemFor(code, age);
             return gesProblem
               ? [
@@ -125,7 +149,11 @@ export class PatientReportsService {
       batch: { medication: { sentinel: true } },
     } satisfies Prisma.PrescriptionDispensingAllocationWhereInput;
     const dispensings = await this.prisma.prescriptionDispensing.findMany({
-      where: { dispensedAt: period(query), allocations: { some: watched } },
+      where: {
+        dispensedAt: period(query),
+        allocations: { some: watched },
+        ...LIVE_DISPENSING,
+      },
       orderBy: [{ dispensedAt: 'asc' }, { id: 'asc' }],
       select: {
         dispensedAt: true,
@@ -141,7 +169,7 @@ export class PatientReportsService {
           select: {
             quantity: true,
             batch: {
-              select: { medication: { select: { id: true, name: true } } },
+              select: { medication: { select: { id: true, ...ARTICLE_NAME } } },
             },
           },
         },
@@ -152,8 +180,11 @@ export class PatientReportsService {
       // One line for each medication, whatever lots it came from.
       const taken = new Map<string, { medication: string; units: number }>();
       for (const { quantity, batch } of allocations) {
-        const { id, name } = batch.medication;
-        const line = taken.get(id) ?? { medication: name, units: 0 };
+        const { id } = batch.medication;
+        const line = taken.get(id) ?? {
+          medication: articleLabel(batch.medication),
+          units: 0,
+        };
         line.units += quantity;
         taken.set(id, line);
       }
@@ -176,7 +207,7 @@ export class PatientReportsService {
     const allocations =
       await this.prisma.prescriptionDispensingAllocation.findMany({
         where: {
-          dispensing: { dispensedAt: period(query) },
+          dispensing: { dispensedAt: period(query), ...LIVE_DISPENSING },
           batch: {
             medication: { OR: [{ sentinel: true }, { controlled: true }] },
           },
@@ -196,7 +227,7 @@ export class PatientReportsService {
                 select: {
                   id: true,
                   code: true,
-                  name: true,
+                  ...ARTICLE_NAME,
                   sentinel: true,
                   controlled: true,
                 },
@@ -239,8 +270,7 @@ export class PatientReportsService {
         (a, b) =>
           byName(a.patient, b.patient) ||
           text(a.patientId, b.patientId) ||
-          text(a.medication.name, b.medication.name) ||
-          text(a.medication.code, b.medication.code),
+          compareArticles(a.medication, b.medication),
       )
       .map(({ patient, medication, dispensings, units, lastDispensedAt }) => ({
         patient,
@@ -273,7 +303,7 @@ export class PatientReportsService {
       {
         fromAge: number;
         toAge: number | null;
-        code: string | null;
+        purpose: DiagnosisRef | null;
         prescriptions: number;
         patients: Set<string>;
       }
@@ -284,12 +314,12 @@ export class PatientReportsService {
       // The first group also takes one dated before the birth.
       const group = [...AGE_GROUPS].reverse().find((g) => age >= g.fromAge);
       const { fromAge, toAge } = group ?? AGE_GROUPS[0];
-      const code = purposeOf(prescription);
-      const key = `${fromAge} ${code}`;
+      const purpose = purposeOf(prescription);
+      const key = `${fromAge} ${purpose ? diagnosisKey(purpose) : ''}`;
       const row = rows.get(key) ?? {
         fromAge,
         toAge,
-        code,
+        purpose,
         prescriptions: 0,
         patients: new Set<string>(),
       };
@@ -297,21 +327,24 @@ export class PatientReportsService {
       row.patients.add(patientId);
       rows.set(key, row);
     }
-    return (
-      [...rows.values()]
-        // Those that say nothing of what they were for are last of their group.
-        .sort(
-          (a, b) =>
-            a.fromAge - b.fromAge ||
-            Number(a.code === null) - Number(b.code === null) ||
-            text(a.code ?? '', b.code ?? ''),
-        )
-        .map(({ code, patients, prescriptions, ...group }) => ({
-          ...group,
-          diagnosis: namedDiagnosis(code),
-          prescriptions,
-          patients: patients.size,
-        }))
-    );
+    // By code, then the written ones; those that say nothing of what they were
+    // for are last of their group.
+    const rank = ({ purpose }: { purpose: DiagnosisRef | null }) =>
+      purpose ? Number(!purpose.code) : 2;
+    const label = ({ purpose }: { purpose: DiagnosisRef | null }) =>
+      purpose?.code ?? purpose?.text ?? '';
+    return [...rows.values()]
+      .sort(
+        (a, b) =>
+          a.fromAge - b.fromAge ||
+          rank(a) - rank(b) ||
+          text(label(a), label(b)),
+      )
+      .map(({ purpose, patients, prescriptions, ...group }) => ({
+        ...group,
+        diagnosis: namedDiagnosis(purpose),
+        prescriptions,
+        patients: patients.size,
+      }));
   }
 }

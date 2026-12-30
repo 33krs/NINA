@@ -16,8 +16,8 @@ export function ReceptionLinesTable({
   }[];
 }>) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
+    <div className="table-box">
+      <table className="data-table">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>

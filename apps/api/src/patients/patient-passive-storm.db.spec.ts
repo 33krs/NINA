@@ -159,8 +159,8 @@ suite('a passivation racing every write', () => {
         ),
         later(() =>
           call('POST', `/patients/${id}/health-controls`, {
-            definitionId: 'practice-adult',
-            answers: { smoker: false, physicalActivity: 'REGULAR' },
+            definitionId: 'general-control',
+            answers: { performedBy: 'NURSE', observations: 'Control' },
           }),
         ),
         later(() =>

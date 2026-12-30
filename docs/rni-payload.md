@@ -102,6 +102,7 @@ A newborn or a foreigner registered without RUN (`docs/patient-identification.md
 | `patient.identification` | Content |
 | --- | --- |
 | `{ "type": "NEWBORN_NO_RUN", "motherId": … }` | The id of the mother, another simulated patient. |
+| `{ "type": "NEWBORN_NO_RUN", "motherName": …, "motherRut": … }` | A mother who is not a patient, as she was written by hand. |
 | `{ "type": "FOREIGN_NO_RUN", "documentNumber": …, "documentCountry": … }` | The foreign document and its ISO 3166-1 alpha-2 country. |
 
 A patient with a RUN still gets version 1, exactly as before, and no stored payload is ever rewritten: a newborn who later gets a RUN keeps the version 2 payloads of the immunizations registered before. A reader of `payloadRNI` therefore handles both versions, told apart by `schema`.
@@ -171,6 +172,16 @@ A patient with a RUN still gets version 1, exactly as before, and no stored payl
               "properties": {
                 "type": { "const": "NEWBORN_NO_RUN" },
                 "motherId": { "type": "string", "minLength": 1 }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "motherName", "motherRut"],
+              "properties": {
+                "type": { "const": "NEWBORN_NO_RUN" },
+                "motherName": { "type": "string", "minLength": 1, "maxLength": 200 },
+                "motherRut": { "type": "string", "minLength": 1, "maxLength": 20 }
               }
             },
             {

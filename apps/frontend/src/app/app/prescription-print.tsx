@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { labelDocuments, voucherDocument } from '@/lib/printing';
 import type { Prescription } from '@/lib/prescriptions';
 import { PrintButton } from './print-button';
+import { articleLabel } from '@/lib/pharmacy';
 
 type Patient = Parameters<typeof voucherDocument>[1];
 
@@ -38,7 +39,7 @@ export function PrescriptionPrint({
             type="button"
             aria-label={`Imprimir etiqueta de ${of}`}
             onClick={() => setChosen(all())}
-            className="rounded border px-3 py-1"
+            className="btn-secondary px-3 py-1"
           >
             Imprimir etiqueta
           </button>
@@ -52,7 +53,7 @@ export function PrescriptionPrint({
           <button
             type="button"
             onClick={() => setChosen(chosen.length ? [] : all())}
-            className="rounded border px-3 py-1"
+            className="btn-secondary px-3 py-1"
           >
             {chosen.length ? 'Desmarcar todo' : 'Marcar todo'}
           </button>
@@ -69,7 +70,7 @@ export function PrescriptionPrint({
                   )
                 }
               />
-              {item.medication.name}
+              {articleLabel(item.medication)}
             </label>
           ))}
           <div className="flex flex-wrap gap-2">
@@ -84,7 +85,7 @@ export function PrescriptionPrint({
             <button
               type="button"
               onClick={() => setChosen(undefined)}
-              className="rounded border px-3 py-1"
+              className="btn-secondary px-3 py-1"
             >
               Cerrar etiquetas
             </button>

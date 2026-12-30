@@ -16,6 +16,7 @@ import {
 import { formatDateTime } from '@/lib/patient-record';
 import { pageSummary } from '@/lib/patients';
 import {
+  articleLabel,
   ARTICLES_PATH,
   WAREHOUSES_PATH,
   optionLabel,
@@ -26,10 +27,12 @@ import { queryKeys } from '@/lib/query-keys';
 import { Pager } from '../patients/pager';
 import { useKeptPage } from '../patients/use-kept-page';
 import { ExpiryAlert } from './expiry-alert';
+import { OptionCombobox } from '../option-combobox';
 import { FilterSelect } from './filter-select';
 import { LoadError } from './load-error';
 import { MovementDetail } from './movement-detail';
 import { MovementForm, type Reviewed } from './movement-form';
+import { DateInput } from '../date-input';
 
 export function MovementsView() {
   const [page, setPage] = useState(1);
@@ -58,7 +61,7 @@ export function MovementsView() {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-semibold">Movimientos de artículos</h2>
+      <h2 className="text-lg font-semibold">Movimientos de artículos</h2>
       <ExpiryAlert />
       {registered !== undefined && (
         <p role="status">Movimiento N.º {registered} registrado.</p>
@@ -88,7 +91,7 @@ export function MovementsView() {
               setRegistered(undefined);
               setCreating(true);
             }}
-            className="self-start rounded bg-blue-700 px-3 py-2 text-white"
+            className="btn-primary self-start"
           >
             {pending
               ? 'Revisar el movimiento sin confirmar'
@@ -139,8 +142,8 @@ function MovementsTable({
   onOpen: (id: string) => void;
 }>) {
   return (
-    <div className="relative overflow-x-auto">
-      <table className="w-full text-left text-sm">
+    <div className="table-box relative">
+      <table className="data-table">
         <caption className="sr-only">Movimientos registrados</caption>
         <thead>
           <tr>
@@ -173,7 +176,7 @@ function MovementsTable({
                   type="button"
                   aria-label={`Ver el movimiento ${movement.number}`}
                   onClick={() => onOpen(movement.id)}
-                  className="rounded border px-3 py-1"
+                  className="btn-secondary px-3 py-1"
                 >
                   Ver
                 </button>
@@ -204,15 +207,15 @@ function Filters({
   });
   const set = (part: Partial<MovementFilters>) =>
     onChange({ ...filters, ...part });
-  const field = 'rounded border px-2 py-1';
+  const field = 'rounded border px-3 py-2';
   const ignored = ignoredDates(filters);
   const places = (warehouses.data ?? []).map(
     ({ id, name }) => [id, name] as const,
   );
 
   return (
-    <fieldset className="flex flex-wrap items-end gap-3">
-      <legend className="font-medium">Filtros</legend>
+    <fieldset className="filters">
+      <legend>Filtros</legend>
       <FilterSelect
         label="Tipo"
         name="filterType"
@@ -237,33 +240,30 @@ function Filters({
         options={places}
         onChange={(destinationWarehouseId) => set({ destinationWarehouseId })}
       />
-      <FilterSelect
+      <OptionCombobox
         label="Artículo"
         name="filterArticle"
         value={filters.medicationId}
-        all="Todos"
         options={(articles.data ?? []).map(
-          ({ id, name }) => [id, name] as const,
+          (article) => [article.id, articleLabel(article)] as const,
         )}
         onChange={(medicationId) => set({ medicationId })}
       />
       <label className="flex flex-col gap-1">
         Desde
-        <input
-          type="date"
+        <DateInput
           name="filterFrom"
           value={filters.from}
-          onChange={(event) => set({ from: event.target.value })}
+          onChange={(date) => set({ from: date })}
           className={field}
         />
       </label>
       <label className="flex flex-col gap-1">
         Hasta
-        <input
-          type="date"
+        <DateInput
           name="filterTo"
           value={filters.to}
-          onChange={(event) => set({ to: event.target.value })}
+          onChange={(date) => set({ to: date })}
           className={field}
         />
       </label>

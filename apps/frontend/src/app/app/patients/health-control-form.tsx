@@ -7,6 +7,7 @@ import {
   answersInput,
   availableHealthControlsPath,
   emptyAnswersForm,
+  freeControls,
   healthControlInput,
   saveHealthControlFailureMessage,
   type AnswersForm,
@@ -17,6 +18,8 @@ import {
   type HealthControlRecord,
 } from '@/lib/health-controls';
 import { queryKeys } from '@/lib/query-keys';
+import { GeneralRecord } from './general-record';
+import { DateInput } from '../date-input';
 
 /** The controls this patient is offered, shared by the recorder and the list. */
 export function useAvailableHealthControls(patientId: string) {
@@ -61,23 +64,21 @@ export function HealthControlRecorder({
         <button
           type="button"
           onClick={() => void available.refetch()}
-          className="rounded border px-3 py-2"
+          className="btn-secondary"
         >
           Reintentar
         </button>
       </div>
     );
-  const definitions = available.data;
+  const definitions = definitionId
+    ? available.data
+    : freeControls(available.data);
   if (definitions.length === 0)
     return (
       <div className="flex flex-col items-start gap-2">
         <p>No hay controles disponibles para la edad de este paciente.</p>
         {onDone && (
-          <button
-            type="button"
-            onClick={onDone}
-            className="rounded border px-3 py-2"
-          >
+          <button type="button" onClick={onDone} className="btn-secondary">
             Cancelar
           </button>
         )}
@@ -91,11 +92,7 @@ export function HealthControlRecorder({
       <div className="flex flex-col items-start gap-2">
         <p>Este control no está disponible para este paciente.</p>
         {onDone && (
-          <button
-            type="button"
-            onClick={onDone}
-            className="rounded border px-3 py-2"
-          >
+          <button type="button" onClick={onDone} className="btn-secondary">
             Cancelar
           </button>
         )}
@@ -107,7 +104,8 @@ export function HealthControlRecorder({
     definitions[0];
   return (
     <div className="mt-2 flex flex-col gap-2">
-      {!fixed && (
+      <GeneralRecord patientId={patientId} />
+      {definitions.length > 1 && !fixed && (
         <label className="flex flex-col gap-1">
           Control
           <select
@@ -226,11 +224,7 @@ function HealthControlForm({
         </p>
       )}
       <div className="flex gap-2">
-        <button
-          type="submit"
-          disabled={save.isPending}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
-        >
+        <button type="submit" disabled={save.isPending} className="btn-primary">
           {save.isPending ? 'Guardando…' : 'Guardar control'}
         </button>
         {onDone && (
@@ -238,7 +232,7 @@ function HealthControlForm({
             type="button"
             disabled={save.isPending}
             onClick={onDone}
-            className="rounded border px-3 py-2 disabled:opacity-60"
+            className="btn-secondary"
           >
             Cancelar
           </button>
@@ -337,6 +331,7 @@ function FieldInput({
       ) : field.type === 'text' ? (
         <textarea
           name={field.key}
+          rows={8}
           value={text}
           disabled={disabled}
           aria-invalid={invalid}
@@ -344,10 +339,18 @@ function FieldInput({
           onChange={(event) => onChange(event.target.value)}
           className="rounded border px-3 py-2"
         />
+      ) : field.type === 'date' ? (
+        <DateInput
+          name={field.key}
+          value={text}
+          disabled={disabled}
+          aria-invalid={invalid}
+          onChange={onChange}
+        />
       ) : (
         <input
           name={field.key}
-          type={field.type === 'date' ? 'date' : 'text'}
+          type="text"
           inputMode={
             field.type === 'number'
               ? field.decimals === 0

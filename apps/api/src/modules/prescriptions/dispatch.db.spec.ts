@@ -5,6 +5,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { URL } from 'node:url';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { ShortageReason } from '../pharmacy/dispatch-plan';
+import { DispatchReversalService } from '../pharmacy/dispatch-reversal.service';
+import { MAX_BATCH_STOCK } from '../pharmacy/lots';
 import { PharmacyDispatchService } from '../pharmacy/pharmacy-dispatch.service';
 import type { DispatchDto } from './dispatch.dto';
 import { PatientDispensingService } from './patient-dispensing.service';
@@ -196,6 +198,7 @@ suite('dispatching a whole prescription against a real database', () => {
       prisma,
       new PharmacyDispatchService(prisma, locks),
       prescriptions,
+      new DispatchReversalService(prisma, locks),
     );
   });
 
@@ -264,6 +267,9 @@ suite('dispatching a whole prescription against a real database', () => {
           }),
         ]),
         shortages: [],
+        pickedUpByPatient: null,
+        nextDispatchDate: null,
+        reversal: null,
       },
     ]);
     expect(result.dispatches[0].lines).toHaveLength(3);
@@ -817,5 +823,396 @@ suite('dispatching a whole prescription against a real database', () => {
         where: { prescriptionItemId: target.items[0].id },
       }),
     ).rejects.toThrow(/append-only/);
+  });
+
+  it('records that the patient took it, and tells it from not saying who', async () => {
+    const target = await prescribed({ quantity: 2, batches: [[5]] });
+    const eventId = randomUUID();
+    const items = [take(target, 0, [[0, 2]])];
+
+    const taken = await dispatch(target, items, {
+      eventId,
+      pickedUpByPatient: true,
+    });
+
+    expect(taken.dispatches[0]).toMatchObject({
+      pickedUpByPatient: true,
+      recipient: null,
+      homeDelivery: null,
+    });
+    await dispatch(target, items, { eventId, pickedUpByPatient: true });
+    await expect(dispatch(target, items, { eventId })).rejects.toMatchObject(
+      refusal('DISPENSING_EVENT_MISMATCH'),
+    );
+    for (const data of [
+      { pickedUpByPatient: false },
+      {
+        pickedUpByPatient: true,
+        homeDeliveryBy: 'Luis',
+        homeDeliveryAt: new Date(),
+      },
+    ])
+      await expect(
+        prisma.prescriptionDispensing.create({
+          data: { id: randomUUID(), prescriptionId: target.id, ...data },
+        }),
+      ).rejects.toThrow(/PrescriptionDispensing_picked_up_check/);
+  });
+
+  describe('undoing a dispatch', () => {
+    const undo = (target: Target, dispensingId: string, reason = 'Error') =>
+      service.reverse(target.patientId, {
+        prescriptionId: target.id,
+        dispensingId,
+        reason,
+        reversedById: actorId,
+      });
+    /** A dispatch, answering its id. */
+    const sent = async (
+      target: Target,
+      items: DispatchDto['items'],
+      over: Partial<DispatchDto> = {},
+    ) => {
+      const eventId = randomUUID();
+      await dispatch(target, items, { ...over, eventId });
+      return eventId;
+    };
+
+    it('gives the units back to their lots, holds them and opens the prescription', async () => {
+      const target = await prescribed(
+        {
+          quantity: 6,
+          batches: [
+            [4, '2090-01-01'],
+            [10, '2099-01-01'],
+          ],
+        },
+        { quantity: 3, batches: [[10]] },
+      );
+      const id = await sent(target, [
+        take(target, 0, [
+          [0, 4],
+          [1, 2],
+        ]),
+        take(target, 1, [[0, 3]]),
+      ]);
+
+      const result = await undo(target, id, 'Se entregó a otra persona');
+
+      expect(result.state).toBe('TO_DISPATCH');
+      expect(await stocks(target, 0)).toEqual([4, 10]);
+      expect(await stocks(target, 1)).toEqual([10]);
+      expect(await reserved(target)).toEqual([6, 3]);
+      expect(result.items.map((item) => item.deliveredQuantity)).toEqual([
+        0, 0,
+      ]);
+      // Its event had not left.
+      expect(await events(target)).toBe(0);
+      expect(result.dispatches).toEqual([
+        expect.objectContaining({
+          id,
+          lines: expect.arrayContaining([
+            expect.objectContaining({ quantity: 4 }),
+          ]),
+          reversal: {
+            reason: 'Se entregó a otra persona',
+            createdAt: expect.any(Date),
+            reversedBy: { id: actorId, username: `dsp${run}` },
+          },
+        }),
+      ]);
+      // And it can be delivered again, or rejected.
+      const again = await dispatch(target, [
+        take(target, 0, [[1, 6]]),
+        take(target, 1, [[0, 3]]),
+      ]);
+      expect(again.state).toBe('DISPENSED');
+      expect(await stocks(target, 0)).toEqual([4, 4]);
+      expect(await events(target)).toBe(1);
+    });
+
+    it('undoes only the latest, one after the other', async () => {
+      const target = await prescribed({ quantity: 5, batches: [[9]] });
+      const first = await sent(target, [
+        take(target, 0, [[0, 2]], 'PATIENT_REFUSES'),
+      ]);
+      const second = await sent(target, [take(target, 0, [[0, 3]])]);
+
+      await expect(undo(target, first)).rejects.toMatchObject(
+        refusal('DISPENSING_NOT_LATEST'),
+      );
+      const half = await undo(target, second);
+
+      expect(half.state).toBe('PARTIAL');
+      expect(half.items[0]).toMatchObject({
+        deliveredQuantity: 2,
+        reservedQuantity: 3,
+      });
+      expect((await undo(target, first)).state).toBe('TO_DISPATCH');
+      expect(await stocks(target, 0)).toEqual([9]);
+      expect(await reserved(target)).toEqual([5]);
+      // With nothing delivered that stands, it can be rejected.
+      await prescriptions.reject(target.patientId, target.id, 'No', actorId);
+      await expect(undo(target, first)).rejects.toMatchObject(
+        refusal('DISPENSING_ALREADY_REVERSED'),
+      );
+      expect(await stocks(target, 0)).toEqual([9]);
+    });
+
+    it('gives the stock back once when asked twice at the same time', async () => {
+      for (let round = 0; round < 10; round += 1) {
+        const target = await prescribed({ quantity: 4, batches: [[4]] });
+        const id = await sent(target, [take(target, 0, [[0, 4]])]);
+
+        const results = await Promise.allSettled([
+          undo(target, id),
+          undo(target, id),
+        ]);
+
+        expect(results.map(({ status }) => status).sort()).toEqual([
+          'fulfilled',
+          'rejected',
+        ]);
+        expect(
+          results.find(({ status }) => status === 'rejected'),
+        ).toMatchObject({ reason: refusal('DISPENSING_ALREADY_REVERSED') });
+        expect(await stocks(target, 0)).toEqual([4]);
+        expect(await reserved(target)).toEqual([4]);
+      }
+    });
+
+    it('never undoes what a dispatch made at the same time came after', async () => {
+      for (let round = 0; round < 10; round += 1) {
+        const target = await prescribed({ quantity: 4, batches: [[4]] });
+        const id = await sent(target, [
+          take(target, 0, [[0, 1]], 'PATIENT_REFUSES'),
+        ]);
+
+        const [undone, next] = await Promise.allSettled([
+          undo(target, id),
+          dispatch(target, [take(target, 0, [[0, 3]])]),
+        ]);
+
+        // One of the two goes first, and the other sees what it left.
+        const [stock] = await stocks(target, 0);
+        const [held] = await reserved(target);
+        const { items } = await prescriptions.get(target.id);
+        expect(stock + items[0].deliveredQuantity).toBe(4);
+        expect(held).toBe(4 - items[0].deliveredQuantity);
+        expect([undone.status, next.status]).toContain('fulfilled');
+      }
+    });
+
+    it('holds again only what others left free', async () => {
+      const target = await prescribed({ quantity: 4, batches: [[4]] });
+      const [{ medicationId, batches }] = target.items;
+      const id = await sent(target, [take(target, 0, [[0, 4]])]);
+      // The lot expired meanwhile: its units come back, but nobody can hold them.
+      await prisma.batch.update({
+        where: { id: batches[0] },
+        data: { expirationDate: new Date('2020-01-01') },
+      });
+      await prisma.batch.create({
+        data: {
+          medicationId,
+          lotNumber: 'OTHER',
+          expirationDate: new Date('2099-01-01'),
+          stock: 1,
+          warehouseId: CENTRAL,
+        },
+      });
+
+      const result = await undo(target, id);
+
+      expect((await stocks(target, 0)).sort()).toEqual([1, 4]);
+      expect(result.items[0]).toMatchObject({
+        reservedQuantity: 1,
+        unreservedQuantity: 3,
+      });
+    });
+
+    it('is refused for a passive patient, an ended prescription and what is not of it', async () => {
+      const target = await prescribed({ quantity: 4, batches: [[9]] });
+      const other = await prescribed({ quantity: 1, batches: [[1]] });
+      const id = await sent(target, [
+        take(target, 0, [[0, 1]], 'PATIENT_REFUSES'),
+      ]);
+
+      await expect(undo(other, id)).rejects.toMatchObject(
+        refusal('DISPENSING_NOT_FOUND'),
+      );
+      await expect(
+        undo({ ...target, patientId: other.patientId }, id),
+      ).rejects.toMatchObject(refusal('PRESCRIPTION_NOT_FOUND'));
+      const status = (value: 'ACTIVE' | 'PASSIVE') =>
+        prisma.patient.update({
+          where: { id: target.patientId },
+          data:
+            value === 'PASSIVE'
+              ? { status: 'PASSIVE', statusChangedAt: new Date() }
+              : { status: value },
+        });
+      await status('PASSIVE');
+      await expect(undo(target, id)).rejects.toMatchObject(
+        refusal('PATIENT_PASSIVE'),
+      );
+      await status('ACTIVE');
+      await prescriptions.close(
+        target.patientId,
+        target.id,
+        'La persona se trasladó',
+        actorId,
+      );
+      await expect(undo(target, id)).rejects.toMatchObject(
+        refusal('PRESCRIPTION_NOT_ISSUED'),
+      );
+      expect(await stocks(target, 0)).toEqual([8]);
+    });
+
+    it('undoes one of an expired prescription, which holds nothing', async () => {
+      const target = await prescribed({ quantity: 4, batches: [[9]] });
+      const id = await sent(target, [take(target, 0, [[0, 4]])]);
+      await prisma.prescription.update({
+        where: { id: target.id },
+        data: {
+          date: new Date('2019-12-01'),
+          type: 'MORBIDITY',
+          validUntil: new Date('2020-01-01'),
+        },
+      });
+
+      expect((await undo(target, id)).state).toBe('EXPIRED');
+      expect(await stocks(target, 0)).toEqual([9]);
+      expect(await reserved(target)).toEqual([0]);
+    });
+
+    it('changes nothing when a lot cannot take its units back', async () => {
+      const target = await prescribed({
+        quantity: 6,
+        batches: [
+          [4, '2090-01-01'],
+          [10, '2099-01-01'],
+        ],
+      });
+      const id = await sent(target, [
+        take(target, 0, [
+          [0, 4],
+          [1, 2],
+        ]),
+      ]);
+      // Replenished meanwhile to the most a lot holds.
+      await prisma.batch.update({
+        where: { id: target.items[0].batches[1] },
+        data: { stock: MAX_BATCH_STOCK - 1 },
+      });
+
+      await expect(undo(target, id)).rejects.toMatchObject(
+        refusal('DISPENSING_STOCK_LIMIT'),
+      );
+
+      // Not the lot that could take its own, nor the event deleted before it.
+      expect(await stocks(target, 0)).toEqual([0, MAX_BATCH_STOCK - 1]);
+      expect(await reserved(target)).toEqual([0]);
+      expect(await events(target)).toBe(1);
+      expect(
+        await prisma.prescriptionDispensingReversal.count({
+          where: { dispensingId: id },
+        }),
+      ).toBe(0);
+      expect(
+        await prisma.prescription.findUniqueOrThrow({
+          where: { id: target.id },
+          select: { status: true },
+        }),
+      ).toEqual({ status: 'DISPENSED' });
+    });
+
+    it('keeps the event that already left', async () => {
+      const target = await prescribed({ quantity: 1, batches: [[1]] });
+      const id = await sent(target, [take(target, 0, [[0, 1]])]);
+      await prisma.prescriptionDispensedOutbox.update({
+        where: { id },
+        data: { publishedAt: new Date() },
+      });
+
+      await undo(target, id);
+
+      expect(await events(target)).toBe(1);
+    });
+
+    it('waits for a publication in progress without holding the stock', async () => {
+      const target = await prescribed({ quantity: 1, batches: [[2]] });
+      const [{ medicationId }] = target.items;
+      const id = await sent(target, [take(target, 0, [[0, 1]])]);
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      let held!: () => void;
+      const holding = new Promise<void>((resolve) => (held = resolve));
+      // The publisher holds the event while the broker answers.
+      const publisher = prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT 1 FROM "PrescriptionDispensedOutbox" WHERE "id" = ${id} FOR UPDATE`;
+          held();
+          await released;
+        },
+        { timeout: 20000 },
+      );
+      await holding;
+      const undone = undo(target, id);
+      await delay(500);
+
+      // Another writer of this medication goes on meanwhile.
+      const other = prisma.$queryRaw`SELECT 1 FROM "Batch" WHERE "medicationId" = ${medicationId} FOR UPDATE NOWAIT`;
+      try {
+        await expect(other).resolves.toHaveLength(1);
+      } finally {
+        release();
+        await publisher;
+        await undone;
+      }
+      expect(await events(target)).toBe(0);
+    });
+
+    it('is never changed nor removed, and always has a reason', async () => {
+      const target = await prescribed({ quantity: 1, batches: [[1]] });
+      const id = await sent(target, [take(target, 0, [[0, 1]])]);
+      await expect(
+        prisma.prescriptionDispensingReversal.create({
+          data: { dispensingId: id, reason: ' ', reversedById: actorId },
+        }),
+      ).rejects.toThrow(/PrescriptionDispensingReversal_reason_check/);
+      await undo(target, id);
+
+      const where = { dispensingId: id };
+      await expect(
+        prisma.prescriptionDispensingReversal.delete({ where }),
+      ).rejects.toThrow(/append-only/);
+      await expect(
+        prisma.prescriptionDispensingReversal.update({
+          where,
+          data: { reason: 'Otro' },
+        }),
+      ).rejects.toThrow(/append-only/);
+    });
+
+    it('is found again by its state in the queue', async () => {
+      const target = await prescribed({ quantity: 4, batches: [[9]] });
+      const id = await sent(target, [
+        take(target, 0, [[0, 1]], 'PATIENT_REFUSES'),
+      ]);
+      const listed = async (state: 'PARTIAL' | 'TO_DISPATCH') =>
+        (
+          await prescriptions.queue({
+            patientId: target.patientId,
+            state: [state],
+          })
+        ).items.length;
+      expect(await listed('PARTIAL')).toBe(1);
+
+      await undo(target, id);
+
+      expect(await listed('PARTIAL')).toBe(0);
+      expect(await listed('TO_DISPATCH')).toBe(1);
+    });
   });
 });

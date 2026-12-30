@@ -21,7 +21,7 @@ export function FilterSelect({
         name={name}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="max-w-full rounded border px-2 py-1"
+        className="max-w-full rounded border px-3 py-2"
       >
         <option value="">{all}</option>
         {options.map(([option, text]) => (

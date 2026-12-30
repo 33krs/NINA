@@ -62,6 +62,10 @@ test('each line says what made it, by its number', () => {
   assert.equal(historyDetail(line('RECEPTION')), 'Recepción N.º 7');
   assert.equal(historyDetail(line('DISPATCH')), 'Despacho de la receta N.º 7');
   assert.equal(
+    historyDetail(line('REVERSAL')),
+    'Despacho deshecho de la receta N.º 7',
+  );
+  assert.equal(
     historyDetail(line('MOVEMENT', 'TRANSFER')),
     'Traspaso por Almacenamiento N.º 7',
   );

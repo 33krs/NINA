@@ -11,6 +11,7 @@ import {
   type ReceiptInput,
 } from '@/lib/orders';
 import {
+  articleLabel,
   calendarDate,
   DOCUMENT_TYPES,
   RECEPTION_REASONS,
@@ -74,7 +75,7 @@ export function ReceiveOrder({
         caption="Artículos a recibir"
         lines={order.dispatchLines.map((line) => ({
           key: line.id,
-          article: line.medication.name,
+          article: articleLabel(line.medication),
           lotNumber: line.lotNumber,
           expiration: calendarDate(line.expirationDate),
           quantity: line.quantity,
@@ -102,7 +103,7 @@ export function ReceiveOrder({
               onChange={(event) =>
                 change({ documentNumber: event.target.value })
               }
-              className="rounded border px-2 py-1"
+              className="rounded border px-3 py-2"
             />
           </label>
         )}
@@ -126,7 +127,7 @@ export function ReceiveOrder({
         <button
           type="submit"
           disabled={receive.isPending}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+          className="btn-primary"
         >
           {receive.isPending ? 'Recepcionando…' : 'Confirmar recepción'}
         </button>
@@ -134,7 +135,7 @@ export function ReceiveOrder({
           type="button"
           disabled={receive.isPending}
           onClick={onClose}
-          className="rounded border px-3 py-2 disabled:opacity-60"
+          className="btn-secondary"
         >
           No recepcionar
         </button>

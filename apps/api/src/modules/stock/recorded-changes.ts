@@ -22,7 +22,15 @@ export async function recordedChanges(
     },
   });
   const dispatched = await tx.prescriptionDispensingAllocation.findMany({
-    where: { ...where, ...(from && { dispensing: { dispensedAt: from } }) },
+    // One made earlier still counts when it was undone since.
+    where: {
+      ...where,
+      ...(from && {
+        dispensing: {
+          OR: [{ dispensedAt: from }, { reversal: { createdAt: from } }],
+        },
+      }),
+    },
     select: {
       id: true,
       batchId: true,
@@ -30,6 +38,7 @@ export async function recordedChanges(
       dispensing: {
         select: {
           dispensedAt: true,
+          reversal: { select: { createdAt: true } },
           prescription: { select: { id: true, number: true } },
         },
       },
@@ -73,15 +82,30 @@ export async function recordedChanges(
       batchId,
       quantity,
     })),
-    ...dispatched.map(({ id, batchId, quantity, dispensing }) => ({
-      id,
-      kind: 'DISPATCH' as const,
-      at: dispensing.dispensedAt,
-      reference: dispensing.prescription,
-      movementType: null,
-      batchId,
-      quantity: -quantity,
-    })),
+    ...dispatched.flatMap(({ id, batchId, quantity, dispensing }) => {
+      const { dispensedAt, reversal, prescription } = dispensing;
+      const made = { reference: prescription, movementType: null, batchId };
+      return [
+        {
+          ...made,
+          id,
+          kind: 'DISPATCH' as const,
+          at: dispensedAt,
+          quantity: -quantity,
+        },
+        ...(reversal
+          ? [
+              {
+                ...made,
+                id: `${id}:back`,
+                kind: 'REVERSAL' as const,
+                at: reversal.createdAt,
+                quantity,
+              },
+            ]
+          : []),
+      ];
+    }),
     ...moved.flatMap((line) => {
       const { movement, batchId, destinationBatchId, quantity } = line;
       const { annulment } = movement;
@@ -122,6 +146,6 @@ export async function recordedChanges(
       return changes;
     }),
   ];
-  // Such a movement also answers what it moved before.
+  // Such a movement, or dispatch, also answers what it moved before.
   return since ? changes.filter((change) => change.at >= since) : changes;
 }

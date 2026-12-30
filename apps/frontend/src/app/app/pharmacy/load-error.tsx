@@ -9,7 +9,7 @@ export function LoadError({
       <button
         type="button"
         onClick={onRetry}
-        className="rounded border px-3 py-1"
+        className="btn-secondary px-3 py-1"
       >
         Reintentar
       </button>

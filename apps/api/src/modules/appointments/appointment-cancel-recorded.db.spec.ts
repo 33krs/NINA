@@ -20,6 +20,7 @@ const suite = enabled ? describe : describe.skip;
 
 suite('an appointment with an encounter cannot be cancelled', () => {
   const patientId = randomUUID();
+  const recordedById = randomUUID();
   let prisma: PrismaService;
   let appointments: AppointmentsService;
   let encounters: EncountersService;
@@ -43,7 +44,10 @@ suite('an appointment with an encounter cannot be cancelled', () => {
     return created.id;
   };
   const record = (appointmentId: string) =>
-    encounters.create({ appointmentId, status: EncounterStatus.IN_PROGRESS });
+    encounters.create(
+      { appointmentId, status: EncounterStatus.IN_PROGRESS },
+      recordedById,
+    );
   const stateOf = async (id: string) => ({
     status: (await prisma.appointment.findUniqueOrThrow({ where: { id } }))
       .status,
@@ -79,6 +83,14 @@ suite('an appointment with an encounter cannot be cancelled', () => {
   beforeAll(async () => {
     prisma = new PrismaService({ datasourceUrl: url });
     await prisma.$connect();
+    await prisma.user.create({
+      data: {
+        id: recordedById,
+        username: `rec${recordedById.replaceAll('-', '').slice(0, 24)}`,
+        passwordHash: 'not-a-real-hash',
+        role: 'STUDENT',
+      },
+    });
     await prisma.patient.create({
       data: {
         id: patientId,

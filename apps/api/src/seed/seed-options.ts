@@ -1,5 +1,5 @@
 import { URL } from 'node:url';
-import { addDays, weekdayOf } from './chile-time';
+import { addDays, chileWallClock } from './chile-time';
 
 /** A mistake in how the seed was called; its message is meant for the operator. */
 export class SeedUsageError extends Error {
@@ -10,106 +10,49 @@ export class SeedUsageError extends Error {
 }
 
 export interface SeedOptions {
-  /** Usernames of existing accounts that act as the professionals. */
-  readonly professionals: readonly string[];
-  readonly families: number;
-  readonly patients: number;
-  /** Seed of the pseudo-random generator: the same options give the same data. */
-  readonly seed: number;
-  /** A Monday (YYYY-MM-DD, Chile time): history before it, upcoming weeks after. */
+  /**
+   * The day of loading (YYYY-MM-DD, Chile time): ages, the history before it
+   * and the agenda from it are counted from this day.
+   */
   readonly anchor: string;
 }
 
-/** Fixed defaults, so a run that only names its professionals is deterministic. */
-export const SEED_DEFAULTS = {
-  families: 100,
-  patients: 400,
-  seed: 20261214,
-  anchor: '2026-12-14',
-} as const;
+/**
+ * How far back `--anchor` may go: enough for "this week's Monday", and short
+ * enough that what waits to be dispensed is still in force.
+ */
+export const MAX_ANCHOR_AGE_DAYS = 7;
 
-const LIMITS = {
-  families: 10_000,
-  patients: 50_000,
-  seed: 4_294_967_295,
-} as const;
-
-function wholeNumber(
-  name: keyof typeof LIMITS,
-  value: string,
-  min: number,
-): number {
-  const max = LIMITS[name];
-  if (!/^\d+$/.test(value) || Number(value) < min || Number(value) > max)
-    throw new SeedUsageError(
-      `--${name} must be a whole number from ${min} to ${max}`,
-    );
-  return Number(value);
-}
-
-function monday(value: string): string {
+function recentDay(value: string, today: string): string {
   // A date that does not exist (2026-02-30) comes back changed from addDays.
-  if (
-    !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
-    addDays(value, 0) !== value ||
-    weekdayOf(value) !== 1
-  )
-    throw new SeedUsageError('--anchor must be a Monday written YYYY-MM-DD');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || addDays(value, 0) !== value)
+    throw new SeedUsageError('--anchor must be a date written YYYY-MM-DD');
+  const oldest = addDays(today, -MAX_ANCHOR_AGE_DAYS);
+  if (value < oldest || value > today)
+    throw new SeedUsageError(`--anchor must be from ${oldest} to ${today}`);
   return value;
 }
 
-/** Reads `--name value` or `--name=value`; `--professional` may repeat. */
-export function parseSeedArgs(args: readonly string[]): SeedOptions {
-  const professionals: string[] = [];
-  const values: Partial<
-    Record<'families' | 'patients' | 'seed' | 'anchor', string>
-  > = {};
+/** Reads `--anchor value` or `--anchor=value`; without it, today in Chile. */
+export function parseSeedArgs(
+  args: readonly string[],
+  today: string = chileWallClock(new Date()).date,
+): SeedOptions {
+  let anchor = today;
   for (let index = 0; index < args.length; index++) {
     const argument = args[index];
-    const match =
-      /^--(professional|families|patients|seed|anchor)(?:=(.*))?$/s.exec(
-        argument,
-      );
+    const match = /^--anchor(?:=(.*))?$/s.exec(argument);
     if (!match) throw new SeedUsageError(`Unknown option ${argument}`);
-    const [, name, inline] = match;
-    let value = inline;
+    let value = match[1];
     if (value === undefined) {
       // A missing value must not swallow the option that follows it.
       if (index + 1 >= args.length || args[index + 1].startsWith('--'))
-        throw new SeedUsageError(`Option --${name} needs a value`);
+        throw new SeedUsageError('Option --anchor needs a value');
       value = args[++index];
     }
-    if (name === 'professional') {
-      if (value.length < 1 || value.length > 32)
-        throw new SeedUsageError(
-          'A professional username has 1 to 32 characters',
-        );
-      if (!professionals.includes(value)) professionals.push(value);
-    } else values[name as keyof typeof values] = value;
+    anchor = recentDay(value, today);
   }
-  if (professionals.length === 0)
-    throw new SeedUsageError(
-      'At least one --professional <username> is required',
-    );
-  return {
-    professionals,
-    families:
-      values.families === undefined
-        ? SEED_DEFAULTS.families
-        : wholeNumber('families', values.families, 1),
-    patients:
-      values.patients === undefined
-        ? SEED_DEFAULTS.patients
-        : wholeNumber('patients', values.patients, 1),
-    seed:
-      values.seed === undefined
-        ? SEED_DEFAULTS.seed
-        : wholeNumber('seed', values.seed, 0),
-    anchor:
-      values.anchor === undefined
-        ? SEED_DEFAULTS.anchor
-        : monday(values.anchor),
-  };
+  return { anchor };
 }
 
 const LOCAL_DATABASE_ONLY =

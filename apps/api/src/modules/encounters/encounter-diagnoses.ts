@@ -1,48 +1,59 @@
 import { EncounterStatus } from '@prisma/client';
 import type { ValidationDetail } from '../../common/validation-exception';
-import { diagnosisByCode } from './diagnosis-catalog';
+import {
+  diagnosisKey,
+  diagnosisRefViolation,
+  namedDiagnosis,
+  type DiagnosisRef,
+} from './diagnosis-catalog';
 
 /** ASSUMPTION (docs/encounter-diagnosis.md): an encounter carries ten diagnoses at most. */
 export const MAX_DIAGNOSES = 10;
 
-/** One diagnosis as a client writes it. */
-export interface DiagnosisInput {
-  code: string;
+/** One diagnosis as a client writes it, or as it is stored. */
+export interface DiagnosisInput extends DiagnosisRef {
   isPrincipal: boolean;
 }
 
-/** One diagnosis as an encounter answers it. */
-export interface DiagnosisView extends DiagnosisInput {
+/** One diagnosis as an encounter answers it; a written one has no code. */
+export interface DiagnosisView {
+  code: string | null;
   name: string;
+  isPrincipal: boolean;
 }
 
 /**
- * What is wrong with a list a client wants to write, all at once: a code that
- * is not in the catalog or repeats another, more than ten entries, and a
+ * What is wrong with a list a client wants to write, all at once: an entry
+ * that is neither a code of the catalog nor a written text, one that repeats
+ * another, more than ten entries, and a
  * non-empty list that does not have exactly one principal. Undefined (not
  * sent) and the empty list (clears it) are fine. The database refuses the
  * same lists (a repeated code, a second principal); this answers with a 400
- * that names the field.
+ * that names the field. `held` are the texts the encounter already has.
  */
 export function diagnosisViolations(
   diagnoses: readonly DiagnosisInput[] | undefined,
+  held: readonly string[] = [],
 ): ValidationDetail[] {
   if (!diagnoses || diagnoses.length === 0) return [];
   const violations: ValidationDetail[] = [];
   const seen = new Set<string>();
-  diagnoses.forEach(({ code }, index) => {
-    const field = `diagnoses.${index}.code`;
-    if (!diagnosisByCode(code))
+  diagnoses.forEach((diagnosis, index) => {
+    const field = `diagnoses.${index}`;
+    const wrong = diagnosisRefViolation(
+      diagnosis,
+      `${field}.code`,
+      `${field}.text`,
+      held,
+    );
+    if (wrong) violations.push(wrong);
+    else if (seen.has(diagnosisKey(diagnosis))) {
+      const repeated = `${field}.${diagnosis.code ? 'code' : 'text'}`;
       violations.push({
-        field,
-        message: `${field} must be a diagnosis of the catalog`,
+        field: repeated,
+        message: `${repeated} must not repeat another diagnosis`,
       });
-    else if (seen.has(code))
-      violations.push({
-        field,
-        message: `${field} must not repeat another diagnosis`,
-      });
-    seen.add(code);
+    } else seen.add(diagnosisKey(diagnosis));
   });
   if (diagnoses.length > MAX_DIAGNOSES)
     violations.push({
@@ -82,21 +93,21 @@ export function completionViolations(
 
 /**
  * The diagnoses of an encounter as it answers them: the principal first, then
- * by code, each with its name from the catalog. A stored code that is no longer
- * in the catalog keeps its place, without a name.
+ * by code, then the written ones by what they say. A stored code that is no
+ * longer in the catalog keeps its place, without a name.
  */
 export function diagnosesView(
   rows: readonly DiagnosisInput[],
 ): DiagnosisView[] {
-  return [...rows]
+  return rows
+    .map((row) => ({
+      ...namedDiagnosis(row)!,
+      isPrincipal: row.isPrincipal,
+    }))
     .sort(
       (a, b) =>
         Number(b.isPrincipal) - Number(a.isPrincipal) ||
-        (a.code < b.code ? -1 : a.code > b.code ? 1 : 0),
-    )
-    .map(({ code, isPrincipal }) => ({
-      code,
-      name: diagnosisByCode(code)?.name ?? '',
-      isPrincipal,
-    }));
+        Number(a.code === null) - Number(b.code === null) ||
+        (a.code ?? a.name).localeCompare(b.code ?? b.name, 'es'),
+    );
 }

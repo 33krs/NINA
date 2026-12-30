@@ -1,5 +1,7 @@
 'use client';
 
+/* global HTMLElement */
+
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ROLE_LABELS } from '@/lib/accounts';
@@ -7,9 +9,7 @@ import { visibleNavItems } from '@/lib/navigation';
 import { LOGOUT_UNCONFIRMED_MESSAGE, shellView } from '@/lib/session-shell';
 import { useAuthStore } from '@/stores/auth-store';
 import { LoginScreen } from './login-screen';
-
-/** The one centred column that the menu and every screen share. */
-const COLUMN = 'mx-auto w-full max-w-6xl px-6';
+import { SideMenuSlot } from './side-menu';
 
 /**
  * Asks the API who is signed in, then shows the login screen or the
@@ -43,21 +43,23 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
     );
   if (view === 'unavailable')
     return (
-      <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 p-6">
-        <h1 className="text-xl font-semibold">
-          No se pudo comprobar la sesión
-        </h1>
-        <p role="alert">Revisa la conexión y vuelve a intentarlo.</p>
-        <button
-          type="button"
-          className="rounded bg-blue-700 px-3 py-2 text-white"
-          onClick={() => {
-            setRestoreFailed(false);
-            setAttempt((count) => count + 1);
-          }}
-        >
-          Reintentar
-        </button>
+      <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center p-6">
+        <div className="card flex flex-col gap-4">
+          <h1 className="text-xl font-semibold">
+            No se pudo comprobar la sesión
+          </h1>
+          <p role="alert">Revisa la conexión y vuelve a intentarlo.</p>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => {
+              setRestoreFailed(false);
+              setAttempt((count) => count + 1);
+            }}
+          >
+            Reintentar
+          </button>
+        </div>
       </main>
     );
   if (view === 'login') return <LoginScreen />;
@@ -70,6 +72,7 @@ function SignedInShell({ children }: Readonly<{ children: ReactNode }>) {
   const pathname = usePathname();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
 
   async function signOut() {
     setBusy(true);
@@ -84,52 +87,53 @@ function SignedInShell({ children }: Readonly<{ children: ReactNode }>) {
   }
 
   return (
-    <div className="min-h-screen">
-      <header className="border-b">
-        <div
-          className={`${COLUMN} flex flex-wrap items-center justify-between gap-4 py-3`}
-        >
-          <div className="flex flex-wrap items-center gap-6">
-            <strong>NINA</strong>
-            <nav aria-label="Principal">
-              <ul className="flex gap-4">
-                {visibleNavItems(account?.role).map((item) => (
-                  <li key={item.href}>
-                    <a
-                      href={item.href}
-                      aria-current={pathname === item.href ? 'page' : undefined}
-                      className={pathname === item.href ? 'font-semibold' : ''}
-                    >
-                      {item.label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          </div>
-          <div className="flex items-center gap-4">
-            {account && (
-              <span>
-                {account.username} · {ROLE_LABELS[account.role]}
-              </span>
-            )}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void signOut()}
-              className="rounded border px-3 py-1 disabled:opacity-60"
-            >
-              Cerrar sesión
-            </button>
-          </div>
+    <div className="min-h-screen lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <header className="flex flex-col gap-3 border-b bg-white p-3 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto lg:border-b-0 lg:border-r">
+        <strong className="px-3 text-xl">NINA</strong>
+        <nav aria-label="Principal">
+          <ul className="flex flex-wrap gap-1 lg:flex-col">
+            {visibleNavItems(account?.role).map((item) => (
+              <li key={item.href}>
+                <a
+                  href={item.href}
+                  aria-current={pathname === item.href ? 'page' : undefined}
+                  className="nav-link"
+                >
+                  {item.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div ref={setMenuSlot} />
+        <div className="flex flex-wrap items-center gap-2 lg:mt-auto lg:flex-col lg:items-start">
+          {account && (
+            <span className="px-3 text-sm text-gray-600 [overflow-wrap:anywhere]">
+              {account.username} · {ROLE_LABELS[account.role]}
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void signOut()}
+            className="btn-secondary px-3 py-1"
+          >
+            Cerrar sesión
+          </button>
         </div>
       </header>
-      {message && (
-        <p role="alert" className={`${COLUMN} py-2 text-red-700`}>
-          {message}
-        </p>
-      )}
-      <main className={`${COLUMN} py-6`}>{children}</main>
+      <div className="min-w-0">
+        {message && (
+          <p role="alert" className="px-4 pt-4 text-red-700 lg:px-8">
+            {message}
+          </p>
+        )}
+        <main className="mx-auto w-full max-w-7xl px-4 py-6 lg:px-8">
+          <SideMenuSlot.Provider value={menuSlot}>
+            {children}
+          </SideMenuSlot.Provider>
+        </main>
+      </div>
     </div>
   );
 }

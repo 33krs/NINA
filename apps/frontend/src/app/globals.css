@@ -2,12 +2,172 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer base {
+  body {
+    @apply bg-slate-50 font-sans text-gray-900 antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Darker than the dividers: the edge of a field has to be seen (3:1). */
+  input:not([type='checkbox'], [type='radio']),
+  select,
+  textarea {
+    @apply bg-white;
+    border-color: #848d9c;
+  }
+
+  input,
+  select,
+  textarea {
+    accent-color: theme('colors.blue.600');
+  }
+
+  ::selection {
+    @apply bg-blue-200 text-gray-900;
+  }
+
+  :focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-blue-600;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+}
+
+/*
+ * What can be pressed never looks like plain text: a filled button for the main
+ * action, an outlined blue one for the others, red for what cannot be undone,
+ * and an underlined blue link. A utility on the element still wins over these.
+ */
+@layer components {
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger {
+    @apply rounded-lg border px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .btn-primary {
+    @apply border-blue-600 bg-blue-600 text-white enabled:hover:bg-blue-700;
+  }
+
+  .btn-secondary {
+    @apply border-blue-200 bg-white text-blue-700 enabled:hover:bg-blue-50 aria-pressed:border-blue-600 aria-pressed:bg-blue-600 aria-pressed:text-white;
+  }
+
+  .btn-danger {
+    @apply border-red-700 bg-red-700 text-white enabled:hover:bg-red-800;
+  }
+
+  .link {
+    @apply font-medium text-blue-700 underline underline-offset-2 hover:text-blue-900;
+  }
+
+  /* An entry of the menu; the page on screen is the tinted one. */
+  .nav-link {
+    @apply block rounded-lg px-3 py-2 font-medium text-gray-700 hover:bg-gray-100 aria-[current=page]:bg-blue-50 aria-[current=page]:font-semibold aria-[current=page]:text-blue-700;
+  }
+
+  /* An entry of the second list of the menu; the one on screen is tinted. */
+  .index-link {
+    @apply flex items-baseline justify-between gap-2 rounded-md px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-100 aria-[current=location]:bg-blue-50 aria-[current=location]:font-semibold aria-[current=location]:text-blue-700 aria-[current=page]:bg-blue-50 aria-[current=page]:font-semibold aria-[current=page]:text-blue-700;
+  }
+
+  /* A white box on the page: a section of a record, a screen's panel. */
+  .card {
+    @apply rounded-xl border bg-white p-5;
+  }
+
+  /* A box inside a card or beside a result: one step, one record. */
+  .panel {
+    @apply rounded-lg border bg-white p-4;
+  }
+
+  /* Rows of the same kind in one box. */
+  .list {
+    @apply divide-y rounded-xl border bg-white;
+  }
+
+  /* The filters of a list: one bar above its table. */
+  .filters {
+    @apply flex min-w-0 flex-wrap items-end gap-3 rounded-xl border bg-white p-4;
+  }
+
+  .filters > legend {
+    @apply float-left w-full font-semibold;
+  }
+
+  /* A table of records; on a narrow screen it scrolls inside its own box. */
+  .table-box {
+    @apply overflow-x-auto rounded-xl border bg-white;
+  }
+
+  .data-table {
+    @apply w-full text-left text-sm;
+  }
+
+  /* `:where` keeps these weak, so a utility on one cell still wins. */
+  .data-table :where(thead) {
+    @apply bg-slate-100 text-gray-700;
+  }
+
+  .data-table :where(th, td) {
+    @apply px-3 py-2 align-top;
+  }
+
+  /* A section of a record: a card the menu can jump to, clear of the header. */
+  .record-section {
+    @apply card flex min-w-0 scroll-mt-4 flex-col gap-3 lg:scroll-mt-[var(--pinned,8rem)];
+  }
+
+  /* A group of fields of a long form: a card whose title sits inside it. */
+  .form-section {
+    @apply card flex min-w-0 flex-col gap-3;
+  }
+
+  .form-section > legend {
+    @apply float-left w-full text-lg font-semibold;
+  }
+
+  /* A short state; its words say it, the colour only helps. */
+  .badge {
+    @apply inline-block rounded-full px-3 py-1 text-sm font-semibold;
+  }
+
+  .badge-alert {
+    @apply bg-red-100 text-red-800;
+  }
+
+  .badge-warn {
+    @apply bg-amber-100 text-amber-900;
+  }
+
+  .badge-neutral {
+    @apply bg-gray-100 text-gray-800;
+  }
+}
+
 /* A sheet to print (print-button.tsx) is the only thing on paper. */
 .print-sheet {
   display: none;
 }
 
 @media print {
+  body {
+    background: white;
+  }
+
   body:has(> .print-sheet) > :not(.print-sheet) {
     display: none !important;
   }

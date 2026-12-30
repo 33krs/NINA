@@ -37,6 +37,8 @@ export interface DispatchRequest {
   readonly items: readonly RequestedItem[];
   readonly recipient?: { rut: string; name: string; relationship: string };
   readonly homeDelivery?: { responsible: string; at: Date };
+  /** The patient takes it; left out when nobody says who does. */
+  readonly pickedUpByPatient?: true;
   /** A day (YYYY-MM-DD) pharmacy chose for the next delivery. */
   readonly nextDispatchDate?: string;
   /** The account that delivers; the seed has none. */
@@ -83,6 +85,7 @@ const isRepeat = (stored: Stored, request: DispatchRequest) =>
     stored.homeDeliveryBy,
     stored.homeDeliveryAt?.getTime() ?? null,
     dayOf(stored.nextDispatchDate),
+    stored.pickedUpByPatient,
   ) ===
     content(
       request.items.flatMap((item) =>
@@ -98,6 +101,7 @@ const isRepeat = (stored: Stored, request: DispatchRequest) =>
       request.homeDelivery?.responsible ?? null,
       request.homeDelivery?.at.getTime() ?? null,
       request.nextDispatchDate ?? null,
+      request.pickedUpByPatient ?? null,
     );
 
 /**
@@ -299,9 +303,18 @@ export class PharmacyDispatchService {
             recipientRelationship: recipient?.relationship,
             homeDeliveryBy: homeDelivery?.responsible,
             homeDeliveryAt: homeDelivery?.at,
+            pickedUpByPatient: request.pickedUpByPatient,
             nextDispatchDate: request.nextDispatchDate
               ? storedDay(request.nextDispatchDate)
               : undefined,
+            ...(periodic && {
+              previousNextDispatchDate: prescription.nextDispatchDate,
+              previousReleased: Object.fromEntries(
+                prescription.items.flatMap(({ id, releasedQuantity }) =>
+                  releasedQuantity == null ? [] : [[id, releasedQuantity]],
+                ),
+              ),
+            }),
             allocations: {
               create: plan.lines.map(({ itemId, batchId, quantity }) => ({
                 prescriptionItemId: itemId,

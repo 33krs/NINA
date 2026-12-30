@@ -26,18 +26,26 @@ A reception can add a batch to the warehouse while the change waits for the row,
 
 ## Articles
 
-The article catalog is the `Medication` table. An article has a unique `code` (2 to 30 characters: capital letters, digits and hyphens; it never changes), a `name` and an `activePrinciple` (1 to 120 characters each), a `kind` and `isActive`. It may also have two [stock levels](#stock-levels) and three [marks](#marks).
+The article catalog is the `Medication` table. An article has a unique `code` (2 to 30 characters: capital letters, digits and hyphens; it never changes), a `name` and an `activePrinciple` (1 to 120 characters each), a `kind` and `isActive`. It may also have a [`strength` and a `form`](#strength-and-form), two [stock levels](#stock-levels) and three [marks](#marks).
 
 - `kind` is `MEDICATION` or `SUPPLY`. A medication needs an active principle; a supply may have none. The database checks it, so SQL cannot store a medication whose principle is `NULL` (a blank one is not checked).
 - Rows written before this existed, and SQL that names neither column, are active medications.
 
-| Method and path       | Roles                 | Does                                                                                                                                                                                                                                             |
-| --------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /articles`       | every clinical role   | Lists every article, inactive ones included, by name, with `kind`, `isActive`, `minimumStock`, `criticalStock` and the marks                                                                                                                     |
-| `POST /articles`      | `ADMIN`, `INSTRUCTOR` | Creates one: `{code, name, kind, activePrinciple?, minimumStock?, criticalStock?, renalPrecaution?, sentinel?, controlled?}` (`activePrinciple` is required for a medication)                                                                    |
-| `PATCH /articles/:id` | `ADMIN`, `INSTRUCTOR` | Changes `name`, `activePrinciple`, `kind`, `isActive`, `minimumStock`, `criticalStock` or a mark; at least one. A level sent as `null` is removed. Turning a supply into a medication needs an active principle in the request or already stored |
+| Method and path       | Roles                 | Does                                                                                                                                                                                                                                                                                       |
+| --------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /articles`       | every clinical role   | Lists every article, inactive ones included, by name and strength, with `strength`, `form`, `kind`, `isActive`, `minimumStock`, `criticalStock` and the marks                                                                                                                              |
+| `POST /articles`      | `ADMIN`, `INSTRUCTOR` | Creates one: `{code, name, strength?, form?, kind, activePrinciple?, minimumStock?, criticalStock?, renalPrecaution?, sentinel?, controlled?}` (`activePrinciple` is required for a medication)                                                                                            |
+| `PATCH /articles/:id` | `ADMIN`, `INSTRUCTOR` | Changes `name`, `strength`, `form`, `activePrinciple`, `kind`, `isActive`, `minimumStock`, `criticalStock` or a mark; at least one. A level, a strength or a form sent as `null` is removed. Turning a supply into a medication needs an active principle in the request or already stored |
 
-Errors: `400` for a body that does not validate, that changes nothing or that would leave the critical stock above the minimum (`VALIDATION_FAILED`; only a stock level accepts `null`, and only in a `PATCH`), or an id that is not a UUID (a plain `BAD_REQUEST`); `404 ARTICLE_NOT_FOUND`; `409 ARTICLE_CODE_TAKEN`. A `PATCH` that waits more than 5 seconds for the article, held by another change, answers `500` and changes nothing: send it again.
+Errors: `400` for a body that does not validate, that changes nothing or that would leave the critical stock above the minimum (`VALIDATION_FAILED`; only a stock level, a strength or a form accepts `null`, and only in a `PATCH`), or an id that is not a UUID (a plain `BAD_REQUEST`); `404 ARTICLE_NOT_FOUND`; `409 ARTICLE_CODE_TAKEN`. A `PATCH` that waits more than 5 seconds for the article, held by another change, answers `500` and changes nothing: send it again.
+
+### Strength and form
+
+`Paracetamol 500 mg comprimidos` is stored as the name `Paracetamol`, the strength `500 mg` and the form `comprimidos`, each 1 to 120 characters; the last two are optional and `null` when missing.
+
+Two strengths of one medication share the name, so **a name is never shown alone**. Every answer that names an article carries `name`, `strength` and `form`, and every screen, print and report writes the three together with `articleLabel` (`apps/api/src/common/article-name.ts`, `apps/frontend/src/lib/pharmacy.ts`). Only the catalog table shows them in a column each. Lists go by name and then from the lowest strength, comparing the numbers and not the units (`1 g` goes before `500 mg`). A comma or a point starts the decimals (`0,25 mg` goes before `0,5 mg`), except that points between groups of three digits separate thousands (`600.000 UI`).
+
+Migration `20261231230000_medication_strength` splits a medication only when its whole name is a name without digits, one number with its unit and, at most, a known form. Any other name, such as a combination of two strengths, is left whole for an administrator or instructor to edit.
 
 ### Stock levels
 
@@ -157,7 +165,7 @@ Like a reception, a movement or an annulment that waits more than 5 seconds for 
 
 `GET /stock` (every clinical role) answers what each article has, by warehouse and lot. It only reads.
 
-Each entry has the `article` (`id`, `code`, `name`, `kind`, `isActive`, `minimumStock`, `criticalStock`; a level that is not set is `null`), its `batches` and four amounts:
+Each entry has the `article` (`id`, `code`, `name`, `strength`, `form`, `kind`, `isActive`, `minimumStock`, `criticalStock`; a level that is not set is `null`), its `batches` and four amounts:
 
 | Field       | Meaning                                                                                                                     |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -168,7 +176,7 @@ Each entry has the `article` (`id`, `code`, `name`, `kind`, `isActive`, `minimum
 
 Each batch has `id`, `warehouse` (`id`, `code`, `name`, `isActive`, `storageOnly`), `lotNumber`, `expirationDate` (`YYYY-MM-DD`), `stock`, `expired` (its day is before today on the Chile clock) and `dispensable` (whether its units count in `eligible`). A batch stored with an expiry that is not a calendar day (only SQL can write one) is shown and is not dispensable.
 
-Listed are the active articles, with or without stock, and an inactive one while it has stock or units reserved. Emptied lots are left out. Articles are ordered by name and then code; their batches by warehouse name, expiry and lot. Stock and reservations are read from one snapshot, so a delivery in between is never seen by half. The list is not paginated, like `/articles`.
+Listed are the active articles, with or without stock, and an inactive one while it has stock or units reserved. Emptied lots are left out. Articles are ordered by name, then strength and form, then code; their batches by warehouse name, expiry and lot. Stock and reservations are read from one snapshot, so a delivery in between is never seen by half. The list is not paginated, like `/articles`.
 
 ## Article history
 
@@ -187,6 +195,7 @@ Lines come newest first. Each has `id`, `kind`, `at`, `reference` (`id` and `num
 | ----------- | --------------------------------------------------------------- | ---------------- |
 | `RECEPTION` | Reception line                                                  | The reception    |
 | `DISPATCH`  | Lot delivered for a prescription item                           | The prescription |
+| `REVERSAL`  | Lot returned by an undone dispatch, at the time it was undone   | The prescription |
 | `MOVEMENT`  | Movement line; a transfer has one leaving and one arriving      | The movement     |
 | `ANNULMENT` | Line of an annulled movement, undone at the time of annulment   | The movement     |
 | `OPENING`   | The balance before the first line shown; always the oldest line | `null`           |
@@ -338,9 +347,14 @@ official record.
 | Dispatch guide       | the detail of a dispatched order       |
 | Prescription voucher | the patient's sheet and the dispatch   |
 | Prescription labels  | the same places, one label per article |
+| Dispatch sheet       | each delivery in the dispatch history  |
 
-A voucher and labels identify a foreigner without RUN by the document and its
-country.
+A voucher, labels and a dispatch sheet identify a foreigner without RUN by the
+document and its country.
+
+A dispatch sheet is one delivery: the lots handed over, who delivered and who
+took them, what was left out and why, the next date, and a line to sign for each
+of the two. One that was undone says so in large letters, with its reason.
 
 A report prints from its screen under its name and filters, across the page
 when it has more than eight columns.
@@ -367,7 +381,7 @@ The "Farmacia" page (`/app/pharmacy`) has nine views, chosen in the query (`?vie
 
 | View                     | Address                         | Does                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ------------------------ | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Stock                    | `/app/pharmacy`                 | The depleted medications, and the stock of every article by warehouse and lot, with a search by name or code. Marks the articles that are `Crítico` or `Bajo el mínimo`, and can show only those                                                                                                                                                                                                                                   |
+| Stock                    | `/app/pharmacy`                 | The depleted medications, and the stock of every article by warehouse and lot, with a search by name, strength, form or code. Marks the articles that are `Crítico` or `Bajo el mínimo`, and can show only those                                                                                                                                                                                                                   |
 | Despacho                 | `/app/pharmacy?view=dispatch`   | The queue of prescriptions and the dispatch of one (`docs/prescriptions.md`)                                                                                                                                                                                                                                                                                                                                                       |
 | Pedidos                  | `/app/pharmacy?view=orders`     | Lists the orders to the central warehouse with their filters, opens one, and creates one, proposing what is under its minimum. A new order is edited and sent; a new or waiting one is annulled with a reason. `ADMIN` and `INSTRUCTOR` dispatch a waiting one lot by lot, after a summary to confirm, or reject it; a dispatched one is received into its warehouse, with the dispatched lines and the chosen document and reason |
 | Recepciones              | `/app/pharmacy?view=receptions` | Lists and opens receptions, and registers one: general data, article lines, then a summary to confirm                                                                                                                                                                                                                                                                                                                              |

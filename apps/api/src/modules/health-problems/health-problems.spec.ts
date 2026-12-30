@@ -1,8 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
-import { DIAGNOSIS_CATALOG } from '../encounters/diagnosis-catalog';
 import {
-  HEALTH_PROBLEMS_PAGE_SIZE,
   addProblemViolations,
+  firstProblemsViolations,
   healthProblemView,
   resolveProblemViolations,
 } from './health-problems';
@@ -130,22 +129,40 @@ describe('healthProblemView', () => {
     expect(
       healthProblemView({
         id: 'p3',
-        code: 'Z99.9',
+        code: 'X99.9',
         status: 'ACTIVE',
         startedOn: new Date('2026-03-01T00:00:00Z'),
         resolvedOn: null,
       }),
-    ).toMatchObject({ code: 'Z99.9', name: '' });
+    ).toMatchObject({ code: 'X99.9', name: '' });
   });
 });
 
-describe('the page of the list', () => {
-  it('holds every active problem: one per catalog code at most', () => {
-    // An active code is unique per patient (a partial unique index), so the
-    // active problems of a patient never outnumber the codes of the catalog.
-    // The list shows them first; this keeps them all on its first page.
-    expect(DIAGNOSIS_CATALOG.length).toBeLessThanOrEqual(
-      HEALTH_PROBLEMS_PAGE_SIZE,
+describe('a problem written by hand', () => {
+  it('is accepted, and refused blank, too long or beside a code', () => {
+    expect(addProblemViolations({ text: 'Dolor de mochila' }, TODAY)).toEqual(
+      [],
     );
+    expect(fields(addProblemViolations({ text: ' ' }, TODAY))).toEqual([
+      'text',
+    ]);
+    expect(
+      fields(addProblemViolations({ text: 'x'.repeat(201) }, TODAY)),
+    ).toEqual(['text']);
+    expect(
+      fields(addProblemViolations({ code: 'I10', text: 'x' }, TODAY)),
+    ).toEqual(['code']);
+  });
+
+  it('is refused twice among those a patient is created with', () => {
+    expect(
+      fields(
+        firstProblemsViolations(
+          [{ text: 'Mareo' }, { code: 'I10' }, { text: ' MAREO ' }],
+          '1990-01-01',
+          TODAY,
+        ),
+      ),
+    ).toEqual(['problems.2.text']);
   });
 });

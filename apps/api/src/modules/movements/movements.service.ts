@@ -12,6 +12,7 @@ import {
 } from '../../common/api-error';
 import { chileDayStart } from '../../common/calendar-day';
 import { paginated } from '../../common/paginated';
+import { ARTICLE_NAME, compareArticles } from '../../common/article-name';
 import { PrismaService } from '../../prisma/prisma.service';
 import { isBatchExpired } from '../pharmacy/batch-expiry';
 import {
@@ -65,7 +66,7 @@ const DETAIL = {
           lotNumber: true,
           expirationDate: true,
           medication: {
-            select: { id: true, code: true, name: true, kind: true },
+            select: { id: true, code: true, ...ARTICLE_NAME, kind: true },
           },
         },
       },
@@ -146,8 +147,7 @@ function toView({ lines, ...header }: Stored) {
       }))
       .sort(
         (a, b) =>
-          a.medication.name.localeCompare(b.medication.name, 'es') ||
-          a.medication.code.localeCompare(b.medication.code) ||
+          compareArticles(a.medication, b.medication) ||
           a.lotNumber.localeCompare(b.lotNumber) ||
           a.expirationDate.localeCompare(b.expirationDate) ||
           a.id.localeCompare(b.id),

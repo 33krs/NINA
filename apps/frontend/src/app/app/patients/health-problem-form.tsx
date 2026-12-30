@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { chileDay } from '@/lib/agenda';
 import { getApiClient } from '@/lib/api';
-import { diagnosisLabel } from '@/lib/diagnoses';
+import { diagnosisKey, diagnosisLabel } from '@/lib/diagnoses';
 import {
   createHealthProblemInput,
   healthProblemFormErrors,
@@ -17,6 +17,7 @@ import {
 } from '@/lib/health-problems';
 import { queryKeys } from '@/lib/query-keys';
 import { DiagnosisSearch } from './diagnosis-search';
+import { DateInput } from '../date-input';
 
 /**
  * Adds a health problem to the patient: the diagnosis is chosen from the
@@ -50,7 +51,7 @@ export function HealthProblemForm({
   const today = chileDay(new Date());
 
   const save = useMutation({
-    mutationFn: (input: { code: string; startedOn?: string }) =>
+    mutationFn: (input: ReturnType<typeof createHealthProblemInput>) =>
       getApiClient().post<HealthProblem>(
         patientHealthProblemsPath(patientId, {}),
         input,
@@ -67,7 +68,7 @@ export function HealthProblemForm({
   return (
     <form
       noValidate
-      aria-label="Agregar problema de salud"
+      aria-label="Agregar patología"
       onSubmit={(event) => {
         event.preventDefault();
         const found = healthProblemFormErrors(values, { today, born });
@@ -78,19 +79,20 @@ export function HealthProblemForm({
       className="flex flex-col gap-3 rounded border p-3"
     >
       <fieldset className="flex flex-col gap-2">
-        <legend>Diagnóstico del problema</legend>
+        <legend>Patología</legend>
         {values.diagnosis ? (
           <p>
             Elegido: <strong>{diagnosisLabel(values.diagnosis)}</strong>
           </p>
         ) : (
-          <p className="text-gray-600">Sin diagnóstico elegido.</p>
+          <p className="text-gray-600">Sin patología elegida.</p>
         )}
         <DiagnosisSearch
           disabled={save.isPending}
-          chooseLabel="Elegir"
-          chosenLabel="Elegido"
-          isChosen={({ code }) => values.diagnosis?.code === code}
+          isChosen={(found) =>
+            values.diagnosis !== null &&
+            diagnosisKey(values.diagnosis) === diagnosisKey(found)
+          }
           onChoose={(diagnosis) => setValues({ ...values, diagnosis })}
         />
         {errors.diagnosis && (
@@ -101,17 +103,14 @@ export function HealthProblemForm({
       </fieldset>
       <label className="flex flex-col gap-1">
         Fecha de inicio (opcional, por defecto hoy)
-        <input
-          type="date"
+        <DateInput
           name="startedOn"
           value={values.startedOn}
           max={today}
           min={born}
           disabled={save.isPending}
           aria-invalid={errors.startedOn ? true : undefined}
-          onChange={(event) =>
-            setValues({ ...values, startedOn: event.target.value })
-          }
+          onChange={(date) => setValues({ ...values, startedOn: date })}
           className="rounded border px-3 py-2"
         />
         {errors.startedOn && (
@@ -126,18 +125,14 @@ export function HealthProblemForm({
         </p>
       )}
       <div className="flex gap-2">
-        <button
-          type="submit"
-          disabled={save.isPending}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
-        >
-          {save.isPending ? 'Guardando…' : 'Agregar problema'}
+        <button type="submit" disabled={save.isPending} className="btn-primary">
+          {save.isPending ? 'Guardando…' : 'Guardar patología'}
         </button>
         <button
           type="button"
           disabled={save.isPending}
           onClick={onDone}
-          className="rounded border px-3 py-2 disabled:opacity-60"
+          className="btn-secondary"
         >
           Cancelar
         </button>

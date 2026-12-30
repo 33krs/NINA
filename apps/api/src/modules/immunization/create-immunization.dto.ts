@@ -1,4 +1,4 @@
-import { ValidateBy } from 'class-validator';
+import { IsUUID, ValidateBy, ValidateIf } from 'class-validator';
 import {
   VACCINE_CODE_MAX_LENGTH,
   isCalendarDate,
@@ -25,4 +25,9 @@ export class CreateImmunizationDto {
     },
   })
   dateAdministered!: string;
+
+  /** The pending assignment this dose fulfils; it stops being pending. */
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsUUID()
+  assignmentId?: string;
 }

@@ -1,22 +1,47 @@
-import { addDays, chileInstant } from './chile-time';
+import type {
+  FamilyRelationship,
+  PosologyUnit,
+  PrescriptionType,
+} from '@prisma/client';
+import { addDays as moveDay, addMonths } from '../common/calendar-day';
+import { SUPERVISION_CONTROL } from '../modules/health-controls/definitions/supervision-control';
+import { GENERAL_CONTROL } from '../modules/health-controls/definitions/general-control';
+import { vaccinationSchedule } from '../modules/immunization/vaccination-schedule';
+import { deliveryUnits } from '../modules/pharmacy/delivery-schedule';
+import type { ShortageReason } from '../modules/pharmacy/dispatch-plan';
+import {
+  defaultValidUntil,
+  isSplit,
+} from '../modules/pharmacy/prescription-validity';
+import { posologyTotal } from '../modules/prescriptions/posology';
+import {
+  CONTROL_CHOICES,
+  controlWindow,
+} from '../modules/supervision-calendar/supervision-calendar';
+import type { VitalSignValues } from '../modules/vital-signs/vital-signs-rules';
+import type { IdentificationTypeValue } from '../patients/patient-identification';
 import type {
   FonasaTierValue,
   HealthInsuranceValue,
 } from '../patients/patient-insurance';
-import { createRandom } from './prng';
-import { formatPracticeRut } from './practice-rut';
-import { seedIds } from './seed-ids';
+import { addDays, chileInstant, weekdayOf } from './chile-time';
+import { practiceRut } from './practice-rut';
+import { MEDICATIONS } from './seed-dictionary';
+import { seedIds, uuidV5 } from './seed-ids';
 import type { SeedOptions } from './seed-options';
 import {
-  CASES,
-  FIRST_NAMES,
-  MEDICATIONS,
-  SECONDARY_DIAGNOSES,
-  SECTORS,
-  STREETS,
-  SURNAMES,
-} from './seed-dictionary';
-import type { ShortageReason } from '../modules/pharmacy/dispatch-plan';
+  FAMILIES,
+  PATIENTS,
+  type Age,
+  type CaseItem,
+  type CasePatient,
+  type ProfessionalKey,
+} from './seed-patients';
+import {
+  SEED_PROFESSIONALS,
+  seedProfessionalId,
+  type SeedProfessional,
+} from './seed-professionals';
 
 export interface PlannedFamily {
   readonly id: string;
@@ -27,102 +52,50 @@ export interface PlannedFamily {
 
 export interface PlannedPatient {
   readonly id: string;
-  readonly rut: string;
+  readonly identificationType: IdentificationTypeValue;
+  readonly rut: string | null;
+  /** The mother of a newborn without RUN. */
+  readonly motherId: string | null;
   readonly firstName: string;
   readonly lastName: string;
   readonly dateOfBirth: Date;
-  /** Alternates by position, so the random stream, and every other value, stays as before. */
   readonly sex: 'FEMALE' | 'MALE';
-  /** By position too (INSURANCE_CYCLE), for the same reason. */
   readonly healthInsurance: HealthInsuranceValue;
   readonly fonasaTier: FonasaTierValue | null;
-  /** By position as well (GESTATION_CYCLE); both null when not recorded. */
   readonly gestationalWeeksAtBirth: number | null;
   readonly gestationalDaysAtBirth: number | null;
-  /** By position as well (BIRTH_WEIGHT_CYCLE); null when not recorded. */
   readonly birthWeightGrams: number | null;
   readonly familyId: string | null;
 }
 
-/**
- * The previsión of each patient, by position. ASSUMPTION: a mix that roughly
- * follows Chile's (most people in FONASA, about one in six in an ISAPRE), with
- * every value present once a run seeds 16 patients or more.
- */
-const INSURANCE_CYCLE: ReadonlyArray<
-  readonly [HealthInsuranceValue, FonasaTierValue | null]
-> = [
-  ['FONASA', 'B'],
-  ['FONASA', 'A'],
-  ['ISAPRE', null],
-  ['FONASA', 'C'],
-  ['FONASA', 'D'],
-  ['FONASA', 'B'],
-  ['NONE', null],
-  ['FONASA', 'A'],
-  ['ISAPRE', null],
-  ['FONASA', 'B'],
-  ['CAPREDENA', null],
-  ['FONASA', 'C'],
-  ['FONASA', 'D'],
-  ['ISAPRE', null],
-  ['FONASA', 'B'],
-  ['DIPRECA', null],
-  ['FONASA', 'A'],
-  ['FONASA', 'C'],
-  ['FONASA', 'B'],
-  ['FONASA', 'D'],
-];
+export interface PlannedBackground {
+  readonly patientId: string;
+  readonly surgeries: string | null;
+  readonly allergies: string | null;
+  readonly regularMedications: string | null;
+  readonly habits: string | null;
+  readonly other: string | null;
+}
 
-/**
- * The gestational age at birth of each patient, by position, as [weeks, days]
- * or null when not recorded. ASSUMPTION: half the patients have one, two in
- * twelve of them premature (under 37 weeks). By position, not drawn, so the
- * random stream and every other seeded value stay as before. The patients are
- * not newborns, so the sheet shows the gestational age but no corrected age.
- */
-const GESTATION_CYCLE: ReadonlyArray<readonly [number, number] | null> = [
-  null,
-  [32, 4],
-  null,
-  [39, 2],
-  null,
-  [40, 0],
-  null,
-  [36, 6],
-  null,
-  [38, 5],
-  null,
-  [41, 1],
-];
+export interface PlannedFamilyHistory {
+  readonly patientId: string;
+  readonly position: number;
+  readonly relationship: FamilyRelationship;
+  readonly condition: string;
+}
 
-/**
- * The birth weight of each patient in grams, by position, or null when not
- * recorded. ASSUMPTION: three quarters have one. The weight follows the
- * gestational age of the same position: both premature patients (32+4 and
- * 36+6) are under 2500 g and the 41+1 one is above 4000 g. By position, not
- * drawn, so the random stream and every other seeded value stay as before.
- */
-const BIRTH_WEIGHT_CYCLE: ReadonlyArray<number | null> = [
-  3450,
-  1850,
-  null,
-  3300,
-  2950,
-  3600,
-  null,
-  2400,
-  3800,
-  3100,
-  null,
-  4150,
-];
+export interface PlannedProblem {
+  readonly id: string;
+  readonly patientId: string;
+  readonly code: string;
+  readonly status: 'ACTIVE';
+  readonly startedOn: Date;
+}
 
 export interface PlannedAppointment {
   readonly id: string;
   readonly patientId: string;
-  /** Username of the account that attends it; the writer resolves its id. */
-  readonly professional: string;
+  readonly professionalId: string;
   readonly startTime: Date;
   readonly endTime: Date;
   readonly status: 'PENDING' | 'CONFIRMED' | 'CANCELLED';
@@ -132,9 +105,10 @@ export interface PlannedEncounter {
   readonly id: string;
   readonly appointmentId: string;
   readonly patientId: string;
-  readonly professional: string;
+  readonly professionalId: string;
   readonly date: Date;
   readonly status: 'COMPLETED';
+  readonly symptoms: string;
   readonly soapSubjective: string;
   readonly soapObjective: string;
   readonly soapAssessment: string;
@@ -144,14 +118,48 @@ export interface PlannedEncounter {
 export interface PlannedEncounterDiagnosis {
   readonly id: string;
   readonly encounterId: string;
-  readonly code: string;
+  readonly code: string | null;
+  readonly text: string | null;
   readonly isPrincipal: boolean;
+}
+
+export interface PlannedVitals extends VitalSignValues {
+  readonly id: string;
+  readonly patientId: string;
+  readonly encounterId: string;
+  readonly recordedAt: Date;
+}
+
+export interface PlannedControl {
+  readonly id: string;
+  readonly patientId: string;
+  readonly recordedAt: Date;
+  readonly definitionId: string;
+  readonly definitionVersion: number;
+  readonly answers: Record<string, string>;
+}
+
+export interface PlannedImmunization {
+  /** The request key of the registration, so a repeat writes nothing. */
+  readonly id: string;
+  readonly patientId: string;
+  readonly vaccineCode: string;
+  readonly dateAdministered: string;
+}
+
+export interface PlannedAssignment {
+  readonly id: string;
+  readonly patientId: string;
+  readonly vaccineCode: string;
+  readonly plannedOn: string | null;
 }
 
 export interface PlannedMedication {
   readonly id: string;
   readonly code: string;
   readonly name: string;
+  readonly strength: string;
+  readonly form: string;
   readonly activePrinciple: string;
 }
 
@@ -163,18 +171,33 @@ export interface PlannedBatch {
   readonly stock: number;
 }
 
+export interface PlannedPrescriptionItem {
+  readonly id: string;
+  readonly medicationId: string;
+  readonly quantity: number;
+  /** Units come due so far; null when it is delivered whole. */
+  readonly releasedQuantity: number | null;
+  /** Held for the current delivery, as prescribing in the app does. */
+  readonly reservedQuantity: number;
+  readonly dose?: number;
+  readonly every?: number;
+  readonly everyUnit?: PosologyUnit;
+  readonly duration?: number;
+  readonly durationUnit?: PosologyUnit;
+  readonly instructions?: string;
+}
+
 export interface PlannedPrescription {
   readonly id: string;
   readonly patientId: string;
+  readonly encounterId: string;
   readonly date: Date;
-  readonly items: readonly {
-    readonly id: string;
-    readonly medicationId: string;
-    readonly quantity: number;
-  }[];
+  readonly type: PrescriptionType;
+  readonly validUntil: Date;
+  readonly items: readonly PlannedPrescriptionItem[];
 }
 
-/** One item of a planned dispatch: delivered whole, or left with its reason. */
+/** One item of a planned dispatch: delivered as due, or left with its reason. */
 export interface PlannedDispenseItem {
   readonly itemId: string;
   /** 0 when the item is left pending. */
@@ -191,276 +214,436 @@ export interface PlannedDispense {
 }
 
 export interface SeedPlan {
-  /** Usernames of the accounts that attend the appointments. */
-  readonly professionals: readonly string[];
+  /** Who attends the appointments; the same ones on every day. */
+  readonly professionals: readonly SeedProfessional[];
   readonly families: readonly PlannedFamily[];
   readonly patients: readonly PlannedPatient[];
+  readonly backgrounds: readonly PlannedBackground[];
+  readonly familyHistory: readonly PlannedFamilyHistory[];
+  readonly problems: readonly PlannedProblem[];
   readonly appointments: readonly PlannedAppointment[];
   readonly encounters: readonly PlannedEncounter[];
   readonly encounterDiagnoses: readonly PlannedEncounterDiagnosis[];
+  readonly vitals: readonly PlannedVitals[];
+  readonly controls: readonly PlannedControl[];
+  readonly immunizations: readonly PlannedImmunization[];
+  readonly assignments: readonly PlannedAssignment[];
   readonly medications: readonly PlannedMedication[];
   readonly batches: readonly PlannedBatch[];
   readonly prescriptions: readonly PlannedPrescription[];
   readonly dispenses: readonly PlannedDispense[];
 }
 
-/** Why a partial dispatch leaves items pending, chosen by position. */
-const LEFT_REASONS = ['PATIENT_HAS_TREATMENT', 'PATIENT_REFUSES'] as const;
+/** A fixed, random namespace: a medication has one id on every day. */
+const MEDICATION_NAMESPACE = 'c7a1f4d2-93be-4a58-8e07-5b2d6c9a1f34';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-/** Weeks of history before the anchor and of upcoming agenda from it. */
-const WEEKS_BEFORE = 8;
-const WEEKS_FROM = 2;
-/** Agenda slots of a weekday: 08:00 to 17:30, every 30 minutes, Chile time. */
-const SLOTS_PER_DAY = 20;
+/** Agenda slots start at 08:00, every 30 minutes, Chile time. */
 const FIRST_SLOT_MINUTES = 8 * 60;
 const SLOT_MINUTES = 30;
-/** At most this share of the free slots is booked, so slots stay to probe. */
-const MAX_BOOKED_SHARE = 0.6;
+const CONTROL_MINUTES = 10 * 60;
+/** A supervision control with no visit of its own: this far into its period. */
+const CONTROL_DAYS_IN = 3;
+/** The autumn campaign is given from this day of the year. */
+const CAMPAIGN_DAY = '04-15';
+const CAMPAIGN_FROM_MONTHS = 6;
+/** A dose of the child calendar is given this long after it is due. */
+const DOSE_DAYS_LATE = 2;
+const PARTIAL_REASON: ShortageReason = 'PATIENT_HAS_TREATMENT';
 
-const pad = (value: number, size: number) => String(value).padStart(size, '0');
+const utcDay = (day: string) => new Date(`${day}T00:00:00.000Z`);
 
-/** One encounter in this many carries a secondary diagnosis besides the principal. */
-const SECONDARY_EVERY = 3;
+/** Public holidays of fixed date, `MM-DD`, that no visit falls on. */
+const HOLIDAYS = new Set(['01-01', '05-01', '09-18', '09-19', '12-25']);
 
-/**
- * The diagnoses of the encounter in this position: the CIE-10 of its case as
- * the principal and, for every third one, a comorbidity chosen by position. No
- * random number is drawn, so every other value of the dataset is unchanged.
- */
-function diagnosesOf(
-  id: (kind: string, key: string | number) => string,
-  encounterId: string,
-  principal: string,
-  position: number,
-): PlannedEncounterDiagnosis[] {
-  const row = (code: string, isPrincipal: boolean) => ({
-    id: id('encounter-diagnosis', `${encounterId}:${code}`),
-    encounterId,
-    code,
-    isPrincipal,
-  });
-  const rows = [row(principal, true)];
-  if (position % SECONDARY_EVERY === 0) {
-    const start = (position / SECONDARY_EVERY) % SECONDARY_DIAGNOSES.length;
-    const secondary = [
-      ...SECONDARY_DIAGNOSES.slice(start),
-      ...SECONDARY_DIAGNOSES.slice(0, start),
-    ].find((code) => code !== principal);
-    if (secondary) rows.push(row(secondary, false));
-  }
-  return rows;
+/** The next working day from `day`, going `step` days at a time. */
+function workingDay(day: string, step: 1 | -1): string {
+  let moved = day;
+  while (
+    weekdayOf(moved) === 0 ||
+    weekdayOf(moved) === 6 ||
+    HOLIDAYS.has(moved.slice(5))
+  )
+    moved = addDays(moved, step);
+  return moved;
+}
+
+/** The day of birth of someone of this age on `today`. */
+function bornOn(
+  { years = 0, months = 0, days = 0 }: Age,
+  today: string,
+): string {
+  return addDays(addMonths(utcDay(today), -(years * 12 + months)), -days);
+}
+
+/** The day someone born on `born` reached an age. */
+function dayAtAge(
+  born: string,
+  { years = 0, months = 0, days = 0 }: Age,
+): string {
+  return addDays(addMonths(utcDay(born), years * 12 + months), days);
+}
+
+/** What one item of a prescription says: units from the posology, or containers. */
+function prescriptionItem(
+  id: string,
+  type: PrescriptionType,
+  medicationId: string,
+  { posology, quantity, instructions }: CaseItem,
+): PlannedPrescriptionItem {
+  const units = posology ? posologyTotal(posology) : quantity!;
+  const releasedQuantity = isSplit(type)
+    ? deliveryUnits(posology, units)
+    : null;
+  return {
+    id,
+    medicationId,
+    quantity: units,
+    releasedQuantity,
+    // The seeded stock covers every delivery: all of it can be held.
+    reservedQuantity: releasedQuantity ?? units,
+    ...posology,
+    ...(instructions !== undefined && { instructions }),
+  };
 }
 
 /**
- * The whole dataset, computed from the options alone: no clock, no database.
- * The same options always give the same rows, ids included.
+ * The whole dataset, computed from the day of loading alone: no clock, no
+ * database. The same day always gives the same rows, ids included.
  */
-export function buildSeedPlan(options: SeedOptions): SeedPlan {
-  const id = seedIds({
-    version: 1,
-    professionals: options.professionals,
-    families: options.families,
-    patients: options.patients,
-    seed: options.seed,
-    anchor: options.anchor,
-  });
-  const random = createRandom(options.seed);
-  const anchorInstant = chileInstant(options.anchor, 0).getTime();
-  const anchorDay = new Date(`${options.anchor}T00:00:00Z`).getTime();
+export function buildSeedPlan({ anchor }: SeedOptions): SeedPlan {
+  const id = seedIds({ version: 2, anchor });
 
-  const familySurnames: string[] = [];
-  const families = Array.from({ length: options.families }, (_, index) => {
-    familySurnames.push(random.pick(SURNAMES));
-    return {
-      id: id('family', index),
-      code: `SEED-F${pad(index + 1, 5)}`,
-      address: `${random.pick(STREETS)} ${random.int(100, 9999)}, ${random.pick(SECTORS)}`,
-      socialRiskLevel: random.int(1, 5),
-    };
-  });
-
-  const ruts = new Set<string>();
-  const patients = Array.from({ length: options.patients }, (_, index) => {
-    // The first patients give every family a member; the rest join one or none.
-    const family =
-      index < families.length
-        ? index
-        : random.chance(0.85)
-          ? random.int(0, families.length - 1)
-          : null;
-    let rut = formatPracticeRut(random.next());
-    while (ruts.has(rut)) rut = formatPracticeRut(random.next());
-    ruts.add(rut);
-    const firstSurname =
-      family === null ? random.pick(SURNAMES) : familySurnames[family];
-    return {
-      id: id('patient', index),
-      rut,
-      firstName: random.pick(FIRST_NAMES),
-      lastName: `${firstSurname} ${random.pick(SURNAMES)}`,
-      dateOfBirth: new Date(anchorDay - random.int(1, 90 * 365) * DAY_MS),
-      sex: index % 2 === 0 ? ('FEMALE' as const) : ('MALE' as const),
-      healthInsurance: INSURANCE_CYCLE[index % INSURANCE_CYCLE.length][0],
-      fonasaTier: INSURANCE_CYCLE[index % INSURANCE_CYCLE.length][1],
-      gestationalWeeksAtBirth:
-        GESTATION_CYCLE[index % GESTATION_CYCLE.length]?.[0] ?? null,
-      gestationalDaysAtBirth:
-        GESTATION_CYCLE[index % GESTATION_CYCLE.length]?.[1] ?? null,
-      birthWeightGrams: BIRTH_WEIGHT_CYCLE[index % BIRTH_WEIGHT_CYCLE.length],
-      familyId: family === null ? null : families[family].id,
-    };
-  });
-
-  const days: string[] = [];
-  for (let week = -WEEKS_BEFORE; week < WEEKS_FROM; week++)
-    for (let day = 0; day < 5; day++)
-      days.push(addDays(options.anchor, week * 7 + day));
-  const professionals = options.professionals;
-  const capacity = professionals.length * days.length * SLOTS_PER_DAY;
-  const booked = new Set<number>();
-  const appointments: PlannedAppointment[] = [];
-  const target = Math.min(
-    patients.length * 2,
-    Math.floor(capacity * MAX_BOOKED_SHARE),
+  const medications = MEDICATIONS.map(
+    ({ key, name, strength, form, activePrinciple }) => ({
+      id: uuidV5(MEDICATION_NAMESPACE, key),
+      code: `SEED-${key}`,
+      name,
+      strength,
+      form,
+      activePrinciple,
+    }),
   );
-  for (let index = 0; index < target; index++) {
-    const patient = patients[random.int(0, patients.length - 1)];
-    // A slot is (professional, day, time); a taken one moves to the next free.
-    let slot = random.int(0, capacity - 1);
-    while (booked.has(slot)) slot = (slot + 1) % capacity;
-    booked.add(slot);
-    const professional = professionals[slot % professionals.length];
-    const daySlot = Math.floor(slot / professionals.length);
-    const startTime = chileInstant(
-      days[Math.floor(daySlot / SLOTS_PER_DAY)],
-      FIRST_SLOT_MINUTES + (daySlot % SLOTS_PER_DAY) * SLOT_MINUTES,
-    );
-    const past = startTime.getTime() < anchorInstant;
-    appointments.push({
-      id: id('appointment', index),
-      patientId: patient.id,
-      professional,
-      startTime,
-      endTime: new Date(startTime.getTime() + SLOT_MINUTES * 60 * 1000),
-      status: random.chance(past ? 0.1 : 0.05)
-        ? 'CANCELLED'
-        : !past && random.chance(0.1)
-          ? 'PENDING'
-          : 'CONFIRMED',
-    });
-  }
-
-  const medications = MEDICATIONS.map((medication) => ({
-    id: id('medication', medication.key),
-    code: `SEED-${medication.key}`,
-    name: medication.name,
-    activePrinciple: medication.activePrinciple,
-  }));
   const medicationIds = new Map(
-    MEDICATIONS.map((medication, index) => [
-      medication.key,
-      medications[index].id,
-    ]),
+    MEDICATIONS.map(({ key }, index) => [key, medications[index].id]),
+  );
+  const medicationId = (key: string) => {
+    const found = medicationIds.get(key);
+    if (!found) throw new Error(`Unknown medication ${key}`);
+    return found;
+  };
+
+  const families = FAMILIES.map(({ address, socialRiskLevel }, index) => ({
+    id: id('family', index),
+    code: `SEED-F${String(index + 1).padStart(5, '0')}`,
+    address,
+    socialRiskLevel,
+  }));
+  const familyIds = new Map(
+    FAMILIES.map(({ key }, index) => [key, families[index].id]),
+  );
+  const patientIds = new Map(
+    PATIENTS.map(({ key }) => [key, id('patient', key)]),
   );
 
+  const patients: PlannedPatient[] = [];
+  const backgrounds: PlannedBackground[] = [];
+  const familyHistory: PlannedFamilyHistory[] = [];
+  const problems: PlannedProblem[] = [];
+  const appointments: PlannedAppointment[] = [];
   const encounters: PlannedEncounter[] = [];
   const encounterDiagnoses: PlannedEncounterDiagnosis[] = [];
+  const vitals: PlannedVitals[] = [];
+  const controls: PlannedControl[] = [];
+  const immunizations: PlannedImmunization[] = [];
+  const assignments: PlannedAssignment[] = [];
   const prescriptions: PlannedPrescription[] = [];
   const dispenses: PlannedDispense[] = [];
-  for (const appointment of appointments) {
-    if (
-      appointment.status === 'CANCELLED' ||
-      appointment.startTime.getTime() >= anchorInstant
-    )
-      continue;
-    const chosen = random.pick(CASES);
-    const encounterId = id('encounter', appointment.id);
-    encounterDiagnoses.push(
-      ...diagnosesOf(id, encounterId, chosen.diagnosis, encounters.length),
+
+  // Each professional takes the next free slot of a day, so none overlaps.
+  const taken = new Map<string, number>();
+  const book = (
+    patientId: string,
+    key: string,
+    professional: ProfessionalKey,
+    date: string,
+    status: PlannedAppointment['status'],
+  ) => {
+    const professionalId = seedProfessionalId(professional);
+    const day = `${professionalId}|${date}`;
+    const slot = taken.get(day) ?? 0;
+    taken.set(day, slot + 1);
+    const startTime = chileInstant(
+      date,
+      FIRST_SLOT_MINUTES + slot * SLOT_MINUTES,
     );
-    encounters.push({
-      id: encounterId,
-      appointmentId: appointment.id,
-      patientId: appointment.patientId,
-      professional: appointment.professional,
-      date: appointment.startTime,
-      status: 'COMPLETED',
-      soapSubjective: chosen.subjective,
-      soapObjective: chosen.objective,
-      soapAssessment: chosen.assessment,
-      soapPlan: chosen.plan,
+    const appointment = {
+      id: id('appointment', key),
+      patientId,
+      professionalId,
+      startTime,
+      endTime: new Date(startTime.getTime() + SLOT_MINUTES * 60 * 1000),
+      status,
+    };
+    appointments.push(appointment);
+    return appointment;
+  };
+
+  const planEncounters = (patient: CasePatient, patientId: string) =>
+    patient.encounters.map((visit, position) => {
+      const key = `${patient.key}:${position}`;
+      const date = workingDay(addDays(anchor, -visit.daysAgo), -1);
+      const appointment = book(patientId, key, visit.by, date, 'CONFIRMED');
+      const encounterId = id('encounter', key);
+      encounters.push({
+        id: encounterId,
+        appointmentId: appointment.id,
+        patientId,
+        professionalId: appointment.professionalId,
+        date: appointment.startTime,
+        status: 'COMPLETED',
+        symptoms: visit.symptoms,
+        soapSubjective: visit.subjective,
+        soapObjective: visit.objective,
+        soapAssessment: visit.assessment,
+        soapPlan: visit.plan,
+      });
+      visit.diagnoses.forEach((diagnosis, index) =>
+        encounterDiagnoses.push({
+          id: id('encounter-diagnosis', `${key}:${index}`),
+          encounterId,
+          code: 'code' in diagnosis ? diagnosis.code : null,
+          text: 'text' in diagnosis ? diagnosis.text : null,
+          isPrincipal: index === 0,
+        }),
+      );
+      vitals.push({
+        ...visit.vitals,
+        id: id('vitals', key),
+        patientId,
+        encounterId,
+        recordedAt: appointment.startTime,
+      });
+      if (visit.prescription) {
+        const { type = 'MORBIDITY', delivery, items } = visit.prescription;
+        const prescriptionId = id('prescription', key);
+        const planned = items.map((item, index) =>
+          prescriptionItem(
+            id('prescription-item', `${key}:${index}`),
+            type,
+            medicationId(item.medication),
+            item,
+          ),
+        );
+        prescriptions.push({
+          id: prescriptionId,
+          patientId,
+          encounterId,
+          date: appointment.startTime,
+          type,
+          validUntil: utcDay(defaultValidUntil(type, appointment.startTime)),
+          items: planned,
+        });
+        if (delivery !== 'PENDING')
+          dispenses.push({
+            prescriptionId,
+            eventId: id('dispense', key),
+            items: planned.map((item, index) =>
+              delivery === 'PARTIAL' && index > 0
+                ? { itemId: item.id, quantity: 0, reason: PARTIAL_REASON }
+                : {
+                    itemId: item.id,
+                    quantity: item.releasedQuantity ?? item.quantity,
+                  },
+            ),
+          });
+      }
+      return { date, control: visit.diagnoses.some(isChildCheckUp) };
     });
-    if (chosen.medications.length === 0 || !random.chance(0.6)) continue;
-    const prescriptionId = id('prescription', encounterId);
-    const items = chosen.medications.map((medication, index) => ({
-      id: id('prescription-item', `${prescriptionId}:${index}`),
-      medicationId: medicationIds.get(medication.key)!,
-      quantity: medication.quantity,
-    }));
-    prescriptions.push({
-      id: prescriptionId,
-      patientId: appointment.patientId,
-      date: appointment.startTime,
-      items,
+
+  const addControl = (
+    patientId: string,
+    key: string,
+    date: string,
+    definition: { id: string; version: number },
+    answers: Record<string, string>,
+  ) =>
+    controls.push({
+      id: id('control', key),
+      patientId,
+      recordedAt: chileInstant(date, CONTROL_MINUTES),
+      definitionId: definition.id,
+      definitionVersion: definition.version,
+      answers,
     });
-    // Most prescriptions are delivered whole, some only their first item, the
-    // rest not at all, so every prescription status shows up in the data.
-    const share = random.next();
-    const delivered =
-      share < 0.7
-        ? items
-        : share < 0.85 && items.length > 1
-          ? items.slice(0, 1)
-          : [];
-    if (delivered.length === 0) continue;
-    const reason = LEFT_REASONS[dispenses.length % LEFT_REASONS.length];
-    dispenses.push({
-      prescriptionId,
-      // Named after its first item, so a database seeded before a dispatch
-      // covered every item finds these deliveries again.
-      eventId: id('dispense', items[0].id),
-      items: items.map((item) =>
-        delivered.includes(item)
-          ? { itemId: item.id, quantity: item.quantity }
-          : { itemId: item.id, quantity: 0, reason },
-      ),
+
+  for (const patient of PATIENTS) {
+    const patientId = patientIds.get(patient.key)!;
+    const born = bornOn(patient.age, anchor);
+    const dateOfBirth = utcDay(born);
+    patients.push({
+      id: patientId,
+      identificationType: patient.mother ? 'NEWBORN_NO_RUN' : 'RUN',
+      rut: patient.rut === undefined ? null : practiceRut(patient.rut),
+      motherId: patient.mother ? patientIds.get(patient.mother)! : null,
+      firstName: patient.firstName,
+      lastName: patient.lastName,
+      dateOfBirth,
+      sex: patient.sex,
+      healthInsurance: patient.insurance[0],
+      fonasaTier: patient.insurance[1],
+      gestationalWeeksAtBirth: patient.birth?.weeks ?? null,
+      gestationalDaysAtBirth: patient.birth?.days ?? null,
+      birthWeightGrams: patient.birth?.grams ?? null,
+      familyId: patient.family ? familyIds.get(patient.family)! : null,
     });
+
+    const { familyHistory: relatives = [], ...texts } = patient.background;
+    backgrounds.push({
+      patientId,
+      surgeries: texts.surgeries ?? null,
+      allergies: texts.allergies ?? null,
+      regularMedications: texts.regularMedications ?? null,
+      habits: texts.habits ?? null,
+      other: texts.other ?? null,
+    });
+    relatives.forEach(([relationship, condition], position) =>
+      familyHistory.push({ patientId, position, relationship, condition }),
+    );
+    for (const { code, since } of patient.problems ?? [])
+      problems.push({
+        id: id('problem', `${patient.key}:${code}`),
+        patientId,
+        code,
+        status: 'ACTIVE',
+        startedOn: utcDay(dayAtAge(born, since)),
+      });
+
+    const visits = planEncounters(patient, patientId);
+    patient.upcoming?.forEach(
+      ({ inDays, by, status = 'CONFIRMED' }, position) =>
+        book(
+          patientId,
+          `${patient.key}:upcoming:${position}`,
+          by,
+          workingDay(addDays(anchor, inDays), 1),
+          status,
+        ),
+    );
+
+    if (patient.supervision !== undefined)
+      for (const { code } of CONTROL_CHOICES) {
+        const window = controlWindow(code, dateOfBirth)!;
+        const unattended = addDays(window.from, CONTROL_DAYS_IN);
+        if (unattended > anchor) continue;
+        const visit = visits.find(
+          ({ date, control }) =>
+            control && date >= window.from && date <= window.to,
+        );
+        const performedOn = visit?.date ?? unattended;
+        addControl(
+          patientId,
+          `${patient.key}:${code}`,
+          performedOn,
+          SUPERVISION_CONTROL,
+          { control: code, performedOn, notes: patient.supervision },
+        );
+      }
+    patient.controls?.forEach(
+      ({ daysAgo, performedBy, observations }, position) =>
+        addControl(
+          patientId,
+          `${patient.key}:general:${position}`,
+          workingDay(addDays(anchor, -daysAgo), -1),
+          GENERAL_CONTROL,
+          { performedBy, observations },
+        ),
+    );
+
+    const give = (vaccineCode: string, dateAdministered: string) =>
+      immunizations.push({
+        id: id(
+          'immunization',
+          `${patient.key}:${vaccineCode}:${dateAdministered}`,
+        ),
+        patientId,
+        vaccineCode,
+        dateAdministered,
+      });
+    // Which doses the child calendar has for this patient, and since when.
+    const calendar = vaccinationSchedule(
+      {
+        dateOfBirth,
+        gestationalWeeksAtBirth: patient.birth?.weeks ?? null,
+        birthWeightGrams: patient.birth?.grams ?? null,
+      },
+      [],
+      anchor,
+    );
+    for (const { code, dose, ageMonths, dueOn } of calendar.doses) {
+      if (dueOn > anchor || patient.missedDoses?.includes(`${code}:${dose}`))
+        continue;
+      const late = moveDay(utcDay(dueOn), ageMonths === 0 ? 0 : DOSE_DAYS_LATE);
+      give(code, late > anchor ? anchor : late);
+    }
+    for (const vaccine of patient.vaccines ?? []) {
+      if ('at' in vaccine) give(vaccine.code, dayAtAge(born, vaccine.at));
+      else if ('daysAgo' in vaccine)
+        give(vaccine.code, addDays(anchor, -vaccine.daysAgo));
+      else {
+        const thisYear = `${anchor.slice(0, 4)}-${CAMPAIGN_DAY}`;
+        const campaign =
+          thisYear <= anchor
+            ? thisYear
+            : `${Number(anchor.slice(0, 4)) - 1}-${CAMPAIGN_DAY}`;
+        // A baby too young on that day waited for the next campaign.
+        if (campaign >= dayAtAge(born, { months: CAMPAIGN_FROM_MONTHS }))
+          give(vaccine.code, campaign);
+      }
+    }
+    for (const { code, inDays } of patient.pendingVaccines ?? [])
+      assignments.push({
+        id: id('assignment', `${patient.key}:${code}`),
+        patientId,
+        vaccineCode: code,
+        plannedOn: workingDay(addDays(anchor, inDays), 1),
+      });
   }
 
-  const demand = new Map<string, number>();
-  const itemMedication = new Map(
-    prescriptions.flatMap((prescription) =>
-      prescription.items.map((item) => [item.id, item.medicationId] as const),
-    ),
-  );
-  for (const { itemId, quantity } of dispenses.flatMap((d) => d.items)) {
-    const medicationId = itemMedication.get(itemId)!;
-    demand.set(medicationId, (demand.get(medicationId) ?? 0) + quantity);
-  }
-  // Two batches per medication, each able to cover 60 % of what is delivered,
-  // expiring one to three years after the anchor.
+  // Two batches per medication, each able to cover everything prescribed,
+  // expiring one to two years after the day of loading.
+  const prescribed = new Map<string, number>();
+  for (const item of prescriptions.flatMap(({ items }) => items))
+    prescribed.set(
+      item.medicationId,
+      (prescribed.get(item.medicationId) ?? 0) + item.quantity,
+    );
   const batches = medications.flatMap((medication) =>
-    [1, 2].map((lot) => ({
+    [
+      { lot: 1, days: 500, spare: 40 },
+      { lot: 2, days: 800, spare: 100 },
+    ].map(({ lot, days, spare }) => ({
       id: id('batch', `${medication.code}:${lot}`),
       medicationId: medication.id,
-      lotNumber: `${medication.code}-L${lot}`,
-      expirationDate: new Date(
-        anchorDay +
-          (lot === 1 ? random.int(400, 700) : random.int(701, 1100)) * DAY_MS,
-      ),
-      stock:
-        Math.ceil((demand.get(medication.id) ?? 0) * 0.6) + random.int(20, 80),
+      lotNumber: `${medication.code}-P${lot}`,
+      expirationDate: utcDay(addDays(anchor, days)),
+      stock: (prescribed.get(medication.id) ?? 0) + spare,
     })),
   );
 
   return {
-    professionals: [...options.professionals],
+    professionals: SEED_PROFESSIONALS,
     families,
     patients,
+    backgrounds,
+    familyHistory,
+    problems,
     appointments,
     encounters,
     encounterDiagnoses,
+    vitals,
+    controls,
+    immunizations,
+    assignments,
     medications,
     batches,
     prescriptions,
@@ -468,13 +651,17 @@ export function buildSeedPlan(options: SeedOptions): SeedPlan {
   };
 }
 
+/** A visit for the check-up of a well child, which a control can be done in. */
+function isChildCheckUp(diagnosis: { code: string } | { text: string }) {
+  return 'code' in diagnosis && diagnosis.code === 'Z00.1';
+}
+
 /** How many rows of each kind the plan writes, plus the prescriptions it completes. */
 export function planCounts(plan: SeedPlan) {
-  const delivered = new Set(
+  const delivered = new Map(
     plan.dispenses
       .flatMap((dispense) => dispense.items)
-      .filter((item) => item.quantity > 0)
-      .map((item) => item.itemId),
+      .map((item) => [item.itemId, item.quantity]),
   );
   return {
     families: plan.families.length,
@@ -489,8 +676,16 @@ export function planCounts(plan: SeedPlan) {
       0,
     ),
     dispensings: plan.dispenses.length,
+    // Nothing left to deliver, now or by periods.
     completedPrescriptions: plan.prescriptions.filter((prescription) =>
-      prescription.items.every((item) => delivered.has(item.id)),
+      prescription.items.every(
+        (item) => delivered.get(item.id) === item.quantity,
+      ),
     ).length,
+    problems: plan.problems.length,
+    vitals: plan.vitals.length,
+    controls: plan.controls.length,
+    immunizations: plan.immunizations.length,
+    assignments: plan.assignments.length,
   };
 }

@@ -13,7 +13,12 @@ import {
   type Movement,
 } from '@/lib/movements';
 import { formatDateTime } from '@/lib/patient-record';
-import { calendarDate, canManageCatalog, optionLabel } from '@/lib/pharmacy';
+import {
+  articleLabel,
+  calendarDate,
+  canManageCatalog,
+  optionLabel,
+} from '@/lib/pharmacy';
 import { movementDocument } from '@/lib/printing';
 import { queryKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/stores/auth-store';
@@ -37,7 +42,7 @@ export function MovementDetail({
   return (
     <section
       aria-label="Detalle del movimiento"
-      className="flex flex-col gap-2 rounded border p-3"
+      className="card flex flex-col gap-2"
     >
       {movement.isError && (
         <LoadError
@@ -63,7 +68,7 @@ export function MovementDetail({
           <MovementLinesTable
             lines={data.lines.map((line) => ({
               key: line.id,
-              article: line.medication.name,
+              article: articleLabel(line.medication),
               lotNumber: line.lotNumber,
               expiration: calendarDate(line.expirationDate),
               quantity: line.quantity,
@@ -86,7 +91,7 @@ export function MovementDetail({
       <button
         type="button"
         onClick={onClose}
-        className="self-start rounded border px-3 py-1"
+        className="btn-secondary self-start px-3 py-1"
       >
         Cerrar
       </button>
@@ -111,7 +116,7 @@ function Annulment({ id }: Readonly<{ id: string }>) {
       <button
         type="button"
         onClick={() => setAsking(true)}
-        className="self-start rounded border px-3 py-1"
+        className="btn-secondary self-start px-3 py-1"
       >
         Anular movimiento
       </button>
@@ -145,7 +150,7 @@ function Annulment({ id }: Readonly<{ id: string }>) {
             annul.reset();
             setReason(event.target.value);
           }}
-          className="rounded border px-2 py-1"
+          className="rounded border px-3 py-2"
         />
       </label>
       {(invalid || annul.isError) && (
@@ -157,7 +162,7 @@ function Annulment({ id }: Readonly<{ id: string }>) {
         <button
           type="submit"
           disabled={annul.isPending}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+          className="btn-primary"
         >
           {annul.isPending ? 'Anulando…' : 'Confirmar anulación'}
         </button>
@@ -165,7 +170,7 @@ function Annulment({ id }: Readonly<{ id: string }>) {
           type="button"
           disabled={annul.isPending}
           onClick={() => setAsking(false)}
-          className="rounded border px-3 py-2 disabled:opacity-60"
+          className="btn-secondary"
         >
           No anular
         </button>

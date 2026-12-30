@@ -25,7 +25,7 @@ export function AccountsScreen() {
   const role = useAuthStore((state) => state.account?.role);
   const [page, setPage] = useState(1);
   return (
-    <section className="mx-auto flex w-full max-w-xl flex-col gap-6">
+    <section className="mx-auto flex w-full max-w-2xl flex-col gap-4">
       <h1 className="text-2xl font-semibold">Cuentas</h1>
       {managesAccounts(role) ? (
         <>
@@ -64,8 +64,8 @@ function AccountList({
   const shown = useKeptPage(list.data, list.isPlaceholderData, 'accounts');
 
   return (
-    <section aria-label="Cuentas creadas" className="flex flex-col gap-3">
-      <h2 className="text-lg font-medium">Cuentas creadas</h2>
+    <section aria-label="Cuentas creadas" className="card flex flex-col gap-3">
+      <h2 className="text-lg font-semibold">Cuentas creadas</h2>
       <p role="status" className="text-green-800">
         {changed &&
           `Contraseña cambiada para ${changed}. Sus sesiones abiertas se cerraron.`}
@@ -77,7 +77,7 @@ function AccountList({
           <button
             type="button"
             onClick={() => void list.refetch()}
-            className="rounded border px-3 py-2"
+            className="btn-secondary"
           >
             Reintentar
           </button>
@@ -88,7 +88,7 @@ function AccountList({
           {shown.items.length === 0 ? (
             <p>Todavía no hay cuentas.</p>
           ) : (
-            <ul className="flex flex-col divide-y rounded border">
+            <ul className="list">
               {shown.items.map((account) => (
                 <li
                   key={account.id}
@@ -111,7 +111,7 @@ function AccountList({
                         setChanging(account.id);
                         setChanged(null);
                       }}
-                      className="rounded border px-3 py-1"
+                      className="btn-secondary px-3 py-1"
                     >
                       Cambiar contraseña
                     </button>

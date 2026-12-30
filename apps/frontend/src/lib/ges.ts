@@ -20,7 +20,8 @@ export const patientGesPath = (id: string) => `${patientDetailPath(id)}/ges`;
 /** The GES problem an active problem of this code matches, or null when it has no guarantee. */
 export function gesProblemOf(
   guarantees: readonly GesGuarantee[] | undefined,
-  code: string,
+  /** Null for a problem written by hand, which has no guarantee. */
+  code: string | null,
 ): string | null {
   return (
     guarantees?.find((guarantee) => guarantee.code === code)?.gesProblem ?? null

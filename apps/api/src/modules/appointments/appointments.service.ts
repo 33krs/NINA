@@ -163,9 +163,6 @@ export class AppointmentsService {
     });
   }
 
-  // Appointments that overlap [from, to), earliest first. Appointment.patientId
-  // has no relation, so appointments of real patients are filtered out with a
-  // second lookup: they behave as absent and must not surface their patient id.
   // A real patient behaves as absent. Appointment.patientId has no relation, so
   // the simulated-only rule needs its own lookup, which needs no transaction: no
   // code path turns a simulated patient back into a real one. The page and its
@@ -208,6 +205,10 @@ export class AppointmentsService {
     );
   }
 
+  // Appointments that overlap [from, to), earliest first, of one
+  // professional or of all. Appointment.patientId
+  // has no relation, so appointments of real patients are filtered out with a
+  // second lookup: they behave as absent and must not surface their patient id.
   async list({ professionalId, from, to }: ListAppointmentsQueryDto) {
     const start = new Date(from);
     const end = new Date(to);
@@ -238,6 +239,9 @@ export class AppointmentsService {
         endTime: { gt: start },
       },
       orderBy: [{ startTime: 'asc' }, { id: 'asc' }],
+      include: {
+        professional: { select: { id: true, name: true, profession: true } },
+      },
       // One more than the cap tells a full calendar from an overfull one.
       take: MAX_CALENDAR_APPOINTMENTS + 1,
     });
@@ -256,9 +260,12 @@ export class AppointmentsService {
         id: { in: [...new Set(appointments.map((a) => a.patientId))] },
         isSimulated: true,
       },
-      select: { id: true },
+      select: { id: true, firstName: true, lastName: true },
     });
-    const visible = new Set(simulated.map((patient) => patient.id));
-    return appointments.filter((a) => visible.has(a.patientId));
+    const visible = new Map(simulated.map((patient) => [patient.id, patient]));
+    return appointments.flatMap((appointment) => {
+      const patient = visible.get(appointment.patientId);
+      return patient ? [{ ...appointment, patient }] : [];
+    });
   }
 }

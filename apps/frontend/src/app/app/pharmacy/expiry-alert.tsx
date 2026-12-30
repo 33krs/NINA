@@ -19,7 +19,7 @@ export function ExpiryAlert() {
   return (
     <section
       aria-label="Alerta de vencimientos"
-      className="flex flex-col gap-2 rounded border p-3"
+      className="card flex flex-col gap-2"
     >
       <h3 className="font-medium">Lotes vencidos y por vencer</h3>
       {stock.isError && (
@@ -36,8 +36,8 @@ export function ExpiryAlert() {
         </p>
       )}
       {!!lots?.length && (
-        <div className="max-h-64 overflow-auto">
-          <table className="w-full text-left text-sm">
+        <div className="max-h-64 overflow-auto rounded-lg border">
+          <table className="data-table">
             <caption className="sr-only">Lotes vencidos y por vencer</caption>
             <thead>
               <tr>

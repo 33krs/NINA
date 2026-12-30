@@ -145,8 +145,14 @@ export class CreatePaperPrescriptionDto extends PrescriptionContentDto {
   @IsCalendarDay()
   date?: string;
 
+  /** A code of the list, or `diagnosisText`: one of the two. */
+  @ValidateIf(given)
   @IsString()
-  diagnosisCode!: string;
+  diagnosisCode?: string;
+
+  @ValidateIf(given)
+  @IsString()
+  diagnosisText?: string;
 
   @ValidateIf(given)
   @IsUUID()

@@ -20,6 +20,7 @@ import {
   diagnosisViolations,
   type DiagnosisInput,
 } from './encounter-diagnoses';
+import { storedDiagnosis, writtenText } from './diagnosis-catalog';
 
 export const ENCOUNTERS_PAGE_SIZE = 20;
 
@@ -96,7 +97,7 @@ function appointmentAlreadyRecorded() {
 export class EncountersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(input: CreateEncounterDto) {
+  async create(input: CreateEncounterDto, recordedById: string) {
     checkDiagnoses(input.diagnoses);
     // A completed encounter is frozen: it is born with its diagnosis or not at all.
     refuse(completionViolations(input.status, input.diagnoses));
@@ -162,8 +163,10 @@ export class EncountersService {
             appointmentId: appointment.id,
             patientId: appointment.patientId,
             professionalId: appointment.professionalId,
+            recordedById,
             date: appointment.startTime,
             status: input.status,
+            symptoms: input.symptoms,
             soapSubjective: input.soapSubjective,
             soapObjective: input.soapObjective,
             soapAssessment: input.soapAssessment,
@@ -171,9 +174,9 @@ export class EncountersService {
             ...(input.diagnoses?.length
               ? {
                   diagnoses: {
-                    create: input.diagnoses.map(({ code, isPrincipal }) => ({
-                      code,
-                      isPrincipal,
+                    create: input.diagnoses.map((diagnosis) => ({
+                      ...storedDiagnosis(diagnosis),
+                      isPrincipal: diagnosis.isPrincipal,
                     })),
                   },
                 }
@@ -222,6 +225,15 @@ export class EncountersService {
     });
   }
 
+  /** The diagnoses written by hand that an encounter has. */
+  private async writtenTexts(encounterId: string): Promise<string[]> {
+    const rows = await this.prisma.encounterDiagnosis.findMany({
+      where: { encounterId, text: { not: null } },
+      select: { text: true },
+    });
+    return rows.flatMap(({ text }) => text ?? []);
+  }
+
   // One guarded write in a transaction that share-locks the patient first: a
   // passivation waits for it, and a passive patient's encounter is frozen. The
   // filter admits only a non-completed encounter, so a concurrent completion
@@ -230,7 +242,15 @@ export class EncountersService {
   // missing one (404).
   async update(id: string, input: UpdateEncounterDto) {
     const { diagnoses, ...fields } = input;
-    checkDiagnoses(diagnoses);
+    // What is wrong whatever is stored is refused before anything is read. What
+    // is left is a text that is now the name of a code: it stays valid if the
+    // encounter already has it.
+    const sent = diagnoses?.flatMap(({ text }) =>
+      text == null ? [] : writtenText(text),
+    );
+    if (diagnosisViolations(diagnoses, sent).length) checkDiagnoses(diagnoses);
+    else if (diagnosisViolations(diagnoses).length)
+      refuse(diagnosisViolations(diagnoses, await this.writtenTexts(id)));
     // A list sent is known now; one not sent is read below, from the write.
     if (diagnoses !== undefined)
       refuse(completionViolations(fields.status, diagnoses));
@@ -272,10 +292,10 @@ export class EncountersService {
         await tx.encounterDiagnosis.deleteMany({ where: { encounterId: id } });
         if (diagnoses.length)
           await tx.encounterDiagnosis.createMany({
-            data: diagnoses.map(({ code, isPrincipal }) => ({
+            data: diagnoses.map((diagnosis) => ({
               encounterId: id,
-              code,
-              isPrincipal,
+              ...storedDiagnosis(diagnosis),
+              isPrincipal: diagnosis.isPrincipal,
             })),
           });
         return withDiagnoses({

@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { MedicationKind, Prisma } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
+import { ARTICLE_NAME, compareArticles } from '../../common/article-name';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { CreateArticleDto } from './create-article.dto';
 import type { UpdateArticleDto } from './update-article.dto';
@@ -13,7 +14,7 @@ import type { UpdateArticleDto } from './update-article.dto';
 const SELECTION = {
   id: true,
   code: true,
-  name: true,
+  ...ARTICLE_NAME,
   activePrinciple: true,
   kind: true,
   isActive: true,
@@ -56,15 +57,14 @@ export class ArticlesService {
   async list() {
     const rows = await this.prisma.medication.findMany({ select: SELECTION });
     // Ordered here, not by the database: its collation is not ours to assume.
-    return rows.sort(
-      (a, b) =>
-        a.name.localeCompare(b.name, 'es') || a.code.localeCompare(b.code),
-    );
+    return rows.sort(compareArticles);
   }
 
   async create({
     code,
     name,
+    strength,
+    form,
     kind,
     activePrinciple,
     minimumStock,
@@ -79,6 +79,8 @@ export class ArticlesService {
         data: {
           code,
           name,
+          strength,
+          form,
           kind,
           activePrinciple: activePrinciple ?? null,
           minimumStock,
@@ -119,7 +121,7 @@ export class ArticlesService {
     if (!Object.keys(data).length)
       refuse(
         'body',
-        'Send at least one of name, activePrinciple, kind, isActive, minimumStock, criticalStock, renalPrecaution, sentinel and controlled',
+        'Send at least one of name, strength, form, activePrinciple, kind, isActive, minimumStock, criticalStock, renalPrecaution, sentinel and controlled',
       );
     return this.prisma.$transaction(async (tx) => {
       // NO KEY UPDATE: prescribing and receiving, which only refer to the

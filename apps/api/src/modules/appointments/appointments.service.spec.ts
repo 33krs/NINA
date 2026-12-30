@@ -262,9 +262,12 @@ describe('AppointmentsService', () => {
 
     it('lists the appointments that overlap the window, earliest first', async () => {
       prisma.appointment.findMany.mockResolvedValue([appointment]);
-      prisma.patient.findMany.mockResolvedValue([{ id: 'patient-1' }]);
+      const patient = { id: 'patient-1', firstName: 'Ada', lastName: 'Soto' };
+      prisma.patient.findMany.mockResolvedValue([patient]);
 
-      await expect(service.list(query)).resolves.toEqual([appointment]);
+      await expect(service.list(query)).resolves.toEqual([
+        { ...appointment, patient },
+      ]);
       expect(prisma.appointment.findMany).toHaveBeenCalledWith({
         where: {
           professionalId: '00000000-0000-4000-8000-000000000001',
@@ -272,6 +275,9 @@ describe('AppointmentsService', () => {
           endTime: { gt: new Date(from) },
         },
         orderBy: [{ startTime: 'asc' }, { id: 'asc' }],
+        include: {
+          professional: { select: { id: true, name: true, profession: true } },
+        },
         // One more than the cap tells a full calendar from an overfull one.
         take: 1001,
       });
@@ -305,12 +311,15 @@ describe('AppointmentsService', () => {
     it('drops the appointments of real patients', async () => {
       const real = { ...appointment, id: 'appointment-2', patientId: 'real' };
       prisma.appointment.findMany.mockResolvedValue([appointment, real]);
-      prisma.patient.findMany.mockResolvedValue([{ id: 'patient-1' }]);
+      const patient = { id: 'patient-1', firstName: 'Ada', lastName: 'Soto' };
+      prisma.patient.findMany.mockResolvedValue([patient]);
 
-      await expect(service.list(query)).resolves.toEqual([appointment]);
+      await expect(service.list(query)).resolves.toEqual([
+        { ...appointment, patient },
+      ]);
       expect(prisma.patient.findMany).toHaveBeenCalledWith({
         where: { id: { in: ['patient-1', 'real'] }, isSimulated: true },
-        select: { id: true },
+        select: { id: true, firstName: true, lastName: true },
       });
     });
 

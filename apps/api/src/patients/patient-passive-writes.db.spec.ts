@@ -95,10 +95,13 @@ suite('a passive patient against a real database', () => {
     [
       'creating an encounter',
       () =>
-        encounters.create({
-          appointmentId: freshAppointments.shift()!,
-          status: EncounterStatus.IN_PROGRESS,
-        }),
+        encounters.create(
+          {
+            appointmentId: freshAppointments.shift()!,
+            status: EncounterStatus.IN_PROGRESS,
+          },
+          actorId,
+        ),
     ],
     [
       'updating an encounter',
@@ -114,8 +117,8 @@ suite('a passive patient against a real database', () => {
         healthControls.record(
           patientId,
           {
-            definitionId: 'practice-adult',
-            answers: { smoker: false, physicalActivity: 'REGULAR' },
+            definitionId: 'general-control',
+            answers: { performedBy: 'NURSE', observations: 'Control' },
           },
           actorId,
         ),

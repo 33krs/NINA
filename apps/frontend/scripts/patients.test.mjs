@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ageText,
+  listSearch,
   PATIENT_SEARCH_MAX_LENGTH,
   createPatientFailureMessage,
   pageShown,
@@ -8,20 +10,29 @@ import {
   patientListParams,
   patientsPath,
   EMPTY_PATIENT_FORM,
+  asksBirthData,
   IDENTIFICATION_OPTIONS,
-  motherOptionLabel,
-  motherSearchParams,
+  patientLabel,
   patientIdentification,
   SEX_OPTIONS,
   sexLabel,
   validatePatientForm,
-  offeredPatients,
+  withDateOfBirth,
 } from '../src/lib/patients.ts';
 import {
   ApiError,
   SessionUnavailableError,
   SubmissionUnconfirmedError,
 } from '../src/lib/api-client.ts';
+
+test('the list holds every patient until there is enough text to search', () => {
+  // Blank, or one character: the whole list, at once.
+  assert.equal(listSearch('', null), '');
+  assert.equal(listSearch(' a ', null), '');
+  // Enough to search: nothing is asked until the typing rests.
+  assert.equal(listSearch('an', null), null);
+  assert.equal(listSearch('an', 'an'), 'an');
+});
 
 test('a list request carries the trimmed search and a page after the first', () => {
   assert.deepEqual(patientListParams('  ana  ', 1), { search: 'ana' });
@@ -309,6 +320,9 @@ test('the form starts as a RUN patient with every field empty', () => {
     identificationType: 'RUN',
     rut: '',
     motherId: '',
+    motherByHand: false,
+    motherName: '',
+    motherRut: '',
     foreignDocumentNumber: '',
     foreignDocumentCountry: '',
     firstName: '',
@@ -354,6 +368,85 @@ test('a newborn without RUN sends the type and the mother, and no RUT', () => {
     ok: true,
     input: { identificationType: 'NEWBORN_NO_RUN', motherId: MOTHER, ...names },
   });
+});
+
+test('a mother written by hand sends her name and RUT instead of a patient', () => {
+  const base = {
+    ...EMPTY_PATIENT_FORM,
+    ...names,
+    identificationType: 'NEWBORN_NO_RUN',
+    motherByHand: true,
+    motherId: MOTHER,
+  };
+  assert.deepEqual(
+    validatePatientForm({
+      ...base,
+      motherName: ' Rosa Quispe ',
+      motherRut: ' 22.222.222-2 ',
+    }),
+    {
+      ok: true,
+      input: {
+        identificationType: 'NEWBORN_NO_RUN',
+        motherName: 'Rosa Quispe',
+        motherRut: '22.222.222-2',
+        ...names,
+      },
+    },
+  );
+  assert.deepEqual(validatePatientForm(base).errors, {
+    motherName: 'Ingresa el nombre de la madre.',
+    motherRut: 'Ingresa el RUT de la madre.',
+  });
+});
+
+test('birth data is asked for until the second birthday', () => {
+  const today = '2026-12-27';
+  for (const [born, asked] of [
+    ['2026-12-27', true],
+    ['2024-12-28', true],
+    ['2024-12-27', false],
+    ['1990-01-01', false],
+    ['2026-12-28', false],
+    ['', false],
+    ['2026-02-30', false],
+  ])
+    assert.equal(asksBirthData(born, today), asked, born);
+  assert.equal(asksBirthData('2024-02-29', '2026-02-28'), true);
+  assert.equal(asksBirthData('2024-02-29', '2026-03-01'), false);
+});
+
+test("a day of birth that is not a small child's drops the birth data", () => {
+  const baby = {
+    ...EMPTY_PATIENT_FORM,
+    firstName: 'Ana',
+    dateOfBirth: '2026-12-01',
+    identificationType: 'NEWBORN_NO_RUN',
+    motherByHand: true,
+    motherName: 'Rosa',
+    motherRut: '1-9',
+    gestationalWeeksAtBirth: '38',
+    gestationalDaysAtBirth: '0',
+    birthWeightGrams: '3000',
+  };
+  assert.deepEqual(withDateOfBirth(baby, '2026-12-02', '2026-12-27'), {
+    ...baby,
+    dateOfBirth: '2026-12-02',
+  });
+  assert.deepEqual(withDateOfBirth(baby, '1990-01-01', '2026-12-27'), {
+    ...EMPTY_PATIENT_FORM,
+    firstName: 'Ana',
+    dateOfBirth: '1990-01-01',
+  });
+  // A foreigner stays one at any age.
+  assert.equal(
+    withDateOfBirth(
+      { ...EMPTY_PATIENT_FORM, identificationType: 'FOREIGN_NO_RUN' },
+      '1990-01-01',
+      '2026-12-27',
+    ).identificationType,
+    'FOREIGN_NO_RUN',
+  );
 });
 
 test('a newborn without a chosen mother is refused', () => {
@@ -462,18 +555,7 @@ test('a repeated foreign document and a refused mother have their own messages',
   );
 });
 
-test('the mother of a newborn is searched among active and passive patients', () => {
-  assert.deepEqual(motherSearchParams('  ana  '), {
-    search: 'ana',
-    status: 'ALL',
-  });
-  assert.equal(
-    patientsPath(motherSearchParams('ana')),
-    '/patients?search=ana&status=ALL',
-  );
-});
-
-test('a passive mother is offered, and marked as passive', () => {
+test('a patient is offered by name and identifier, and marked when passive', () => {
   const mother = {
     firstName: 'Ana',
     lastName: 'Pérez',
@@ -484,24 +566,20 @@ test('a passive mother is offered, and marked as passive', () => {
     foreignDocumentCountry: null,
   };
   assert.equal(
-    motherOptionLabel({ ...mother, status: 'ACTIVE' }),
+    patientLabel({ ...mother, status: 'ACTIVE' }),
     'Pérez, Ana · RUT 11.111.111-1',
   );
   assert.equal(
-    motherOptionLabel({ ...mother, status: 'PASSIVE' }),
+    patientLabel({ ...mother, status: 'PASSIVE' }),
     'Pérez, Ana · RUT 11.111.111-1 · Pasivo',
   );
 });
 
-test('the active patient is offered first, once, and never when passive', () => {
-  const ana = { id: 'ana', status: 'ACTIVE' };
-  const bea = { id: 'bea', status: 'ACTIVE' };
-  const eva = { id: 'eva', status: 'ACTIVE' };
-
-  assert.deepEqual(offeredPatients([ana, bea], undefined), [ana, bea]);
-  assert.deepEqual(offeredPatients([ana, bea], bea), [bea, ana]);
-  assert.deepEqual(offeredPatients([ana, bea], eva), [eva, ana, bea]);
-  assert.deepEqual(offeredPatients([ana], { ...eva, status: 'PASSIVE' }), [
-    ana,
-  ]);
+test('an age is told in months under two years, and turns on the day', () => {
+  const on = (born, today) => ageText(`${born}T00:00:00.000Z`, today);
+  assert.equal(on('2026-12-01', '2026-12-27'), 'Menos de 1 mes');
+  assert.equal(on('2026-11-27', '2026-12-27'), '1 mes');
+  assert.equal(on('2024-12-28', '2026-12-27'), '23 meses');
+  assert.equal(on('2024-12-27', '2026-12-27'), '2 años');
+  assert.equal(on('1990-12-28', '2026-12-27'), '35 años');
 });

@@ -3,6 +3,12 @@ import type { Prisma } from '@prisma/client';
 import { ApiErrorCode, apiError } from '../../common/api-error';
 import { calculateDispensingBalance } from './dispensing-balance';
 
+/**
+ * The deliveries that stand. An undone one keeps its rows, so whatever counts
+ * what was delivered filters by this.
+ */
+export const LIVE_DISPENSING = { reversal: null } as const;
+
 const allocationSelection = {
   batchId: true,
   quantity: true,
@@ -55,6 +61,7 @@ export async function readBalances(
         { dispensing: { prescriptionId: prescription.id } },
         { prescriptionItem: { prescriptionId: prescription.id } },
       ],
+      dispensing: LIVE_DISPENSING,
     },
     select: allocationSelection,
   });

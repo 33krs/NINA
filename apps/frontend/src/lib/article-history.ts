@@ -10,7 +10,13 @@ import { STOCK_PATH, calendarDate, optionLabel } from './pharmacy.ts';
 /** A line of the "Bincard" of an article, as the API answers it. */
 export interface HistoryLine {
   id: string;
-  kind: 'OPENING' | 'RECEPTION' | 'DISPATCH' | 'MOVEMENT' | 'ANNULMENT';
+  kind:
+    | 'OPENING'
+    | 'RECEPTION'
+    | 'DISPATCH'
+    | 'REVERSAL'
+    | 'MOVEMENT'
+    | 'ANNULMENT';
   at: string | null;
   reference: { id: string; number: number } | null;
   movementType: MovementType | null;
@@ -66,6 +72,7 @@ export function historyDetail({
   if (kind === 'OPENING') return 'Saldo inicial';
   if (kind === 'RECEPTION') return `Recepción ${number}`;
   if (kind === 'DISPATCH') return `Despacho de la receta ${number}`;
+  if (kind === 'REVERSAL') return `Despacho deshecho de la receta ${number}`;
   const movement = movementType
     ? optionLabel(MOVEMENT_TYPES, movementType)
     : 'Movimiento';

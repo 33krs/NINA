@@ -340,9 +340,10 @@ encounters is a data decision, since they are clinical records.
 with simulated patients. They use the same store as
 `/simulation/immunizations/*` and `/practice`, so a record registered through
 one entry point is listed by the other. `POST` takes
-`{ "vaccineCode", "dateAdministered" }` under the same rules as the simulation
-route (vaccine code nonblank, at most 120 characters, no control characters;
-`dateAdministered` a real date as `YYYY-MM-DD`; any other field answers 400
+`{ "vaccineCode", "dateAdministered", "assignmentId"? }`, the first two under the
+same rules as the simulation route (vaccine code nonblank, at most 120
+characters, no control characters; `dateAdministered` a real date as
+`YYYY-MM-DD`; any other field answers 400
 `VALIDATION_FAILED`). It answers 201 with
 `{ "data": { "id", "patientId", "vaccineCode", "dateAdministered", "payloadRNI" } }`.
 The record, its simulated RNI payload (`docs/rni-payload.md`) and the audit
@@ -352,7 +353,11 @@ transaction), newest `dateAdministered` first with ties broken by `id`,
 descending. Records registered before the payload existed list `payloadRNI` as
 `null`. A real or missing patient answers 404 `PATIENT_NOT_FOUND`, and an `id`
 that is not a UUID answers 400. No data is sent to the real RNI. The unused
-`Immunization` model is left untouched. `GET /patients/:id/vaccination-schedule`
+`Immunization` model is left untouched. On this route `dateAdministered` is
+never in the future nor before the birth, an optional `assignmentId` registers
+a pending vaccine, and each listed row carries `vaccineName`; `GET /vaccines`
+and `/patients/:id/vaccine-assignments` are described in
+`docs/vaccination-schedule.md`. `GET /patients/:id/vaccination-schedule`
 answers `{ "applies", "premature", "doses": [{ "code", "name", "dose",
 "ageMonths", "dueOn", "status", "administeredOn" }] }` in `data`: a practice
 subset of the PNI calendar from birth to 36 months, counted from the date of
@@ -441,9 +446,11 @@ catalog, the database guarantees and the rollback are in
 `docs/encounter-diagnosis.md`.
 
 **Appointment calendar.** `GET /appointments?professionalId=&from=&to=` returns the
-appointments of one professional as `{ "data": [...] }`, earliest `startTime`
-first (ties on `id`). All three parameters are required: `professionalId` is an
-account id (see **Professionals** below), and `from` and `to`
+appointments of the range as `{ "data": [...] }`, earliest `startTime`
+first (ties on `id`), each with its `professional` (`id`, `name`, `profession`)
+and its `patient` (`id`, `firstName`, `lastName`). `professionalId` (see
+**Professionals** below) is optional: without it the list has everyone's. `from`
+and `to` are required and
 are ISO 8601 instants with an explicit zone, the same format as a reservation.
 An appointment is returned when it overlaps the window (`startTime < to` and
 `endTime > from`), so one that straddles a boundary shows up. The range may be at
@@ -461,18 +468,15 @@ patients are left out, because `Appointment.patientId` has no relation and the
 list would otherwise expose their patient ids. Any other query parameter answers
 400 `VALIDATION_FAILED`.
 
-**Professionals.** A professional is an account (decision D2):
-`Appointment`, `Encounter` and `WaitlistEntry` keep its `User.id` in
-`professionalId`, with a foreign key. Any active account is one, whatever its
-role. `POST /appointments` and `POST /waitlist` answer 404
-`PROFESSIONAL_NOT_FOUND` for a missing or inactive account; a `professionalId`
-that is not shaped like a UUID (any version) answers 400 `VALIDATION_FAILED`, on
-reads too. What an account booked before being deactivated stays, but
-`POST /encounters` answers 404 `PROFESSIONAL_NOT_FOUND` for its appointments. The migration
-`20261227120000_professional_account` stops when a row names no account and
-changes nothing: point those rows to an account (a data decision), run
-`prisma migrate resolve --rolled-back 20261227120000_professional_account` and
-deploy again.
+**Professionals.** A professional is a row of `Professional`, apart from the
+accounts that sign in: `Appointment`, `Encounter` and `WaitlistEntry` keep its id
+in `professionalId`, with a foreign key. `POST /appointments`, `POST /waitlist`
+and `POST /encounters` answer 404 `PROFESSIONAL_NOT_FOUND` for a missing or
+inactive one; a `professionalId` that is not shaped like a UUID (any version)
+answers 400 `VALIDATION_FAILED`, on reads too. What was booked with one before
+being deactivated stays. `GET`, `POST` and `PATCH /professionals`, the account
+that recorded each encounter (`recordedById`) and the migration are in
+[professionals](../../docs/professionals.md).
 
 **Appointment cancellation.** `PATCH /appointments/:id/cancel` sets the status to
 `CANCELLED` and returns the appointment. It takes no body, yet like every
@@ -603,7 +607,7 @@ code through `apiError(ApiErrorCode.X, message)` from `src/common/api-error.ts`:
 | `APPOINTMENT_SLOT_BEING_RESERVED` | 409    | Another request holds the lock for the exact slot           |
 | `APPOINTMENT_SLOT_TAKEN`          | 409    | A non-cancelled appointment already holds the exact slot    |
 | `APPOINTMENT_DAY_BLOCKED`         | 409    | The institutional calendar closes the agenda on that day    |
-| `PROFESSIONAL_NOT_FOUND`          | 404    | The professional's account is missing or inactive           |
+| `PROFESSIONAL_NOT_FOUND`          | 404    | The professional is missing or inactive                     |
 | `APPOINTMENT_RESERVATION_FAILED`  | 500    | The reservation failed for an unconfirmed reason            |
 | `RESERVATION_SERVICE_UNAVAILABLE` | 503    | The slot lock service is unavailable                        |
 
@@ -1673,76 +1677,61 @@ passwords, roles or deactivate accounts. On success it prints
 The app creates students too, for administrators and instructors:
 see [accounts](../../docs/accounts.md).
 
-## Synthetic population seed
+## Practice patients (seed)
 
-The seed fills a local database with a synthetic population, the dataset that
-BI reads (plan decision D4): families, simulated patients, appointments, SOAP
-encounters with their CIE-10 diagnoses, medications with their batches, prescriptions and deliveries. Build
-the API, then name one or more existing accounts as the professionals:
+The seed loads **twenty fictitious patients written one by one**, of every age
+group, with a story that holds: who they are, their families, and what was
+recorded for each. They are listed in
+[docs/practice-patients.md](../../docs/practice-patients.md). Create an
+administrator account first, then build the API and run it:
 
 ```sh
 npm --workspace @nina/api run build
-npm --workspace @nina/api run seed -- --professional <username> [--professional <username> …]
+npm --workspace @nina/api run seed
 ```
 
-| Option                      | Default              | Meaning                                                                                                       |
-| --------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `--professional <username>` | required, may repeat | An existing, active account. Its appointments show in its agenda. The seed never creates accounts.            |
-| `--families N`              | 100                  | Families, 1 to 10000.                                                                                         |
-| `--patients N`              | 400                  | Patients, 1 to 50000. The first ones give every family a member.                                              |
-| `--seed N`                  | 20261214             | Seed of the pseudo-random generator.                                                                          |
-| `--anchor YYYY-MM-DD`       | 2026-12-14           | A Monday. The dataset has 8 weeks of history before it and 2 weeks of upcoming agenda from it, in Chile time. |
+| Option                | Default              | Meaning                                                                                              |
+| --------------------- | -------------------- | ---------------------------------------------------------------------------------------------------- |
+| `--anchor YYYY-MM-DD` | today, Chile's clock | The day of loading: ages, past visits and the agenda are counted from it. From today to 7 days back. |
 
 It reads `DATABASE_URL` and refuses any host other than this machine
 (`localhost`, `127.x.x.x` or `::1`), and a `host` query parameter. On success it
 prints one line, `SEED_COMPLETED families=… patients=… appointments=…
 encounters=… medications=… batches=… prescriptions=… prescriptionItems=…
-dispensings=… completedPrescriptions=…`, with the rows of the dataset.
+dispensings=… completedPrescriptions=… problems=… vitals=… controls=…
+immunizations=… assignments=…`, with the rows of the dataset.
 
-- **Deterministic.** The same options always build the same rows, ids included
-  (name-based UUIDs), so a second run with the same options writes nothing new
-  and the counts stay the same. A run with other options builds another dataset.
-- **Refusals, before anything is written.** A `--professional` that is not an
-  existing, active account. Data already in the database that overlaps the
-  dataset: a family or medication code (`SEED-…`), a patient RUT, or a slot of a
-  professional taken by a live appointment the seed did not write. Seed an empty
-  database, or repeat the exact options of the dataset it holds.
-- **Synthetic data.** Every patient and family is simulated (`isSimulated`), with
-  a practice RUT (the band and check digit of the patient form), dictionary
-  names and addresses on streets that say they are fictitious.
-- **Agenda grid.** Appointments sit on weekdays, in 30-minute slots from 08:00 to
-  17:30, never two live ones in the same slot of a professional. Each live
-  appointment before the anchor has one completed encounter.
-- **Diagnoses.** Each encounter gets the CIE-10 code of its clinical case as the
-  principal diagnosis (for example "Diabetes mellitus tipo 2 en control" gets
-  `E11.9`), and one in three also gets a secondary comorbidity from a short list
-  (`E78.5`, `E66.9`, `I10`, `K21.9`) chosen by its position, never repeating the
-  principal. No random number is drawn for them, so the dataset a seed produced
-  before diagnoses existed is the same one now: every other row and id is
-  unchanged, and a database seeded earlier gets only the new rows when the same
-  options are run again.
-- **Pharmacy.** Deliveries go through `PharmacyDispatchService`, one dispatch per
-  prescription from the default warehouse, taking the lots that expire first, so
-  stock, allocations, shortage reasons and the outbox stay consistent; some
-  prescriptions are delivered whole, some only their first item with a reason for
-  the rest, some not at all. A delivery already stored is left as it is, and
-  what a run made before dispatches left pending when interrupted is delivered.
-  Expired batches are refused against today's date, and the seed's batches expire
-  one to three years after the anchor: with an old `--anchor`, pass a recent one.
+- **Same day, same rows.** The same `--anchor` always builds the same rows, ids
+  included (name-based UUIDs), so a second run that day writes nothing new. On
+  another day the dataset is another one, and is refused over the first.
+- **Refusals, before anything is written.** No active administrator account to
+  sign the records, or data already in the database that overlaps the dataset:
+  a family code (`SEED-F…`), a patient RUT, or a slot of a professional taken by
+  a live appointment the seed did not write. To load again, delete the practice
+  patients first or use an empty database. Medications already stored under
+  their `SEED-…` codes are used as they are.
+- **Authorship.** Background, problems, vital signs, health controls, pending
+  vaccines, encounters, prescriptions and deliveries are recorded as written by
+  the oldest active administrator. It creates no account. The visits belong to
+  six fictitious professionals of its own.
+- **Through the app.** Vaccines given are registered like in the app, with their
+  RNI payload and audit event, and deliveries go through
+  `PharmacyDispatchService` from the default warehouse, so stock, allocations,
+  shortage reasons and the outbox stay consistent. What is left to deliver is
+  held reserved, as when prescribing in the app. No visit falls on a weekend or
+  on a public holiday of fixed date.
 
 Live proof: `npm --workspace @nina/api run test:seed:postgres` builds the API
 and runs `scripts/verify-odontogram-postgres.cjs --suite=seed`. In a
 runner-owned PostgreSQL 15 container with every migration it runs the compiled
-command: an unknown account, an inactive account and a remote `DATABASE_URL` are
-refused and write nothing; a run creates exactly the rows of the plan (every
-patient and family simulated, appointments of the named account, every
-encounter with exactly one principal diagnosis and some with a secondary, each
-item of a dispatch allocated whole or left with its reason, the stock reduced by
-exactly what was delivered, one
-outbox row per completed prescription); a second run with the same options
-prints the same line and leaves every count and the stock as they were; and a
-run with another `--seed` is refused as overlapping. CI runs this suite in the
-API job, on the API it has already built, after the regression suite.
+command: an unknown option, a remote `DATABASE_URL` and a database without an
+administrator are refused and write nothing; a run creates exactly the rows of
+the plan (twenty simulated patients of every age group, a newborn without RUN
+linked to its mother, every encounter with one principal diagnosis and its vital
+signs, every dose with its payload, no negative stock); a second run prints the
+same line and changes nothing; and a run for another day is refused as
+overlapping. CI runs this suite in the API job, on the API it has already built,
+after the regression suite.
 
 ## Odontogram PostgreSQL 15 regression
 

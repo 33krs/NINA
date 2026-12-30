@@ -46,7 +46,7 @@ Other rules:
 
 - **The create form** has an optional "Edad gestacional al nacer" group with "Semanas de gestación" and "Días de gestación". Both blank sends nothing; one without the other asks for the missing one.
 - **The patient sheet** shows an "Edad gestacional" row: "32+4 semanas, prematuro", "40+2 semanas", or "Sin registrar". A premature patient also gets an "Edad corregida" row while the correction lasts (24, 12 or 6 months by class), such as "3 meses y 5 días"; before the due date it reads "Aún antes de la fecha probable de parto".
-- **The seed** gives a gestational age to half of the simulated patients by position, so every other seeded value stays as before. **Assumption:** the mix, two in twelve premature. Most seeded patients are adults, so almost none shows a corrected age: with the default options only a few of the youngest do, and the two premature positions (32+4 weeks at 1850 g, moderate; 36+6 weeks at 2400 g, late) are corrected for 12 and 6 months only.
+- **The seed** records the gestational age of the children of the [practice patients](practice-patients.md); one, born at 35+4 weeks, is premature and shows a corrected age.
 
 **Not modeled:** pediatric controls, and any change to the RNI payload. The [birth weight](patient-birth-weight.md) is recorded apart and takes part in one rule only, the class of the correction above; the two are not cross-checked for plausibility (a weight that does not fit the weeks is not flagged). The other activities of Tabla III-13 that go by corrected or chronological age are not modeled either. The corrected age is not used for vaccination either: a premature infant is vaccinated at the chronological age, and the [vaccination schedule](vaccination-schedule.md) counts from birth.
 

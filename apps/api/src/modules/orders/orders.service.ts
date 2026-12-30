@@ -13,6 +13,7 @@ import {
 } from '../../common/api-error';
 import { chileDayStart } from '../../common/calendar-day';
 import { paginated } from '../../common/paginated';
+import { ARTICLE_NAME, compareArticles } from '../../common/article-name';
 import { PrismaService } from '../../prisma/prisma.service';
 import { isBatchExpired } from '../pharmacy/batch-expiry';
 import { advisoryLock } from '../pharmacy/lots';
@@ -35,7 +36,7 @@ export const SUPPLIER_NAME = 'Bodega Central';
 
 const ACCOUNT = { select: { id: true, username: true } } as const;
 const ARTICLE = {
-  select: { id: true, code: true, name: true, kind: true },
+  select: { id: true, code: true, ...ARTICLE_NAME, kind: true },
 } as const;
 
 const HEADER = {
@@ -171,12 +172,9 @@ async function checkContent(tx: Prisma.TransactionClient, content: Content) {
 const totalQuantity = (lines: readonly { quantity: number }[]) =>
   lines.reduce((sum, line) => sum + line.quantity, 0);
 
-const byArticle = (
-  a: { medication: { name: string; code: string } },
-  b: { medication: { name: string; code: string } },
-) =>
-  a.medication.name.localeCompare(b.medication.name, 'es') ||
-  a.medication.code.localeCompare(b.medication.code);
+type Named = { medication: Parameters<typeof compareArticles>[0] };
+const byArticle = (a: Named, b: Named) =>
+  compareArticles(a.medication, b.medication);
 
 const day = (date: Date) => date.toISOString().slice(0, 10);
 

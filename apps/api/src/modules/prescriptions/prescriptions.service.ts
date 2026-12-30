@@ -15,10 +15,13 @@ import { ApiErrorCode, apiError } from '../../common/api-error';
 import { addDays, chileDay, chileDayStart } from '../../common/calendar-day';
 import { paginated } from '../../common/paginated';
 import { lockActivePatient } from '../../patients/patient-write-lock';
+import { ARTICLE_NAME, compareArticles } from '../../common/article-name';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
-  diagnosisByCode,
+  diagnosisRefViolation,
   namedDiagnosis,
+  storedDiagnosis,
+  writtenText,
 } from '../encounters/diagnosis-catalog';
 import { closedDays } from '../pharmacy/closed-days';
 import {
@@ -34,6 +37,7 @@ import {
   prepareEligibleBatches,
 } from '../pharmacy/prepare-eligible-batches';
 import { freeStock, lockMedicationStock } from '../pharmacy/reserved-stock';
+import { LIVE_DISPENSING } from '../pharmacy/dispensing-history';
 import { dispatchesOf } from '../pharmacy/dispatch-history';
 import { dispatchOptions } from '../pharmacy/dispatch-options';
 import {
@@ -89,7 +93,12 @@ const encounterNotFound = () =>
 /** What only the way a prescription was written knows about it. */
 type PrescriptionSource = Pick<
   Prisma.PrescriptionUncheckedCreateInput,
-  'encounterId' | 'date' | 'diagnosisCode' | 'origin' | 'paperRegisteredAt'
+  | 'encounterId'
+  | 'date'
+  | 'diagnosisCode'
+  | 'diagnosisText'
+  | 'origin'
+  | 'paperRegisteredAt'
 >;
 
 /** An item as it is stored: with the units it asks for. */
@@ -131,6 +140,7 @@ const PRESCRIPTION_SELECT = {
   nextDispatchDate: true,
   paperRegisteredAt: true,
   diagnosisCode: true,
+  diagnosisText: true,
   origin: true,
   cancelledAt: true,
   cancelledById: true,
@@ -151,11 +161,15 @@ const PRESCRIPTION_SELECT = {
       durationUnit: true,
       instructions: true,
       medication: {
-        select: { code: true, name: true, renalPrecaution: true },
+        select: { code: true, ...ARTICLE_NAME, renalPrecaution: true },
       },
-      dispensingAllocations: { select: { quantity: true } },
+      dispensingAllocations: {
+        where: { dispensing: LIVE_DISPENSING },
+        select: { quantity: true },
+      },
     },
-    orderBy: [{ medication: { name: 'asc' } }, { id: 'asc' }],
+    // Put in the order of the catalog once read: a database sorts text.
+    orderBy: { id: 'asc' },
   },
 } satisfies Prisma.PrescriptionSelect;
 
@@ -186,7 +200,7 @@ type StoredPrescription = Prisma.PrescriptionGetPayload<{
  * and what it lacks reserved. An expired one holds nothing.
  */
 function toPrescription<T extends StoredPrescription>(
-  { items, diagnosisCode, isExternal, ...prescription }: T,
+  { items, diagnosisCode, diagnosisText, isExternal, ...prescription }: T,
   now: Date,
 ) {
   const validUntil = dayOf(prescription.validUntil);
@@ -200,7 +214,11 @@ function toPrescription<T extends StoredPrescription>(
   const today = chileDay(now);
   const nextDay = dayOf(prescription.nextDispatchDate);
   let toCome = false;
-  const answered = items.map(({ dispensingAllocations, ...stored }) => {
+  // Stable: two lines of one article stay by id.
+  const sorted = [...items].sort((x, y) =>
+    compareArticles(x.medication, y.medication),
+  );
+  const answered = sorted.map(({ dispensingAllocations, ...stored }) => {
     const {
       dose,
       every,
@@ -250,7 +268,7 @@ function toPrescription<T extends StoredPrescription>(
     ...prescription,
     external: isExternal,
     // Only one typed from paper says its own.
-    diagnosis: namedDiagnosis(diagnosisCode),
+    diagnosis: namedDiagnosis({ code: diagnosisCode, text: diagnosisText }),
     validUntil,
     // Only while a delivery is still to come.
     nextDispatchDate:
@@ -333,13 +351,12 @@ export class PrescriptionsService {
       select: {
         id: true,
         code: true,
-        name: true,
+        ...ARTICLE_NAME,
         activePrinciple: true,
         renalPrecaution: true,
       },
-      orderBy: [{ name: 'asc' }, { code: 'asc' }],
     });
-    return medications.map(withPrinciple);
+    return medications.sort(compareArticles).map(withPrinciple);
   }
 
   /**
@@ -352,7 +369,7 @@ export class PrescriptionsService {
       select: {
         id: true,
         code: true,
-        name: true,
+        ...ARTICLE_NAME,
         activePrinciple: true,
         // Only a warehouse that dispenses has stock to prescribe from.
         batches: {
@@ -365,7 +382,6 @@ export class PrescriptionsService {
           },
         },
       },
-      orderBy: [{ name: 'asc' }, { code: 'asc' }],
     });
     const now = new Date();
     return medications
@@ -374,8 +390,9 @@ export class PrescriptionsService {
           prepareEligibleBatches(batches.filter(hasCalendarDate), id, now)
             .length === 0,
       )
-      .map(({ id, code, name, activePrinciple }) =>
-        withPrinciple({ id, code, name, activePrinciple }),
+      .sort(compareArticles)
+      .map(({ id, code, name, strength, form, activePrinciple }) =>
+        withPrinciple({ id, code, name, strength, form, activePrinciple }),
       );
   }
 
@@ -410,12 +427,28 @@ export class PrescriptionsService {
     );
   }
 
+  /** Whether a prescription or an encounter of the patient has it written. */
+  private async hasWritten(patientId: string, text: string): Promise<boolean> {
+    if (
+      await this.prisma.prescription.count({
+        where: { patientId, diagnosisText: text },
+      })
+    )
+      return true;
+    return (
+      (await this.prisma.encounterDiagnosis.count({
+        where: { text, encounter: { patientId } },
+      })) > 0
+    );
+  }
+
   /** One typed from paper, which says its own date, diagnosis and origin. */
   async registerFromPaper(
     patientId: string,
     {
       date,
       diagnosisCode,
+      diagnosisText,
       encounterId,
       origin,
       ...content
@@ -434,11 +467,18 @@ export class PrescriptionsService {
         'date',
         `date must be from ${MAX_PAPER_AGE_DAYS} days ago to today`,
       );
-    if (!diagnosisByCode(diagnosisCode))
-      refuse(
-        'diagnosisCode',
-        'diagnosisCode must be a diagnosis of the catalog',
-      );
+    const diagnosis = { code: diagnosisCode, text: diagnosisText };
+    const check = (held?: string[]) =>
+      diagnosisRefViolation(diagnosis, 'diagnosisCode', 'diagnosisText', held);
+    const wrong = check();
+    if (wrong) {
+      // A copy carries what the patient already has written, which may by now
+      // be the name of a code.
+      const text = writtenText(diagnosisText ?? '');
+      const copied =
+        !!text && !check([text]) && (await this.hasWritten(patientId, text));
+      if (!copied) refuse(wrong.field, wrong.message);
+    }
     if ((encounterId === undefined) === (origin === undefined))
       refuse(
         'origin',
@@ -462,7 +502,8 @@ export class PrescriptionsService {
         return {
           encounterId,
           origin,
-          diagnosisCode,
+          diagnosisCode: storedDiagnosis(diagnosis).code,
+          diagnosisText: storedDiagnosis(diagnosis).text,
           date: writtenAt,
           paperRegisteredAt: now,
         };
@@ -625,7 +666,10 @@ export class PrescriptionsService {
   ) {
     return this.end(patientId, prescriptionId, 'rejected', async (tx) => {
       const deliveries = await tx.prescriptionDispensingAllocation.count({
-        where: { prescriptionItem: { prescriptionId } },
+        where: {
+          prescriptionItem: { prescriptionId },
+          dispensing: LIVE_DISPENSING,
+        },
       });
       if (deliveries > 0)
         throw new ConflictException(
@@ -789,7 +833,7 @@ export class PrescriptionsService {
                 date: true,
                 diagnoses: {
                   where: { isPrincipal: true },
-                  select: { code: true },
+                  select: { code: true, text: true },
                 },
               },
             },
@@ -810,7 +854,7 @@ export class PrescriptionsService {
             ? {
                 id: encounter.id,
                 date: encounter.date,
-                diagnosis: namedDiagnosis(encounter.diagnoses[0]?.code),
+                diagnosis: namedDiagnosis(encounter.diagnoses[0]),
               }
             : null,
           dispatches: await dispatchesOf(tx, id),

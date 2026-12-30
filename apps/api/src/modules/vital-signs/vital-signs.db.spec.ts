@@ -101,6 +101,7 @@ suite('vital signs against a real database', () => {
       {
         weightKg: 70.25,
         heightCm: 175.5,
+        headCircumferenceCm: 55.5,
         temperatureC: 38.4,
         temperatureSite: 'RECTAL',
       },
@@ -113,12 +114,17 @@ suite('vital signs against a real database', () => {
       id: latest.id,
       weightKg: 70.25,
       heightCm: 175.5,
+      headCircumferenceCm: 55.5,
       temperatureC: 38.4,
       temperatureSite: 'RECTAL',
       bmi: 22.8,
       alerts: ['FEVER'],
     });
-    expect(page.items[1]).toMatchObject({ heartRateBpm: 70, bmi: null });
+    expect(page.items[1]).toMatchObject({
+      heartRateBpm: 70,
+      headCircumferenceCm: null,
+      bmi: null,
+    });
     expect(page.meta.total).toBe(2);
   });
 

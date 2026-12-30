@@ -60,6 +60,49 @@ export type ArticleKind = 'MEDICATION' | 'SUPPLY';
 export const articleKindLabel = (kind: ArticleKind) =>
   kind === 'SUPPLY' ? 'Insumo' : 'Medicamento';
 
+/** What names an article; its name alone does not tell two strengths apart. */
+export interface ArticleName {
+  name: string;
+  /** Such as "500 mg". */
+  strength?: string | null;
+  /** Such as "comprimidos". */
+  form?: string | null;
+}
+
+/**
+ * How an article is always written: "Paracetamol 500 mg comprimidos". Only the
+ * catalog, which has a column for each, shows the name alone.
+ */
+export const articleLabel = ({ name, strength, form }: ArticleName) =>
+  [name, strength, form].filter(Boolean).join(' ');
+
+/**
+ * Every number with its decimals spelled out, so that text order is number
+ * order: "0,25" and "0.25" are decimals, "600.000" is six hundred thousand.
+ */
+const sortable = (label: string) =>
+  label.replace(/\d+(?:[.,]\d+)*/g, (number) => {
+    const [whole, decimals = ''] = number
+      .replace(/^[1-9]\d{0,2}(?:\.\d{3})+(?!\d)/, (thousands) =>
+        thousands.replaceAll('.', ''),
+      )
+      .split(/[.,]/);
+    return `${whole},${decimals.padEnd(6, '0')}`;
+  });
+
+/** Labels of articles, the lower numbers first. */
+export const compareLabels = (a: string, b: string) =>
+  sortable(a).localeCompare(sortable(b), 'es', { numeric: true });
+
+/** By name and then from the lowest strength: 5 mg goes before 10 mg. */
+export const compareArticles = (
+  a: ArticleName & { code: string },
+  b: ArticleName & { code: string },
+) =>
+  a.name.localeCompare(b.name, 'es') ||
+  compareLabels(articleLabel(a), articleLabel(b)) ||
+  a.code.localeCompare(b.code);
+
 export interface Warehouse {
   id: string;
   code: string;
@@ -80,10 +123,9 @@ export interface StockLot {
 }
 
 export interface StockEntry {
-  article: {
+  article: ArticleName & {
     id: string;
     code: string;
-    name: string;
     kind: ArticleKind;
     isActive: boolean;
     minimumStock: number | null;
@@ -108,13 +150,15 @@ const folded = (text: string) =>
     .replace(/\p{Diacritic}/gu, '')
     .toLocaleLowerCase('es');
 
-/** The entries whose article has the searched text in its name or code. */
+/** The entries whose article has the searched text in its name, strength, form or code. */
 export function filterStock<
-  T extends { article: { name: string; code: string } },
+  T extends { article: ArticleName & { code: string } },
 >(entries: readonly T[], query: string): T[] {
   const wanted = folded(query.trim());
   return entries.filter(({ article }) =>
-    [article.name, article.code].some((text) => folded(text).includes(wanted)),
+    [articleLabel(article), article.code].some((text) =>
+      folded(text).includes(wanted),
+    ),
   );
 }
 
@@ -163,10 +207,9 @@ export const receptionsPath = (page: number) =>
 export const receptionPath = (id: string) =>
   `${RECEPTIONS_PATH}/${encodeURIComponent(id)}`;
 
-export interface Article {
+export interface Article extends ArticleName {
   id: string;
   code: string;
-  name: string;
   activePrinciple: string | null;
   kind: ArticleKind;
   isActive: boolean;
@@ -250,7 +293,7 @@ export interface Reception extends Omit<ReceptionSummary, 'lineCount'> {
   originRut: string | null;
   lines: {
     id: string;
-    medication: { id: string; code: string; name: string; kind: ArticleKind };
+    medication: ArticleName & { id: string; code: string; kind: ArticleKind };
     lotNumber: string;
     expirationDate: string;
     quantity: number;
@@ -492,6 +535,9 @@ export const canManageCatalog = (role: string | null | undefined) =>
 /** What an article is edited as; the code never changes. */
 export interface ArticleDraft extends ArticleMarks {
   name: string;
+  /** Empty is none, like the form. */
+  strength: string;
+  form: string;
   kind: ArticleKind;
   activePrinciple: string;
   isActive: boolean;
@@ -519,6 +565,13 @@ function codeError(code: string, max: number): string | null {
 function nameError(name: string, max: number): string | null {
   if (!name) return 'Escribe el nombre.';
   return name.length > max ? `El nombre admite hasta ${max} caracteres.` : null;
+}
+
+function presentationError(strength: string, form: string): string | null {
+  if (strength.length > 120) return 'La dosis admite hasta 120 caracteres.';
+  return form.length > 120
+    ? 'La presentación admite hasta 120 caracteres.'
+    : null;
 }
 
 /** The levels written in a draft, or the first thing to correct. */
@@ -553,6 +606,8 @@ export function articleInput(
   draft: ArticleMarks & {
     code: string;
     name: string;
+    strength: string;
+    form: string;
     kind: ArticleKind;
     activePrinciple: string;
     minimumStock: string;
@@ -562,6 +617,8 @@ export function articleInput(
   Partial<ArticleMarks> & {
     code: string;
     name: string;
+    strength?: string;
+    form?: string;
     kind: ArticleKind;
     activePrinciple?: string;
     minimumStock?: number;
@@ -571,7 +628,12 @@ export function articleInput(
   const code = draft.code.trim().toUpperCase();
   const name = draft.name.trim();
   const activePrinciple = draft.activePrinciple.trim();
-  const error = codeError(code, 30) ?? nameError(name, 120);
+  const strength = draft.strength.trim();
+  const form = draft.form.trim();
+  const error =
+    codeError(code, 30) ??
+    nameError(name, 120) ??
+    presentationError(strength, form);
   if (error) return refuse(error);
   if (draft.kind === 'MEDICATION' && !activePrinciple)
     return refuse(NEEDS_PRINCIPLE);
@@ -584,6 +646,8 @@ export function articleInput(
     input: {
       code,
       name,
+      ...(strength ? { strength } : {}),
+      ...(form ? { form } : {}),
       kind: draft.kind,
       ...(activePrinciple ? { activePrinciple } : {}),
       ...(minimumStock !== null ? { minimumStock } : {}),
@@ -612,7 +676,9 @@ type ArticleChanges = Partial<
   Pick<Article, 'name' | 'kind' | 'isActive'> &
     ArticleMarks & {
       activePrinciple: string;
-      /** null removes the level. */
+      /** null removes it, like a level. */
+      strength: string | null;
+      form: string | null;
       minimumStock: number | null;
       criticalStock: number | null;
     }
@@ -626,7 +692,9 @@ export function articleChanges(
   const name = draft.name.trim();
   const activePrinciple = draft.activePrinciple.trim();
   const stored = current.activePrinciple ?? '';
-  const error = nameError(name, 120);
+  const strength = draft.strength.trim();
+  const form = draft.form.trim();
+  const error = nameError(name, 120) ?? presentationError(strength, form);
   if (error) return refuse(error);
   if (stored && !activePrinciple)
     return refuse('El principio activo no se puede borrar.');
@@ -642,6 +710,10 @@ export function articleChanges(
   const { minimumStock, criticalStock } = levels;
   const input: ArticleChanges = {
     ...(name !== current.name ? { name } : {}),
+    ...(strength !== (current.strength ?? '')
+      ? { strength: strength || null }
+      : {}),
+    ...(form !== (current.form ?? '') ? { form: form || null } : {}),
     ...(draft.kind !== current.kind ? { kind: draft.kind } : {}),
     ...(activePrinciple && activePrinciple !== stored
       ? { activePrinciple }

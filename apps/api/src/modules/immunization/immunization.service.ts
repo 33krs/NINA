@@ -6,6 +6,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import type { CreateImmunizationDto } from './create-immunization.dto';
 import { SimulatedImmunizationPostgresRepository } from './simulated-immunization-postgres';
 import { vaccinationSchedule } from './vaccination-schedule';
+import { vaccineName } from './vaccine-catalog';
+import { refuse, refuseBeforeBirth } from './vaccine-refusals';
 
 export const IMMUNIZATIONS_PAGE_SIZE = 20;
 
@@ -22,7 +24,25 @@ export class ImmunizationService {
   ) {}
 
   /** Answers 404 PATIENT_NOT_FOUND, from the repository, for a real patient. */
-  register(patientId: string, dto: CreateImmunizationDto, actorId: string) {
+  async register(
+    patientId: string,
+    dto: CreateImmunizationDto,
+    actorId: string,
+    now = new Date(),
+  ) {
+    if (dto.dateAdministered > chileDay(now))
+      refuse('dateAdministered', 'dateAdministered must not be in the future');
+    const patient = await this.prisma.patient.findUnique({
+      where: { id: patientId, isSimulated: true },
+      select: { dateOfBirth: true },
+    });
+    // A missing or real patient is the repository's to answer.
+    if (patient)
+      refuseBeforeBirth(
+        'dateAdministered',
+        dto.dateAdministered,
+        patient.dateOfBirth,
+      );
     return this.repository.insert(
       {
         patientId,
@@ -30,6 +50,8 @@ export class ImmunizationService {
         dateAdministered: dto.dateAdministered,
       },
       actorId,
+      undefined,
+      dto.assignmentId,
     );
   }
 
@@ -63,7 +85,11 @@ export class ImmunizationService {
       ],
       { isolationLevel: 'RepeatableRead' },
     );
-    return paginated(items, {
+    const named = items.map((item) => ({
+      ...item,
+      vaccineName: vaccineName(item.vaccineCode),
+    }));
+    return paginated(named, {
       total,
       page,
       pageSize: IMMUNIZATIONS_PAGE_SIZE,

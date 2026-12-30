@@ -3,11 +3,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { getApiClient } from '@/lib/api';
-import { cancelFailureMessage, type AgendaAppointment } from '@/lib/agenda';
+import {
+  appointmentPatient,
+  cancelFailureMessage,
+  type AgendaAppointment,
+} from '@/lib/agenda';
 import { formatDateTime } from '@/lib/patient-record';
 import { queryKeys } from '@/lib/query-keys';
 import { useRevealed } from '@/lib/use-revealed';
-import { PatientName } from './patient-name';
 
 /** Asks before cancelling an appointment, and cancels it when the user confirms. */
 export function CancelConfirm({
@@ -64,10 +67,11 @@ export function CancelConfirm({
       ref={panel}
       tabIndex={-1}
       aria-label="Confirmar cancelación"
-      className="flex flex-col gap-3 rounded border p-3"
+      className="card flex flex-col gap-3"
     >
       <p>
-        ¿Cancelar la cita de <PatientName id={appointment.patientId} /> del{' '}
+        ¿Cancelar la cita de <strong>{appointmentPatient(appointment)}</strong>{' '}
+        con {appointment.professional.name} del{' '}
         {formatDateTime(appointment.startTime)}?
       </p>
       {cancel.isError && (
@@ -80,7 +84,7 @@ export function CancelConfirm({
           type="button"
           disabled={cancel.isPending}
           onClick={() => cancel.mutate()}
-          className="rounded bg-red-700 px-3 py-2 text-white disabled:opacity-60"
+          className="btn-danger"
         >
           {cancel.isPending ? 'Cancelando…' : 'Sí, cancelar la cita'}
         </button>
@@ -88,7 +92,7 @@ export function CancelConfirm({
           type="button"
           disabled={cancel.isPending}
           onClick={onDone}
-          className="rounded border px-3 py-2 disabled:opacity-60"
+          className="btn-secondary"
         >
           No, volver
         </button>

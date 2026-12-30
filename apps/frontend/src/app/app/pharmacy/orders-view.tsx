@@ -26,6 +26,7 @@ import { FilterSelect } from './filter-select';
 import { LoadError } from './load-error';
 import { OrderDetail } from './order-detail';
 import { OrderForm } from './order-form';
+import { DateInput } from '../date-input';
 
 export function OrdersView() {
   const [page, setPage] = useState(1);
@@ -55,7 +56,7 @@ export function OrdersView() {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-semibold">Pedidos a Bodega Central</h2>
+      <h2 className="text-lg font-semibold">Pedidos a Bodega Central</h2>
       {saved !== undefined && <p role="status">Pedido N.º {saved} guardado.</p>}
       {writing ? (
         <OrderForm
@@ -73,7 +74,7 @@ export function OrdersView() {
         <button
           type="button"
           onClick={() => write()}
-          className="self-start rounded bg-blue-700 px-3 py-2 text-white"
+          className="btn-primary self-start"
         >
           Nuevo pedido
         </button>
@@ -122,8 +123,8 @@ function OrdersTable({
   onOpen: (id: string) => void;
 }>) {
   return (
-    <div className="relative overflow-x-auto">
-      <table className="w-full text-left text-sm">
+    <div className="table-box relative">
+      <table className="data-table">
         <caption className="sr-only">Pedidos registrados</caption>
         <thead>
           <tr>
@@ -158,7 +159,7 @@ function OrdersTable({
                   type="button"
                   aria-label={`Ver el pedido ${order.number}`}
                   onClick={() => onOpen(order.id)}
-                  className="rounded border px-3 py-1"
+                  className="btn-secondary px-3 py-1"
                 >
                   Ver
                 </button>
@@ -180,12 +181,12 @@ function Filters({
 }>) {
   const set = (part: Partial<OrderFilters>) =>
     onChange({ ...filters, ...part });
-  const field = 'rounded border px-2 py-1';
+  const field = 'rounded border px-3 py-2';
   const ignored = ignoredDates(filters);
 
   return (
-    <fieldset className="flex flex-wrap items-end gap-3">
-      <legend className="font-medium">Filtros</legend>
+    <fieldset className="filters">
+      <legend>Filtros</legend>
       <FilterSelect
         label="Estado"
         name="filterStatus"
@@ -204,21 +205,19 @@ function Filters({
       />
       <label className="flex flex-col gap-1">
         Desde
-        <input
-          type="date"
+        <DateInput
           name="filterFrom"
           value={filters.from}
-          onChange={(event) => set({ from: event.target.value })}
+          onChange={(date) => set({ from: date })}
           className={field}
         />
       </label>
       <label className="flex flex-col gap-1">
         Hasta
-        <input
-          type="date"
+        <DateInput
           name="filterTo"
           value={filters.to}
-          onChange={(event) => set({ to: event.target.value })}
+          onChange={(date) => set({ to: date })}
           className={field}
         />
       </label>

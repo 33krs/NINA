@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { getApiClient } from '@/lib/api';
+import { SUPERVISION_CONTROL_ID } from '@/lib/health-controls';
 import { queryKeys } from '@/lib/query-keys';
 import {
   canRecordControl,
@@ -36,7 +37,6 @@ const STATUS_STYLE: Record<ControlStatus, string> = {
 };
 
 /** The health control that records a control of the calendar (docs/supervision-calendar.md). */
-const SUPERVISION_CONTROL = 'supervision-control';
 
 /**
  * The health supervision calendar of a patient (docs/supervision-calendar.md):
@@ -53,7 +53,7 @@ export function SupervisionCalendarBlock({
   const [recording, setRecording] = useState<string | null>(null);
   const offered = useAvailableHealthControls(patientId);
   const canRecord =
-    !passive && canRecordSupervision(offered.data, SUPERVISION_CONTROL);
+    !passive && canRecordSupervision(offered.data, SUPERVISION_CONTROL_ID);
   const calendar = useQuery({
     queryKey: queryKeys.supervision.calendar(patientId),
     queryFn: () =>
@@ -63,8 +63,12 @@ export function SupervisionCalendarBlock({
   });
   if (calendar.isError && !calendar.data)
     return (
-      <section className="flex flex-col gap-2">
-        <h2 className="text-lg font-medium">
+      <section
+        id="calendario-controles"
+        data-section="Calendario de controles de salud"
+        className="record-section"
+      >
+        <h2 className="text-lg font-semibold">
           Calendario de controles de salud
         </h2>
         <div role="alert" className="flex flex-col items-start gap-2">
@@ -72,7 +76,7 @@ export function SupervisionCalendarBlock({
           <button
             type="button"
             onClick={() => void calendar.refetch()}
-            className="rounded border px-3 py-2"
+            className="btn-secondary"
           >
             Reintentar
           </button>
@@ -95,7 +99,7 @@ export function SupervisionCalendarBlock({
               type="button"
               aria-label={`Registrar ${control.name}`}
               onClick={() => setRecording(control.code)}
-              className="rounded border px-2 py-1 text-sm"
+              className="btn-secondary px-2 py-1 text-sm"
             >
               Registrar
             </button>
@@ -107,7 +111,7 @@ export function SupervisionCalendarBlock({
           <p className="text-sm text-gray-600">{recordHint(control)}</p>
           <HealthControlRecorder
             patientId={patientId}
-            definitionId={SUPERVISION_CONTROL}
+            definitionId={SUPERVISION_CONTROL_ID}
             initialAnswers={{ control: control.code }}
             onDone={() => setRecording(null)}
           />
@@ -116,8 +120,14 @@ export function SupervisionCalendarBlock({
     </li>
   );
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-lg font-medium">Calendario de controles de salud</h2>
+    <section
+      id="calendario-controles"
+      data-section="Calendario de controles de salud"
+      className="record-section"
+    >
+      <h2 className="text-lg font-semibold">
+        Calendario de controles de salud
+      </h2>
       <p className="font-medium" aria-live="polite">
         {supervisionSummary(calendar.data)}
       </p>

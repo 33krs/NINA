@@ -11,7 +11,7 @@ export function Pager({
         type="button"
         disabled={!summary.hasPrevious}
         onClick={() => onPage(summary.page - 1)}
-        className="rounded border px-3 py-1 disabled:opacity-60"
+        className="btn-secondary px-3 py-1"
       >
         Anterior
       </button>
@@ -19,7 +19,7 @@ export function Pager({
         type="button"
         disabled={!summary.hasNext}
         onClick={() => onPage(summary.page + 1)}
-        className="rounded border px-3 py-1 disabled:opacity-60"
+        className="btn-secondary px-3 py-1"
       >
         Siguiente
       </button>

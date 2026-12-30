@@ -13,16 +13,11 @@ export interface PageParams {
 }
 /** Query parameters of GET /appointments. */
 export interface AppointmentRangeParams {
-  professionalId: string;
+  /** Every professional when it is left out. */
+  professionalId?: string;
   from: string;
   to: string;
 }
-/** Query parameters of GET /patients/:patientId/odontogram/history. */
-export interface OdontogramHistoryParams {
-  limit?: number;
-  beforeVersion?: number;
-}
-
 const PATIENTS = ['patients'] as const;
 const APPOINTMENTS = ['appointments'] as const;
 
@@ -31,8 +26,6 @@ const patientEncounters = (patientId: string) =>
   [...patientDetail(patientId), 'encounters'] as const;
 const patientAppointments = (patientId: string) =>
   [...patientDetail(patientId), 'appointments'] as const;
-const patientOdontogram = (patientId: string) =>
-  [...patientDetail(patientId), 'odontogram'] as const;
 
 /**
  * Every React Query key of the app, in one place. A patient's resources nest
@@ -112,12 +105,15 @@ export const queryKeys = {
     /** One search of the catalog: the same for every patient, so it is not under a patient. */
     search: (search: string) => ['diagnoses', search] as const,
   },
-  odontogram: {
-    current: patientOdontogram,
-    history: (patientId: string, params: OdontogramHistoryParams) =>
-      [...patientOdontogram(patientId), 'history', params] as const,
+  vaccines: {
+    catalog: () => ['vaccines'] as const,
   },
   immunizations: {
+    /** Everything of them: the registered, the assigned and the calendar. */
+    all: (patientId: string) =>
+      [...patientDetail(patientId), 'immunizations'] as const,
+    assigned: (patientId: string) =>
+      [...patientDetail(patientId), 'immunizations', 'assigned'] as const,
     forPatient: (patientId: string, params: PageParams) =>
       [...patientDetail(patientId), 'immunizations', params] as const,
     /** The vaccination calendar: under the immunizations, so a new registration refreshes it. */
@@ -150,6 +146,8 @@ export const queryKeys = {
     available: (patientId: string) =>
       [...patientDetail(patientId), 'health-controls-available'] as const,
   },
+  background: (patientId: string) =>
+    [...patientDetail(patientId), 'background'] as const,
   healthProblems: {
     /** Every page of a patient's problems: what adding or resolving one refreshes. */
     all: (patientId: string) =>
@@ -162,6 +160,9 @@ export const queryKeys = {
     /** The GES guarantees of the active problems: under `all`, so they refresh with them. */
     ges: (patientId: string) =>
       [...patientDetail(patientId), 'health-problems', 'ges'] as const,
+  },
+  professionals: {
+    all: ['professionals'] as const,
   },
   waitlist: {
     all: ['waitlist'] as const,

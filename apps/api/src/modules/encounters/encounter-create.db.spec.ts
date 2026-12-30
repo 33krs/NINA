@@ -24,6 +24,7 @@ suite('creating an encounter against a real database', () => {
   const run = randomUUID();
   const simulatedId = randomUUID();
   const realId = randomUUID();
+  const recordedById = randomUUID();
   const professional = (name: string) =>
     seedProfessional(prisma, `ec-${run}-${name}`);
   let prisma: PrismaService;
@@ -41,6 +42,14 @@ suite('creating an encounter against a real database', () => {
   beforeAll(async () => {
     prisma = new PrismaService({ datasourceUrl: url });
     service = new EncountersService(prisma);
+    await prisma.user.create({
+      data: {
+        id: recordedById,
+        username: `rec${recordedById.replaceAll('-', '').slice(0, 24)}`,
+        passwordHash: 'not-a-real-hash',
+        role: 'STUDENT',
+      },
+    });
     const patient = (id: string, isSimulated: boolean) =>
       prisma.patient.create({
         data: {
@@ -97,20 +106,22 @@ suite('creating an encounter against a real database', () => {
   it.each(['open', 'pending'])(
     'creates an encounter on the %s appointment',
     async (name) => {
-      const created = await service.create(input(ids[name]));
+      const created = await service.create(input(ids[name]), recordedById);
 
       expect(created).toMatchObject({
         appointmentId: ids[name],
         patientId: simulatedId,
         status: 'IN_PROGRESS',
         soapSubjective: 'Headache',
+        // The account that wrote it, not the professional of the appointment.
+        recordedById,
       });
       expect(await encountersOf(ids[name])).toBe(1);
     },
   );
 
   it('answers 409 and writes nothing when the appointment already has an encounter', async () => {
-    const failure = service.create(input(ids.open));
+    const failure = service.create(input(ids.open), recordedById);
 
     await expect(failure).rejects.toBeInstanceOf(ConflictException);
     await expect(failure).rejects.toMatchObject({
@@ -154,7 +165,9 @@ suite('creating an encounter against a real database', () => {
   it('leaves one encounter when six requests race for the same appointment', async () => {
     const together = racing(6);
     const results = await Promise.allSettled(
-      Array.from({ length: 6 }, () => together.create(input(ids.race))),
+      Array.from({ length: 6 }, () =>
+        together.create(input(ids.race), recordedById),
+      ),
     );
 
     const rejected = results.filter(
@@ -177,7 +190,7 @@ suite('creating an encounter against a real database', () => {
   });
 
   it('answers 409 and writes nothing on a cancelled appointment', async () => {
-    const failure = service.create(input(ids.cancelled));
+    const failure = service.create(input(ids.cancelled), recordedById);
 
     await expect(failure).rejects.toBeInstanceOf(ConflictException);
     await expect(failure).rejects.toMatchObject({
@@ -188,7 +201,7 @@ suite('creating an encounter against a real database', () => {
 
   it('keeps the appointments of a real patient as not found, cancelled or not', async () => {
     for (const name of ['real', 'real-cancelled']) {
-      const failure = service.create(input(ids[name]));
+      const failure = service.create(input(ids[name]), recordedById);
 
       await expect(failure).rejects.toBeInstanceOf(NotFoundException);
       await expect(failure).rejects.toMatchObject({
@@ -210,14 +223,16 @@ suite('creating an encounter against a real database', () => {
         status: 'CONFIRMED',
       },
     });
-    await prisma.user.update({
+    await prisma.professional.update({
       where: { id: professionalId },
       data: { isActive: false },
     });
 
-    await expect(service.create(input(id))).rejects.toMatchObject({
-      response: { code: 'PROFESSIONAL_NOT_FOUND' },
-    });
+    await expect(service.create(input(id), recordedById)).rejects.toMatchObject(
+      {
+        response: { code: 'PROFESSIONAL_NOT_FOUND' },
+      },
+    );
     expect(await encountersOf(id)).toBe(0);
   });
 
@@ -238,7 +253,7 @@ suite('creating an encounter against a real database', () => {
     let release!: () => void;
     const released = new Promise<void>((resolve) => (release = resolve));
     const deactivation = prisma.$transaction(async (tx) => {
-      await tx.user.update({
+      await tx.professional.update({
         where: { id: professionalId },
         data: { isActive: false },
       });
@@ -246,7 +261,9 @@ suite('creating an encounter against a real database', () => {
       await released;
     });
     await holding;
-    const refused = expect(service.create(input(id))).rejects.toMatchObject({
+    const refused = expect(
+      service.create(input(id), recordedById),
+    ).rejects.toMatchObject({
       response: { code: 'PROFESSIONAL_NOT_FOUND' },
     });
     void delay(300).then(release);

@@ -66,6 +66,7 @@ import { ExportButton } from '../export-button';
 import { PrintButton } from '../print-button';
 import { FilterSelect } from './filter-select';
 import { LoadError } from './load-error';
+import { DateInput } from '../date-input';
 
 /** Reads everything a report is made of. */
 async function readReport(
@@ -167,12 +168,12 @@ export function ReportsView() {
   });
   const shown = problem ? undefined : table.data;
   const title = REPORTS.find(([id]) => id === report)![1];
-  const field = 'rounded border px-2 py-1';
+  const field = 'rounded border px-3 py-2';
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-semibold">Informes</h2>
-      <div className="flex flex-wrap items-end gap-3">
+      <h2 className="text-lg font-semibold">Informes</h2>
+      <div className="filters">
         {/* The longest name of a report is wider than a narrow screen. */}
         <label className="flex max-w-full min-w-0 flex-col gap-1">
           Tipo de informe
@@ -193,25 +194,19 @@ export function ReportsView() {
           <>
             <label className="flex flex-col gap-1">
               Desde
-              <input
-                type="date"
+              <DateInput
                 name="reportFrom"
                 value={period.from}
-                onChange={(event) =>
-                  setPeriod({ ...period, from: event.target.value })
-                }
+                onChange={(date) => setPeriod({ ...period, from: date })}
                 className={field}
               />
             </label>
             <label className="flex flex-col gap-1">
               Hasta
-              <input
-                type="date"
+              <DateInput
                 name="reportTo"
                 value={period.to}
-                onChange={(event) =>
-                  setPeriod({ ...period, to: event.target.value })
-                }
+                onChange={(date) => setPeriod({ ...period, to: date })}
                 className={field}
               />
             </label>
@@ -283,8 +278,8 @@ export function ReportsView() {
               ]}
             />
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+          <div className="table-box">
+            <table className="data-table">
               <caption className="sr-only">{title}</caption>
               <thead>
                 <tr>

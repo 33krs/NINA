@@ -20,6 +20,7 @@ const ROLES = ['ADMIN', 'INSTRUCTOR', 'STUDENT'] as const;
 const token = (role: string) => `${role.toLowerCase()}.access.token`;
 const SIMULATED_PATIENT = '44444444-4444-4444-8444-444444444444';
 const REAL_PATIENT = '55555555-5555-4555-8555-555555555555';
+const PATIENT = { id: SIMULATED_PATIENT, firstName: 'Ada', lastName: 'Soto' };
 const FROM = '2030-01-01T00:00:00Z';
 const TO = '2030-01-08T00:00:00Z';
 
@@ -54,7 +55,7 @@ describe('appointment calendar over HTTP', () => {
     patient: {
       findMany: jest.fn(async ({ where }: PatientQuery) =>
         where.isSimulated === true && where.id.in.includes(SIMULATED_PATIENT)
-          ? [{ id: SIMULATED_PATIENT }]
+          ? [PATIENT]
           : [],
       ),
     },
@@ -131,7 +132,10 @@ describe('appointment calendar over HTTP', () => {
     async (role) => {
       const result = await calendar(`?${window}`, role);
 
-      expect(result).toEqual({ status: 200, body: { data: [mine] } });
+      expect(result).toEqual({
+        status: 200,
+        body: { data: [{ ...mine, patient: PATIENT }] },
+      });
       const { where } = prisma.appointment.findMany.mock.calls[0][0];
       expect(where).toEqual({
         professionalId: '00000000-0000-4000-8000-000000000001',
@@ -141,8 +145,16 @@ describe('appointment calendar over HTTP', () => {
     },
   );
 
+  it('reads every professional when none is named', async () => {
+    const result = await calendar(`?from=${FROM}&to=${TO}`, 'STUDENT');
+
+    expect(result.status).toBe(200);
+    const { where } = prisma.appointment.findMany.mock.calls[0][0];
+    expect(where.professionalId).toBeUndefined();
+  });
+
   it.each([
-    ['professionalId', `from=${FROM}&to=${TO}`],
+    ['professionalId', `professionalId=&from=${FROM}&to=${TO}`],
     ['professionalId', `professionalId=%20&from=${FROM}&to=${TO}`],
     ['from', `professionalId=00000000-0000-4000-8000-000000000001&to=${TO}`],
     ['to', `professionalId=00000000-0000-4000-8000-000000000001&from=${FROM}`],

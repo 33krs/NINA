@@ -41,16 +41,20 @@ type Body = {
 
 const CATALOG = [
   {
-    id: PARACETAMOL,
-    code: 'SEED-PARACETAMOL-500',
-    name: 'Paracetamol 500 mg comprimidos',
-    activePrinciple: 'Paracetamol',
-  },
-  {
     id: IBUPROFEN,
     code: 'SEED-IBUPROFENO-400',
-    name: 'Ibuprofeno 400 mg comprimidos',
+    name: 'Ibuprofeno',
+    strength: '400 mg',
+    form: 'comprimidos',
     activePrinciple: 'Ibuprofeno',
+  },
+  {
+    id: PARACETAMOL,
+    code: 'SEED-PARACETAMOL-500',
+    name: 'Paracetamol',
+    strength: '500 mg',
+    form: 'comprimidos',
+    activePrinciple: 'Paracetamol',
   },
 ];
 
@@ -325,7 +329,6 @@ describe('prescriptions over HTTP', () => {
       expect(prisma.medication.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { isActive: true, kind: 'MEDICATION' },
-          orderBy: [{ name: 'asc' }, { code: 'asc' }],
         }),
       );
     });

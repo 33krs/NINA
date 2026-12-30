@@ -66,7 +66,7 @@ export function PasswordForm({
         <button
           type="submit"
           disabled={change.isPending}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
+          className="btn-primary"
         >
           {change.isPending ? 'Guardando…' : 'Guardar contraseña'}
         </button>
@@ -74,7 +74,7 @@ export function PasswordForm({
           type="button"
           disabled={change.isPending}
           onClick={onCancel}
-          className="rounded border px-3 py-2"
+          className="btn-secondary"
         >
           Cancelar
         </button>

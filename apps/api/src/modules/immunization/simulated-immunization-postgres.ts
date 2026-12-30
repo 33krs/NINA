@@ -6,6 +6,7 @@ import { patientPassive } from '../../patients/patient-write-lock';
 import { buildRniPayload, type RniPatientSource } from './rni-payload';
 import type { SimulatedImmunizationInput } from './simulated-immunization';
 import type { SimulatedImmunizationRepository } from './simulated-immunization-store';
+import { assignmentNotFound } from './vaccine-refusals';
 
 export interface SimulationTransaction {
   execute(query: Prisma.Sql): Promise<number>;
@@ -81,11 +82,14 @@ export class SimulatedImmunizationPostgresRepository implements SimulatedImmuniz
     input: SimulatedImmunizationInput,
     actorId: string,
     requestKey?: string,
+    /** A pending assignment of this vaccine that the dose fulfils. */
+    assignmentId?: string,
   ): Promise<RegisteredImmunization> {
     return this.database.transaction(async (tx) => {
       const [patient] = await tx.queryPayloadPatient(Prisma.sql`
         SELECT "id", "rut", "firstName", "lastName", "dateOfBirth",
           "identificationType"::text AS "identificationType", "motherId",
+          "motherName", "motherRut",
           "foreignDocumentNumber", "foreignDocumentCountry",
           "status"::text AS "status"
         FROM "Patient" WHERE "id" = ${input.patientId} AND "isSimulated" = true
@@ -144,6 +148,16 @@ export class SimulatedImmunizationPostgresRepository implements SimulatedImmuniz
         INSERT INTO "SimulationAuditEvent" ("id", "actorId", "patientId", "action", "immunizationId", "vaccineCode", "dateAdministered")
         VALUES (${randomUUID()}, ${actorId}::uuid, ${input.patientId}, 'IMMUNIZATION_CREATED', ${recordId}, ${input.vaccineCode}, ${input.dateAdministered})
       `);
+      if (assignmentId !== undefined) {
+        // In the same transaction: two registrations of one assignment cannot
+        // both delete it, so the second one writes nothing.
+        const removed = await tx.execute(Prisma.sql`
+          DELETE FROM "VaccineAssignment"
+          WHERE "id" = ${assignmentId} AND "patientId" = ${input.patientId}
+            AND upper(btrim("vaccineCode")) = upper(btrim(${input.vaccineCode}))
+        `);
+        if (removed === 0) throw assignmentNotFound();
+      }
       return { id: recordId, ...input, payloadRNI };
     });
   }

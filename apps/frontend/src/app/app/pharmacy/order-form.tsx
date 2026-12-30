@@ -24,6 +24,7 @@ import {
   type OrderReason,
 } from '@/lib/orders';
 import {
+  articleLabel,
   ARTICLES_PATH,
   WAREHOUSES_PATH,
   articleKindLabel,
@@ -32,6 +33,7 @@ import {
   type Warehouse,
 } from '@/lib/pharmacy';
 import { queryKeys } from '@/lib/query-keys';
+import { OptionCombobox } from '../option-combobox';
 import { Choice } from './choice';
 import { LoadError } from './load-error';
 import { OrderProposal } from './order-proposal';
@@ -123,14 +125,14 @@ export function OrderForm({
     setInvalid(result.ok ? '' : result.error);
     if (result.ok) save.mutate(result.input);
   };
-  const field = 'rounded border px-2 py-1';
+  const field = 'rounded border px-3 py-2';
 
   return (
     <form
       noValidate
       aria-label={order ? 'Editar pedido' : 'Nuevo pedido'}
       onSubmit={submit}
-      className="flex flex-col gap-3 rounded border p-3"
+      className="card flex flex-col gap-3"
     >
       <h3 className="font-medium">
         {order ? `Editar el pedido N.º ${order.number}` : 'Solicitar pedido'}
@@ -207,7 +209,7 @@ export function OrderForm({
           <button
             type="button"
             onClick={() => setProposing(true)}
-            className="self-start rounded border px-3 py-1"
+            className="btn-secondary self-start px-3 py-1"
           >
             Obtener pedido
           </button>
@@ -218,17 +220,17 @@ export function OrderForm({
             className="flex min-w-0 flex-wrap items-end gap-3"
           >
             <legend className="sr-only">Artículo {index + 1}</legend>
-            <Choice
+            <OptionCombobox
               label={`Artículo ${index + 1}`}
               name={`medicationId-${index}`}
               value={line.medicationId}
-              options={[
-                ['', 'Elige un artículo'],
-                ...offeredArticles(line.medicationId).map(
-                  (article) =>
-                    [article.id, `${article.name} (${article.code})`] as const,
-                ),
-              ]}
+              options={offeredArticles(line.medicationId).map(
+                (article) =>
+                  [
+                    article.id,
+                    `${articleLabel(article)} (${article.code})`,
+                  ] as const,
+              )}
               onChange={(medicationId) => changeLine(index, { medicationId })}
             />
             <label className="flex flex-col gap-1">
@@ -252,7 +254,7 @@ export function OrderForm({
                     lines: draft.lines.filter((_line, at) => at !== index),
                   })
                 }
-                className="rounded border px-3 py-1"
+                className="btn-secondary px-3 py-1"
               >
                 Quitar
               </button>
@@ -263,7 +265,7 @@ export function OrderForm({
           <button
             type="button"
             onClick={() => set({ lines: [...draft.lines, emptyOrderLine()] })}
-            className="self-start rounded border px-3 py-1"
+            className="btn-secondary self-start px-3 py-1"
           >
             Agregar artículo
           </button>
@@ -274,17 +276,10 @@ export function OrderForm({
           </p>
         )}
         <div className="flex gap-2">
-          <button
-            type="submit"
-            className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
-          >
+          <button type="submit" className="btn-primary">
             {save.isPending ? 'Guardando…' : 'Guardar pedido'}
           </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded border px-3 py-2 disabled:opacity-60"
-          >
+          <button type="button" onClick={onClose} className="btn-secondary">
             Cancelar
           </button>
         </div>

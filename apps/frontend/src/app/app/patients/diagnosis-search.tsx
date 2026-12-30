@@ -4,111 +4,90 @@ import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
-  DIAGNOSIS_SEARCH_MAX_LENGTH,
+  DIAGNOSIS_SEARCH_LIMIT,
+  MAX_WRITTEN_DIAGNOSIS,
   diagnosesPath,
+  diagnosisKey,
   diagnosisLabel,
+  writtenDiagnosis,
   type Diagnosis,
 } from '@/lib/diagnoses';
 import { queryKeys } from '@/lib/query-keys';
+import { useLiveSearch } from '@/lib/use-live-search';
+import { SearchCombobox } from '../search-combobox';
 
 /**
- * A search of the diagnosis catalog and its results, each with a button to
- * choose it. Like the mother picker, the search runs on the button or on
- * Enter, which does not submit the form around it. What choosing means (add to
- * a list, pick the only one) is the caller's: it says which results are
- * already chosen and what the buttons say.
+ * Finds a diagnosis of the catalog by its code or its name while it is typed,
+ * and offers what was typed as one written by hand. What choosing means (add to a list, pick the only one) is the caller's: it
+ * says which ones are already chosen and when none can be.
  */
 export function DiagnosisSearch({
   disabled,
   isChosen,
   isBlocked = false,
-  chooseLabel = 'Agregar',
-  chosenLabel = 'Agregado',
   notice,
   onChoose,
 }: Readonly<{
   disabled: boolean;
   isChosen: (diagnosis: Diagnosis) => boolean;
-  /** The results cannot be chosen, such as a full list. */
+  /** None can be chosen, such as with a full list. */
   isBlocked?: boolean;
-  chooseLabel?: string;
-  chosenLabel?: string;
-  /** Shown between the search and its results. */
+  /** Shown under the search. */
   notice?: ReactNode;
   onChoose: (diagnosis: Diagnosis) => void;
 }>) {
   const [text, setText] = useState('');
-  const [search, setSearch] = useState<string | null>(null);
+  const search = useLiveSearch(text);
   const found = useQuery({
     queryKey: queryKeys.diagnoses.search(search ?? ''),
     queryFn: () => getApiClient().get<Diagnosis[]>(diagnosesPath(search ?? '')),
     enabled: search !== null,
   });
+  const matches = search === null ? undefined : found.data;
+  const written =
+    search === null || !matches ? null : writtenDiagnosis(search, matches);
+  const offered = matches && written ? [...matches, written] : matches;
+  const optionLabel = (diagnosis: Diagnosis) =>
+    diagnosis === written
+      ? `Agregar «${diagnosis.name}» tal como está escrito`
+      : diagnosisLabel(diagnosis);
 
   return (
     <>
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="flex flex-1 flex-col gap-1">
-          Buscar diagnóstico por código o nombre
-          <input
-            type="search"
-            name="diagnosisSearch"
-            value={text}
-            maxLength={DIAGNOSIS_SEARCH_MAX_LENGTH}
-            disabled={disabled}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              // Enter searches here instead of submitting the whole form.
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                setSearch(text);
-              }
-            }}
-            className="rounded border px-3 py-2"
-          />
-        </label>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => setSearch(text)}
-          className="rounded border px-3 py-2 disabled:opacity-60"
-        >
-          Buscar diagnóstico
-        </button>
-      </div>
+      <SearchCombobox
+        label="Buscar diagnóstico por código o nombre"
+        name="diagnosisSearch"
+        text={text}
+        maxLength={MAX_WRITTEN_DIAGNOSIS}
+        disabled={disabled || isBlocked}
+        options={offered?.map((diagnosis) => {
+          const chosen = isChosen(diagnosis);
+          return {
+            key: diagnosisKey(diagnosis),
+            label: `${optionLabel(diagnosis)}${chosen ? ' (ya elegido)' : ''}`,
+            disabled: chosen,
+          };
+        })}
+        searching={search === null || found.isPending}
+        failed={search !== null && found.isError}
+        onRetry={() => void found.refetch()}
+        empty="No hay diagnósticos que coincidan con la búsqueda."
+        more={
+          written && matches?.length === 0
+            ? 'No hay diagnósticos que coincidan con la búsqueda.'
+            : matches?.length === DIAGNOSIS_SEARCH_LIMIT
+              ? `Se muestran las primeras ${DIAGNOSIS_SEARCH_LIMIT}: escribe más para acotar la búsqueda.`
+              : undefined
+        }
+        onText={setText}
+        onChoose={(key) => {
+          const diagnosis = offered?.find((item) => diagnosisKey(item) === key);
+          if (!diagnosis) return;
+          setText('');
+          onChoose(diagnosis);
+        }}
+      />
       {notice}
-      {found.isError && (
-        <p role="alert" className="text-red-700">
-          No se pudo cargar el catálogo de diagnósticos.
-        </p>
-      )}
-      {found.data &&
-        (found.data.length === 0 ? (
-          <p>No hay diagnósticos que coincidan con la búsqueda.</p>
-        ) : (
-          <ul className="flex flex-col gap-1">
-            {found.data.map((diagnosis) => {
-              const chosen = isChosen(diagnosis);
-              return (
-                <li
-                  key={diagnosis.code}
-                  className="flex flex-wrap items-center gap-3"
-                >
-                  <span>{diagnosisLabel(diagnosis)}</span>
-                  <button
-                    type="button"
-                    disabled={disabled || chosen || isBlocked}
-                    aria-label={`${chooseLabel} ${diagnosisLabel(diagnosis)}`}
-                    onClick={() => onChoose(diagnosis)}
-                    className="rounded border px-3 py-1 disabled:opacity-60"
-                  >
-                    {chosen ? chosenLabel : chooseLabel}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        ))}
     </>
   );
 }

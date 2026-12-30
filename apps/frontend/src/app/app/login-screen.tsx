@@ -39,13 +39,13 @@ export function LoginScreen() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-6 p-6">
-      <h1 className="text-2xl font-semibold">NINA</h1>
+    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center gap-6 p-6">
+      <h1 className="text-center text-3xl font-semibold">NINA</h1>
       <form
-        className="flex flex-col gap-4"
+        className="card flex flex-col gap-4"
         onSubmit={(event) => void submit(event)}
       >
-        <h2 className="text-lg font-medium">Iniciar sesión</h2>
+        <h2 className="text-lg font-semibold">Iniciar sesión</h2>
         <label className="flex flex-col gap-1">
           Usuario
           <input
@@ -67,11 +67,7 @@ export function LoginScreen() {
             className="rounded border px-3 py-2"
           />
         </label>
-        <button
-          type="submit"
-          disabled={busy}
-          className="rounded bg-blue-700 px-3 py-2 text-white disabled:opacity-60"
-        >
+        <button type="submit" disabled={busy} className="btn-primary">
           Ingresar
         </button>
         {failure && (
@@ -84,7 +80,7 @@ export function LoginScreen() {
             type="button"
             disabled={busy}
             onClick={() => void recheck()}
-            className="rounded border px-3 py-2 disabled:opacity-60"
+            className="btn-secondary"
           >
             Comprobar sesión
           </button>

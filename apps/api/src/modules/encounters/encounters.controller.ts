@@ -8,7 +8,8 @@ import {
 } from '@nestjs/common';
 import { CreateEncounterDto } from './create-encounter.dto';
 import { UpdateEncounterDto } from './update-encounter.dto';
-import { CLINICAL_ROLES, Roles } from '../auth/access-boundary';
+import type { VerifiedAccessSession } from '../auth/access-credential.service';
+import { CLINICAL_ROLES, CurrentAccount, Roles } from '../auth/access-boundary';
 import { EncountersService } from './encounters.service';
 
 @Controller('encounters')
@@ -17,8 +18,11 @@ export class EncountersController {
   constructor(private readonly encounters: EncountersService) {}
 
   @Post()
-  create(@Body() input: CreateEncounterDto) {
-    return this.encounters.create(input);
+  create(
+    @Body() input: CreateEncounterDto,
+    @CurrentAccount() session: VerifiedAccessSession,
+  ) {
+    return this.encounters.create(input, session.account.id);
   }
 
   @Patch(':id')

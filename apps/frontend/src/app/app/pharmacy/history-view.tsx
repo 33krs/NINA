@@ -20,6 +20,7 @@ import { ignoredDates } from '@/lib/movements';
 import { formatDateTime } from '@/lib/patient-record';
 import { pageSummary } from '@/lib/patients';
 import {
+  articleLabel,
   ARTICLES_PATH,
   WAREHOUSES_PATH,
   calendarDate,
@@ -30,8 +31,10 @@ import { queryKeys } from '@/lib/query-keys';
 import { Pager } from '../patients/pager';
 import { useKeptPage } from '../patients/use-kept-page';
 import { ExportButton } from '../export-button';
+import { OptionCombobox } from '../option-combobox';
 import { FilterSelect } from './filter-select';
 import { LoadError } from './load-error';
+import { DateInput } from '../date-input';
 
 /** The "Bincard" of one article: what entered and left it, with its balance. */
 export function HistoryView() {
@@ -58,24 +61,23 @@ export function HistoryView() {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-semibold">Historial de artículos</h2>
+      <h2 className="text-lg font-semibold">Historial de artículos</h2>
       {articles.isError && (
         <LoadError
           message="No se pudo cargar el catálogo."
           onRetry={() => void articles.refetch()}
         />
       )}
-      <div className="flex flex-wrap items-end gap-3">
-        <FilterSelect
+      <div className="filters">
+        <OptionCombobox
           label="Artículo"
           name="historyArticle"
           value={articleId}
-          all="Elige un artículo"
           options={(articles.data ?? []).map(
-            ({ id, code, name, isActive }) =>
+            (article) =>
               [
-                id,
-                `${name} (${code})${isActive ? '' : ' · Inactivo'}`,
+                article.id,
+                `${articleLabel(article)} (${article.code})${article.isActive ? '' : ' · Inactivo'}`,
               ] as const,
           )}
           onChange={(id) => {
@@ -145,12 +147,12 @@ function Filters({
   });
   const set = (part: Partial<HistoryFilters>) =>
     onChange({ ...filters, ...part });
-  const field = 'rounded border px-2 py-1';
+  const field = 'rounded border px-3 py-2';
   const ignored = ignoredDates(filters);
 
   return (
-    <fieldset className="flex flex-wrap items-end gap-3">
-      <legend className="font-medium">Filtros</legend>
+    <fieldset className="filters">
+      <legend>Filtros</legend>
       <FilterSelect
         label="Bodega"
         name="historyWarehouse"
@@ -173,21 +175,19 @@ function Filters({
       </label>
       <label className="flex flex-col gap-1">
         Desde
-        <input
-          type="date"
+        <DateInput
           name="historyFrom"
           value={filters.from}
-          onChange={(event) => set({ from: event.target.value })}
+          onChange={(date) => set({ from: date })}
           className={field}
         />
       </label>
       <label className="flex flex-col gap-1">
         Hasta
-        <input
-          type="date"
+        <DateInput
           name="historyTo"
           value={filters.to}
-          onChange={(event) => set({ to: event.target.value })}
+          onChange={(date) => set({ to: date })}
           className={field}
         />
       </label>
@@ -203,8 +203,8 @@ function Filters({
 
 function HistoryTable({ lines }: Readonly<{ lines: readonly HistoryLine[] }>) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
+    <div className="table-box">
+      <table className="data-table">
         <caption className="sr-only">Historial del artículo</caption>
         <thead>
           <tr>
@@ -226,10 +226,7 @@ function HistoryTable({ lines }: Readonly<{ lines: readonly HistoryLine[] }>) {
                 <td>{line.at ? formatDateTime(line.at) : '—'}</td>
                 <td>
                   {line.kind === 'DISPATCH' && line.reference ? (
-                    <a
-                      href={dispatchHref(line.reference.id)}
-                      className="underline"
-                    >
+                    <a href={dispatchHref(line.reference.id)} className="link">
                       {historyDetail(line)}
                     </a>
                   ) : (

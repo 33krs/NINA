@@ -151,6 +151,16 @@ describe('POST a dispatch over HTTP (dependency doubles)', () => {
       `a home delivery at ${at}`,
       { ...BODY, homeDelivery: { ...home, at } },
     ]),
+    ['a patient who did not take it', { ...BODY, pickedUpByPatient: false }],
+    ['a null taker', { ...BODY, pickedUpByPatient: null }],
+    [
+      'the patient and a third party',
+      { ...BODY, pickedUpByPatient: true, recipient },
+    ],
+    [
+      'the patient and a home delivery',
+      { ...BODY, pickedUpByPatient: true, homeDelivery: home },
+    ],
     ['an extra field', { ...BODY, dispensedById: ID }],
     ['an extra field in a lot', lot({ lotNumber: 'L' })],
   ])('answers 400 to %s', async (_label, sent) => {
@@ -176,6 +186,35 @@ describe('POST a dispatch over HTTP (dependency doubles)', () => {
         eventId: eventId.toUpperCase(),
       }).eventId,
     ).toBe(eventId);
+  });
+
+  describe('its reversal', () => {
+    const path = `/patients/${ID}/prescriptions/${ID}/dispatches/${ID}/reversal`;
+
+    it.each<[string, object]>([
+      ['no reason', {}],
+      ['a blank reason', { reason: '  ' }],
+      ['a null reason', { reason: null }],
+      ['a reason of 501 characters', { reason: 'x'.repeat(501) }],
+      ['an extra field', { reason: 'Error', reversedById: ID }],
+    ])('answers 400 to %s', async (_label, sent) => {
+      expect(await post(sent, 'STUDENT', path)).toEqual([
+        400,
+        'VALIDATION_FAILED',
+      ]);
+    });
+
+    it('refuses a role that is not clinical and a prescription of someone else', async () => {
+      const body = { reason: 'Error' };
+      expect((await post(body, 'OTHER', path))[0]).toBe(403);
+      prisma.prescription.count.mockResolvedValueOnce(0);
+      expect(await post(body, 'STUDENT', path)).toEqual([
+        404,
+        'PRESCRIPTION_NOT_FOUND',
+      ]);
+      // It waits for the same lock as a dispatch, which is down here.
+      expect((await post(body, 'STUDENT', path))[0]).toBe(503);
+    });
   });
 
   it('refuses a role that is not clinical', async () => {

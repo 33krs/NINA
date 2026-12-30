@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { getApiClient } from '@/lib/api';
 import {
+  articleLabel,
   ARTICLES_PATH,
   WAREHOUSES_PATH,
   articleKindLabel,
@@ -49,12 +50,12 @@ function Articles({ canManage }: Readonly<{ canManage: boolean }>) {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-semibold">Catálogo de artículos</h2>
+      <h2 className="text-lg font-semibold">Catálogo de artículos</h2>
       {canManage && editing === null && (
         <button
           type="button"
           onClick={() => setEditing('new')}
-          className="self-start rounded bg-blue-700 px-3 py-2 text-white"
+          className="btn-primary self-start"
         >
           Nuevo artículo
         </button>
@@ -71,13 +72,15 @@ function Articles({ canManage }: Readonly<{ canManage: boolean }>) {
       )}
       {articles.isPending && <p>Cargando…</p>}
       {!!articles.data?.length && (
-        <div className="relative overflow-x-auto">
-          <table className="w-full text-left text-sm">
+        <div className="table-box relative">
+          <table className="data-table">
             <caption className="sr-only">Artículos del catálogo</caption>
             <thead>
               <tr>
                 <th scope="col">Código</th>
                 <th scope="col">Nombre</th>
+                <th scope="col">Dosis</th>
+                <th scope="col">Presentación</th>
                 <th scope="col">Tipo</th>
                 <th scope="col">Principio activo</th>
                 <th scope="col">Marcas</th>
@@ -94,6 +97,8 @@ function Articles({ canManage }: Readonly<{ canManage: boolean }>) {
                 <tr key={article.id} className="border-t">
                   <td>{article.code}</td>
                   <td>{article.name}</td>
+                  <td>{article.strength}</td>
+                  <td>{article.form}</td>
                   <td>{articleKindLabel(article.kind)}</td>
                   <td>{article.activePrinciple}</td>
                   <td>{articleMarks(article)}</td>
@@ -102,10 +107,10 @@ function Articles({ canManage }: Readonly<{ canManage: boolean }>) {
                     <td>
                       <button
                         type="button"
-                        aria-label={`Editar ${article.name}`}
+                        aria-label={`Editar ${articleLabel(article)}`}
                         disabled={editing !== null}
                         onClick={() => setEditing(article.id)}
-                        className="rounded border px-3 py-1 disabled:opacity-60"
+                        className="btn-secondary px-3 py-1"
                       >
                         Editar
                       </button>
@@ -132,12 +137,12 @@ function Warehouses({ canManage }: Readonly<{ canManage: boolean }>) {
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="font-semibold">Bodegas</h2>
+      <h2 className="text-lg font-semibold">Bodegas</h2>
       {canManage && editing === null && (
         <button
           type="button"
           onClick={() => setEditing('new')}
-          className="self-start rounded bg-blue-700 px-3 py-2 text-white"
+          className="btn-primary self-start"
         >
           Nueva bodega
         </button>
@@ -154,8 +159,8 @@ function Warehouses({ canManage }: Readonly<{ canManage: boolean }>) {
       )}
       {warehouses.isPending && <p>Cargando…</p>}
       {!!warehouses.data?.length && (
-        <div className="relative overflow-x-auto">
-          <table className="w-full text-left text-sm">
+        <div className="table-box relative">
+          <table className="data-table">
             <caption className="sr-only">Bodegas registradas</caption>
             <thead>
               <tr>
@@ -186,7 +191,7 @@ function Warehouses({ canManage }: Readonly<{ canManage: boolean }>) {
                         aria-label={`Editar ${warehouse.name}`}
                         disabled={editing !== null}
                         onClick={() => setEditing(warehouse.id)}
-                        className="rounded border px-3 py-1 disabled:opacity-60"
+                        className="btn-secondary px-3 py-1"
                       >
                         Editar
                       </button>

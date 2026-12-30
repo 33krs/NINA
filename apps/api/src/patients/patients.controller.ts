@@ -14,7 +14,12 @@ import { CreatePatientDto } from './dto/create-patient.dto';
 import { ListPatientsQueryDto } from './dto/list-patients-query.dto';
 import { UpdatePatientDto } from './dto/update-patient.dto';
 import { PatientsService } from './patients.service';
-import { CLINICAL_ROLES, Roles } from '../modules/auth/access-boundary';
+import {
+  CLINICAL_ROLES,
+  CurrentAccount,
+  Roles,
+} from '../modules/auth/access-boundary';
+import type { VerifiedAccessSession } from '../modules/auth/access-credential.service';
 
 @Controller('patients')
 export class PatientsController {
@@ -22,8 +27,11 @@ export class PatientsController {
 
   @Post()
   @Roles(...CLINICAL_ROLES)
-  create(@Body() input: CreatePatientDto) {
-    return this.patientsService.create(input);
+  create(
+    @Body() input: CreatePatientDto,
+    @CurrentAccount() session: VerifiedAccessSession,
+  ) {
+    return this.patientsService.create(input, session.account.id);
   }
 
   @Get()

@@ -134,6 +134,9 @@ suite('stock and dispatch reports against a real database', () => {
     prisma = new PrismaService({ datasourceUrl: url });
     await prisma.$connect();
     reports = new ReportsService(prisma);
+    await prisma.professional.create({
+      data: { id: userId, name: 'Synthetic', profession: 'PHYSICIAN' },
+    });
     await prisma.user.create({
       data: {
         id: userId,
@@ -249,6 +252,8 @@ suite('stock and dispatch reports against a real database', () => {
           id: idle,
           code: `PR-Idle-${run}`,
           name: `Idle ${run}`,
+          strength: null,
+          form: null,
           kind: 'MEDICATION',
         },
         opening: 0,

@@ -1,3 +1,4 @@
+import { articleLabel } from './pharmacy.ts';
 import { addDays, chileDay } from './agenda.ts';
 import { diagnosisLabel, type Diagnosis } from './diagnoses.ts';
 import type { PrescriptionDetail } from './dispatch.ts';
@@ -46,7 +47,9 @@ export const emptyPaperFields = (today: string): PaperFields => ({
 
 export type PaperPrescriptionInput = Omit<PrescriptionInput, 'encounterId'> & {
   date: string;
-  diagnosisCode: string;
+  /** One of the two. */
+  diagnosisCode?: string;
+  diagnosisText?: string;
   encounterId?: string;
   origin?: string;
 };
@@ -99,7 +102,9 @@ export function paperPrescriptionInput(
       date,
       type,
       validUntil,
-      diagnosisCode: diagnosis.code,
+      ...(diagnosis.code === null
+        ? { diagnosisText: diagnosis.name }
+        : { diagnosisCode: diagnosis.code }),
       ...(hasEncounter ? { encounterId } : { origin: text }),
       ...(renalImpairment ? { renalImpairment } : {}),
       items: said.items,
@@ -162,7 +167,7 @@ export function copiedLines(
   const notes: string[] = [];
   const lines = items.map((item) => {
     const line = copiedLine(item);
-    const { name } = item.medication;
+    const name = articleLabel(item.medication);
     if (!catalog.some(({ id }) => id === item.medicationId)) {
       notes.push(
         `«${name}» ya no se puede recetar: elige otro medicamento o quita la línea.`,

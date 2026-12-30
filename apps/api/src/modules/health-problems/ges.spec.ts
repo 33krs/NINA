@@ -1,25 +1,35 @@
 import { describe, expect, it } from '@jest/globals';
-import { diagnosisByCode } from '../encounters/diagnosis-catalog';
+import { DIAGNOSIS_CATALOG } from '../encounters/diagnosis-catalog';
 import { GES_PROBLEMS, gesGuarantees, gesProblemFor } from './ges';
 
 const codes = (...list: string[]) => list.map((code) => ({ code }));
 
 describe('GES_PROBLEMS', () => {
-  it('maps exactly the five codes the sources confirm, each a diagnosis of the catalog', () => {
+  it('maps exactly the five conditions the sources confirm, each of the catalog', () => {
     expect([...GES_PROBLEMS.keys()].sort()).toEqual([
-      'E03.9',
-      'E11.9',
-      'F32.0',
+      'E03',
+      'E11',
+      'F32',
       'I10',
-      'J18.9',
+      'J18',
     ]);
-    for (const code of GES_PROBLEMS.keys())
-      expect(diagnosisByCode(code)).toBeDefined();
+    for (const category of GES_PROBLEMS.keys())
+      expect(
+        DIAGNOSIS_CATALOG.some(({ code }) => code.startsWith(category)),
+      ).toBe(true);
+  });
+
+  it('covers every variant of a condition, and no other one', () => {
+    for (const code of ['E11.0', 'E11.2', 'E11.9'])
+      expect(gesProblemFor(code, 40)).toBe('Diabetes mellitus tipo 2');
+    expect(gesProblemFor('F32.2', 40)).not.toBeNull();
+    expect(gesProblemFor('E10.9', 40)).toBeNull();
+    expect(gesProblemFor('F33.0', 40)).toBeNull();
   });
 
   it('leaves out asthma and COPD, whose criteria could not be confirmed', () => {
-    expect(GES_PROBLEMS.has('J45.9')).toBe(false);
-    expect(GES_PROBLEMS.has('J44.9')).toBe(false);
+    expect(GES_PROBLEMS.has('J45')).toBe(false);
+    expect(GES_PROBLEMS.has('J44')).toBe(false);
   });
 });
 

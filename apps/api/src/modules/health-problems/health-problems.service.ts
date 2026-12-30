@@ -19,12 +19,14 @@ import {
   healthProblemView,
   resolveProblemViolations,
 } from './health-problems';
+import { storedDiagnosis } from '../encounters/diagnosis-catalog';
 import { gesGuarantees } from './ges';
 import { patientRisk } from './patient-risk';
 
 const ROW_SELECT = {
   id: true,
   code: true,
+  text: true,
   status: true,
   startedOn: true,
   resolvedOn: true,
@@ -51,7 +53,7 @@ export class HealthProblemsService {
 
   async add(
     patientId: string,
-    input: { code: string; startedOn?: string },
+    input: { code?: string; text?: string; startedOn?: string },
     recordedById: string,
     now = new Date(),
   ) {
@@ -81,7 +83,7 @@ export class HealthProblemsService {
         return tx.healthProblem.create({
           data: {
             patientId,
-            code: input.code,
+            ...storedDiagnosis(input),
             startedOn: dayDate(startedOn),
             recordedById,
           },
@@ -91,7 +93,7 @@ export class HealthProblemsService {
       return healthProblemView(row);
     } catch (error) {
       // The only unique rule besides the generated id is one ACTIVE problem
-      // per patient and code, so the database decides races between adds.
+      // per patient and diagnosis, so the database decides races between adds.
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'

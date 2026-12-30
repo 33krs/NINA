@@ -20,17 +20,13 @@ export function uuidV5(namespace: string, name: string): string {
 /** Everything that shapes a dataset, and the version of how it is built. */
 export interface SeedShape {
   readonly version: number;
-  readonly professionals: readonly string[];
-  readonly families: number;
-  readonly patients: number;
-  readonly seed: number;
   readonly anchor: string;
 }
 
 /**
- * Ids derived from everything that shapes the dataset: the same options always
- * give the same ids, so a second run finds its rows already written, and other
- * options never reuse an id of this dataset.
+ * Ids derived from everything that shapes the dataset: the same day of loading
+ * always gives the same ids, so a second run finds its rows already written,
+ * and another day never reuses an id of this dataset.
  */
 export function seedIds(
   shape: SeedShape,
@@ -40,10 +36,6 @@ export function seedIds(
   // no longer recognize its own rows.
   const name = JSON.stringify({
     version: shape.version,
-    professionals: shape.professionals,
-    families: shape.families,
-    patients: shape.patients,
-    seed: shape.seed,
     anchor: shape.anchor,
   });
   const dataset = uuidV5(SEED_NAMESPACE, name);

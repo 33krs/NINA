@@ -20,6 +20,7 @@ import {
 const APPOINTMENT = '7d1c0a52-3f0e-4c1c-9d6f-0f5b1f0a9a11';
 const filled = {
   status: 'IN_PROGRESS',
+  symptoms: 'Dolor de muela',
   soapSubjective: 'Dolor al masticar',
   soapObjective: 'Caries en 36',
   soapAssessment: 'Caries profunda',
@@ -45,6 +46,7 @@ test('the statuses of an encounter, in the order of its life', () => {
 test('a new form starts in progress with every section empty', () => {
   assert.deepEqual(newEncounterForm(), {
     status: 'IN_PROGRESS',
+    symptoms: '',
     soapSubjective: '',
     soapObjective: '',
     soapAssessment: '',
@@ -58,6 +60,7 @@ test('the form of an existing encounter has its status and its text, empty where
     encounterFormOf({
       id: 'x',
       status: 'SCHEDULED',
+      symptoms: null,
       soapSubjective: 'Dolor',
       soapObjective: null,
       soapAssessment: '',
@@ -66,6 +69,7 @@ test('the form of an existing encounter has its status and its text, empty where
     }),
     {
       status: 'SCHEDULED',
+      symptoms: '',
       soapSubjective: 'Dolor',
       soapObjective: '',
       soapAssessment: '',
@@ -130,6 +134,7 @@ test('a blank section is left out of the body of a new encounter, not sent empty
     'soapPlan',
     'soapSubjective',
     'status',
+    'symptoms',
   ]);
 });
 

@@ -355,12 +355,12 @@ try {
   // `__controlPosts`. A GET whose URL contains `__holdGet` waits (the switch of
   // patient below). A POST to /appointments with `__rival` set (once) first
   // reserves the same slot for that patient, as another user would (the agenda
-  // below). A PUT to an odontogram with `__rivalOdontogram` set (once) first
-  // saves that chart from the same version, as another user would (the
-  // odontogram below). A POST to a prescription's dispatches waits with
+  // below). A POST to a prescription's dispatches waits with
   // `__holdDispatch` set, and with `__refuseDispatch` set (once) is refused
   // after a moment without reaching the API. A GET of a patient's appointments
-  // is answered from `__appointmentPages` while it is set. While the session
+  // is answered from `__appointmentPages` while it is set. A prescription read
+  // while `__shownNextDate` names its path comes with that next date (a date
+  // left days ago, which the clock of this run cannot make). While the session
   // keeps `__noNextDate`, dispatch options come with no calculated next date.
   await dev.call(
     'Page.addScriptToEvaluateOnNewDocument',
@@ -385,15 +385,17 @@ try {
             const rivalBody = JSON.stringify({ ...JSON.parse(String(init.body)), patientId: rival });
             return original.call(this, input, { ...init, body: rivalBody }).then(() => original.call(this, input, init));
           }
-          if (window.__rivalOdontogram && method === 'PUT' && url.split('?')[0].endsWith('/odontogram')) {
-            const rival = window.__rivalOdontogram;
-            window.__rivalOdontogram = null;
-            const rivalBody = JSON.stringify({ teethStates: rival, expectedVersion: JSON.parse(String(init.body)).expectedVersion });
-            return original.call(this, input, { ...init, body: rivalBody }).then(() => original.call(this, input, init));
-          }
           if (window.__appointmentPages && method === 'GET' && url.split('?')[0].endsWith('/appointments') && url.includes('/patients/')) {
             const asked = Number(new URL(url, window.location.origin).searchParams.get('page') || 1);
             return Promise.resolve(new Response(JSON.stringify(window.__appointmentPages[asked - 1]), { status: 200, headers: { 'content-type': 'application/json' } }));
+          }
+          if (window.__shownNextDate && method === 'GET' && url.split('?')[0].endsWith(window.__shownNextDate.path)) {
+            const date = window.__shownNextDate.date;
+            return original.call(this, input, init).then(async (response) => {
+              const body = await response.json();
+              body.data.nextDispatchDate = date;
+              return new Response(JSON.stringify(body), { status: response.status, headers: { 'content-type': 'application/json' } });
+            });
           }
           if (sessionStorage.getItem('__noNextDate') && method === 'GET' && url.split('?')[0].endsWith('/dispatch-options'))
             return original.call(this, input, init).then(async (response) => {
@@ -455,9 +457,10 @@ try {
     await dev.call('Emulation.clearDeviceMetricsOverride', {}, id);
     return result;
   };
+  // The first enabled one: a page has several lists, each with its own pager.
   const click = (text) =>
     evalInPage(
-      `([...document.querySelectorAll('button')].find(x => x.textContent.trim() === ${JSON.stringify(text)}) || {}).click?.()`,
+      `([...document.querySelectorAll('button')].find(x => !x.disabled && x.textContent.trim() === ${JSON.stringify(text)}) || {}).click?.()`,
     );
   const fill = (name, value) =>
     evalInPage(
@@ -585,7 +588,7 @@ try {
     for (const [label, path, content] of [
       ['Agenda', '/app/agenda', 'Semana siguiente'],
       ['Farmacia', '/app/pharmacy', 'Ibuprofeno agotado (práctica)'],
-      ['Pacientes', '/app/patients', 'Nuevo paciente'],
+      ['Pacientes', '/app/patients', 'Crear ficha'],
     ]) {
       await clickLink(label);
       await until(
@@ -603,6 +606,34 @@ try {
         `the ${label} page`,
       );
     }
+    // A search box offers its matches while it is typed in: `pick` types and
+    // chooses the match that holds the label.
+    const pick = async (name, search, label) => {
+      await until(
+        settled(() => fill(name, search)),
+        `the search box ${name}`,
+      );
+      await until(
+        settled(() =>
+          evalInPage(
+            `(() => { const box = document.querySelector('[name="${name}"]'); const found = [...document.getElementById(box.getAttribute('aria-controls')).children].find((option) => option.textContent.includes(${JSON.stringify(label)}) && !option.ariaDisabled); found?.click(); return Boolean(found); })()`,
+          ),
+        ),
+        `the match ${label} of ${name}`,
+      );
+    };
+    // Opens the list of a search box with a match as long as an article name gets.
+    const longMatch = async (name) => {
+      await fill(name, 'a');
+      await until(
+        settled(() =>
+          evalInPage(
+            `(() => { const box = document.querySelector('[name="${name}"]'); const first = document.getElementById(box.getAttribute('aria-controls')).children[0]; if (!first) return false; first.textContent = 'Nombre de artículo muy largo '.repeat(4); return true; })()`,
+          ),
+        ),
+        `an open list of ${name}`,
+      );
+    };
     // The clinical flow of the patients page, against the real API: search,
     // open the record, register an encounter from its appointment, edit it, and
     // create a patient. The fixtures seed the patient, its family and its
@@ -613,6 +644,11 @@ try {
     const printed = async (label, ...expected) => {
       await evalInPage('window.print = () => { window.__printed = true; }');
       await click(label);
+      // A record is read before it is printed.
+      await until(
+        settled(() => evalInPage('Boolean(window.__printed)')),
+        `${label} to print`,
+      );
       await dev.call('Emulation.setEmulatedMedia', { media: 'print' }, id);
       const paper = await evalInPage(
         "window.__printed ? document.body.innerText : ''",
@@ -635,6 +671,7 @@ try {
           throw new Error(`${label} does not print ${value}: ${paper}`);
       if (paper.includes('Cerrar sesión'))
         throw new Error(`${label} prints the screen too`);
+      return paper;
     };
     // Exporting, with the file read as the browser hands it to the download.
     const exported = async () => {
@@ -671,11 +708,28 @@ try {
         }),
         label,
       );
-    // The list of patients has 21 simulated patients (the fixture one and twenty
-    // seeded after it by surname), so it has a second page. When that page cannot
-    // be read, the page already read must stay on screen with its pager, and the
-    // page must be asked for again from the pager or the retry button.
+    // With nothing typed the page lists every active patient by surname. "et"
+    // matches the 21 simulated ones (the fixture one and twenty seeded after it by
+    // surname), so that search has a second page. When it cannot be read, the page
+    // already read must stay on screen with its pager, and the page must be asked
+    // for again from the pager or the retry button.
     const failedRequests = () => evalInPage('window.__failedPageRequests ?? 0');
+    await click('Buscar paciente');
+    await seen(
+      'the whole list of patients',
+      'Patient, Synthetic',
+      'Zeta, Seed 01',
+      'Página 1 de 2',
+    );
+    // One letter is too short to search: the list stays whole.
+    await fill('search', 'e');
+    await seen(
+      'the list while one letter is typed',
+      'Escribe al menos 2 letras o números para filtrar.',
+      'Zeta, Seed 01',
+      'Página 1 de 2',
+    );
+    await fill('search', 'et');
     await seen(
       'the first page of patients',
       'Patient, Synthetic',
@@ -691,7 +745,7 @@ try {
         throw new Error(`The failed page replaced the patients read ${when}`);
     };
     await evalInPage(
-      "window.__failedPageRequests = 0; window.__failPage = '/patients?page=2'",
+      "window.__failedPageRequests = 0; window.__failPage = '/patients?search=et&page=2'",
     );
     await click('Siguiente');
     await until(
@@ -729,9 +783,8 @@ try {
     );
     // A search that fails must not show the patients found by the one before:
     // those rows answer another question.
-    await fill('search', 'Zeta');
     await evalInPage("window.__failPage = '/patients?search=Zeta'");
-    await click('Buscar');
+    await fill('search', 'Zeta');
     await until(
       settled(() => text('No se pudieron cargar los pacientes.')),
       'the failure of the search',
@@ -753,7 +806,6 @@ try {
     // The other scenario that fails a page counts its own requests.
     await evalInPage('window.__failedPageRequests = 0');
     await fill('search', 'Synthetic');
-    await click('Buscar');
     await seen('the search result', 'Patient, Synthetic');
     // A RUT in the list is not cut on a narrow screen. The synthetic patient's
     // identification is far longer than one, so a real length stands in.
@@ -847,6 +899,67 @@ try {
       'PRACTICE-ONE',
       'Página 1 de 2',
     );
+    // The sheet of the record reads every page, not only the one shown, and
+    // prints nothing when a part of it cannot be read.
+    const sheets = () =>
+      evalInPage("document.querySelectorAll('.print-sheet').length");
+    await evalInPage("window.__failPage = '/immunizations'");
+    await click('Imprimir ficha');
+    await click('Imprimir');
+    await until(
+      settled(() =>
+        text('No se pudo cargar la ficha completa. No se imprimió nada.'),
+      ),
+      'the record that could not be read',
+    );
+    if ((await sheets()) !== 0)
+      throw new Error('An incomplete record was put on paper');
+    await evalInPage('window.__failPage = null');
+    await printed(
+      'Imprimir',
+      'Ficha clínica',
+      'Datos personales',
+      'Antecedentes',
+      'Patologías',
+      'Historial de encuentros',
+      'Signos vitales',
+      'Inmunizaciones',
+      'PRACTICE-ONE',
+      'SEED-01',
+      'Familia',
+    );
+    if (await evalInPage("Boolean(document.querySelector('dialog'))"))
+      throw new Error('The section chooser stayed after printing');
+    // Ctrl+P asks for the sections too, instead of printing the whole screen,
+    // and what was not chosen is not on paper.
+    const printKey = {
+      key: 'p',
+      code: 'KeyP',
+      windowsVirtualKeyCode: 80,
+      modifiers: 2,
+    };
+    await dev.call(
+      'Input.dispatchKeyEvent',
+      { ...printKey, type: 'rawKeyDown' },
+      id,
+    );
+    await dev.call(
+      'Input.dispatchKeyEvent',
+      { ...printKey, type: 'keyUp' },
+      id,
+    );
+    await until(
+      settled(() => hasSelector('dialog[open]')),
+      'the sections asked by Ctrl+P',
+    );
+    await click('Desmarcar todo');
+    await evalInPage(
+      "[...document.querySelectorAll('dialog label')].find((label) => label.textContent.trim() === 'Citas').click()",
+    );
+    const chosenPaper = await printed('Imprimir', 'Ficha clínica', 'Citas');
+    for (const value of ['Datos personales', 'Inmunizaciones', 'PRACTICE-ONE'])
+      if (chosenPaper.includes(value))
+        throw new Error(`A section not chosen was printed: ${value}`);
     // One appointment, one encounter, and none on a cancelled one: only the
     // three open appointments offer the button.
     const registerButtons = () =>
@@ -856,23 +969,14 @@ try {
     if ((await registerButtons()) !== 3)
       throw new Error('Only the open appointments should offer an encounter');
     // The diagnoses of the encounter forms (docs/encounter-diagnosis.md): a
-    // button is found by its aria-label, a search runs on its own button, and
-    // what the API stored is read back the way another tab would.
+    // button is found by its aria-label, and what the API stored is read back
+    // the way another tab would.
     const clickLabel = (label) =>
       evalInPage(
         `(document.querySelector(${JSON.stringify(`button[aria-label="${label}"]`)}) || {}).click?.()`,
       );
-    const searchDiagnosis = async (search) => {
-      await fill('diagnosisSearch', search);
-      await click('Buscar diagnóstico');
-    };
     const addDiagnosis = async (search, label) => {
-      await searchDiagnosis(search);
-      await until(
-        settled(() => hasSelector(`button[aria-label="Agregar ${label}"]`)),
-        `the search result ${label}`,
-      );
-      await clickLabel(`Agregar ${label}`);
+      await pick('diagnosisSearch', search, label);
       await until(
         settled(() => hasSelector(`button[aria-label="Quitar ${label}"]`)),
         `${label} in the form`,
@@ -891,6 +995,7 @@ try {
       settled(() => hasSelector('[name=soapSubjective]')),
       'the encounter form',
     );
+    await fill('symptoms', 'Dolor de muela hace dos días');
     await fill('soapSubjective', 'Dolor al masticar');
     await fill('soapObjective', 'Caries en 36');
     await fill('soapAssessment', 'Caries profunda');
@@ -978,6 +1083,13 @@ try {
     )
       throw new Error('The API should hold the diagnoses chosen in the form');
     await clickLabel(`Quitar ${I10}`);
+    // What the catalog does not have is written by hand, beside the coded one.
+    const WRITTEN = 'Dolor de mochila';
+    await pick('diagnosisSearch', WRITTEN, 'tal como está escrito');
+    await until(
+      settled(() => hasSelector(`button[aria-label="Quitar ${WRITTEN}"]`)),
+      'the written diagnosis in the form',
+    );
     await fill('status', 'COMPLETED');
     await fill('soapPlan', 'Control en 7 días');
     await click('Guardar encuentro');
@@ -988,6 +1100,7 @@ try {
       'Solo lectura',
       'Diagnósticos',
       `${E11} (principal)`,
+      WRITTEN,
     );
     if (await text(I10))
       throw new Error('The removed diagnosis is still shown on the sheet');
@@ -999,6 +1112,7 @@ try {
           name: 'Diabetes mellitus tipo 2, sin complicaciones',
           isPrincipal: true,
         },
+        { code: null, name: WRITTEN, isPrincipal: false },
       ])
     )
       throw new Error('The API should hold the list that was saved');
@@ -1237,6 +1351,12 @@ try {
     await fill('heartRateBpm', '110');
     await fill('weightKg', '70,25');
     await fill('heightCm', '175,5');
+    // Shown while writing; an adult is not asked for the head circumference.
+    await seen('the BMI being written', 'IMC (calculado)', '22,8 kg/m²');
+    if (await hasSelector('[name=headCircumferenceCm]'))
+      throw new Error('An adult was asked for the head circumference');
+    // Asked and without pain: 0 is stored, and the waist stays not recorded.
+    await fill('painScale', '0');
     await click('Guardar signos vitales');
     await until(
       settled(async () => !(await vitalFormOpen())),
@@ -1250,6 +1370,7 @@ try {
       'Peso 70,25 kg',
       'Talla 175,5 cm',
       'IMC 22,8',
+      'Dolor 0/10',
       'Presión alta',
       'Taquicardia',
       'Fiebre',
@@ -1267,6 +1388,7 @@ try {
           temperatureC: 38.5,
           weightKg: 70.25,
           heightCm: 175.5,
+          painScale: 0,
           temperatureSite: 'AXILLARY',
         })
     )
@@ -1358,6 +1480,7 @@ try {
       (medication) => medication.code === 'E2E-PARACETAMOL',
     )?.id;
     if (!medicationId) throw new Error('The catalog has no medication');
+    const PARACETAMOL = 'Paracetamol 500 mg (práctica)';
     // "Receta externa" is bought outside: it holds none of the stock the next
     // one still finds, and has no periodic delivery, label nor dispatch. It is
     // written first, so the cancellation further down is of pharmacy's own.
@@ -1366,7 +1489,7 @@ try {
       throw new Error('"Receta externa" should start off');
     await evalInPage(`${external}.click()`);
     await fill('prescription-type', 'CHRONIC');
-    await fill('medication-0', medicationId);
+    await pick('medication-0', 'paracetamol', PARACETAMOL);
     await fill('dose-0', '1');
     await fill('every-0', '24');
     await fill('duration-0', '40');
@@ -1389,7 +1512,7 @@ try {
     if (externalActions !== 'Anular receta,Imprimir voucher')
       throw new Error(`An external prescription offers: ${externalActions}`);
     await printed('Imprimir voucher', 'Receta externa N.º', 'Externa');
-    await fill('medication-0', medicationId);
+    await pick('medication-0', 'paracetamol', PARACETAMOL);
     await fill('dose-0', '0');
     await click('Guardar receta');
     await seen(
@@ -1446,7 +1569,7 @@ try {
     const lastDay = await evalInPage(
       "document.querySelector('[name=valid-until]').value",
     );
-    if (lastDay !== '2027-09-09')
+    if (lastDay !== '09-09-2027')
       throw new Error(`The typed last day should be kept: ${lastDay}`);
     await fill('prescription-type', 'CHRONIC');
     await seen(
@@ -1578,7 +1701,7 @@ try {
     await click('Revisar despacho');
     await seen(
       'the half written next date refused',
-      'El próximo despacho va del',
+      'Escribe la fecha completa',
     );
     if (await hasSelector('[aria-label="Confirmar despacho"]'))
       throw new Error('A half written next date was dropped');
@@ -1620,13 +1743,18 @@ try {
       .slice(0, 10);
     const nextLine = `Próximo despacho: ${nextDate.split('-').reverse().join('-')}`;
     await fill('next-dispatch', nextDate);
-    await pressElement('[name=thirdParty]');
+    await seen(
+      'the steps and the record of the patient',
+      '1. Paciente',
+      'Datos de la ficha',
+      'Medicamentos habituales',
+      '2. Medicamentos',
+      '3. Quién retira',
+    );
+    await pressElement('[name=taker][value=THIRD_PARTY]');
     await fill('recipientRut', '11.111.111-1');
     await fill('recipientName', 'Persona Sintética');
     await fill('recipientRelationship', 'Madre');
-    await pressElement('[name=atHome]');
-    await fill('homeResponsible', 'Encargado Sintético');
-    await fill('homeAt', '2026-12-26T10:00');
     await click('Revisar despacho');
     await seen(
       'the dispatch reviewed before it is sent',
@@ -1634,7 +1762,6 @@ try {
       'Paracetamol 500 mg (práctica): 3 unidades · Lote E2E-LOT · vence 01-01-2099',
       'Paracetamol 500 mg (práctica): entrega incompleta · Sin Stock',
       'Retira: Persona Sintética',
-      'Entrega a domicilio: Encargado Sintético · 26-12-2026 10:00',
     );
     // The answer is lost after the API recorded it: confirming again repeats
     // the same event, so nothing is delivered twice.
@@ -1674,8 +1801,20 @@ try {
       'Despacho registrado.',
       nextLine,
       'Retiró: Persona Sintética',
-      'Entrega a domicilio: Encargado Sintético · 26-12-2026 10:00',
       'Sin citas futuras.',
+    );
+    await printed(
+      'Imprimir despacho',
+      'Despacho de receta N.º',
+      'Retiró',
+      'Persona Sintética',
+      'Lote',
+      'E2E-LOT',
+      'No entregado',
+      'Sin Stock',
+      'Próximo despacho',
+      'Quien entrega',
+      'Quien recibe',
     );
     if ((await count(delivered)) !== 1)
       throw new Error('A dispatch sent again was recorded twice');
@@ -1769,7 +1908,102 @@ try {
       nextLine,
       'Paracetamol 500 mg (práctica): 2 unidades · Lote E2E-LOT · vence 01-01-2099',
       'Paciente aún posee tratamiento',
+      'Retiró: el mismo paciente',
     );
+
+    // The latest dispatch is undone, which asks why, and made again.
+    const undoing = async (action, confirm, reason) => {
+      const offered = await evalInPage(
+        `[...document.querySelectorAll('button')].filter((button) => button.innerText.trim() === ${JSON.stringify(action)}).length`,
+      );
+      if (offered !== 1)
+        throw new Error('Only the latest dispatch should be undone');
+      await click(action);
+      await seen(
+        'what the undoing discards',
+        'Lo escrito en el formulario de despacho se pierde.',
+      );
+      await click(confirm);
+      await seen('the reason asked for', 'Escribe el motivo.');
+      await fill('reversalReason', reason);
+      await click(confirm);
+    };
+    // A confirmation of what there was before does not survive the undoing.
+    await fill(await reasonField(), 'OUT_OF_STOCK');
+    await click('Revisar despacho');
+    await seen('the confirmation left open', 'Revisa antes de confirmar');
+    // Its answer is lost: what is read again says that it was undone.
+    await evalInPage("window.__loseAnswer = '/reversal'");
+    await undoing('Deshacer', 'Deshacer despacho', 'Cantidad equivocada');
+    await seen(
+      'the dispatch undone',
+      'Despacho deshecho.',
+      'Cantidad equivocada',
+    );
+    if (await hasSelector('[aria-label="Confirmar despacho"]'))
+      throw new Error('A confirmation survived the undoing');
+    await typeSecond();
+    await click('Confirmar despacho');
+    await until(
+      settled(async () => (await count(delivered)) === 3),
+      'the dispatch made again',
+    );
+    // To correct it, the form starts from what it delivered, and keeps the next
+    // date it had left: correcting a record does not move the schedule.
+    const leftDate = new Date(Date.now() + 20 * 864e5)
+      .toISOString()
+      .slice(0, 10);
+    const leftLine = `Próximo despacho: ${leftDate.split('-').reverse().join('-')}`;
+    await evalInPage(
+      `window.__shownNextDate = { path: '/prescriptions/${toDispatch.id}', date: '${leftDate}' }`,
+    );
+    await evalInPage("window.dispatchEvent(new Event('visibilitychange'))");
+    await seen('the next date it left', leftLine);
+    await evalInPage('window.__shownNextDate = null');
+    // Never from the stock read before the undoing, if it cannot be read again.
+    await evalInPage("window.__failPage = '/dispatch-options'");
+    await undoing('Modificar', 'Deshacer y modificar', 'Era a domicilio');
+    await seen(
+      'the new stock that could not be read',
+      'No se pudieron cargar las bodegas y los lotes.',
+    );
+    await evalInPage('window.__failPage = null');
+    await click('Reintentar');
+    await seen(
+      'the form to correct it',
+      'El despacho anterior quedó deshecho.',
+    );
+    await until(
+      settled(
+        async () =>
+          (await attribute('[name^=quantity-]', 'value')) === '2' &&
+          (await evalInPage(
+            "document.querySelector('[name^=reason-]')?.value",
+          )) === 'PATIENT_HAS_TREATMENT',
+      ),
+      'the data of the undone dispatch',
+    );
+    const keptDate = (await attribute('[name=next-dispatch]', 'value'))
+      .split('-')
+      .reverse()
+      .join('-');
+    if (keptDate !== leftDate)
+      throw new Error(
+        `Correcting should keep the next date ${leftDate}, not ${keptDate}`,
+      );
+    await pressElement('[name=taker][value=HOME]');
+    await fill('homeResponsible', 'Encargado Sintético');
+    await fill('homeAt', '2026-12-26T10:00');
+    await click('Revisar despacho');
+    await click('Confirmar despacho');
+    await seen(
+      'the corrected dispatch',
+      'Despacho registrado.',
+      'Era a domicilio',
+      'Entrega a domicilio: Encargado Sintético · 26-12-2026 10:00',
+    );
+    if ((await count(delivered)) !== 4)
+      throw new Error('The undone dispatches should stay listed');
 
     // The queue, by state and by patient, and a rejection from it.
     await click('Volver a la cola');
@@ -1780,13 +2014,7 @@ try {
     await fill('filterState', 'DISPENSED');
     await seen('a state nobody has', 'No hay recetas con esos filtros.');
     await fill('filterState', '');
-    await fill('filterPatient', 'Synthetic');
-    await click('Buscar paciente');
-    const chooseFound = () =>
-      evalInPage(
-        `(() => { const found = [...document.querySelectorAll('button')].find((x) => x.textContent.startsWith('Patient, Synthetic ·')); found?.click(); return Boolean(found); })()`,
-      );
-    await until(settled(chooseFound), 'the patient found');
+    await pick('filterPatient', 'Synthetic', 'Patient, Synthetic ·');
     await seen('the queue of one patient', 'Paciente: Patient, Synthetic');
     // Neither the table nor a long article name may stretch a narrow screen.
     await until(
@@ -1798,9 +2026,7 @@ try {
       { width: 390, height: 844, deviceScaleFactor: 1, mobile: false },
       id,
     );
-    await evalInPage(
-      "document.querySelector('[name=filterArticle]').add(new Option('Amoxicilina 500 mg / Ácido clavulánico 125 mg comprimidos recubiertos (práctica)', 'proof'))",
-    );
+    await longMatch('filterArticle');
     const width = await evalInPage('document.documentElement.scrollWidth');
     if (width > 390)
       throw new Error(`The queue stretches a narrow page to ${width}px`);
@@ -1848,7 +2074,7 @@ try {
       'Rechazada',
       'Motivo: Receta sintética ilegible',
       '1 por 20 veces',
-      nextLine,
+      leftLine,
       // 25 owed and the 30 to come, of which 15 are held.
       'Paracetamol 500 mg (práctica): 60 unidades (entregadas: 5, sin stock reservado: 40)',
     );
@@ -1899,23 +2125,15 @@ try {
       settled(() => hasSelector('[name=filterPatient]')),
       'the patient search of the registration',
     );
-    await fill('filterPatient', 'Synthetic');
-    await click('Buscar paciente');
-    await until(settled(chooseFound), 'the patient of the paper prescription');
+    await pick('filterPatient', 'Synthetic', 'Patient, Synthetic ·');
     await until(
       settled(() => hasSelector('[name=medication-0]')),
       'the paper prescription form',
     );
     await click('Registrar receta');
     await seen('the missing diagnosis said', 'Elige el diagnóstico.');
-    await fill('diagnosisSearch', 'J00');
-    await click('Buscar diagnóstico');
     const cold = 'J00 · Rinofaringitis aguda (resfriado común)';
-    await until(
-      settled(() => hasSelector(`[aria-label="Elegir ${cold}"]`)),
-      'the diagnosis found',
-    );
-    await pressElement(`[aria-label="Elegir ${cold}"]`);
+    await pick('diagnosisSearch', 'J00', cold);
     await evalInPage(
       "document.querySelectorAll('[name=has-encounter]')[1].click()",
     );
@@ -1928,6 +2146,7 @@ try {
     const santiagoToday = await evalInPage(
       "new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date())",
     );
+    const dayFirst = (day) => day.split('-').reverse().join('-');
     const daysAway = (days) =>
       new Date(Date.parse(`${santiagoToday}T00:00:00Z`) + days * 864e5)
         .toISOString()
@@ -1936,11 +2155,12 @@ try {
     await until(
       settled(
         async () =>
-          (await attribute('[name=valid-until]', 'value')) === daysAway(25),
+          (await attribute('[name=valid-until]', 'value')) ===
+          dayFirst(daysAway(25)),
       ),
       'the validity counted from the date on the paper',
     );
-    await fill('medication-0', medicationId);
+    await pick('medication-0', 'paracetamol', PARACETAMOL);
     await fill('dose-0', '1');
     await fill('every-0', '1');
     await fill('everyUnit-0', 'DAY');
@@ -2007,7 +2227,7 @@ try {
     const copied = await evalInPage(
       `['origin', 'paper-date', 'medication-0', 'dose-0', 'duration-0'].map((name) => document.querySelector('[name=' + name + ']')?.value).join('|')`,
     );
-    const expected = `Hospital sintético|${santiagoToday}|${medicationId}|1|3`;
+    const expected = `Hospital sintético|${santiagoToday.split('-').reverse().join('-')}|${PARACETAMOL}|1|3`;
     if (copied !== expected)
       throw new Error(`The copy should read ${expected}: ${copied}`);
     await evalInPage(
@@ -2022,9 +2242,7 @@ try {
       'the encounters offered',
     );
     await fill('paper-encounter', await encounterOf());
-    await evalInPage(
-      "document.querySelector('[name=medication-0]').add(new Option('Amoxicilina 500 mg / Ácido clavulánico 125 mg comprimidos recubiertos (práctica)', 'proof'))",
-    );
+    await longMatch('medication-0');
     const copyWidth = await atWidth(
       375,
       'document.documentElement.scrollWidth',
@@ -2083,59 +2301,41 @@ try {
     await click('Volver a la receta');
     await dev.call('Page.navigate', { url: sheetUrl }, id);
 
-    // The health controls of this patient (born in 2000, so offered the adult
-    // practice control), against the real API: a form that refuses what the
-    // API would refuse before sending anything, two records saved, the API
-    // refusing an answer of the wrong type, and the history of the control
-    // with each field in columns by date, newest first.
+    // The health controls of this patient, against the real API: a form that asks
+    // who carried it out and what they observed, two records saved, the API
+    // refusing what the form would, the retired practice control refused, and the
+    // history with each field in columns by date, newest first.
     browserStage = 'health-controls';
     const controlPosts = async () =>
       JSON.parse(
         await evalInPage('JSON.stringify(window.__controlPosts ?? [])'),
       );
-    const controlFormOpen = () => hasSelector('[name=physicalActivity]');
-    const choose = (name, value) =>
-      evalInPage(
-        `(document.querySelector(${JSON.stringify(`[name="${name}"][value="${value}"]`)}) || {}).click?.() ?? false`,
-      );
+    const controlFormOpen = () => hasSelector('[name=performedBy]');
     await seen(
       'the empty list of health controls',
       'Sin controles de salud registrados.',
     );
     await click('Registrar control de salud');
     await until(settled(controlFormOpen), 'the health control form');
-    await seen(
-      'the practice control offered and marked as an assumption',
-      'Control de práctica: adulto',
-      'No es un instrumento clínico',
-    );
+    if (await text('Control de práctica: adulto'))
+      throw new Error('The retired control is still offered');
     await click('Guardar control');
     await seen('the required answers asked for', 'Este campo es obligatorio.');
-    await choose('smoker', 'yes');
-    await fill('physicalActivity', 'NONE');
-    await fill('waistCm', '300');
-    await click('Guardar control');
-    await seen('a waist out of range refused', 'Debe estar entre 40 y 200 cm.');
     if ((await controlPosts()).length !== 0)
       throw new Error(
         'A health control that fails its own checks sent a request',
       );
-    await choose('symptoms', 'DYSPNEA');
-    await fill('waistCm', '92,5');
-    await fill('nextControlDate', '2027-06-16');
-    await fill('notes', '  Control de prueba  ');
+    await fill('performedBy', 'NURSE');
+    await fill('observations', '  Control de prueba  ');
     await click('Guardar control');
     await until(
       settled(async () => !(await controlFormOpen())),
       'the health control form closing after its save',
     );
     await seen(
-      'the saved control with its answers and derived score',
-      'Puntaje de práctica: 5 · Riesgo alto (práctica)',
-      'Sedentario',
-      'Disnea',
-      '92,5 cm',
-      '16-06-2027',
+      'the saved control with its answers',
+      'Realizado por',
+      'Enfermero/a',
       'Control de prueba',
     );
     const firstControl = await controlPosts();
@@ -2143,78 +2343,72 @@ try {
       firstControl.length !== 1 ||
       firstControl[0] !==
         JSON.stringify({
-          definitionId: 'practice-adult',
-          answers: {
-            smoker: true,
-            physicalActivity: 'NONE',
-            symptoms: ['DYSPNEA'],
-            waistCm: 92.5,
-            nextControlDate: '2027-06-16',
-            notes: 'Control de prueba',
-          },
+          definitionId: 'general-control',
+          answers: { performedBy: 'NURSE', observations: 'Control de prueba' },
         })
     )
       throw new Error(`The control sent an unexpected body: ${firstControl}`);
-    // What the form lets through the API still checks for itself.
-    const controlRefused = JSON.parse(
-      await evalInPage(`(async () => {
-        const response = await fetch('/patients/${patientId}/health-controls', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
-          body: JSON.stringify({ definitionId: 'practice-adult', answers: { smoker: 'yes', physicalActivity: 'NONE' } }),
-        });
-        const body = await response.json();
-        return JSON.stringify({ status: response.status, code: body.error?.code, fields: (body.error?.details ?? []).map((detail) => detail.field) });
-      })()`),
-    );
-    if (
-      controlRefused.status !== 400 ||
-      controlRefused.code !== 'VALIDATION_FAILED' ||
-      JSON.stringify(controlRefused.fields) !== '["answers.smoker"]'
-    )
-      throw new Error(
-        `The API should refuse a yes/no answered as text: ${JSON.stringify(controlRefused)}`,
+    const controlRefusal = async (body) =>
+      JSON.parse(
+        await evalInPage(`(async () => {
+          const response = await fetch('/patients/${patientId}/health-controls', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+            body: ${JSON.stringify(JSON.stringify(body))},
+          });
+          const body = await response.json();
+          return JSON.stringify([response.status, body.error?.code, ...(body.error?.details ?? []).map((detail) => detail.field)]);
+        })()`),
       );
-    // A second record, a later day for the history.
+    for (const [body, field] of [
+      [
+        {
+          definitionId: 'general-control',
+          answers: { performedBy: 'BOSS', observations: 'x' },
+        },
+        'answers.performedBy',
+      ],
+      [
+        {
+          definitionId: 'practice-adult',
+          answers: { smoker: true, physicalActivity: 'NONE' },
+        },
+        'definitionId',
+      ],
+    ]) {
+      const refusal = await controlRefusal(body);
+      if (
+        JSON.stringify(refusal) !==
+        JSON.stringify([400, 'VALIDATION_FAILED', field])
+      )
+        throw new Error(`The API should refuse ${field}: ${refusal}`);
+    }
+    // A second record, a later one for the history.
     await click('Registrar control de salud');
     await until(settled(controlFormOpen), 'the second health control form');
-    await choose('smoker', 'no');
-    await fill('physicalActivity', 'REGULAR');
+    await fill('performedBy', 'PHYSICIAN');
+    await fill('observations', 'Sin novedades');
     await click('Guardar control');
     await until(
       settled(async () => !(await controlFormOpen())),
       'the second health control saved',
     );
-    await seen(
-      'the second control with its score',
-      'Puntaje de práctica: 0 · Riesgo bajo (práctica)',
-    );
+    await seen('the second control', 'Médico/a', 'Sin novedades');
     await click('Ver historia');
-    await seen(
-      'the history of the control',
-      'Historia: Control de práctica: adulto',
+    await seen('the history of the control', 'Historia: Control de salud');
+    const history = await evalInPage(
+      `JSON.stringify([...document.querySelectorAll('table tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent.trim())))`,
     );
-    const history = JSON.parse(
-      await evalInPage(
-        `JSON.stringify([...document.querySelectorAll('table tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent.trim())))`,
-      ),
-    );
-    const historyRow = (label) => history.find((row) => row[0] === label);
     if (
-      JSON.stringify(historyRow('¿Fuma actualmente?')) !==
-        JSON.stringify(['¿Fuma actualmente?', 'No', 'Sí']) ||
-      JSON.stringify(historyRow('Circunferencia de cintura')) !==
-        JSON.stringify(['Circunferencia de cintura', '—', '92,5 cm']) ||
-      JSON.stringify(historyRow('Puntaje de práctica')) !==
-        JSON.stringify([
-          'Puntaje de práctica',
-          '0 · Riesgo bajo (práctica)',
-          '5 · Riesgo alto (práctica)',
-        ])
+      history !==
+      JSON.stringify([
+        ['Realizado por', 'Médico/a', 'Enfermero/a'],
+        ['Información general', 'Sin novedades', 'Control de prueba'],
+      ])
     )
       throw new Error(
-        `The history should show each field by date, newest first: ${JSON.stringify(history)}`,
+        `The history should show each field by date, newest first: ${history}`,
       );
     await click('Ver registros');
     await until(
@@ -2222,172 +2416,9 @@ try {
       'the records shown again',
     );
 
-    // The odontogram of this patient: nothing saved yet, two saves, an older
-    // version looked at, a save that lost the race to another user, and a reload.
-    browserStage = 'odontogram';
-    const toothIs = (code, label) =>
-      hasSelector(`[data-tooth="${code}"][aria-label="${label}"]`);
-    const clickTooth = (code) =>
-      evalInPage(
-        `(document.querySelector('[data-tooth="${code}"]') || {}).dispatchEvent?.(new MouseEvent('click', { bubbles: true }))`,
-      );
-    const chooseState = (value) =>
-      evalInPage(
-        `(document.querySelector('input[name=toothState][value="${value}"]') || {}).click?.()`,
-      );
-    const saveOdontogram = async () => {
-      await until(
-        settled(() =>
-          evalInPage(
-            "[...document.querySelectorAll('button')].some(x => x.textContent.trim() === 'Guardar odontograma' && !x.disabled)",
-          ),
-        ),
-        'the save button of the odontogram enabled',
-      );
-      await click('Guardar odontograma');
-    };
-    await seen(
-      'the odontogram with nothing saved',
-      'Sin odontograma guardado.',
-      'Selecciona una pieza para cambiar su estado.',
-      'Aún no hay versiones guardadas.',
-    );
-    if (
-      (await evalInPage("document.querySelectorAll('[data-tooth]').length")) !==
-      52
-    )
-      throw new Error('The chart should have the 52 teeth of both dentitions');
-    await clickTooth('11');
-    await chooseState('caries');
-    await saveOdontogram();
-    await seen(
-      'the first version',
-      'Odontograma guardado (versión 1).',
-      'Versión 1 · guardada el',
-      ' · actual',
-    );
-    await until(
-      settled(() =>
-        toothIs('11', 'Pieza 11, incisivo central superior derecho, caries'),
-      ),
-      'tooth 11 with caries',
-    );
-    await clickTooth('26');
-    await chooseState('restoration');
-    await clickTooth('55');
-    await chooseState('caries');
-    await saveOdontogram();
-    await seen(
-      'the second version and the first in the history',
-      'Odontograma guardado (versión 2).',
-      'Versión 2 · guardada el',
-    );
-    await until(
-      settled(() =>
-        toothIs(
-          '55',
-          'Pieza 55, segundo molar temporal superior derecho, caries',
-        ),
-      ),
-      'a primary tooth with caries',
-    );
-    await until(
-      settled(() => hasSelector('button[aria-label="Ver versión 1"]')),
-      'version 1 in the history',
-    );
-    // Looking at version 1 shows the chart as it was and cannot edit it.
-    await evalInPage(
-      'document.querySelector(\'button[aria-label="Ver versión 1"]\').click()',
-    );
-    await seen(
-      'the older version, read only',
-      'Estás viendo la versión 1 (solo lectura).',
-    );
-    await until(
-      settled(
-        async () =>
-          (await toothIs(
-            '26',
-            'Pieza 26, primer molar superior izquierdo, sano',
-          )) &&
-          (await toothIs(
-            '11',
-            'Pieza 11, incisivo central superior derecho, caries',
-          )),
-      ),
-      'version 1 as it was saved',
-    );
-    if (
-      (await hasSelector('input[name=toothState]')) ||
-      (await text('Guardar odontograma'))
-    )
-      throw new Error('An older version must not be editable');
-    await click('Volver a la versión actual');
-    await until(
-      settled(() =>
-        toothIs('26', 'Pieza 26, primer molar superior izquierdo, obturación'),
-      ),
-      'the current version again',
-    );
-    // Another user saves from the same version while this one is still editing:
-    // the save is refused, nothing is replaced, and the newer chart is shown.
-    await clickTooth('11');
-    await chooseState('missing');
-    await evalInPage('window.__rivalOdontogram = { 11: "crown" }');
-    await saveOdontogram();
-    await seen(
-      'the refused save and the newer version',
-      'El odontograma cambió mientras lo editabas',
-      'Versión 3 · guardada el',
-    );
-    await until(
-      settled(
-        async () =>
-          (await toothIs(
-            '11',
-            'Pieza 11, incisivo central superior derecho, corona',
-          )) &&
-          (await toothIs(
-            '26',
-            'Pieza 26, primer molar superior izquierdo, sano',
-          )),
-      ),
-      'the chart of the other user',
-    );
-    if (await text('Versión 4'))
-      throw new Error('A refused save must not create a version');
-    if (
-      await evalInPage(
-        "[...document.querySelectorAll('button')].some(x => x.textContent.trim() === 'Guardar odontograma' && !x.disabled)",
-      )
-    )
-      throw new Error('The edits of a refused save must be dropped');
-    // Starting again from the newer chart saves.
-    await clickTooth('11');
-    await chooseState('missing');
-    await saveOdontogram();
-    await seen(
-      'the save from the newer version',
-      'Odontograma guardado (versión 4).',
-      'Versión 4 · guardada el',
-    );
-    // A reload reads the saved chart again.
-    await dev.call(
-      'Page.navigate',
-      { url: `${origin}/app/patients?id=${patientId}` },
-      id,
-    );
-    await until(
-      settled(
-        async () =>
-          (await text('Versión 4 · guardada el')) &&
-          (await toothIs(
-            '11',
-            'Pieza 11, incisivo central superior derecho, ausente',
-          )),
-      ),
-      'the odontogram after a reload',
-    );
+    // The odontogram is no longer on the sheet.
+    if (await text('Odontograma'))
+      throw new Error('The sheet still shows the odontogram');
     browserStage = 'patients';
     await clickLink('Volver a pacientes');
     await until(
@@ -2406,7 +2437,18 @@ try {
       await fill('rut', practiceRut);
       await fill('firstName', 'Ada');
       await fill('lastName', 'Lovelace');
-      await fill('dateOfBirth', '1990-01-01');
+      // Typed key by key: the year takes its four digits and nothing jumps.
+      await evalInPage("document.querySelector('[name=dateOfBirth]').focus()");
+      for (const digit of '01011990') {
+        await typeKey(digit, `Digit${digit}`, digit.charCodeAt(0), digit);
+        if (await text('Nacimiento (opcional)'))
+          throw new Error('A year half typed asks for the data of a baby');
+      }
+      const born = await evalInPage(
+        "document.querySelector('[name=dateOfBirth]').value",
+      );
+      if (born !== '01-01-1990')
+        throw new Error(`The birth typed at once should be kept: ${born}`);
       await fill('sex', 'FEMALE');
       // The FONASA tier is asked for only once FONASA is chosen.
       await fill('healthInsurance', 'FONASA');
@@ -2415,19 +2457,36 @@ try {
         'the FONASA tier field',
       );
       await fill('fonasaTier', 'B');
-      // Optional, and both or neither: a premature patient born long ago.
-      await fill('gestationalWeeksAtBirth', '32');
-      await fill('gestationalDaysAtBirth', '4');
-      // Optional too, and independent of the gestational age.
-      await fill('birthWeightGrams', '1850');
-      await click('Crear paciente');
+      // Birth data and "newborn" are only for a small child.
+      const forBabies = await evalInPage(
+        "Boolean(document.querySelector('[name=gestationalWeeksAtBirth], [name=identificationType] option[value=NEWBORN_NO_RUN]'))",
+      );
+      if (forBabies) throw new Error('An adult was asked for its birth data');
+      // A narrow screen still shows the whole RUT beside the button making one.
+      const rutCut = await atWidth(
+        390,
+        "(() => { const rut = document.querySelector('[name=rut]'); return rut.scrollWidth > rut.clientWidth; })()",
+      );
+      if (rutCut) throw new Error('A narrow screen cuts the RUT');
+      await click('Crear ficha');
     };
     await newPatient();
-    await seen(
+    // The confirmation says who, and offers the sheet or another patient.
+    const createdPanel = (label, ...texts) =>
+      seen(label, 'Ficha creada', 'Ir a la ficha', ...texts);
+    const another = async () => {
+      await click('Agregar otro paciente');
+      await until(
+        settled(() => hasSelector('[name=dateOfBirth]')),
+        'the empty form for another patient',
+      );
+    };
+    await createdPanel(
       'the created patient',
-      'Paciente creado y seleccionado: Lovelace, Ada.',
-      'Seleccionado',
+      'Lovelace, Ada',
+      'Quedó como paciente activo.',
     );
+    await another();
     await newPatient();
     await seen('the taken RUT message', 'Ya existe un paciente con ese RUT.');
     browserStage = 'patient-identification';
@@ -2445,44 +2504,62 @@ try {
       await fill('dateOfBirth', '1985-07-10');
       await fill('sex', 'FEMALE');
       await fill('healthInsurance', 'NONE');
-      // The failed attempt before this one kept what was typed; blank means not recorded.
-      await fill('gestationalWeeksAtBirth', '');
-      await fill('gestationalDaysAtBirth', '');
-      await fill('birthWeightGrams', '');
       await until(
         settled(async () => !(await hasSelector('[name=fonasaTier]'))),
         'no FONASA tier for a patient without previsión',
       );
-      await click('Crear paciente');
     };
     await foreigner();
+    // The primary record goes with the patient: a half filled family row stops
+    // everything, and what is written is stored in one go.
+    await fill('allergies', 'Penicilina');
+    await click('Agregar antecedente familiar');
+    await until(
+      settled(() => hasSelector('[name="familyCondition-0"]')),
+      'the family row',
+    );
+    await fill('familyCondition-0', 'Diabetes');
+    await pick('diagnosisSearch', 'asma', 'J45');
+    await until(
+      settled(() => hasSelector('[name^="problemStartedOn-J45"]')),
+      'the pathology added to the new patient',
+    );
+    await pick(
+      'diagnosisSearch',
+      'Mareo al levantarse',
+      'tal como está escrito',
+    );
+    await until(
+      settled(() =>
+        hasSelector('[name="problemStartedOn-~mareo al levantarse"]'),
+      ),
+      'the written pathology added to the new patient',
+    );
+    await click('Crear ficha');
     await seen(
+      'the half filled family row refused',
+      'Elige el parentesco.',
+      'Revisa los campos marcados en rojo.',
+    );
+    await fill('familyRelationship-0', 'MOTHER');
+    await click('Crear ficha');
+    await createdPanel(
       'the created foreigner',
-      'Paciente creado y seleccionado: Quispe, Rosa.',
+      'Quispe, Rosa',
       'Extranjero sin RUN · documento AB123456 (PE)',
     );
+    const rosaHref = await evalInPage(
+      "[...document.querySelectorAll('a')].find((x) => x.textContent.trim() === 'Ir a la ficha')?.getAttribute('href') ?? ''",
+    );
+    await another();
     await foreigner();
+    await click('Crear ficha');
     await seen(
       'the taken foreign document message',
       'Ya existe un paciente con ese documento extranjero.',
     );
     // A newborn without RUN, identified by the mother found in the search.
-    await fill('identificationType', 'NEWBORN_NO_RUN');
-    await until(
-      settled(() => hasSelector('[name=motherSearch]')),
-      'the mother search',
-    );
-    await click('Crear paciente');
-    await seen('the missing mother message', 'Elige a la madre.');
-    await fill('motherSearch', 'Lovelace');
-    await click('Buscar madre');
-    await until(
-      settled(() => hasSelector('[name=motherId]')),
-      'the mother in the search results',
-    );
-    await evalInPage("document.querySelector('[name=motherId]').click()");
-    await fill('firstName', 'Bebé');
-    await fill('lastName', 'Lovelace');
+    // It is offered once the day of birth is that of a small child.
     // Born 100 days ago, so the corrected age applies whatever the date, the
     // 7 days of the hepatitis B at birth have passed, and the three doses of 2
     // months are overdue on any day (a month and a half is at most 92 days).
@@ -2490,17 +2567,130 @@ try {
       'dateOfBirth',
       new Date(Date.now() - 100 * 864e5).toISOString().slice(0, 10),
     );
+    await until(
+      settled(() => hasSelector('[name=gestationalWeeksAtBirth]')),
+      'the birth data of a small child',
+    );
+    await fill('identificationType', 'NEWBORN_NO_RUN');
+    await until(
+      settled(() => hasSelector('[name=motherSearch]')),
+      'the mother search',
+    );
+    await click('Crear ficha');
+    await seen('the missing mother message', 'Elige a la madre.');
+    await pick('motherSearch', 'Lovelace', 'Lovelace, Ada');
+    await fill('firstName', 'Bebé');
+    await fill('lastName', 'Lovelace');
     await fill('sex', 'INDETERMINATE');
     await fill('healthInsurance', 'ISAPRE');
     await fill('gestationalWeeksAtBirth', '30');
     await fill('gestationalDaysAtBirth', '2');
     await fill('birthWeightGrams', '1400');
-    await click('Crear paciente');
-    await seen(
+    await click('Crear ficha');
+    await createdPanel(
       'the created newborn',
-      'Paciente creado y seleccionado: Lovelace, Bebé.',
+      'Lovelace, Bebé',
       'Recién nacido sin RUN',
     );
+    // Another newborn, whose mother is not a patient: her data is written.
+    await another();
+    await fill(
+      'dateOfBirth',
+      new Date(Date.now() - 10 * 864e5).toISOString().slice(0, 10),
+    );
+    await until(
+      settled(() =>
+        hasSelector('[name=identificationType] option[value=NEWBORN_NO_RUN]'),
+      ),
+      'the newborn offered again',
+    );
+    await fill('identificationType', 'NEWBORN_NO_RUN');
+    await until(
+      settled(() => hasSelector('[name=motherByHand]')),
+      'the mother section',
+    );
+    await evalInPage("document.querySelector('[name=motherByHand]').click()");
+    await until(
+      settled(() => hasSelector('[name=motherName]')),
+      'the fields of the mother',
+    );
+    await fill('motherName', 'Marta Sintética');
+    await fill('motherRut', '30.111.222-3');
+    await fill('firstName', 'Nieve');
+    await fill('lastName', 'Sintética');
+    await fill('sex', 'FEMALE');
+    await fill('healthInsurance', 'NONE');
+    await click('Crear ficha');
+    await createdPanel('the second newborn', 'Sintética, Nieve');
+    // From the confirmation to the sheet, which names the mother.
+    await clickLink('Ir a la ficha');
+    await seen(
+      'the sheet of the second newborn',
+      'Datos personales',
+      'Marta Sintética · RUT 30.111.222-3',
+      'Alergias',
+      'Sin patologías registradas.',
+    );
+    // The background of the other patient, edited: a save over a newer version
+    // is refused and keeps what was typed.
+    await dev.call('Page.navigate', { url: `${origin}${rosaHref}` }, id);
+    await seen(
+      'the primary record on the sheet',
+      'Quispe, Rosa',
+      'Penicilina',
+      'Diabetes (madre)',
+      'J45',
+      'Mareo al levantarse',
+      `Última edición: ${username}`,
+    );
+    await click('Editar antecedentes');
+    await until(
+      settled(() => hasSelector('[name=habits]')),
+      'the background form',
+    );
+    await fill('habits', 'No fuma');
+    await evalInPage(`(async () => {
+      const path = '/patients/' + new URLSearchParams(location.search).get('id') + '/background';
+      await fetch(path, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' }, body: JSON.stringify({ version: 1, allergies: 'Penicilina y látex', familyHistory: [{ condition: 'Diabetes', relationship: 'MOTHER' }] }) });
+    })()`);
+    await click('Guardar antecedentes');
+    await seen(
+      'the late save refused',
+      'Otra persona cambió los antecedentes mientras los editabas.',
+    );
+    if (
+      (await evalInPage("document.querySelector('[name=habits]').value")) !==
+      'No fuma'
+    )
+      throw new Error('A refused save lost what was typed');
+    await click('Cancelar');
+    await seen('the newer background', 'Penicilina y látex');
+    await click('Editar antecedentes');
+    await until(
+      settled(() => hasSelector('[name=habits]')),
+      'the background form again',
+    );
+    await fill('habits', 'No fuma');
+    await click('Guardar antecedentes');
+    await seen(
+      'the saved background',
+      'Editar antecedentes',
+      'No fuma',
+      'Penicilina y látex',
+    );
+    // A control is filled in with the general record in view, and one field
+    // for the general information.
+    await click('Registrar control de salud');
+    await seen(
+      'the general record beside the control',
+      'Información de la ficha general',
+      'Penicilina y látex',
+      'No fuma',
+      'Diabetes (madre)',
+      'J45',
+      'Información general',
+    );
+    await click('Cancelar');
     browserStage = 'patients';
     // Another patient's sheet must not show the rows of the previous one. Nothing
     // in the application changes `?id` without a page load today (the list links
@@ -2530,14 +2720,11 @@ try {
       'Lovelace, Ada',
       'Sin inmunizaciones registradas.',
       'FONASA tramo B',
-      '32+4 semanas, prematuro',
-      '1850 g, bajo peso',
     );
-    // Born in 1990: premature, but far past the 24 months of corrected age.
-    if (await text('Edad corregida'))
-      throw new Error('An adult showed a corrected age');
+    if ((await text('Edad corregida')) || (await text('Peso al nacer')))
+      throw new Error('An adult showed birth data');
     // The vaccination calendar stops applying at 6 years: the API says so and the
-    // sheet of an adult shows no block, however premature the adult was.
+    // sheet of an adult shows no block.
     const adultSchedule = await evalInPage(
       `fetch(${JSON.stringify(`/patients/${lovelaceId}/vaccination-schedule`)}, { credentials: 'include' }).then((response) => response.json())`,
     );
@@ -2583,11 +2770,25 @@ try {
       'the vaccination calendar of the newborn',
       'Calendario de vacunación',
       'Las edades se cuentan desde el nacimiento, también en un prematuro.',
-      'Neumocócica conjugada, dosis 3',
       '3 dosis vencidas · 1 dosis aplazada por el peso al nacer · Próxima: Hexavalente, dosis 2',
       'Vencida: correspondía el',
       'Aplazada: se aplica al alcanzar los 2000 g',
-      'Ya no corresponde: pasaron más de 7 días del nacimiento; se sigue con la hexavalente',
+      'Ver el resto del calendario',
+    );
+    // What asks for nothing now is folded until it is opened.
+    const lapsed =
+      'Ya no corresponde: pasaron más de 7 días del nacimiento; se sigue con la hexavalente';
+    if (await text(lapsed))
+      throw new Error('The rest of the calendar was not folded');
+    const openCalendar = () =>
+      evalInPage(
+        "Boolean((document.querySelector('#calendario-vacunacion details') || {}).open = true)",
+      );
+    await openCalendar();
+    await seen(
+      'the whole calendar of the newborn',
+      'Neumocócica conjugada, dosis 3',
+      lapsed,
     );
     // At 100 days old the control of 3 months corresponds, in its ideal or its
     // late period depending on the day, the controls of the dyad, the first and
@@ -2695,11 +2896,86 @@ try {
     await openSheet(lovelaceId);
     await seen('the adult sheet again', 'Lovelace, Ada');
     await openSheet(newbornId);
+    await until(
+      settled(() => hasSelector('#calendario-vacunacion details')),
+      'the folded calendar after the BCG',
+    );
+    await openCalendar();
     await seen(
       'the BCG dose done',
       'Lovelace, Bebé',
       `Aplicada el ${bcgDay.split('-').reverse().join('-')}`,
     );
+    // A baby is asked for it; nothing is saved here.
+    await click('Registrar signos vitales');
+    await until(
+      settled(() => hasSelector('[name=headCircumferenceCm]')),
+      'the head circumference of a baby',
+    );
+    await fill('weightKg', '6');
+    await fill('heightCm', '62');
+    await seen('the BMI of the baby', '15,6 kg/m²');
+    await evalInPage(
+      `[...document.querySelectorAll('form[aria-label="Signos vitales"] button')].find((button) => button.textContent.trim() === 'Cancelar').click()`,
+    );
+    await until(
+      settled(async () => !(await hasSelector('[name=heightCm]'))),
+      'the vital signs form cancelled',
+    );
+    // The finder of vaccines (docs/vaccination-schedule.md): one is left
+    // pending and then registered with a button, another is removed, and one is
+    // registered straight away. The calendar and the list follow.
+    const shots = dmy(bcgDay);
+    await click('Agregar vacuna');
+    await pick('vaccineSearch', 'hexaval', 'Hexavalente · 2, 4, 6 y 18 meses');
+    await evalInPage(
+      "[...document.querySelectorAll('label')].find((label) => label.textContent.trim() === 'Asignar para después').querySelector('input').click()",
+    );
+    await click('Guardar vacuna');
+    await seen(
+      'the pending vaccine',
+      'Vacunas pendientes',
+      'Sin fecha prevista',
+    );
+    await pressElement('button[aria-label="Registrar Hexavalente"]');
+    await until(
+      settled(() => fill('assignedVaccineDate', shots)),
+      'the day of the pending vaccine',
+    );
+    await click('Guardar dosis');
+    await until(
+      settled(async () => !(await text('Vacunas pendientes'))),
+      'the vaccine no longer pending',
+    );
+    await seen('the registered dose by name', `Hexavalente`, shots);
+    await click('Agregar vacuna');
+    await pick(
+      'vaccineSearch',
+      'gripe',
+      'Influenza · Campaña: grupos objetivo desde los 6 meses',
+    );
+    await evalInPage(
+      "[...document.querySelectorAll('label')].find((label) => label.textContent.trim() === 'Asignar para después').querySelector('input').click()",
+    );
+    await click('Guardar vacuna');
+    await seen('the second pending vaccine', 'Vacunas pendientes', 'Influenza');
+    await pressElement('button[aria-label="Quitar Influenza"]');
+    await until(
+      settled(async () => !(await text('Vacunas pendientes'))),
+      'the removed vaccine gone',
+    );
+    await click('Agregar vacuna');
+    await pick('vaccineSearch', 'hepatitis a', 'Hepatitis A · 18 meses');
+    await until(
+      settled(() => fill('vaccineDate', shots)),
+      'the day of a vaccine',
+    );
+    await click('Guardar vacuna');
+    await until(
+      settled(async () => !(await hasSelector('[name=vaccineSearch]'))),
+      'the vaccine form closing after its save',
+    );
+    await seen('the vaccine registered straight away', 'Hepatitis A', shots);
     await openSheet(patientId);
     await seen(
       'the first patient sheet again',
@@ -2794,7 +3070,6 @@ try {
     for (const write of [
       'Registrar signos vitales',
       'Registrar control de salud',
-      'Guardar odontograma',
     ])
       if (
         await evalInPage(
@@ -2813,8 +3088,8 @@ try {
       evalInPage(
         `[...document.querySelectorAll('main ul li')].some((row) => row.innerText.includes(${JSON.stringify(name)}))`,
       );
+    await click('Buscar paciente');
     await fill('search', 'Lovelace');
-    await click('Buscar');
     await until(
       settled(() => inList('Lovelace, Bebé')),
       'the active Lovelace left',
@@ -2897,40 +3172,30 @@ try {
       "new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date())",
     );
     const openProblemForm = async () => {
-      await click('Agregar problema de salud');
+      await click('Agregar patología');
       await until(
-        settled(() =>
-          hasSelector('form[aria-label="Agregar problema de salud"]'),
-        ),
+        settled(() => hasSelector('form[aria-label="Agregar patología"]')),
         'the health problem form',
       );
     };
     const chooseProblem = async (search, label) => {
-      await searchDiagnosis(search);
-      await until(
-        settled(() => hasSelector(`button[aria-label="Elegir ${label}"]`)),
-        `the search result ${label}`,
-      );
-      await clickLabel(`Elegir ${label}`);
+      await pick('diagnosisSearch', search, label);
       await seen(`${label} chosen`, `Elegido: ${label}`);
     };
     await openSheet(lovelaceId);
     await seen(
       'the sheet without problems',
       'Lovelace, Ada',
-      'Problemas de salud',
-      'Sin problemas de salud registrados.',
-      'Agregar problema de salud',
+      'Patologías',
+      'Sin patologías registradas.',
+      'Agregar patología',
       RISK_G0,
     );
     if (await text('Garantía GES'))
       throw new Error('A patient with no problems shows a GES guarantee');
     await openProblemForm();
-    await click('Agregar problema');
-    await seen(
-      'the form asking for a diagnosis',
-      'Elige un diagnóstico del catálogo.',
-    );
+    await click('Guardar patología');
+    await seen('the form asking for a diagnosis', 'Elige un diagnóstico.');
     await chooseProblem('hipertension', PROBLEM_I10);
     const futureDay = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)
       .toISOString()
@@ -2940,13 +3205,13 @@ try {
       ['1980-01-01', 'La fecha de inicio no puede ser anterior al nacimiento.'],
     ]) {
       await fill('startedOn', day);
-      await click('Agregar problema');
+      await click('Guardar patología');
       await seen(`the start day ${day} refused`, message);
     }
     if ((await problemsOf()).length !== 0)
       throw new Error('A refused health problem form stored a problem');
     await fill('startedOn', '2024-03-01');
-    await click('Agregar problema');
+    await click('Guardar patología');
     await seen(
       'the problem added',
       PROBLEM_I10,
@@ -2972,10 +3237,10 @@ try {
     // The same code again, while it is active, is refused and stores nothing.
     await openProblemForm();
     await chooseProblem('hipertension', PROBLEM_I10);
-    await click('Agregar problema');
+    await click('Guardar patología');
     await seen(
       'the active code refused',
-      'Este problema ya está activo en el paciente.',
+      'Esta patología ya está activa en el paciente.',
     );
     if ((await problemsOf()).length !== 1)
       throw new Error('An active code was stored twice');
@@ -2983,13 +3248,13 @@ try {
     // Another problem with no day starts today on a Chile clock.
     await openProblemForm();
     await chooseProblem('diabetes', PROBLEM_E11);
-    await click('Agregar problema');
+    await click('Guardar patología');
     // The search result shows the name before the save ends: the form closing
     // is what says the problem was stored.
     await until(
       settled(
         async () =>
-          !(await hasSelector('form[aria-label="Agregar problema de salud"]')),
+          !(await hasSelector('form[aria-label="Agregar patología"]')),
       ),
       'the form closed after the second problem',
     );
@@ -3026,7 +3291,7 @@ try {
     await click('Confirmar resolución');
     await seen(
       'the problem resolved',
-      'Resueltos',
+      'Resueltas',
       'resuelto el',
       RISK_G1_DIABETES,
     );
@@ -3069,7 +3334,7 @@ try {
       throw new Error(
         `The patient was not passivated: ${JSON.stringify(passivatedForProblems)}`,
       );
-    await click('Agregar problema');
+    await click('Guardar patología');
     await seen(
       'the problem refused for a passive patient',
       'El paciente está pasivo. Reactívalo para registrar datos nuevos.',
@@ -3085,7 +3350,7 @@ try {
       'the passive sheet with its problems',
       passiveNotice,
       PROBLEM_E11,
-      'Resueltos',
+      'Resueltas',
       PROBLEM_I10,
       RISK_G1_DIABETES,
       GES_DIABETES,
@@ -3097,7 +3362,7 @@ try {
     if (
       (await hasSelector('button[aria-label^="Resolver "]')) ||
       (await evalInPage(
-        "[...document.querySelectorAll('button')].some((button) => button.textContent.trim() === 'Agregar problema de salud')",
+        "[...document.querySelectorAll('button')].some((button) => button.textContent.trim() === 'Agregar patología')",
       ))
     )
       throw new Error('A passive patient still offers to add or resolve');
@@ -3106,7 +3371,7 @@ try {
     await seen(
       'the reactivated sheet with its problems',
       'Pasivar paciente',
-      'Agregar problema de salud',
+      'Agregar patología',
       RISK_G1_DIABETES,
     );
     await until(
@@ -3115,6 +3380,63 @@ try {
       ),
       'the resolve button of a reactivated patient',
     );
+    // The menu lists the sections of the record, and who the patient is stays on
+    // screen while one of them is jumped to.
+    const INDEX = 'nav[aria-label="En esta ficha"]';
+    await until(
+      settled(() => hasSelector(`${INDEX} a[href="#familia"]`)),
+      'the index of the record',
+    );
+    const indexed = await evalInPage(
+      `[...document.querySelectorAll('${INDEX} a span:first-child')].map((title) => title.textContent).join()`,
+    );
+    if (
+      indexed !==
+      'Datos personales,Antecedentes,Patologías,Citas,Historial de encuentros,Signos vitales,Controles de salud,Recetas,Inmunizaciones,Familia'
+    )
+      throw new Error(`The index of the record reads: ${indexed}`);
+    // Data that arrives after a jump pushes the chosen section down, so every
+    // section has its own before one is jumped to.
+    await until(
+      settled(() =>
+        evalInPage(
+          `!document.querySelector('main').textContent.includes('Cargando')`,
+        ),
+      ),
+      'every section of the record to have its data',
+    );
+    // Without motion, so the jump is over as soon as it is made.
+    await dev.call(
+      'Emulation.setEmulatedMedia',
+      { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] },
+      id,
+    );
+    await dev.call(
+      'Emulation.setDeviceMetricsOverride',
+      { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false },
+      id,
+    );
+    await evalInPage(
+      `document.querySelector('${INDEX} a[href="#citas"]').click()`,
+    );
+    // The header stays at the top, the section starts below it, the index marks
+    // it, and the header still says who the patient is.
+    const sheetAt = () =>
+      evalInPage(
+        `(() => { const pinned = document.querySelector('[data-pinned]'); const box = pinned.getBoundingClientRect(); return [Math.round(box.top), document.getElementById('citas').getBoundingClientRect().top >= box.bottom, document.querySelector('${INDEX} [aria-current=location] span')?.textContent, pinned.querySelector('h1').textContent, pinned.textContent.includes('Alergias: ')].join('|'); })()`,
+      );
+    let seenSheet = '';
+    await until(
+      settled(
+        async () =>
+          (seenSheet = await sheetAt()) === '0|true|Citas|Lovelace, Ada|true',
+      ),
+      'the jump to a section of the record',
+    ).catch((error) => {
+      throw new Error(`${error.message}; the sheet read: ${seenSheet}`);
+    });
+    await dev.call('Emulation.clearDeviceMetricsOverride', {}, id);
+    await dev.call('Emulation.setEmulatedMedia', { features: [] }, id);
     // The agenda of the signed-in professional, against the real API: a week of
     // seven days and twenty slots, a reservation for a patient found by name, the
     // same slot taken by someone else while this page still shows it free, and a
@@ -3122,7 +3444,113 @@ try {
     // this week's appointments.
     browserStage = 'agenda';
     await clickLink('Agenda');
-    await seen('the agenda', 'Semana siguiente', `Profesional: ${username}`);
+    const chooseOption = async (name, label) => {
+      const value = await evalInPage(
+        `[...(document.querySelector('[name="${name}"]')?.options ?? [])].find((option) => option.textContent.includes(${JSON.stringify(label)}))?.value ?? ''`,
+      );
+      return value !== '' && fill(name, value);
+    };
+    // The agenda opens on the week of the whole center. Two professionals see
+    // patients at the same time; the same patient twice is told, not refused.
+    await seen('the agenda of everyone', 'Semana siguiente', 'Agregar cita');
+    const labelsOf = (prefix) =>
+      evalInPage(
+        `JSON.stringify([...document.querySelectorAll('button[aria-label^="${prefix} "]')].map((button) => button.getAttribute('aria-label')))`,
+      ).then(JSON.parse);
+    const addAt = async (professional, ...told) => {
+      // Today's second slot: the first slot of the week is reserved further
+      // down, and must not have been read before.
+      await evalInPage(
+        `(() => { const today = document.querySelector('th[aria-current=date]').textContent.trim(); document.querySelectorAll('button[aria-label^="Agregar cita ' + today + ' "]')[1].click(); })()`,
+      );
+      await until(
+        settled(() => chooseOption('reserveProfessional', professional)),
+        `the choice of ${professional}`,
+      );
+      await pick('patientSearch', 'Synthetic', 'Patient, Synthetic');
+      await seen(`the reservation with ${professional}`, ...told);
+      await click('Confirmar reserva');
+      await until(
+        settled(
+          async () =>
+            !(await text('Confirmar reserva')) &&
+            (await labelsOf('Cancelar cita')).some((label) =>
+              label.endsWith(`de Patient, Synthetic con ${professional}`),
+            ),
+        ),
+        `the appointment with ${professional}`,
+      );
+    };
+    await addAt('Práctica, Profesional', 'Confirmar reserva');
+    await addAt(
+      'Práctica, Segunda',
+      'El paciente ya tiene una cita a esa hora con Práctica, Profesional.',
+    );
+    const together = await labelsOf('Cancelar cita');
+    if (
+      together.length !== 2 ||
+      new Set(together.map((label) => label.split(' de ')[0])).size !== 1
+    )
+      throw new Error(`Not two appointments in a slot: ${together}`);
+    const weekWidth = await atWidth(
+      390,
+      'document.documentElement.scrollWidth',
+    );
+    if (weekWidth > 390)
+      throw new Error(`The agenda of everyone is ${weekWidth} wide`);
+    // Everyone's agenda is a whole week, and a day picked opens its own.
+    if (
+      (await evalInPage(
+        "document.querySelectorAll('table thead th').length",
+      )) !== 8
+    )
+      throw new Error('The agenda of everyone is not a week');
+    const shownDay = await evalInPage(
+      "document.querySelector('[name=agendaDay]').value.split('-').reverse().join('-')",
+    );
+    const laterDay = new Date(Date.parse(shownDay) + 14 * 864e5)
+      .toISOString()
+      .slice(0, 10);
+    await fill('agendaDay', laterDay);
+    await until(
+      settled(
+        async () =>
+          (await labelsOf('Cancelar cita')).length === 0 &&
+          (
+            await evalInPage(
+              "document.querySelector('th[aria-current=date]')?.textContent ?? ''",
+            )
+          ).includes(`${laterDay.slice(8)}-${laterDay.slice(5, 7)}`),
+      ),
+      'the week of the day picked',
+    );
+    await click('Hoy');
+    await until(
+      settled(async () => (await labelsOf('Cancelar cita')).length === 2),
+      'this week again with its appointments',
+    );
+    for (const label of together) {
+      await evalInPage(
+        `document.querySelector(${JSON.stringify(`button[aria-label="${label}"]`)}).click()`,
+      );
+      await seen('the question about one of two', '¿Cancelar la cita de');
+      await click('Sí, cancelar la cita');
+      await until(
+        settled(async () => !(await labelsOf('Cancelar cita')).includes(label)),
+        'one appointment less in the slot',
+      );
+    }
+    await seen('the freed slot of everyone', 'Se liberó el horario del');
+    await click('Ver su lista de espera');
+    await seen(
+      'the professional of the freed slot',
+      'Práctica, Segunda',
+      'Lista de espera',
+    );
+    if (await text('Administrar profesionales'))
+      throw new Error('A student was offered to change the professionals');
+    await chooseOption('agendaProfessional', 'Práctica, Profesional');
+    await seen('the agenda', 'Semana siguiente', 'Lista de espera');
     const freeSlots = () =>
       evalInPage(
         'document.querySelectorAll(\'button[aria-label^="Reservar "]\').length',
@@ -3141,22 +3569,22 @@ try {
         `document.querySelector(${JSON.stringify(`button[aria-label="${label}"]`)})?.click()`,
       );
     const hasLabel = (label) => hasSelector(`button[aria-label="${label}"]`);
-    const choosePatient = async (name, patient) => {
-      await fill('patientSearch', name);
-      await click('Buscar');
-      await until(
-        settled(() => hasSelector(`input[name=patient][value="${patient}"]`)),
-        `the patient ${name} in the search`,
-      );
-      await evalInPage(
-        `document.querySelector('input[name=patient][value="${patient}"]').click()`,
-      );
-    };
     // Both panels open below the week: each must be brought into view and focus.
     const inFocus = (panel) =>
       evalInPage(
         `(() => { const found = document.querySelector('section[aria-label="${panel}"]'); if (!found || document.activeElement !== found) return false; const { top } = found.getBoundingClientRect(); return top >= 0 && top < window.innerHeight; })()`,
       );
+    // What is booked at that time cannot be read: it is said, not left out.
+    await evalInPage("window.__failPage = '/appointments?'");
+    await press(`Reservar ${slotName}`);
+    await seen(
+      'the check that could not be made',
+      'No se pudo revisar si el paciente ya tiene otra cita a esa hora.',
+    );
+    await evalInPage('window.__failPage = null');
+    await click('Cerrar');
+    // And nothing is confirmed while it is still being read.
+    await evalInPage("window.__holdGet = '/appointments?'");
     await press(`Reservar ${slotName}`);
     await seen(
       'the reservation form',
@@ -3167,7 +3595,15 @@ try {
       settled(() => inFocus('Reservar horario')),
       'the reservation form in view',
     );
-    await choosePatient('Synthetic', patientId);
+    await pick('patientSearch', 'Synthetic', 'Patient, Synthetic');
+    const confirmable = () =>
+      evalInPage(
+        "[...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Confirmar reserva')?.disabled === false",
+      );
+    if (await confirmable())
+      throw new Error('A reservation was offered before the check was made');
+    await evalInPage('window.__holdGet = null');
+    await until(settled(confirmable), 'the reservation checked');
     // Someone else takes the slot after this page read the week and before the
     // reservation arrives: the database refuses the second one.
     await evalInPage(`window.__rival = ${JSON.stringify(lovelaceId)}`);
@@ -3188,16 +3624,7 @@ try {
     await click('Cerrar');
     // A patient waits for a slot of this professional.
     await click('Agregar paciente');
-    await fill('waitlistPatientSearch', 'Synthetic');
-    await evalInPage(
-      "document.querySelector('[name=waitlistPatientSearch]').form.requestSubmit()",
-    );
-    const waiting = `input[name=waitlistPatient][value="${patientId}"]`;
-    await until(
-      settled(() => hasSelector(waiting)),
-      'the patient in the waitlist search',
-    );
-    await evalInPage(`document.querySelector('${waiting}').click()`);
+    await pick('waitlistPatientSearch', 'Synthetic', 'Patient, Synthetic');
     await click('Agregar a la lista');
     const removeWaiting = 'Quitar de la lista a Patient, Synthetic';
     await until(
@@ -3239,7 +3666,7 @@ try {
       throw new Error('A successful removal reported a failure');
     // A cancelled slot can be reserved again, and the reservation shows the patient.
     await press(`Reservar ${slotName}`);
-    await choosePatient('Synthetic', patientId);
+    await pick('patientSearch', 'Synthetic', 'Patient, Synthetic');
     await click('Confirmar reserva');
     await until(
       settled(
@@ -3275,14 +3702,14 @@ try {
       throw new Error('A past slot was not told');
     await click('Semana siguiente');
     await seen('this week again', 'Patient, Synthetic');
-    // The patient selected on the patients page is offered first, not chosen.
+    // The patient selected on the patients page is offered, not chosen.
     await clickLink('Pacientes');
     await until(
       settled(() => hasSelector('main [name=search]')),
       'the patients page to select one',
     );
+    await click('Buscar paciente');
     await fill('search', 'Synthetic');
-    await click('Buscar');
     await until(
       settled(() =>
         evalInPage(
@@ -3295,18 +3722,16 @@ try {
     await seen('the active patient', 'Paciente activo: Patient, Synthetic');
     await clickLink('Agenda');
     await seen('the agenda of the active patient', 'Semana siguiente');
-    const offeredFirst = async (name, label) => {
-      await until(
-        settled(() => hasSelector(`input[name=${name}]`)),
+    await chooseOption('agendaProfessional', 'Práctica, Profesional');
+    await seen('the week of the active patient', 'Semana siguiente');
+    const offeredActive = async (label) => {
+      await seen(
         label,
+        'Usar el paciente activo: Patient, Synthetic',
+        'Buscar paciente por RUT o nombre',
       );
-      const first = JSON.parse(
-        await evalInPage(
-          `JSON.stringify([document.querySelector('input[name=${name}]').value, document.querySelectorAll('input[name=${name}]:checked').length])`,
-        ),
-      );
-      if (first[0] !== patientId || first[1] !== 0)
-        throw new Error(`The active patient is not offered first: ${label}`);
+      if (await text('Cambiar paciente'))
+        throw new Error(`The active patient was chosen by itself: ${label}`);
     };
     await until(
       settled(() => hasSelector('button[aria-label^="Reservar "]')),
@@ -3315,12 +3740,18 @@ try {
     await evalInPage(
       'document.querySelector(\'button[aria-label^="Reservar "]\').click()',
     );
-    await offeredFirst('patient', 'the reservation');
+    await offeredActive('the reservation');
     await click('Cerrar');
     await click('Agregar paciente');
-    await offeredFirst('waitlistPatient', 'the waitlist');
+    await offeredActive('the waitlist');
     await click('Cerrar');
     await dev.call('Page.navigate', { url: `${origin}/app/agenda` }, id);
+    await until(
+      settled(() =>
+        chooseOption('agendaProfessional', 'Práctica, Profesional'),
+      ),
+      'the professionals after reloading the agenda',
+    );
     await until(
       settled(
         async () =>
@@ -3332,18 +3763,14 @@ try {
     // The pharmacy: a student receives stock, loses the answer, sends it again
     // without receiving twice, and finds the lot in the stock.
     browserStage = 'pharmacy';
-    const chooseOption = async (name, label) => {
-      const value = await evalInPage(
-        `[...(document.querySelector('[name="${name}"]')?.options ?? [])].find((option) => option.textContent.includes(${JSON.stringify(label)}))?.value ?? ''`,
-      );
-      return value !== '' && fill(name, value);
-    };
     // A long article name must not push a form past the edge of a phone.
     const fitsPhone = async (name, form) => {
-      const width = await atWidth(
-        390,
-        `(() => { const option = document.querySelector('[name="${name}"]').options[1]; const text = option.text; option.text = 'Nombre de artículo muy largo '.repeat(4); const width = document.documentElement.scrollWidth; option.text = text; return width; })()`,
+      const chosen = await evalInPage(
+        `document.querySelector('[name="${name}"]').value`,
       );
+      await longMatch(name);
+      const width = await atWidth(390, 'document.documentElement.scrollWidth');
+      await pick(name, chosen, chosen);
       if (width > 390) throw new Error(`The ${form} form is ${width} wide`);
     };
     await dev.call('Page.navigate', { url: `${origin}/app/pharmacy` }, id);
@@ -3366,10 +3793,7 @@ try {
     );
     await fill('originName', 'Proveedor de práctica');
     await fill('documentNumber', 'F-E2E-1');
-    await until(
-      settled(() => chooseOption('medicationId-0', 'Paracetamol 500 mg')),
-      'the articles of the reception form',
-    );
+    await pick('medicationId-0', 'Paracetamol 500 mg', 'Paracetamol 500 mg');
     await fitsPhone('medicationId-0', 'reception');
     await fill('lotNumber-0', 'E2E-RECIBIDO');
     await fill('expirationDate-0', '2099-12-31');
@@ -3468,10 +3892,7 @@ try {
     );
     await fill('movementType', 'WASTE');
     await fill('movementReason', 'DAMAGED');
-    await until(
-      settled(() => chooseOption('batchId-0', 'E2E-RECIBIDO')),
-      'the lots of the origin warehouse',
-    );
+    await pick('batchId-0', 'E2E-RECIBIDO', 'E2E-RECIBIDO');
     await fitsPhone('batchId-0', 'movement');
     const typed = () =>
       evalInPage(`document.querySelector('[name=movementQuantity-0]').value`);
@@ -3577,10 +3998,7 @@ try {
     );
     await fill('movementType', 'WASTE');
     await fill('movementReason', 'DAMAGED');
-    await until(
-      settled(() => chooseOption('batchId-0', 'E2E-CORTO')),
-      'the lot about to expire',
-    );
+    await pick('batchId-0', 'E2E-CORTO', 'E2E-CORTO');
     // Three of its five units: the two left are fewer than the three asked.
     await fill('movementQuantity-0', '3');
     await click('Revisar movimiento');
@@ -3696,12 +4114,16 @@ try {
       await click('Nuevo artículo');
       await fill('articleCode', 'e2e-guante');
       await fill('articleName', 'Guante de práctica');
+      await fill('articleStrength', 'talla M');
       await fill('articleKind', 'SUPPLY');
       await click('Guardar');
     };
     await newSupply();
     await until(
-      settled(async () => (await rowOf('E2E-GUANTE')).includes('Insumo')),
+      settled(async () => {
+        const row = await rowOf('E2E-GUANTE');
+        return row.includes('Insumo') && row.includes('talla M');
+      }),
       'the new article',
     );
     await newSupply();
@@ -3711,7 +4133,7 @@ try {
     );
     await click('Cancelar');
     await evalInPage(
-      `document.querySelector('button[aria-label="Editar Guante de práctica"]')?.click()`,
+      `document.querySelector('button[aria-label="Editar Guante de práctica talla M"]')?.click()`,
     );
     await toggle('articleActive');
     await click('Guardar');
@@ -3735,7 +4157,7 @@ try {
         return JSON.stringify([name, minimumStock, criticalStock]);
       })()`);
     await evalInPage(
-      `document.querySelector('button[aria-label="Editar Guante de práctica"]')?.click()`,
+      `document.querySelector('button[aria-label="Editar Guante de práctica talla M"]')?.click()`,
     );
     await until(
       settled(() => hasSelector('[name=minimumStock]')),
@@ -4072,10 +4494,7 @@ try {
       settled(() => chooseOption('warehouseId', 'Bodega de farmacia')),
       'the form of a second order',
     );
-    await until(
-      settled(() => chooseOption('medicationId-0', levelled)),
-      'the article of the second order',
-    );
+    await pick('medicationId-0', levelled, levelled);
     await fitsPhone('medicationId-0', 'order');
     await fill('quantity-0', '4');
     const preliminary = `[aria-label="Cantidad a solicitar de ${levelled}"]`;
@@ -4134,7 +4553,7 @@ try {
     // the units count only once they are received.
     const availableUnits = () =>
       evalInPage(
-        `fetch('/stock', { credentials: 'same-origin' }).then((response) => response.json()).then((body) => body.data.find((entry) => entry.article.name === ${JSON.stringify(levelled)}).available)`,
+        `fetch('/stock', { credentials: 'same-origin' }).then((response) => response.json()).then((body) => body.data.find((entry) => entry.article.code === 'E2E-PARACETAMOL').available)`,
       );
     const sendOrder = async (number) => {
       await click('Enviar solicitud');
@@ -4243,10 +4662,7 @@ try {
       settled(() => chooseOption('warehouseId', 'Bodega de farmacia')),
       'the form of a third order',
     );
-    await until(
-      settled(() => chooseOption('medicationId-0', levelled)),
-      'the article of the third order',
-    );
+    await pick('medicationId-0', levelled, levelled);
     await fill('quantity-0', '2');
     await click('Guardar pedido');
     await until(
@@ -4257,7 +4673,7 @@ try {
     const setLevelledActive = (isActive) =>
       evalInPage(`(async () => {
         const articles = (await (await fetch('/articles', { credentials: 'same-origin' })).json()).data;
-        const { id } = articles.find((article) => article.name === ${JSON.stringify(levelled)});
+        const { id } = articles.find((article) => article.code === 'E2E-PARACETAMOL');
         const response = await fetch('/articles/' + id, {
           method: 'PATCH',
           credentials: 'same-origin',
@@ -4351,10 +4767,7 @@ try {
       settled(() => chooseOption('warehouseId', 'Bodega de farmacia')),
       'the form of a fourth order',
     );
-    await until(
-      settled(() => chooseOption('medicationId-0', levelled)),
-      'the article of the fourth order',
-    );
+    await pick('medicationId-0', levelled, levelled);
     await fill('quantity-0', '1');
     await click('Guardar pedido');
     await until(
@@ -4636,12 +5049,10 @@ try {
     // is what could stretch the screen.
     await clickLink('Historial');
     await until(
-      settled(
-        async () =>
-          await hasSelector('[name=historyArticle] option:nth-child(2)'),
-      ),
-      'the articles of the history',
+      settled(() => hasSelector('[name=historyArticle]')),
+      'the article search of the history',
     );
+    await longMatch('historyArticle');
     const historyWidth = await atWidth(
       360,
       'document.documentElement.scrollWidth',
@@ -4774,6 +5185,76 @@ try {
       throw new Error(`The calendar stretches the page to ${calendarWidth}px`);
     await clickLink('Agenda');
     await seen('the agenda of the instructor', 'Semana siguiente');
+    // An instructor adds who attends, and changes them.
+    await click('Administrar profesionales');
+    await click('Nuevo profesional');
+    await click('Guardar');
+    await seen('a professional without a name', 'Escribe el nombre.');
+    await fill('professionalName', 'Nueva Práctica');
+    await fill('profession', 'MIDWIFE');
+    await click('Guardar');
+    await seen('the new professional', 'Nueva Práctica · Matronería');
+    await evalInPage(
+      'document.querySelector(\'button[aria-label="Editar Nueva Práctica"]\').click()',
+    );
+    await fill('specialty', 'Control prenatal');
+    await toggle('professionalActive');
+    await click('Guardar');
+    await seen(
+      'the professional who left',
+      'Nueva Práctica · Control prenatal (inactivo)',
+    );
+    // Someone else puts them back on duty under the open form: saving a new
+    // specialty must not take them off again.
+    const editAdded = () =>
+      evalInPage(
+        'document.querySelector(\'button[aria-label="Editar Nueva Práctica"]\').click()',
+      );
+    // Someone else puts the professional on or off duty, and it is read again.
+    const dutyOfAdded = async (isActive) => {
+      await evalInPage(`(async () => {
+        const list = await (await fetch('/professionals', { credentials: 'same-origin' })).json();
+        const found = list.data.find((item) => item.name === 'Nueva Práctica');
+        await fetch('/professionals/' + found.id, {
+          method: 'PATCH',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json', 'x-nina-csrf-protection': '1' },
+          body: JSON.stringify({ isActive: ${isActive} }),
+        });
+      })()`);
+      await evalInPage("window.dispatchEvent(new Event('visibilitychange'))");
+    };
+    await editAdded();
+    await dutyOfAdded(true);
+    await until(
+      settled(async () => !(await text('Control prenatal (inactivo)'))),
+      'the professionals read again under the open form',
+    );
+    await fill('specialty', 'Matrona de urgencia');
+    await click('Guardar');
+    await seen('the new specialty', 'Nueva Práctica · Matrona de urgencia');
+    if (await text('Matrona de urgencia (inactivo)'))
+      throw new Error('Saving undid what someone else changed');
+    await editAdded();
+    await toggle('professionalActive');
+    await click('Guardar');
+    await seen('the professional off duty', 'Matrona de urgencia (inactivo)');
+    await click('Cerrar administración');
+    await chooseOption('agendaProfessional', 'Nueva Práctica');
+    await seen('an inactive professional', 'no toma citas nuevas');
+    if (await hasSelector('button[aria-label^="Reservar "]'))
+      throw new Error('An inactive professional was offered');
+    // Taken off duty while a patient is being added to its waitlist.
+    await dutyOfAdded(true);
+    await seen('the professional back on duty', 'Agregar paciente');
+    await click('Agregar paciente');
+    await seen('the waitlist form', 'Agregar a la lista');
+    await dutyOfAdded(false);
+    await seen('the professional off duty again', 'no toma citas nuevas');
+    if (await text('Agregar a la lista'))
+      throw new Error('A patient could still be added to an inactive one');
+    await chooseOption('agendaProfessional', 'Práctica, Profesional');
+    await seen('the week of the instructor', 'Semana siguiente');
     await click('Semana siguiente');
     // Twenty slots a day: the blocked Monday offers none.
     await until(
@@ -4801,6 +5282,8 @@ try {
     shownMonth = calendarToday.slice(0, 7);
     await showMonthOf(nextMonday);
     await pressDay();
+    // The month of next Monday may still be loading.
+    await seen('the block of the day', '🔓 Desbloquear día');
     await click('🔓 Desbloquear día');
     await click('Aceptar');
     await until(
@@ -4832,27 +5315,28 @@ try {
       await fill('accountPassword', secret);
       await click('Crear cuenta');
     };
-    // One centred column on every screen, the menu aligned with it, and narrow
-    // forms centred inside it. Each gap is in pixels at a desktop width.
+    // The menu at one side and, on every screen, the content centred in what it
+    // leaves, narrow forms centred inside that. Each gap is in pixels at a
+    // desktop width.
     const gaps = (expression) =>
       atWidth(
         1440,
-        `(() => { const box = (selector) => document.querySelector(selector).getBoundingClientRect(); const page = document.documentElement.clientWidth; const offCentre = (selector) => Math.round(box(selector).left - (page - box(selector).right)); return ${expression}; })()`,
+        `(() => { const box = (selector) => document.querySelector(selector).getBoundingClientRect(); const page = document.documentElement.clientWidth; const menu = box('header').right; const inMain = (selector) => Math.round(box(selector).left - box('main').left - (box('main').right - box(selector).right)); return ${expression}; })()`,
       );
     await clickLink('Farmacia');
     await until(
       settled(() => hasSelector('nav[aria-label=Farmacia]')),
       'the pharmacy page',
     );
-    const [margin, offColumn, offMenu] = await gaps(
-      "[Math.round(box('main').left), offCentre('main'), Math.round(box('main h1').left - box('header strong').left)]",
+    const [menu, beside, offColumn] = await gaps(
+      "[Math.round(menu), Math.round(box('main').left - menu), Math.round(box('main').left - menu - (page - box('main').right))]",
     );
-    if (margin <= 0 || offColumn !== 0 || offMenu !== 0)
+    if (menu <= 0 || menu > 320 || beside < 0 || offColumn !== 0)
       throw new Error(
-        `Pharmacy is not in the centred column: ${margin} ${offColumn} ${offMenu}`,
+        `Pharmacy is not centred beside the menu: ${menu} ${beside} ${offColumn}`,
       );
     await openAccounts();
-    const offForm = await gaps("offCentre('main form')");
+    const offForm = await gaps("inMain('main form')");
     if (Math.abs(offForm) > 1)
       throw new Error(`The account form is off centre by ${offForm}`);
     await createAccount('12345');

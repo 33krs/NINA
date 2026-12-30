@@ -5,6 +5,7 @@ import {
   type DispatchRequest,
 } from '../modules/pharmacy/pharmacy-dispatch.service';
 import type { PharmacyLockService } from '../modules/pharmacy/pharmacy-lock.service';
+import { LIVE_DISPENSING } from '../modules/pharmacy/dispensing-history';
 import { prepareEligibleBatches } from '../modules/pharmacy/prepare-eligible-batches';
 import { DEFAULT_WAREHOUSE_ID } from '../modules/warehouses/warehouses.service';
 
@@ -40,7 +41,9 @@ export function oneItemDispatches(prisma: PrismaClient) {
   }: OneItem): Promise<DispatchRequest> => {
     const item = await prisma.prescriptionItem.findUniqueOrThrow({
       where: { id: itemId },
-      include: { dispensingAllocations: true },
+      include: {
+        dispensingAllocations: { where: { dispensing: LIVE_DISPENSING } },
+      },
     });
     const pending =
       item.quantity -

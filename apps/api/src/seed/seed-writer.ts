@@ -1,10 +1,20 @@
 import type { PrismaClient } from '@prisma/client';
 import { allocateStock } from '../modules/pharmacy/allocate-stock';
+import type { SimulatedImmunizationPostgresRepository } from '../modules/immunization/simulated-immunization-postgres';
 import type { PharmacyDispatchService } from '../modules/pharmacy/pharmacy-dispatch.service';
 import { prepareEligibleBatches } from '../modules/pharmacy/prepare-eligible-batches';
 import { DEFAULT_WAREHOUSE_ID } from '../modules/warehouses/warehouses.service';
 import { uuidV5 } from './seed-ids';
 import { planCounts, type PlannedDispense, type SeedPlan } from './seed-plan';
+
+/** What the writer goes through, so the data is what the app would store. */
+export interface SeedServices {
+  readonly dispatches: PharmacyDispatchService;
+  readonly immunizations: SimulatedImmunizationPostgresRepository;
+}
+
+const NO_SIGNER =
+  'The records of the practice patients are signed by an administrator account: create one first (account:create, or nina account), then run the seed again.';
 
 /** The seed would not run against this database; its message is for the operator. */
 export class SeedRefusedError extends Error {
@@ -35,38 +45,15 @@ function chunks<T>(items: readonly T[]): T[][] {
 const plural = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
 
-/** The account id of every professional; refuses unknown or inactive ones. */
-async function resolveProfessionals(
-  db: PrismaClient,
-  usernames: readonly string[],
-): Promise<Map<string, string>> {
-  const accounts = await db.user.findMany({
-    where: { username: { in: [...usernames] } },
-    select: { id: true, username: true, isActive: true },
-  });
-  const active = new Map(
-    accounts
-      .filter((account) => account.isActive)
-      .map((account) => [account.username, account.id]),
-  );
-  const missing = usernames.filter((username) => !active.has(username));
-  if (missing.length > 0)
-    throw new SeedRefusedError(
-      `Every --professional must be an existing, active account; not found or inactive: ${missing.join(', ')}`,
-    );
-  return active;
-}
-
 /**
- * Rows of other data that hold a unique value of this dataset: a family or
- * medication code, a patient RUT, or the slot of a live appointment. Inserts
+ * Rows of other data that hold a unique value of this dataset: a family code,
+ * a patient RUT, or the slot of a live appointment. Inserts
  * skip a row that breaks a unique rule without saying so, so the seed refuses
  * before writing anything rather than leave a dataset with holes.
  */
 async function findOverlaps(
   db: PrismaClient,
   plan: SeedPlan,
-  professionalIds: Map<string, string>,
 ): Promise<string[]> {
   const others = <Row extends { id: string }>(
     rows: Row[],
@@ -82,16 +69,15 @@ async function findOverlaps(
     ).size;
 
   const familyCodes = new Map(plan.families.map((f) => [f.code, f.id]));
-  const patientRuts = new Map(plan.patients.map((p) => [p.rut, p.id]));
-  const medicationCodes = new Map(plan.medications.map((m) => [m.code, m.id]));
+  // A newborn without RUN has none to overlap.
+  const patientRuts = new Map(
+    plan.patients.flatMap((p) => (p.rut ? [[p.rut, p.id] as const] : [])),
+  );
   const live = plan.appointments.filter((a) => a.status !== 'CANCELLED');
   const slot = (professionalId: string, startTime: Date) =>
     `${professionalId}|${startTime.toISOString()}`;
   const slots = new Map(
-    live.map((a) => [
-      slot(professionalIds.get(a.professional)!, a.startTime),
-      a.id,
-    ]),
+    live.map((a) => [slot(a.professionalId, a.startTime), a.id]),
   );
 
   const families: { id: string; code: string }[] = [];
@@ -102,7 +88,7 @@ async function findOverlaps(
         select: { id: true, code: true },
       })),
     );
-  const patients: { id: string; rut: string }[] = [];
+  const patients: { id: string; rut: string | null }[] = [];
   for (const part of chunks([...patientRuts.keys()]))
     patients.push(
       ...(await db.patient.findMany({
@@ -110,10 +96,6 @@ async function findOverlaps(
         select: { id: true, rut: true },
       })),
     );
-  const medications = await db.medication.findMany({
-    where: { code: { in: [...medicationCodes.keys()] } },
-    select: { id: true, code: true },
-  });
   const appointments: {
     id: string;
     professionalId: string;
@@ -123,7 +105,7 @@ async function findOverlaps(
     appointments.push(
       ...(await db.appointment.findMany({
         where: {
-          professionalId: { in: [...professionalIds.values()] },
+          professionalId: { in: plan.professionals.map((p) => p.id) },
           status: { not: 'CANCELLED' },
           startTime: { in: part.map((a) => a.startTime) },
         },
@@ -141,14 +123,9 @@ async function findOverlaps(
     'family codes',
   );
   add(
-    others(patients, patientRuts, (p) => p.rut),
+    others(patients, patientRuts, (p) => p.rut!),
     'patient RUT',
     'patient RUTs',
-  );
-  add(
-    others(medications, medicationCodes, (m) => m.code),
-    'medication code',
-    'medication codes',
   );
   add(
     others(appointments, slots, (a) => slot(a.professionalId, a.startTime)),
@@ -159,11 +136,18 @@ async function findOverlaps(
 }
 
 type Table =
+  | 'professional'
   | 'family'
   | 'patient'
+  | 'patientBackground'
+  | 'familyHistoryEntry'
+  | 'healthProblem'
   | 'appointment'
   | 'encounter'
   | 'encounterDiagnosis'
+  | 'vitalSignsReading'
+  | 'healthControlRecord'
+  | 'vaccineAssignment'
   | 'medication'
   | 'batch'
   | 'prescription'
@@ -188,18 +172,55 @@ async function insert(
     await delegate.createMany({ data: part, skipDuplicates: true });
 }
 
+/** How many of these rows are stored, told apart by `key`. */
 async function countPresent(
   db: PrismaClient,
   table: Table,
   ids: readonly string[],
+  key: 'id' | 'patientId' = 'id',
 ): Promise<number> {
   const delegate = db[table] as unknown as {
-    count(args: { where: { id: { in: string[] } } }): Promise<number>;
+    count(args: { where: Record<string, { in: string[] }> }): Promise<number>;
   };
   let present = 0;
   for (const part of chunks(ids))
-    present += await delegate.count({ where: { id: { in: part } } });
+    present += await delegate.count({ where: { [key]: { in: part } } });
   return present;
+}
+
+/**
+ * The medication already stored under each planned code, by planned id. The
+ * pharmacy of an earlier dataset is kept: its codes are this one's too.
+ */
+async function storedMedications(db: PrismaClient, plan: SeedPlan) {
+  const stored = await db.medication.findMany({
+    where: { code: { in: plan.medications.map((m) => m.code) } },
+    select: { id: true, code: true },
+  });
+  const byCode = new Map(stored.map((m) => [m.code, m.id]));
+  return new Map(
+    plan.medications.flatMap((m) => {
+      const found = byCode.get(m.code);
+      return found && found !== m.id ? [[m.id, found] as const] : [];
+    }),
+  );
+}
+
+/** One dose of one patient, whoever registered it. */
+const doseKey = (dose: {
+  patientId: string;
+  vaccineCode: string;
+  dateAdministered: string;
+}) => `${dose.patientId}|${dose.vaccineCode}|${dose.dateAdministered}`;
+
+/** The planned doses that are not registered yet. */
+async function missingDoses(db: PrismaClient, plan: SeedPlan) {
+  const stored = await db.simulatedImmunization.findMany({
+    where: { patientId: { in: plan.patients.map((p) => p.id) } },
+    select: { patientId: true, vaccineCode: true, dateAdministered: true },
+  });
+  const present = new Set(stored.map(doseKey));
+  return plan.immunizations.filter((dose) => !present.has(doseKey(dose)));
 }
 
 /**
@@ -258,24 +279,46 @@ async function withLots(
 }
 
 /**
- * Writes the plan: families, patients, appointments, SOAP encounters and their
- * diagnoses, medications and batches, prescriptions, then deliveries through the
- * dispatch service (so stock, allocations, reasons and the outbox stay
- * consistent). Every row has the id the plan gave it, so running the same plan
- * again writes nothing new: a delivery already stored is left as it is.
+ * Writes the plan: professionals, families, patients and their background and
+ * problems, appointments, SOAP encounters with their diagnoses and vital signs,
+ * health controls, pending vaccines, medications and batches, prescriptions,
+ * then the vaccines given and the deliveries through the services of the app
+ * (so the RNI payload, the audit, the stock, the allocations and the outbox
+ * stay consistent). Every row has the id the plan gave it, so running the same
+ * plan again writes nothing new: what is already stored is left as it is.
  */
 export async function writeSeed(
   db: PrismaClient,
-  dispatches: PharmacyDispatchService,
+  { dispatches, immunizations }: SeedServices,
   plan: SeedPlan,
 ) {
-  const professionalIds = await resolveProfessionals(db, plan.professionals);
-  const overlaps = await findOverlaps(db, plan, professionalIds);
+  const overlaps = await findOverlaps(db, plan);
   if (overlaps.length > 0)
     throw new SeedRefusedError(
       `The database already holds other data that overlaps this dataset: ${overlaps.join(', ')}. Seed an empty database, or repeat the exact options of the dataset it holds.`,
     );
+  const signer = await db.user.findFirst({
+    where: { role: 'ADMIN', isActive: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: { id: true },
+  });
+  if (!signer) throw new SeedRefusedError(NO_SIGNER);
+  const signed = <Row extends object>(
+    rows: readonly Row[],
+    column: 'recordedById' | 'updatedById' | 'createdById',
+  ) => rows.map((row) => ({ ...row, [column]: signer.id }));
 
+  const reused = await storedMedications(db, plan);
+  const medicationId = (planned: string) => reused.get(planned) ?? planned;
+  const items = plan.prescriptions.flatMap((prescription) =>
+    prescription.items.map((item) => ({
+      ...item,
+      medicationId: medicationId(item.medicationId),
+      prescriptionId: prescription.id,
+    })),
+  );
+
+  await insert(db, 'professional', plan.professionals);
   await insert(
     db,
     'family',
@@ -288,47 +331,71 @@ export async function writeSeed(
   );
   await insert(
     db,
-    'appointment',
-    plan.appointments.map(({ professional, ...appointment }) => ({
-      ...appointment,
-      professionalId: professionalIds.get(professional)!,
-    })),
+    'patientBackground',
+    signed(plan.backgrounds, 'updatedById'),
+  );
+  await insert(db, 'familyHistoryEntry', plan.familyHistory);
+  await insert(db, 'healthProblem', signed(plan.problems, 'recordedById'));
+  await insert(db, 'appointment', plan.appointments);
+  await insert(db, 'encounter', signed(plan.encounters, 'recordedById'));
+  await insert(db, 'encounterDiagnosis', plan.encounterDiagnoses);
+  await insert(db, 'vitalSignsReading', signed(plan.vitals, 'recordedById'));
+  await insert(
+    db,
+    'healthControlRecord',
+    signed(plan.controls, 'recordedById'),
   );
   await insert(
     db,
-    'encounter',
-    plan.encounters.map(({ professional, ...encounter }) => ({
-      ...encounter,
-      professionalId: professionalIds.get(professional)!,
+    'vaccineAssignment',
+    signed(plan.assignments, 'createdById'),
+  );
+  await insert(
+    db,
+    'medication',
+    plan.medications.filter((medication) => !reused.has(medication.id)),
+  );
+  await insert(
+    db,
+    'batch',
+    plan.batches.map((batch) => ({
+      ...batch,
+      medicationId: medicationId(batch.medicationId),
     })),
   );
-  await insert(db, 'encounterDiagnosis', plan.encounterDiagnoses);
-  await insert(db, 'medication', plan.medications);
-  await insert(db, 'batch', plan.batches);
   await insert(
     db,
     'prescription',
-    plan.prescriptions.map((prescription) => ({
-      id: prescription.id,
-      patientId: prescription.patientId,
-      date: prescription.date,
-      status: 'ISSUED',
-    })),
-  );
-  await insert(
-    db,
-    'prescriptionItem',
-    plan.prescriptions.flatMap((prescription) =>
-      prescription.items.map((item) => ({
-        ...item,
-        prescriptionId: prescription.id,
-      })),
+    signed(
+      plan.prescriptions.map(
+        ({ id, patientId, encounterId, date, type, validUntil }) => ({
+          id,
+          patientId,
+          encounterId,
+          date,
+          type,
+          validUntil,
+          status: 'ISSUED',
+        }),
+      ),
+      'recordedById',
     ),
   );
+  await insert(db, 'prescriptionItem', items);
+  // One at a time: each registration is its own transaction, with its audit.
+  for (const {
+    id,
+    patientId,
+    vaccineCode,
+    dateAdministered,
+  } of await missingDoses(db, plan))
+    await immunizations.insert(
+      { patientId, vaccineCode, dateAdministered },
+      signer.id,
+      id,
+    );
   const medicationIds = new Map(
-    plan.prescriptions.flatMap((prescription) =>
-      prescription.items.map((item) => [item.id, item.medicationId] as const),
-    ),
+    items.map((item) => [item.id, item.medicationId] as const),
   );
   // One at a time, in plan order: each dispatch takes from what the earlier
   // ones left.
@@ -339,31 +406,52 @@ export async function writeSeed(
       prescriptionId: planned.prescriptionId,
       eventId: due.eventId,
       warehouseId: DEFAULT_WAREHOUSE_ID,
+      dispensedById: signer.id,
       items: await withLots(db, medicationIds, due.items),
     });
   }
 
-  const expected: [Table, readonly string[]][] = [
-    ['family', plan.families.map((row) => row.id)],
-    ['patient', plan.patients.map((row) => row.id)],
-    ['appointment', plan.appointments.map((row) => row.id)],
-    ['encounter', plan.encounters.map((row) => row.id)],
-    ['encounterDiagnosis', plan.encounterDiagnoses.map((row) => row.id)],
-    ['medication', plan.medications.map((row) => row.id)],
-    ['batch', plan.batches.map((row) => row.id)],
-    ['prescription', plan.prescriptions.map((row) => row.id)],
+  const ids = (rows: readonly { id: string }[]) => rows.map((row) => row.id);
+  const expected: [Table, readonly string[], ('id' | 'patientId')?][] = [
+    ['professional', ids(plan.professionals)],
+    ['family', ids(plan.families)],
+    ['patient', ids(plan.patients)],
     [
-      'prescriptionItem',
-      plan.prescriptions.flatMap((row) => row.items.map((item) => item.id)),
+      'patientBackground',
+      plan.backgrounds.map((row) => row.patientId),
+      'patientId',
     ],
+    [
+      'familyHistoryEntry',
+      [...new Set(plan.familyHistory.map((row) => row.patientId))],
+      'patientId',
+    ],
+    ['healthProblem', ids(plan.problems)],
+    ['appointment', ids(plan.appointments)],
+    ['encounter', ids(plan.encounters)],
+    ['encounterDiagnosis', ids(plan.encounterDiagnoses)],
+    ['vitalSignsReading', ids(plan.vitals)],
+    ['healthControlRecord', ids(plan.controls)],
+    ['vaccineAssignment', ids(plan.assignments)],
+    ['medication', plan.medications.map((row) => medicationId(row.id))],
+    ['batch', ids(plan.batches)],
+    ['prescription', ids(plan.prescriptions)],
+    ['prescriptionItem', ids(items)],
     ['prescriptionDispensing', plan.dispenses.map((row) => row.eventId)],
   ];
   const short: string[] = [];
-  for (const [table, ids] of expected) {
-    const present = await countPresent(db, table, ids);
-    if (present !== ids.length)
-      short.push(`${table} ${present} of ${ids.length}`);
+  for (const [table, keys, key] of expected) {
+    const present = await countPresent(db, table, keys, key);
+    // A patient has one row of family history for each relative.
+    const wanted =
+      table === 'familyHistoryEntry' ? plan.familyHistory.length : keys.length;
+    if (present !== wanted) short.push(`${table} ${present} of ${wanted}`);
   }
+  const unregistered = (await missingDoses(db, plan)).length;
+  if (unregistered > 0)
+    short.push(
+      `simulatedImmunization ${plan.immunizations.length - unregistered} of ${plan.immunizations.length}`,
+    );
   if (short.length > 0)
     throw new SeedIncompleteError(
       `The seed could not write every planned row: ${short.join(', ')}`,

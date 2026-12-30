@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   alertLabel,
+  asksHeadCircumference,
+  calculatedBmi,
   emptyVitalSignsForm,
   patientVitalSignsPath,
   readingSummary,
@@ -122,6 +124,9 @@ test('summarizes a reading with its units, leaving out what was not measured', (
       oxygenSaturationPct: 98,
       capillaryGlucoseMgDl: null,
       bmi: 22.8,
+      waistCm: null,
+      headCircumferenceCm: null,
+      painScale: 0,
     }),
     [
       'PA 120/80 mmHg',
@@ -131,8 +136,52 @@ test('summarizes a reading with its units, leaving out what was not measured', (
       'Peso 70,25 kg',
       'Talla 175,5 cm',
       'IMC 22,8',
+      'Dolor 0/10',
     ],
   );
+});
+
+test('the head circumference is checked and summarized like any sign', () => {
+  assert.deepEqual(
+    vitalSignsInput(form({ headCircumferenceCm: '40,5' })).input,
+    { headCircumferenceCm: 40.5 },
+  );
+  assert.deepEqual(
+    vitalSignsInput(form({ headCircumferenceCm: '19' })).errors,
+    { headCircumferenceCm: 'Debe estar entre 20 y 65 cm.' },
+  );
+  const reading = Object.fromEntries(
+    [...Object.keys(emptyVitalSignsForm()), 'bmi'].map((key) => [key, null]),
+  );
+  assert.deepEqual(
+    readingSummary({
+      ...reading,
+      heightCm: 62,
+      headCircumferenceCm: 40.5,
+    }),
+    ['Talla 62 cm', 'Perímetro craneano 40,5 cm'],
+  );
+});
+
+test('the head circumference is asked for under three years of age', () => {
+  const today = '2026-12-28';
+  assert.equal(asksHeadCircumference('2026-12-01', today), true);
+  assert.equal(asksHeadCircumference('2023-12-29', today), true);
+  assert.equal(asksHeadCircumference('2023-12-28', today), false);
+  assert.equal(asksHeadCircumference('1990-08-15', today), false);
+  assert.equal(asksHeadCircumference('', today), false);
+});
+
+test('works out the BMI of the weight and height being written', () => {
+  const bmi = (weightKg, heightCm) =>
+    calculatedBmi(form({ weightKg, heightCm }));
+  assert.equal(bmi('70', '175'), 22.9);
+  assert.equal(bmi(' 70,25 ', '175.5'), 22.8);
+  assert.equal(bmi('70', ''), null);
+  assert.equal(bmi('', '175'), null);
+  // A value the form would refuse gives none.
+  assert.equal(bmi('400', '175'), null);
+  assert.equal(bmi('70', '1,75'), null);
 });
 
 test('names every alert in Spanish and keeps an unknown code as it came', () => {
@@ -174,5 +223,23 @@ test('tells why a save failed', () => {
   assert.equal(
     saveVitalSignsFailureMessage(new Error('boom')),
     'No se pudieron guardar los signos vitales. Inténtalo de nuevo.',
+  );
+});
+
+test('a pain of 0 is a measured sign, and an empty one is not recorded', () => {
+  assert.deepEqual(vitalSignsInput(form({ painScale: '0' })), {
+    ok: true,
+    input: { painScale: 0 },
+  });
+  assert.deepEqual(
+    vitalSignsInput(form({ painScale: '', waistCm: '92,5' })).input,
+    { waistCm: 92.5 },
+  );
+  assert.deepEqual(
+    vitalSignsInput(form({ painScale: '11', waistCm: '39' })).errors,
+    {
+      painScale: 'Debe estar entre 0 y 10.',
+      waistCm: 'Debe estar entre 40 y 200 cm.',
+    },
   );
 });

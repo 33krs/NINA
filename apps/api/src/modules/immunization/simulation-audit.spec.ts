@@ -32,6 +32,8 @@ describe('simulation audit', () => {
             dateOfBirth: new Date('1990-05-20T00:00:00.000Z'),
             identificationType: 'RUN' as const,
             motherId: null,
+            motherName: null,
+            motherRut: null,
             foreignDocumentNumber: null,
             foreignDocumentCountry: null,
             status: 'ACTIVE' as const,

@@ -1,0 +1,90 @@
+# NINA as one install, with nothing but Docker on the computer:
+#   docker compose -f compose.app.yml up -d --wait
+# To develop, use docker-compose.yml: the two share no data.
+name: nina-app
+
+services:
+  # Creates the database password, once.
+  init:
+    build: .
+    image: nina-app
+    # Never from a registry. `up` builds it only when it is missing.
+    pull_policy: never
+    command: [init]
+    network_mode: none
+    volumes:
+      - dbpassword:/var/lib/nina/db
+
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: nina_admin
+      POSTGRES_PASSWORD_FILE: /var/lib/nina/db/password
+      POSTGRES_DB: nina_db
+    # SIGTERM lets the open sessions finish, so a migration under way survives
+    # Docker stopping every container at once. Restarted alone, PostgreSQL waits
+    # out the grace period for the app's idle connections.
+    stop_signal: SIGTERM
+    stop_grace_period: 1m
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - dbpassword:/var/lib/nina/db:ro
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    healthcheck:
+      # Over TCP: the temporary server of the first run listens on a socket only.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U nina_admin -d nina_db']
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  app:
+    image: nina-app
+    # Built by init.
+    pull_policy: never
+    # The only published port, and only to this computer.
+    ports:
+      - '127.0.0.1:3001:3001'
+    init: true
+    restart: on-failure:5
+    # A stop during the migrations waits for them to finish (docker/start.js).
+    stop_grace_period: 2m
+    volumes:
+      - dbpassword:/var/lib/nina/db:ro
+      - keys:/var/lib/nina/keys
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          require('node:https').get({ host: '127.0.0.1', port: 3001,
+          path: '/app/patients', servername: 'localhost',
+          ca: require('node:fs').readFileSync('/var/lib/nina/keys/tls-cert.pem') },
+          (r) => process.exit(r.statusCode === 200 ? 0 : 1))
+          .on('error', () => process.exit(1))
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+volumes:
+  pgdata:
+  redisdata:
+  dbpassword:
+  keys:

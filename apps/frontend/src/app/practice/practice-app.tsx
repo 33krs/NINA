@@ -230,8 +230,8 @@ export function PracticeApp() {
     <main className={styles.main}>
       <header className={styles.header}>
         <div>
-          <p className={styles.eyebrow}>NINA · ENTORNO DE PRÁCTICA</p>
           <h1>Vacunación simulada</h1>
+          <p className={styles.context}>NINA · ENTORNO DE PRÁCTICA</p>
         </div>
         {phase === 'ready' && (
           <button type="button" onClick={() => void logout()} disabled={busy}>
