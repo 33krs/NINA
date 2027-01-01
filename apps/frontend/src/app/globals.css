@@ -176,6 +176,10 @@
     display: block;
   }
 
+  .print-sheet > article {
+    page: sheet;
+  }
+
   .print-sheet > article + article {
     break-before: page;
   }
@@ -185,6 +189,15 @@
   }
 }
 
+/*
+ * A page with no margin leaves the browser no room for its own title, address
+ * and date, so the sheet makes its margins itself (print-button.tsx).
+ */
+@page sheet {
+  margin: 0;
+}
+
 @page wide {
   size: landscape;
+  margin: 0;
 }

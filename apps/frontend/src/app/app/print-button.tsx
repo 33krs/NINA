@@ -90,13 +90,16 @@ function Page({
   const { running, sections, unbroken } = document;
   return (
     <article
-      className={`text-sm ${columns.length > PORTRAIT_COLUMNS ? 'wide' : ''}`}
+      className={`px-[12mm] text-sm ${columns.length > PORTRAIT_COLUMNS ? 'wide' : ''}`}
     >
-      {/* A table header is printed again on every page the sheet runs onto. */}
+      {/*
+        A table head and foot are printed again on every page the sheet runs
+        onto: they carry the letterhead and the top and bottom margins.
+      */}
       <table role="presentation" className="w-full table-fixed text-left">
         <thead>
           <tr>
-            <td>
+            <td className="pt-[12mm]">
               <header className="flex flex-col gap-1">
                 {/* The letterhead: who issues the sheet, apart from its text. */}
                 <div className="flex items-center justify-between gap-4 border-b-2 border-blue-700 pb-2">
@@ -182,6 +185,13 @@ function Page({
             </td>
           </tr>
         </tbody>
+        <tfoot>
+          <tr>
+            <td>
+              <div className="h-[12mm]" />
+            </td>
+          </tr>
+        </tfoot>
       </table>
     </article>
   );

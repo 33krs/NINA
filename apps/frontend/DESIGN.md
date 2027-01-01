@@ -196,7 +196,8 @@ a blue heart crossed by a pulse), the name in rounded lower case
 (`NinaWordmark`) with "Hospital Cristo Redentor" under it, and on the right
 that it is a simulation and when it was printed. A blue rule parts it from the
 document. The logo is drawn in shapes, so it prints without backgrounds and
-reads in black and white.
+reads in black and white. Printed sheets have no page margin, so the browser
+adds no title, address or date of its own; the sheet keeps 12mm all round.
 
 ### Signature: patient header
 
