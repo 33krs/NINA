@@ -659,6 +659,11 @@ try {
       );
       if (!heading.includes('no es un registro oficial'))
         throw new Error(`${label} says it is a simulation on one page only`);
+      if (
+        !heading.includes('Hospital Cristo Redentor') ||
+        !(await hasSelector('.print-sheet thead svg'))
+      )
+        throw new Error(`${label} prints without the logo and the hospital`);
       await dev.call('Emulation.setEmulatedMedia', { media: '' }, id);
       await evalInPage(
         "window.__printed = false; window.dispatchEvent(new Event('afterprint'))",

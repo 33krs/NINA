@@ -10,6 +10,7 @@ import { LOGOUT_UNCONFIRMED_MESSAGE, shellView } from '@/lib/session-shell';
 import { useAuthStore } from '@/stores/auth-store';
 import { LoginScreen } from './login-screen';
 import { SideMenuSlot } from './side-menu';
+import { NinaLogo } from './nina-mark';
 
 /**
  * Asks the API who is signed in, then shows the login screen or the
@@ -89,7 +90,7 @@ function SignedInShell({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
       <header className="flex flex-col gap-3 border-b bg-white p-3 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto lg:border-b-0 lg:border-r">
-        <strong className="px-3 text-xl">NINA</strong>
+        <NinaLogo className="self-start px-3 text-3xl" />
         <nav aria-label="Principal">
           <ul className="flex flex-wrap gap-1 lg:flex-col">
             {visibleNavItems(account?.role).map((item) => (
