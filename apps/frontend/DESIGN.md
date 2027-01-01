@@ -120,7 +120,11 @@ A neutral ground with one action colour.
 ### Named Rules
 
 **The One Blue Rule.** Blue means "press this" or "you are here". It is not used
-to decorate.
+to decorate. The heart of the logo is the one exception.
+
+**The logo.** `NinaLogo` (the heart with a pulse and the name) shows on the
+sign-in form, above the menu and on the practice page; the heart alone is the
+icon of the tab. The shapes live in `nina-mark.tsx` only.
 
 **The Words First Rule.** A state is never told by colour alone.
 
@@ -184,6 +188,16 @@ White, `field-edge` border, 0.5rem corner. Focus is a 2px blue outline, offset
 
 `.nav-link` for the areas, `.index-link` for the sections or views under them;
 the current one is tinted. A record's sections carry their counts.
+
+### Printed sheet
+
+Every page of a print opens with the letterhead: the mark of NINA (`NinaMark`,
+a blue heart crossed by a pulse), the name in rounded lower case
+(`NinaWordmark`) with "Hospital Cristo Redentor" under it, and on the right
+that it is a simulation and when it was printed. A blue rule parts it from the
+document. The logo is drawn in shapes, so it prints without backgrounds and
+reads in black and white. Printed sheets have no page margin, so the browser
+adds no title, address or date of its own; the sheet keeps 12mm all round.
 
 ### Signature: patient header
 

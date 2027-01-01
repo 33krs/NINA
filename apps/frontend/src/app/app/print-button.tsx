@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { formatDateTime } from '@/lib/patient-record';
 import type { PrintDocument, PrintSection } from '@/lib/printing';
+import { NinaMark, NinaWordmark } from './nina-mark';
 
 // Only one sheet at a time, also where the browser never says it has printed.
 let takeDown = () => {};
@@ -89,19 +90,35 @@ function Page({
   const { running, sections, unbroken } = document;
   return (
     <article
-      className={`text-sm ${columns.length > PORTRAIT_COLUMNS ? 'wide' : ''}`}
+      className={`px-[12mm] text-sm ${columns.length > PORTRAIT_COLUMNS ? 'wide' : ''}`}
     >
-      {/* A table header is printed again on every page the sheet runs onto. */}
+      {/*
+        A table head and foot are printed again on every page the sheet runs
+        onto: they carry the letterhead and the top and bottom margins.
+      */}
       <table role="presentation" className="w-full table-fixed text-left">
         <thead>
           <tr>
-            <td>
-              <header className="border-b pb-1">
-                <p>NINA · Establecimiento de práctica</p>
-                <p className="font-bold">
-                  Simulación: no es un registro oficial
-                </p>
-                <p>Impreso el {formatDateTime(printedAt)}</p>
+            <td className="pt-[12mm]">
+              <header className="flex flex-col gap-1">
+                {/* The letterhead: who issues the sheet, apart from its text. */}
+                <div className="flex items-center justify-between gap-4 border-b-2 border-blue-700 pb-2">
+                  <div className="flex items-center gap-3">
+                    <NinaMark className="h-14 w-14 shrink-0" />
+                    <div className="flex flex-col items-start gap-1">
+                      <NinaWordmark className="h-10" />
+                      <p className="font-semibold leading-none">
+                        Hospital Cristo Redentor
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-bold">
+                      Simulación: no es un registro oficial
+                    </p>
+                    <p>Impreso el {formatDateTime(printedAt)}</p>
+                  </div>
+                </div>
                 {running && <p className="font-medium">{running}</p>}
               </header>
             </td>
@@ -168,6 +185,13 @@ function Page({
             </td>
           </tr>
         </tbody>
+        <tfoot>
+          <tr>
+            <td>
+              <div className="h-[12mm]" />
+            </td>
+          </tr>
+        </tfoot>
       </table>
     </article>
   );

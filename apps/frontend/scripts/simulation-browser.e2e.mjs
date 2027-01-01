@@ -659,6 +659,22 @@ try {
       );
       if (!heading.includes('no es un registro oficial'))
         throw new Error(`${label} says it is a simulation on one page only`);
+      if (
+        !heading.includes('Hospital Cristo Redentor') ||
+        !(await hasSelector('.print-sheet thead svg'))
+      )
+        throw new Error(`${label} prints without the logo and the hospital`);
+      // A page with no margin has no room for the browser's title and address.
+      const unframed = await evalInPage(`(() => {
+        const free = [...document.styleSheets]
+          .flatMap((sheet) => [...sheet.cssRules])
+          .filter((rule) => rule instanceof CSSPageRule && rule.style.margin === '0px')
+          .map((rule) => rule.selectorText);
+        return [...document.querySelectorAll('.print-sheet > article')]
+          .every((article) => free.includes(getComputedStyle(article).page));
+      })()`);
+      if (!unframed)
+        throw new Error(`${label} leaves the browser room for its own header`);
       await dev.call('Emulation.setEmulatedMedia', { media: '' }, id);
       await evalInPage(
         "window.__printed = false; window.dispatchEvent(new Event('afterprint'))",

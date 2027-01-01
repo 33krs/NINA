@@ -17,6 +17,7 @@ import {
 } from '../../lib/simulation-session';
 import { loginMessage } from '../../lib/session-shell';
 import styles from './practice.module.css';
+import { NinaLogo } from '../app/nina-mark';
 
 type Phase =
   | 'loading'
@@ -231,7 +232,10 @@ export function PracticeApp() {
       <header className={styles.header}>
         <div>
           <h1>Vacunación simulada</h1>
-          <p className={styles.context}>NINA · ENTORNO DE PRÁCTICA</p>
+          <p className={`${styles.context} mt-1 flex items-center gap-3`}>
+            <NinaLogo className="text-2xl" />
+            ENTORNO DE PRÁCTICA
+          </p>
         </div>
         {phase === 'ready' && (
           <button type="button" onClick={() => void logout()} disabled={busy}>

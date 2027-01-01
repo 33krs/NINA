@@ -8,6 +8,7 @@ import {
   type SignInFailure,
 } from '@/lib/session-shell';
 import { useAuthStore } from '@/stores/auth-store';
+import { NinaLogo } from './nina-mark';
 
 /** Signs in through POST /auth/login; the shell takes over once the account is confirmed. */
 export function LoginScreen() {
@@ -40,7 +41,9 @@ export function LoginScreen() {
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center gap-6 p-6">
-      <h1 className="text-center text-3xl font-semibold">NINA</h1>
+      <h1 className="flex justify-center text-5xl">
+        <NinaLogo />
+      </h1>
       <form
         className="card flex flex-col gap-4"
         onSubmit={(event) => void submit(event)}
