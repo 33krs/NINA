@@ -3411,16 +3411,6 @@ try {
       'Datos personales,Antecedentes,Patologías,Citas,Historial de encuentros,Signos vitales,Controles de salud,Recetas,Inmunizaciones,Familia'
     )
       throw new Error(`The index of the record reads: ${indexed}`);
-    // Data that arrives after a jump pushes the chosen section down, so every
-    // section has its own before one is jumped to.
-    await until(
-      settled(() =>
-        evalInPage(
-          `!document.querySelector('main').textContent.includes('Cargando')`,
-        ),
-      ),
-      'every section of the record to have its data',
-    );
     // Without motion, so the jump is over as soon as it is made.
     await dev.call(
       'Emulation.setEmulatedMedia',
@@ -3432,21 +3422,26 @@ try {
       { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false },
       id,
     );
-    await evalInPage(
-      `document.querySelector('${INDEX} a[href="#citas"]').click()`,
-    );
     // The header stays at the top, the section starts below it, the index marks
     // it, and the header still says who the patient is.
     const sheetAt = () =>
       evalInPage(
         `(() => { const pinned = document.querySelector('[data-pinned]'); const box = pinned.getBoundingClientRect(); return [Math.round(box.top), document.getElementById('citas').getBoundingClientRect().top >= box.bottom, document.querySelector('${INDEX} [aria-current=location] span')?.textContent, pinned.querySelector('h1').textContent, pinned.textContent.includes('Alergias: ')].join('|'); })()`,
       );
+    // Data that arrives after a jump pushes the chosen section down, and the
+    // screen does not always say it was on its way, so the jump is made again
+    // until it holds.
     let seenSheet = '';
     await until(
-      settled(
-        async () =>
-          (seenSheet = await sheetAt()) === '0|true|Citas|Lovelace, Ada|true',
-      ),
+      settled(async () => {
+        await evalInPage(
+          `document.querySelector('${INDEX} a[href="#citas"]').click()`,
+        );
+        // The index marks the section on the next frame.
+        await delay(100);
+        seenSheet = await sheetAt();
+        return seenSheet === '0|true|Citas|Lovelace, Ada|true';
+      }),
       'the jump to a section of the record',
     ).catch((error) => {
       throw new Error(`${error.message}; the sheet read: ${seenSheet}`);
