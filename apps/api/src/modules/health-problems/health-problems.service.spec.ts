@@ -143,7 +143,12 @@ describe('HealthProblemsService.add', () => {
 
   it('refuses what is wrong before it opens a transaction', async () => {
     const result = await refusal(
-      env.service.add(PATIENT, { code: 'ZZZ', startedOn: '2027-01-01' }, ACTOR),
+      env.service.add(
+        PATIENT,
+        { code: 'ZZZ', startedOn: '2027-01-01' },
+        ACTOR,
+        AFTER_MIDNIGHT_UTC,
+      ),
     );
 
     expect(result?.status).toBe(400);
@@ -298,6 +303,7 @@ describe('HealthProblemsService.resolve', () => {
         PROBLEM,
         { resolvedOn: '2027-01-01' },
         ACTOR,
+        AFTER_MIDNIGHT_UTC,
       ),
     );
 
