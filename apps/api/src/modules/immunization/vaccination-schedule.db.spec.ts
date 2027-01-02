@@ -40,6 +40,11 @@ function firstOfMonthsAgo(months: number): string {
     .slice(0, 10);
 }
 
+/** That many days after the birth of the ten-month-old patient. */
+function daysAfterBirth(days: number): string {
+  return addDays(new Date(`${firstOfMonthsAgo(10)}T00:00:00.000Z`), days);
+}
+
 suite('the vaccination calendar over HTTP against a real database', () => {
   const run = randomUUID().slice(0, 8);
   const userId = randomUUID();
@@ -147,10 +152,7 @@ suite('the vaccination calendar over HTTP against a real database', () => {
 
   it('marks as done what was registered through the API, the case of the code and the order of registration aside', async () => {
     const id = await patient();
-    // Days after the birth of the ten-month-old patient.
-    const [first, second, third] = [1, 60, 90].map((days) =>
-      addDays(new Date(`${firstOfMonthsAgo(10)}T00:00:00.000Z`), days),
-    );
+    const [first, second, third] = [1, 60, 90].map(daysAfterBirth);
     await register(id, ' bcg ', first);
     await register(id, 'Hexavalent', third);
     const before = await read(id);
@@ -184,8 +186,8 @@ suite('the vaccination calendar over HTTP against a real database', () => {
       gestationalWeeksAtBirth: 30,
       gestationalDaysAtBirth: 2,
     });
-    for (const day of ['2026-02-01', '2026-04-01', '2026-06-01'])
-      await register(id, 'PCV', day);
+    const days = [0, 59, 120].map(daysAfterBirth);
+    for (const day of days) await register(id, 'PCV', day);
 
     const { data, doses, pick } = await read(id);
 
@@ -194,7 +196,7 @@ suite('the vaccination calendar over HTTP against a real database', () => {
     expect(pick('PCV', 3)).toMatchObject({
       ageMonths: 6,
       status: 'DONE',
-      administeredOn: '2026-06-01',
+      administeredOn: days[2],
     });
     expect(pick('PCV', 4)).toMatchObject({
       ageMonths: 12,
@@ -221,7 +223,8 @@ suite('the vaccination calendar over HTTP against a real database', () => {
   it('lapses the hepatitis B at birth after its 7 days, unless it was registered, and leaves the hexavalent alone', async () => {
     const lapsed = await read(await patient());
     const id = await patient();
-    await register(id, 'HEPB', '2026-02-20');
+    const late = daysAfterBirth(19);
+    await register(id, 'HEPB', late);
     const given = await read(id);
 
     expect(lapsed.pick('HEPB', 1)).toMatchObject({
@@ -231,19 +234,20 @@ suite('the vaccination calendar over HTTP against a real database', () => {
     expect(lapsed.pick('HEXAVALENT', 1)?.status).toBe('OVERDUE');
     expect(given.pick('HEPB', 1)).toMatchObject({
       status: 'DONE',
-      administeredOn: '2026-02-20',
+      administeredOn: late,
     });
   });
 
   it('marks the BCG done when it is registered, whatever the birth weight', async () => {
     const id = await patient({ birthWeightGrams: 1800 });
-    await register(id, 'BCG', '2026-02-02');
+    const dayOne = daysAfterBirth(1);
+    await register(id, 'BCG', dayOne);
 
     const { pick } = await read(id);
 
     expect(pick('BCG', 1)).toMatchObject({
       status: 'DONE',
-      administeredOn: '2026-02-02',
+      administeredOn: dayOne,
     });
   });
 
