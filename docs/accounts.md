@@ -13,7 +13,7 @@ Administrators and instructors give students their accounts from the app.
 | Set a password         | Students and instructors | No            | No      |
 
 Instructor and administrator accounts are still created with
-`account:create` (see the [README](../README.md#5-create-the-first-account)).
+`account:create` (see the [development guide](development.md#5-create-the-first-account)).
 
 ## Rules
 
